@@ -86,7 +86,7 @@ func TestWebhookBodyAndSignature(t *testing.T) {
 	f := b["finding"].(map[string]any)
 	if b["version"] != 1.0 || b["type"] != "finding" || b["sent"] != "2026-10-13T09:01:00Z" || f["id"] != "f-123" || f["urgency"] != "high" ||
 		f["severity"] != "medium" || f["detection"] != "brute-force" || f["risk_score"] != 85.0 || f["created"] != "2026-10-13T09:00:00Z" ||
-		f["link"] != "https://siem.example.com/#findings" || f["mitre"].([]any)[0] != "T1110" || f["sample"] != false {
+		f["link"] != "https://siem.example.com/#findings?id=f-123" || f["mitre"].([]any)[0] != "T1110" || f["sample"] != false {
 		t.Errorf("body %s", rc.body)
 	}
 	ent := f["entities"].(map[string]any)
@@ -127,7 +127,7 @@ func TestSlackPayload(t *testing.T) {
 		t.Errorf("fields %v", fields)
 	}
 	btn := b.Blocks[2]["elements"].([]any)[0].(map[string]any)
-	if btn["url"] != "https://siem.example.com/#findings" {
+	if btn["url"] != "https://siem.example.com/#findings?id=f-123" {
 		t.Errorf("button %v", btn)
 	}
 }
@@ -158,7 +158,7 @@ func TestTeamsPayload(t *testing.T) {
 		t.Errorf("card title %q", title)
 	}
 	act := card["actions"].([]any)[0].(map[string]any)
-	if act["type"] != "Action.OpenUrl" || act["url"] != "https://siem.example.com/#findings" {
+	if act["type"] != "Action.OpenUrl" || act["url"] != "https://siem.example.com/#findings?id=f-123" {
 		t.Errorf("actions %v", act)
 	}
 }

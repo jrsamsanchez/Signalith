@@ -547,6 +547,7 @@ const leaveGuards = [];
 
 // showPage opens a page and loads its data. opts.replace keeps the
 // current history entry instead of adding one.
+const OWN_QUERY = new Set(['cases', 'findings', 'search', 'dashboards']);
 function showPage(name, opts = {}) {
   if (!$('page-' + name)) return;
   if (!pageAllowed(name)) {
@@ -575,7 +576,9 @@ function showPage(name, opts = {}) {
   const fromDrawer = narrow.matches && appEl.hasAttribute('data-nav-open');
   setNavOpen(false);
   if (fromDrawer) $('crumb-page').focus({ preventScroll: true });
-  if (location.hash !== '#' + name) {
+  // Pages that keep what is open in the address (#cases?id=…) keep it.
+  const ownQuery = OWN_QUERY.has(name) && location.hash.startsWith('#' + name + '?');
+  if (location.hash !== '#' + name && !ownQuery) {
     try { history[opts.replace || hashSource ? 'replaceState' : 'pushState'](null, '', '#' + name); } catch (_) { /* sandboxed */ }
   }
   hashSource = false;
@@ -598,6 +601,16 @@ let hashSource = false;
 let pageQuery = '';
 let hashNotebook = null;
 let hashCase = '';
+// copyLink copies the address of something on a page (#findings?id=…),
+// which opens it for anyone who signs in and may see it.
+function copyLink(hash) {
+  const url = location.href.split('#')[0] + hash;
+  const shown = () => { if (typeof toast === 'function') toast(url, null, { title: 'Copy this link' }); };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(url).then(() => { if (typeof toast === 'function') toast('Link copied.'); }, shown);
+  } else shown();
+}
+
 function pageFromHash() {
   let name = location.hash.slice(1);
   let query = '';
@@ -1846,6 +1859,29 @@ async function runSearch(opts) {
   }
 }
 $('run').addEventListener('click', () => runSearch({ writeLookups: true }));
+
+// A search as a link: #search?q=…&earliest=-24h opens it and runs it.
+// Opening one only reads: lookups the query writes are not written.
+function searchLink(query, e) {
+  const p = new URLSearchParams({ q: query || '*' });
+  if (e) p.set('earliest', e);
+  return '#search?' + p;
+}
+function searchFromLink(query) {
+  const p = new URLSearchParams(query);
+  const q = (p.get('q') || '').slice(0, 20000);
+  if (!q) return;
+  const e = p.get('earliest');
+  const sel = $('time');
+  if (e != null && e !== QUERY_TIME && [...sel.options].some((o) => o.value === e)) {
+    sel.value = e;
+    pickedTime = e;
+    try { localStorage.setItem('signalith.time', e); } catch (_) { /* ignore */ }
+  }
+  setQuery(q);
+  syncTimePicker();
+  runSearch();
+}
 $('time').addEventListener('change', () => {
   const v = $('time').value;
   if (v === QUERY_TIME) return;
@@ -1974,6 +2010,9 @@ function renderResult() {
   } else if (res.ranked) {
     stats.push(el('span', { class: 'badge hide-sm', title: 'There were more groups than the server keeps, so OpenSearch ranked them and returned the top ones. With several shards, counts of groups near the cut can be slightly low.' }, 'Ranked'));
   }
+  stats.push(el('button', {
+    type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Copy a link that opens this search with its time range', 'aria-label': 'Copy a link to this search', onclick: () => copyLink(searchLink(lastSearch.query, lastSearch.earliest)),
+  }, icon('link')));
   if ((res.rows || []).length) {
     stats.push(el('button', {
       type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Download as CSV', 'aria-label': 'Download results as CSV', onclick: exportResults,

@@ -224,3 +224,17 @@ func TestEntityValuesShowHiddenCharacters(t *testing.T) {
 		t.Errorf("a long value is %d characters", len([]rune(s)))
 	}
 }
+
+func TestNewMessageLinksToTheFinding(t *testing.T) {
+	f := &findings.Finding{ID: "f 1&x=2", Title: "t", Severity: "high"}
+	if m := NewMessage(f, FindingsLink("https://siem.example.com/")); m.Link != "https://siem.example.com/#findings?id=f+1%26x%3D2" {
+		t.Errorf("link = %q", m.Link)
+	}
+	// Other links, and no link, are left as they are.
+	if m := NewMessage(f, ""); m.Link != "" {
+		t.Errorf("no link: %q", m.Link)
+	}
+	if m := NewMessage(&findings.Finding{Title: "t"}, "https://siem.example.com/#findings"); m.Link != "https://siem.example.com/#findings" {
+		t.Errorf("no id: %q", m.Link)
+	}
+}
