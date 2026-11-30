@@ -247,6 +247,40 @@ func (m *Manager) guardMonth(ctx context.Context, d Decision, today time.Time) s
 	return ""
 }
 
+// liftMonthBlocks lifts write blocks on this month's indices of events
+// before a run plans. Only the disk guard sets one there (compaction and
+// cold storage never touch the current month), just before it deletes
+// the index; one still there is left by a run that stopped in between
+// (the server died, or lifting it failed), and would keep the month's
+// index from taking events until the month ends. A run that deletes the
+// index after all blocks it again first. Restored indices, and indices
+// under OpenSearch's flood-stage block, are left as they are.
+func (m *Manager) liftMonthBlocks(ctx context.Context, st *state) {
+	today := startOfDay(st.snap.Now)
+	for i := range st.snap.Indices {
+		ix := &st.snap.Indices[i]
+		_, day, ok := ParseIndex(m.Prefix, ix.Name)
+		if !ok || !EventMonth(m.Prefix, ix.Name) || !ix.WriteBlocked || ix.DiskBlocked || ix.Unavailable ||
+			ix.Cold != nil || ix.RestoredUntil != "" || day.After(today) || monthEnd(day).Before(today) {
+			continue
+		}
+		if err := m.step(ctx, ix.Name, "thaw"); err != nil {
+			m.Log.Warn("retention: did not lift the write block left on this month's index", "index", ix.Name, "err", err)
+			continue
+		}
+		if err := m.Cluster.BlockWrites(ctx, ix.Name, false); err != nil {
+			if !isFloodStage(err) {
+				m.Log.Warn("retention: could not lift the write block left on this month's index", "index", ix.Name, "err", err)
+			}
+			continue
+		}
+		ix.WriteBlocked = false
+		m.monthBlocksLifted.Add(1)
+		m.Log.Warn("retention: lifted a write block left on this month's index of events by a disk guard run that did not finish",
+			"index", ix.Name)
+	}
+}
+
 // blockMonth blocks writes to this month's index of events before the
 // disk guard deletes it, and refreshes it so a read sees every event
 // that landed before the block. It reports whether it set the block,

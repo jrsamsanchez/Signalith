@@ -304,6 +304,7 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 		}
 		w.Gauge("signalith_retention_disk_guard_state", "The disk guard now: 1 for its state (off, ok, over its limit, unknown, or paused because the retention settings have errors).", gs...)
 		w.Gauge("signalith_retention_disk_guard_waiting", "1 while the disk guard waits for the next scheduled run, after one that could not get the disk under its limit.", metrics.L(boolValue(rv.GuardPausedRun)))
+		w.Counter("signalith_retention_month_blocks_lifted", "Write blocks left on this month's indices of events by a disk guard run that did not finish, which later runs lifted.", metrics.L(float64(rv.MonthBlocksLifted)))
 		if rv.GuardLimit > 0 {
 			w.Gauge("signalith_retention_disk_guard_limit_percent", "The disk use above which the disk guard deletes the oldest days.", metrics.L(float64(rv.GuardLimit)))
 		}

@@ -335,3 +335,44 @@ func TestGuardMonthBlockFailures(t *testing.T) {
 		t.Errorf("kept under the flood-stage block: %v", f.mem.Calls)
 	}
 }
+
+// A write block a guard run left on this month's index of events (it
+// stopped between the block and the delete) is lifted by the next run;
+// blocks on past days and months, and on restored indices, stay.
+func TestRunLiftsALeftoverBlockOnThisMonth(t *testing.T) {
+	f := newFixture(t, Config{Days: 90})
+	now := f.m.now()
+	month := monthName("authentication", now)
+	f.mem.AddIndex(month, GB, eventsAt(now.Add(-time.Hour))...)
+	past := monthName("endpoint", now.AddDate(0, -1, 0))
+	f.mem.AddIndex(past, GB, eventsAt(now.AddDate(0, -1, 0))...)
+	day := f.add("authentication", 3, GB, 1)
+	restored := monthName("web", now)
+	f.mem.AddIndex(restored, GB, eventsAt(now.Add(-time.Hour))...)
+	for _, n := range []string{month, past, day, restored} {
+		f.mem.SetIndex(n, func(ix *IndexInfo) { ix.WriteBlocked = true })
+	}
+	f.mem.SetIndex(restored, func(ix *IndexInfo) { ix.RestoredUntil = now.AddDate(0, 0, 5).Format(time.DateOnly) })
+	f.mem.Calls = nil
+	if _, err := f.m.Run(context.Background(), TriggerSchedule, ""); err != nil {
+		t.Fatal(err)
+	}
+	if info, _, _ := f.mem.Index(month); info.WriteBlocked {
+		t.Error("this month's index is still blocked")
+	}
+	for _, n := range []string{past, day, restored} {
+		if info, _, _ := f.mem.Index(n); !info.WriteBlocked {
+			t.Errorf("%s unblocked", n)
+		}
+	}
+	if got := f.m.Metrics(context.Background()).MonthBlocksLifted; got != 1 {
+		t.Errorf("counted %d", got)
+	}
+	// Nothing left: the next run lifts nothing.
+	if _, err := f.m.Run(context.Background(), TriggerSchedule, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.m.Metrics(context.Background()).MonthBlocksLifted; got != 1 {
+		t.Errorf("counted %d after a second run", got)
+	}
+}

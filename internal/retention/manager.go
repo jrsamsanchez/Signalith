@@ -140,7 +140,10 @@ type Manager struct {
 	initOnce sync.Once
 	// ranges are the EventRanges of monthly event indices read last.
 	ranges rangeCache
-	hist   HistorySink
+	// monthBlocksLifted counts write blocks left on this month's indices
+	// of events that runs lifted (see liftMonthBlocks).
+	monthBlocksLifted atomic.Int64
+	hist              HistorySink
 	// job is held by a run or a restore, so they never overlap. It is
 	// released through release, which hands it to a queued run.
 	job sync.Mutex
@@ -613,6 +616,9 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 			break
 		}
 		st.snap.Skip = skip
+		if pass == 0 {
+			m.liftMonthBlocks(ctx, st)
+		}
 		var plan *Plan
 		if pass == 0 {
 			plan, err = m.plan(ctx, s, st)
