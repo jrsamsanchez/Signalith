@@ -29,7 +29,8 @@ import (
 // page's result is written one row at a time (writeSearchResult).
 
 // searchRunRoutes are the routes that run a search the user wrote, or a
-// detection's search on demand.
+// detection's search on demand. Adding an entry to a case can save a
+// search's result with it (SH-08).
 var searchRunRoutes = []string{
 	"POST /api/search",
 	"POST /api/panels/run",
@@ -39,6 +40,7 @@ var searchRunRoutes = []string{
 	"POST /api/detections/test",
 	"POST /api/detections/backtest",
 	"POST /api/detections/{id}/run",
+	"POST /api/cases/{id}/entries",
 }
 
 const (

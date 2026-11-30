@@ -111,7 +111,9 @@ func (s *Server) handlePutLookup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.Log.Info("lookup list replaced", "list", kind, "entries", n, "by", userOf(r))
+	// The asset and identity lists set asset priority and risk, so
+	// replacing one is an audit line (WF3-04).
+	s.audit(r, "lookups.replace: replaced the "+kind+" list", "target", kind, "entries", n)
 	resp := map[string]any{"count": n}
 	if s.Assets.Shared() {
 		resp["etag"] = s.Assets.ETag(kind)

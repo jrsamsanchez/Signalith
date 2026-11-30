@@ -5,11 +5,13 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/cases"
 	"github.com/jrsamsanchez/signalith/internal/findings"
+	"github.com/jrsamsanchez/signalith/internal/notebooks"
 )
 
 func TestCasesAPI(t *testing.T) {
@@ -163,5 +165,25 @@ func TestCaseFromFindingShowsHiddenCharacters(t *testing.T) {
 	c, _ := out["case"].(map[string]any)
 	if code != 201 || c["title"] != "Failed logons for bob⟨U+202E⟩gnp.exe" {
 		t.Errorf("%d %v", code, out)
+	}
+}
+
+// A search saved to a case keeps a notebook's share of rows, however
+// large its values (SH-08).
+func TestCaseSearchEntryIsCapped(t *testing.T) {
+	ts, _ := newTestServerWith(t, nil)
+	code, out := do(t, ts, "POST", "/api/cases", `{"title":"big"}`, true)
+	if code != 201 {
+		t.Fatalf("create = %d %v", code, out)
+	}
+	id := out["case"].(map[string]any)["id"].(string)
+	code, out = do(t, ts, "POST", "/api/cases/"+id+"/entries", `{"kind":"search","query":"| makeresults count=50 | eval a=printf(\"%01000d\", 1), b=a, c=a, d=a, e=a, f=a, g=a, h=a, i=a, j=a"}`, true)
+	if code != 201 {
+		t.Fatalf("search entry = %d %v", code, out)
+	}
+	e := out["entry"].(map[string]any)
+	b, _ := json.Marshal(e["rows"])
+	if len(b) > notebooks.MaxResultBytes || e["truncated"] != true {
+		t.Errorf("saved %d bytes of rows, truncated %v", len(b), e["truncated"])
 	}
 }

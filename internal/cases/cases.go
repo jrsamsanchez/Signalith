@@ -55,6 +55,9 @@ const (
 	MaxEventBytes = 64 << 10
 	MaxFindings   = 500
 	MaxTextLen    = 20000
+	// MaxEvidenceBytes bounds a case's saved search rows and events
+	// together, as stored (SH-08).
+	MaxEvidenceBytes = 16 << 20
 )
 
 // Case is one investigation.
@@ -297,6 +300,14 @@ func (c *Case) AddEntry(e Entry, author string, now time.Time) (*Entry, error) {
 	if len(c.Entries) >= MaxEntries {
 		return nil, fmt.Errorf("a case holds at most %d timeline entries", MaxEntries)
 	}
+	if n := evidenceBytes(e); n > 0 {
+		for _, o := range c.Entries {
+			n += evidenceBytes(o)
+		}
+		if n > MaxEvidenceBytes {
+			return nil, fmt.Errorf("a case's saved searches and events may come to at most %d MB; remove some, or start a new case", MaxEvidenceBytes>>20)
+		}
+	}
 	e.ID = NewEntryID()
 	e.Author = author
 	e.Time = now
@@ -304,6 +315,21 @@ func (c *Case) AddEntry(e Entry, author string, now time.Time) (*Entry, error) {
 	c.Entries = append(c.Entries, e)
 	c.Updated = now
 	return &c.Entries[len(c.Entries)-1], nil
+}
+
+// evidenceBytes is how many bytes an entry's saved rows and event take
+// as stored.
+func evidenceBytes(e Entry) int {
+	n := 0
+	if len(e.Rows) > 0 {
+		b, _ := json.Marshal(e.Rows)
+		n += len(b)
+	}
+	if len(e.Event) > 0 {
+		b, _ := json.Marshal(e.Event)
+		n += len(b)
+	}
+	return n
 }
 
 // RemoveEntry deletes a timeline entry. Finding entries are removed by

@@ -271,3 +271,24 @@ func TestEvidenceHashSampled(t *testing.T) {
 		t.Error("hash of an unsampled snapshot changed")
 	}
 }
+
+// A case's saved searches and events together stay under
+// MaxEvidenceBytes (SH-08); notes still go in.
+func TestEvidenceIsCapped(t *testing.T) {
+	c := &Case{}
+	now := time.Now()
+	ev := map[string]any{"msg": strings.Repeat("x", MaxEventBytes-100)}
+	var err error
+	for i := 0; err == nil && i < MaxEntries; i++ {
+		_, err = c.AddEntry(Entry{Kind: KindEvent, Event: ev}, "a", now)
+	}
+	if err == nil || !strings.Contains(err.Error(), "at most") {
+		t.Fatalf("no cap: %d entries, err %v", len(c.Entries), err)
+	}
+	if n := len(c.Entries) * MaxEventBytes; n > MaxEvidenceBytes+MaxEventBytes {
+		t.Errorf("kept %d bytes of events", n)
+	}
+	if _, err := c.AddEntry(Entry{Kind: KindNote, Text: "still here"}, "a", now); err != nil {
+		t.Errorf("note refused: %v", err)
+	}
+}
