@@ -120,6 +120,9 @@
       return;
     }
     try { sessionStorage.setItem(SWITCH_NOTE_KEY, t.default ? 'the default tenant' : t.name); } catch (_) { /* storage may be blocked */ }
+    // Other tabs of this session now work in t too: they ask to reload.
+    try { if (tenantChannel) tenantChannel.postMessage({ active: t.id }); } catch (_) { /* best effort */ }
+    reloading = true;
     location.reload();
   }
   meReady.then(() => {

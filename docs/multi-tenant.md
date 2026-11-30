@@ -47,7 +47,9 @@ configured index prefix and folders, so nothing moves when you upgrade.
   cannot), and every switch is in the audit log. If the tenant a provider user switched
   to is turned off, or their role is lowered to viewer, their next request is refused
   (`409`, code `tenant_unavailable`) and the session goes back to the default tenant,
-  never to another tenant's data silently.
+  never to another tenant's data silently. A switch moves the whole session, so other
+  tabs open on the old tenant are told at once and ask to be reloaded; until they are,
+  the server refuses their requests, so nothing is read or saved in the wrong tenant.
 - **Audit.** Every change made in a tenant other than the default one is in the audit log
   with `tenant=<id>`, and so is every log line of that tenant's server, searches
   included.
@@ -131,6 +133,13 @@ first, and the tenant the request works in:
 tenant (`404` for a tenant that does not exist or is turned off). Only a browser session
 can switch, as an analyst or admin: API tokens and HTTP Basic sign-ins work in the default
 tenant. Both routes are for provider users only.
+
+A request with an `X-Signalith-Tenant` header naming another tenant than the one the
+session works in is refused with `409`, code `tenant_changed`, and `active` naming the
+tenant the session works in. The web app sends the header with every request, naming the
+tenant the page was loaded for, so a tab left open after a switch in another tab cannot
+work on the new tenant's data under the old tenant's name. Requests without the header,
+the switch itself and the user's own routes (`/api/me`, signing out) are not checked.
 
 `POST /api/tenants` with `{"id": "acme", "name": "Acme Corp"}` adds a tenant and starts its
 data. `PATCH /api/tenants/{id}` with `{"name": "..."}` renames it, and with
