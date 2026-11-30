@@ -481,7 +481,7 @@ func UserFactsFrom(st *users.Store, builtin string, now time.Time) UserFacts {
 		} else {
 			u.Others++
 		}
-		if x.Source == users.SourceLocal && x.MustChangePassword && x.Updated.Before(week) {
+		if x.Source == users.SourceLocal && x.MustChangePassword && x.TempSignInSince().Before(week) {
 			u.StaleTemporary = append(u.StaleTemporary, x.Username)
 		}
 	}

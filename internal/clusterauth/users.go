@@ -5,6 +5,8 @@ package clusterauth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,10 +42,27 @@ type UserBody struct {
 	SessionEpoch       int64      `json:"session_epoch"`
 	// MFA is the user's two-step sign-in, its key sealed with the cluster
 	// key; the built-in admin's too.
-	MFA          *users.StoredMFA `json:"mfa,omitempty"`
-	Created      time.Time        `json:"created"`
-	Updated      time.Time        `json:"updated"`
-	shared.Extra `json:"-"`
+	MFA     *users.StoredMFA `json:"mfa,omitempty"`
+	Created time.Time        `json:"created"`
+	Updated time.Time        `json:"updated"`
+	// TempSignInSet is users.User.TempSignInSet, and TempSignInFor names
+	// the password hash it was set with. A server of an older version
+	// keeps both as they are when it gives the user a new password, so
+	// they count only while TempSignInFor still names the user's hash;
+	// otherwise the temporary password expires counting from Updated.
+	TempSignInSet time.Time `json:"temp_sign_in_set,omitzero"`
+	TempSignInFor string    `json:"temp_sign_in_for,omitempty"`
+	shared.Extra  `json:"-"`
+}
+
+// tempSignInFor names a password hash for UserBody.TempSignInFor: a
+// short digest, not the hash itself.
+func tempSignInFor(h string) string {
+	if h == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("signalith temp sign-in v1\x00" + h))
+	return hex.EncodeToString(sum[:8])
 }
 
 // mfaKeys seal authenticator keys with the active cluster key, and open
@@ -82,6 +101,9 @@ func bodyOf(r users.Record, old *UserBody, keys users.MFAKeys) (*UserBody, error
 		Created: r.Created.UTC(), Updated: r.Updated.UTC()}
 	if r.Source == users.SourceLocal {
 		b.PasswordHash = r.Hash
+		if !r.TempSignInSet.IsZero() {
+			b.TempSignInSet, b.TempSignInFor = r.TempSignInSet.UTC(), tempSignInFor(r.Hash)
+		}
 	}
 	if old != nil {
 		b.Extra = old.Extra
@@ -102,6 +124,9 @@ func record(b *UserBody, etag string, keys users.MFAKeys) users.Record {
 		MFA: b.MFA.Open(keys, users.MFAField(b.Username))}
 	if b.Source == users.SourceLocal {
 		r.Hash = b.PasswordHash
+		if !b.TempSignInSet.IsZero() && b.TempSignInFor != "" && b.TempSignInFor == tempSignInFor(b.PasswordHash) {
+			r.TempSignInSet = b.TempSignInSet
+		}
 	}
 	return r
 }

@@ -471,7 +471,7 @@ says `"must_change_password": true` and the sign-in page asks for a new password
 Until it is changed, every request other than `GET /api/me` and
 `POST /api/me/password` answers `403` with code `password_change_required`.
 From the release after 0.4.2, a temporary password works for `auth.temp_password_max_age` (24 hours by default),
-counted from when an admin last set it or changed the account. After that, signing in
+counted from when an admin set it (editing the user's name, role or state does not restart it). After that, signing in
 with it, and changing it at `POST /api/me/password`, answer `403` with code
 `temporary_password_expired`, and an admin resets the password again. A password the
 person chose themselves never expires this way, and neither does the built-in admin's

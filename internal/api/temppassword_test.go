@@ -48,6 +48,15 @@ func TestTemporaryPasswordsExpire(t *testing.T) {
 	if !found {
 		t.Fatal("the user is not listed")
 	}
+	// Editing the user does not restart the clock (SH-12): the expiry
+	// counts from when the password was set.
+	at = time.Now()
+	if code, body, _ := admin("PUT", "/api/users/old", `{"name":"Old Timer"}`); code != 200 {
+		t.Fatalf("edit = %d %v", code, body)
+	}
+	if code, body, _ := login(t, ts, "old", oldTemp); code != 403 || body["code"] != "temporary_password_expired" {
+		t.Errorf("sign-in after an edit = %d %v", code, body)
+	}
 
 	// A reset gives a new one that works.
 	at = time.Now()

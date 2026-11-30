@@ -512,14 +512,15 @@ func principalFromUser(u users.User) *principal {
 // tempPasswordExpired reports whether u is a local user whose temporary
 // password (from Add user or Reset password) is older than
 // auth.temp_password_max_age (NIST SP 800-63B and OWASP ASVS ask for
-// such one-time secrets to expire). It counts from the last time an admin
-// set the password or changed the account (User.Updated), which only an
-// admin can move on. The built-in admin's first password is never
+// such one-time secrets to expire). It counts from when an admin set the
+// password (User.TempSignInSince): editing the user's name, role or
+// state does not restart it. The built-in admin's first password is never
 // counted: an install may wait days for its first sign-in, and
 // signalith passwd replaces it anyway.
 func (s *Server) tempPasswordExpired(u users.User) bool {
-	return u.Source == users.SourceLocal && u.MustChangePassword && !u.Updated.IsZero() &&
-		time.Since(u.Updated) > s.conf().TempSignInMaxAge()
+	since := u.TempSignInSince()
+	return u.Source == users.SourceLocal && u.MustChangePassword && !since.IsZero() &&
+		time.Since(since) > s.conf().TempSignInMaxAge()
 }
 
 // signInError is a refused sign-in, with the status and words to send.
