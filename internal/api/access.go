@@ -130,6 +130,9 @@ type principal struct {
 	tokenID string
 	// codeUsed is the two-step code this sign-in was made with.
 	codeUsed *users.CodeResult
+	// codeFailures is how many wrong two-step codes in a row the user
+	// has after a code this sign-in refused.
+	codeFailures int
 	// signedIn is when the session (Method "session") was made: signing
 	// in counts as entering the password again (see rechecked).
 	signedIn time.Time
@@ -784,16 +787,29 @@ func (s *Server) signIn(r *http.Request, name, password string, step secondFacto
 	}
 	if err != nil {
 		var f auth.Failure
-		if errors.Is(err, errWrongCredentials) || errors.Is(err, errWrongCode) || errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned) {
+		if errors.Is(err, errWrongCredentials) || errors.Is(err, errWrongCode) || errors.Is(err, errCodesLocked) ||
+			errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned) {
 			f = attempt.Fail()
 		} else {
 			// Unreachable directory, or a right password for an account
 			// that may not sign in: no guess was refused.
 			attempt.Done()
 		}
-		attrs := slices.Concat([]any{"user", name}, from.logAttrs(), []any{"method", method, "reason", reason, "locked_out", f.LockedOut()})
-		code := errors.Is(err, errWrongCode) || errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned)
-		if n := s.auditSignInFailure(from, f, code); n > 0 {
+		// Codes from the app stop working for the account past
+		// users.MaxCodeFailures wrong codes in a row, from anywhere: the
+		// failure that does it is always recorded, as a lockout.
+		codesLocked := errors.Is(err, errCodesLocked) || p != nil && p.codeFailures >= users.MaxCodeFailures
+		lockedNow := p != nil && p.codeFailures == users.MaxCodeFailures
+		attrs := slices.Concat([]any{"user", name}, from.logAttrs(), []any{"method", method, "reason", reason, "locked_out", f.LockedOut() || codesLocked})
+		if codesLocked {
+			attrs = append(attrs, "codes_locked", true)
+		}
+		code := errors.Is(err, errWrongCode) || errors.Is(err, errCodesLocked) || errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned)
+		n := s.auditSignInFailure(from, f, code)
+		if n == 0 && lockedNow {
+			n = 1
+		}
+		if n > 0 {
 			if n > 1 {
 				// This client's failures since its last record.
 				attrs = append(attrs, "failures", n)
