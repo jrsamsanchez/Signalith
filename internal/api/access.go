@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -555,6 +556,10 @@ var (
 		msg: "Signalith could not reach the directory server to check your password. Try again in a minute, or ask an admin."}
 	errDegraded = &signInError{status: http.StatusServiceUnavailable, code: "degraded", retryAfter: time.Minute,
 		msg: "OpenSearch cannot be used right now, so only admins can sign in. Try again later."}
+	// errHashBusy refuses a sign-in while every password hash slot
+	// stays taken (hashSlot).
+	errHashBusy = &signInError{status: http.StatusServiceUnavailable, code: "busy", retryAfter: 5 * time.Second,
+		msg: "Signalith is checking many sign-ins right now. Try again in a few seconds."}
 	errDirectoryBusy = &signInError{status: http.StatusServiceUnavailable, code: "directory_unavailable", retryAfter: 30 * time.Second,
 		msg: "Signalith is checking many directory sign-ins right now. Try again in a minute."}
 )
@@ -848,6 +853,14 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	if name == "" || password == "" {
 		return nil, "empty username or password", errWrongCredentials
 	}
+	// The password hash checks below are bounded for the whole server
+	// (SH-17): the limits per address do not stop many addresses from
+	// keeping every CPU busy with bcrypt.
+	hashDone, err := s.hashSlot(ctx)
+	if err != nil {
+		return nil, "too many sign-ins being checked at once", errHashBusy
+	}
+	defer hashDone()
 	store := s.userStore()
 	if s.isBuiltin(name) {
 		if s.builtinOff() {
@@ -857,6 +870,7 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 			return nil, "built-in admin turned off", errWrongCredentials
 		}
 		ok, local := s.checkBuiltinPassword(password, true)
+		hashDone()
 		if !ok {
 			return nil, "wrong password", errWrongCredentials
 		}
@@ -866,7 +880,9 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 		return p, "", nil
 	}
 	if u, ok := store.Get(name); ok && u.Source == users.SourceLocal {
-		if !store.CheckPassword(u.Username, password) {
+		ok := store.CheckPassword(u.Username, password)
+		hashDone()
+		if !ok {
 			return nil, "wrong password", errWrongCredentials
 		}
 		if u.Disabled {
@@ -906,6 +922,8 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	go func() {
 		defer close(hashed)
 		store.WasteTime(name, password)
+		// The slot is not held while the directory answers.
+		hashDone()
 	}()
 	defer func() { <-hashed }()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -974,6 +992,37 @@ type dirCheck struct {
 	at      time.Time
 	rev     uint64
 	running bool
+}
+
+// hashWait is how long a sign-in waits for a password hash slot before
+// it is refused (errHashBusy), unless Server.hashWait is set.
+const hashWait = 2 * time.Second
+
+// hashSlots is how many password hashes (bcrypt, about a quarter of a
+// second of one CPU each) are checked or made at once on this server.
+func hashSlots() int { return max(2, runtime.GOMAXPROCS(0)) }
+
+// hashSlot waits for a free password hash slot, for at most hashWait,
+// and returns a function that frees it, which may be called more than
+// once. Every password checked or hashed for a request takes one: sign-in,
+// HTTP Basic auth, entering the password again and changing your own.
+func (s *Server) hashSlot(ctx context.Context) (func(), error) {
+	s.hashSlotsOnce.Do(func() { s.hashSlots = make(chan struct{}, hashSlots()) })
+	wait := hashWait
+	if s.hashWait > 0 {
+		wait = s.hashWait
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-s.hashSlots }) }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errors.New("too many passwords being checked")
+	}
 }
 
 // directorySlot waits for a free directory connection, for at most 10

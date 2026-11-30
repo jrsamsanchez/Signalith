@@ -152,6 +152,15 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		writeSignInError(w, err)
 		return
 	}
+	// Checking the current password and hashing the new one take a
+	// password hash slot, like a sign-in, and nothing more.
+	hashDone, err := s.hashSlot(r.Context())
+	if err != nil {
+		attempt.Done()
+		writeSignInError(w, errHashBusy)
+		return
+	}
+	defer hashDone()
 	right := false
 	if builtin {
 		right, _ = s.checkBuiltinPassword(req.Current, false)
@@ -182,6 +191,7 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	np, err := s.setOwnPassword(changeContext(r), p, req.New)
+	hashDone()
 	if errors.Is(err, users.ErrBusy) {
 		writeUserError(w, err)
 		return
