@@ -247,3 +247,27 @@ func TestNumbersKeepFractions(t *testing.T) {
 		}
 	}
 }
+
+// Words in the raw text match as OpenSearch and Splunk read them.
+func TestSearchWords(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	putEvents(t, cl, prefix, "authentication", parityDocs(time.Now().UTC()))
+	base := "index=" + prefix + "-authentication-* earliest=-2h "
+	for f, want := range map[string]int{
+		// A word with punctuation is its parts in order (INS3-06).
+		`"seq=A17"`: 1, "sshd[999]": 0, "sshd[101]": 11, `"seq=Z*"`: 0, `"seq=A1*"`: 11,
+		"u03": 6, "u0*": 56, "10.0.1.1": 3, "10.0.1": 56, "from": 56,
+	} {
+		if got := countIn(t, eng, "UTC", base+f+" | stats count"); got != want {
+			t.Errorf("%s: %d, want %d", f, got, want)
+		}
+		// After a pipe, in memory, the same (SRCH3-09).
+		if got := countIn(t, eng, "UTC", base+"| eval _parity=1 | search "+f+" | stats count"); got != want {
+			t.Errorf("| search %s: %d, want %d", f, got, want)
+		}
+	}
+	// After stats, a wildcard word finds the rows it names.
+	if got := countIn(t, eng, "UTC", base+`| rex "user (?<u>u0\d)" | stats count by u | search u0* | stats count`); got != 10 {
+		t.Errorf("stats | search u0*: %d rows, want 10", got)
+	}
+}

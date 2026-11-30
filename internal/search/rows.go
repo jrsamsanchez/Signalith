@@ -770,10 +770,11 @@ func (m *matcher) eval(e query.Expr, r Row) bool {
 		}
 		return m.compare(e, v, r)
 	case *query.Text:
-		want := m.lowered(e.Value)
 		for _, v := range r {
-			if strings.Contains(strings.ToLower(fmt.Sprint(v)), want) {
-				return true
+			for _, x := range valueList(v) {
+				if x != nil && m.textMatch(fmt.Sprint(x), e.Value) {
+					return true
+				}
 			}
 		}
 	}
