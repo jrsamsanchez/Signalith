@@ -71,16 +71,16 @@
       .map(([k, v]) => k + '=' + v).join('  ');
     return el('tr', {},
       el('td', { 'data-label': 'Time', class: 'au-time' }, fmtTime(ev['@timestamp'])),
-      el('td', { 'data-label': 'Server' }, ev.server || '—'),
-      el('td', { 'data-label': 'User' }, ev.user || '—', ev.source_ip ? el('div', { class: 'au-muted' }, ev.source_ip) : null),
-      el('td', { 'data-label': 'Action' }, ev.action ? el('code', {}, ev.action) : '—'),
-      el('td', { 'data-label': 'What happened' }, ev.message, ev.target ? el('div', { class: 'au-muted' }, ev.target) : null,
+      el('td', { 'data-label': 'Server', class: 'au-server' }, ev.server || '—'),
+      el('td', { 'data-label': 'User', class: 'au-user' }, ev.user || '—', ev.source_ip ? el('div', { class: 'au-muted' }, ev.source_ip) : null),
+      el('td', { 'data-label': 'Action', class: 'au-action' }, ev.action ? el('code', {}, ev.action) : el('span', { class: 'au-none' }, '—')),
+      el('td', { 'data-label': 'What happened', class: 'au-what' }, ev.message, ev.target ? el('div', { class: 'au-muted' }, ev.target) : null,
         extra ? el('div', { class: 'au-muted au-fields' }, extra) : null));
   }
 
   function table(events) {
     return el('div', { class: 'table-wrap' }, el('table', { class: 'table au-table' },
-      el('thead', {}, el('tr', {}, el('th', {}, 'Time'), el('th', {}, 'Server'), el('th', {}, 'User'), el('th', {}, 'Action'), el('th', {}, 'What happened'))),
+      el('thead', {}, el('tr', {}, el('th', { title: 'Times are in ' + (viewerZone() || 'UTC') }, `Time (${zoneName()})`), el('th', {}, 'Server'), el('th', {}, 'User'), el('th', {}, 'Action'), el('th', {}, 'What happened'))),
       el('tbody', { id: 'au-rows' }, ...events.map(row))));
   }
 

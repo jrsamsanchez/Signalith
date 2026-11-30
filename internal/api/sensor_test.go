@@ -190,6 +190,13 @@ func TestSensorConfig(t *testing.T) {
 	if strings.Contains(cfg, sensor) || strings.Contains(cfg, agents.TokenPlaceholder) {
 		t.Error("the config holds a token")
 	}
+	// The retry schedule goes only to a sensor whose script allows it.
+	if strings.Contains(cfg, "scheduler.") {
+		t.Errorf("an older sensor got the retry schedule:\n%s", cfg)
+	}
+	if code, _, cfg := sensorGet(t, ts, path+"&retry=true", sensor); code != 200 || !strings.Contains(cfg, "scheduler.cap") {
+		t.Errorf("retry schedule: %d %s", code, cfg)
+	}
 
 	// Docker, Suricata only.
 	code, _, cfg = sensorGet(t, ts, path+"&layout=docker&zeek=false", sensor)

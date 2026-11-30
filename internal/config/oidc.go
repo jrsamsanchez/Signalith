@@ -53,8 +53,9 @@ type OIDC struct {
 	// ButtonLabel is the sign-in page's button; empty is "Sign in with"
 	// and the provider's name.
 	ButtonLabel string `yaml:"button_label,omitempty"`
-	// RequireMFA, with auth.mfa_required set to everyone, refuses an ID
-	// token whose amr claim does not show a second factor (AUTH-209).
+	// RequireMFA, with auth.mfa_required set to everyone (or admins, for
+	// an admin), refuses an ID token whose amr claim does not show a
+	// second factor (AUTH-209, SH-16).
 	RequireMFA bool `yaml:"require_mfa,omitempty"`
 }
 

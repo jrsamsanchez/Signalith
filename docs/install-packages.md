@@ -41,14 +41,18 @@ release from then on:
 ```sh
 sudo install -d -m 0755 /etc/apt/keyrings
 sudo curl -fsSL -o /etc/apt/keyrings/signalith.asc https://signalith.io/apt/signalith.asc
+gpg --show-keys --with-fingerprint /etc/apt/keyrings/signalith.asc
+```
+
+Check that the fingerprint it prints matches [The release key's fingerprint](#the-release-keys-fingerprint).
+If it does not, stop and delete the file. If it matches, add the repository and install:
+
+```sh
 echo "deb [signed-by=/etc/apt/keyrings/signalith.asc] https://signalith.io/apt stable main" | sudo tee /etc/apt/sources.list.d/signalith.list
 sudo apt update
 sudo apt install signalith
 sudo signalith initial-password
 ```
-
-To check the key you downloaded, `gpg --show-keys --with-fingerprint /etc/apt/keyrings/signalith.asc`
-must print the fingerprint in [The release key's fingerprint](#the-release-keys-fingerprint).
 
 Or install a downloaded package (upgrades are then by hand, with the next one):
 
@@ -83,8 +87,7 @@ sudo dnf install ./signalith-0.4.2-1.x86_64.rpm
   `/usr/lib/systemd/system/signalith.service` (the same sandboxed unit as a manual
   install).
 - Create the `signalith` system account the service runs as.
-- On a first install, write `/etc/signalith/signalith.yaml` with HTTPS on, a new ingest
-  token and syslog over TLS on port 6514, make the master key in
+- On a first install, write `/etc/signalith/signalith.yaml` with HTTPS on and syslog over TLS on port 6514, make the master key in
   `/var/lib/signalith/keys`, and start the service. The first admin password is kept in
   `/etc/signalith/initial-admin-password`, readable only by root, and
   `sudo signalith initial-password` shows it until you change it. The first sign-in
@@ -96,9 +99,9 @@ sudo dnf install ./signalith-0.4.2-1.x86_64.rpm
   port 514 if its config has it. While the admin password is still the first one
   Signalith made, the next sign-in with it asks for a new one, also on an install that
   has used it for a long time.
-- On removal, stop the service and keep `/etc/signalith` and `/var/lib/signalith`, so
-  installing again picks up where you left off. Delete them by hand to remove
-  everything; events stay in OpenSearch.
+- On removal, also with `apt purge`, stop the service and keep `/etc/signalith` and
+  `/var/lib/signalith`, so installing again picks up where you left off. To remove
+  everything, see [Uninstall completely on Linux](#uninstall-completely-on-linux).
 
 ### OpenSearch on Linux
 
@@ -140,6 +143,27 @@ says so); it keeps the data. `sudo signalith opensearch status` shows what is in
 `sudo journalctl -u signalith-opensearch` its log, and `sudo signalith opensearch remove`
 removes the service and program, keeping `/var/lib/signalith-opensearch`.
 
+### Uninstall completely on Linux
+
+Removing the package, even with `apt purge`, keeps Signalith's config and data so a
+reinstall picks up where it left off, and it does not touch the OpenSearch that
+`signalith opensearch install` set up. Remove OpenSearch **first**, while the
+`signalith` program that removes it is still installed. To remove everything, events
+included:
+
+```sh
+sudo signalith opensearch remove
+sudo apt purge signalith          # or: sudo dnf remove signalith
+sudo rm -rf /etc/signalith /var/lib/signalith /var/lib/signalith-opensearch
+sudo userdel signalith
+sudo userdel signalith-opensearch
+```
+
+The `rm` deletes the master key, the settings and every stored event; there is no
+undo. To keep the events for a later install, leave out `/var/lib/signalith-opensearch`
+and `/var/lib/signalith`, and keep a copy of the master key (see
+[Encryption](encryption.md#the-master-key)).
+
 ## Windows
 
 !!! note "Before you start"
@@ -155,13 +179,19 @@ removes the service and program, keeping `/var/lib/signalith-opensearch`.
     - No internet access at all: download the OpenSearch `.zip` on another computer and
       install with `OPENSEARCHZIP` (below).
 
+Check what Windows needs before you start: 4 GB of memory at the very least (above), and
+the installer is not Authenticode-signed yet, so SmartScreen warns (below).
+
 Double-click the `.msi` and follow the steps (it asks for administrator rights). From
 0.3.1 on, it installs OpenSearch as well, which it downloads (about 1 GB), so the first
 install takes a few minutes. With 0.3.0, install OpenSearch first and give its address
 with `OPENSEARCHURL` (below). When it finishes, Signalith and OpenSearch are running as
 the **Signalith** and **SignalithOpenSearch** services. Open
-**Signalith** from the Start menu (https://localhost:9000) and sign in as `signalithadmin`. To see
-the first password, open PowerShell **as Administrator** and run:
+**Signalith** from the Start menu (https://localhost:9000) and sign in as `signalithadmin`.
+The browser warns about the certificate the first time, because Signalith made it itself;
+[trust the certificate](https.md#trust-the-certificate) to stop the warning. To see
+the first password, open a **new** PowerShell **as Administrator** (one opened before the
+install does not have Signalith on its `PATH` yet) and run:
 
 ```powershell
 signalith initial-password
@@ -172,18 +202,29 @@ The installer is not yet signed with a Windows code-signing certificate (see the
 protected your PC". [Check the download](#check-a-download) first, then click
 **More info** > **Run anyway**.
 
-For a silent install, for example from a deployment tool:
+For a silent install, for example from a deployment tool, run this in PowerShell **as
+Administrator** (a silent install cannot ask for administrator rights, so it fails
+without them). `Start-Process -Wait` waits for the install to finish, and the log says
+what went wrong if it did not:
 
 ```powershell
-msiexec /i signalith-0.4.2-x64.msi /qn
+Start-Process msiexec -Wait -ArgumentList '/i signalith-0.4.2-x64.msi /qn /l*v signalith-install.log'
 ```
 
 To use an OpenSearch you already run instead of installing one, give its address (then
 [secure it](opensearch-security.md) and give Signalith a certificate to sign in with):
 
 ```powershell
-msiexec /i signalith-0.4.2-x64.msi /qn OPENSEARCHURL=https://opensearch.example.com:9200
+Start-Process msiexec -Wait -ArgumentList '/i signalith-0.4.2-x64.msi /qn OPENSEARCHURL=https://opensearch.example.com:9200'
 ```
+
+To remove it silently, in the same kind of PowerShell:
+
+```powershell
+Start-Process msiexec -Wait -ArgumentList '/x signalith-0.4.2-x64.msi /qn'
+```
+
+Signalith's own log is `C:\ProgramData\Signalith\signalith.log`; when the service cannot start, the reason is also in the Windows Event Log (**Application**, source **Signalith**).
 
 ### What the Windows installer does
 
@@ -193,10 +234,47 @@ runs the same `install.ps1` as a manual install: the config and state go to
 the service runs as its own account, `NT SERVICE\Signalith`; and firewall rules open
 the web UI, agent and syslog ports. Its output is in `C:\Windows\Temp\signalith-install.log`.
 
+The service account may change what is in `C:\ProgramData\Signalith`, but not
+`signalith.yaml`, which it only reads (settings saved on the Settings page go to a file of
+their own). Each install, upgrade and repair gives the account the data folders and
+certificate files that `signalith.yaml` and the Settings page name, except any in the
+Windows folder, in Program Files or the folder of `signalith.exe`, in ProgramData outside
+`C:\ProgramData\Signalith`, a user's profile or `AppData` folder, or a drive's root. Those are
+skipped with a warning in the log, since a service someone took over could otherwise be
+given Windows' own files. Keep an archive folder or certificates elsewhere in a folder of
+their own, such as `D:\SignalithArchive`. Access an earlier version gave is left as it is.
+
 A new install takes syslog over TLS on port 6514 only, and opens only that syslog port.
 Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so it is off; turn it
 on later on **Add data** > **Syslog** (the page then gives the firewall rules for 514), or
 from the start with `install.ps1 -SyslogUdp 0.0.0.0:514 -SyslogTcp 0.0.0.0:514`.
+
+#### Firewall rules and public networks
+
+The firewall rules (web UI, agents and syslog) apply on **domain and private** networks
+only. On a network Windows calls public, such as a cafe's or hotel's Wi-Fi, other
+computers can't reach the sign-in page or the agent and syslog ports. `https://localhost:9000`
+on the computer itself always works. If the computer is on a public network while you
+install, the installer warns that others can't reach it.
+
+To let other computers on a public network in, either mark that network private
+(`Set-NetConnectionProfile -InterfaceAlias Ethernet -NetworkCategory Private`), which is
+usually right for a server, or open the rules on every network:
+
+```powershell
+msiexec /i signalith-<version>-x64.msi FIREWALLPROFILE=Any
+# or, installing by hand:
+.\install.ps1 -FirewallProfile Any
+```
+
+`FIREWALLPROFILE` (or `-FirewallProfile`) takes `Any`, or a list of `Domain`, `Private` and
+`Public` such as `Domain,Private`. Upgrades and repairs keep the profiles you chose. Rules
+made by 0.4.2 or older applied on every network: an upgrade moves them to domain and
+private networks, except when the computer is on a public network at that moment, where
+that could cut off the computers that use it. Then they stay open everywhere, the installer
+says so, and the next upgrade or repair checks again.
+
+Rules for syslog ports the config no longer uses are removed on each upgrade or repair.
 
 To upgrade, run the newer `.msi`: it stops the service, replaces the program, keeps the
 config (with plain syslog on, if it was), and starts the service again. It upgrades the OpenSearch it installed too, when
@@ -252,13 +330,13 @@ A computer without internet access: download
 over, and install with:
 
 ```powershell
-msiexec /i signalith-<version>-x64.msi OPENSEARCHZIP=C:\Downloads\opensearch-3.9.0-windows-x64.zip
+msiexec /i signalith-0.4.2-x64.msi OPENSEARCHZIP=C:\Downloads\opensearch-3.9.0-windows-x64.zip
 ```
 
 Behind a proxy that the computer's own setting (`netsh winhttp show proxy`) does not name:
 
 ```powershell
-msiexec /i signalith-0.1.0-x64.msi OPENSEARCHPROXY=proxy.example.com:3128
+msiexec /i signalith-0.4.2-x64.msi OPENSEARCHPROXY=proxy.example.com:3128
 ```
 
 The installer first checks there is room for the download and the program, and stops
@@ -276,7 +354,7 @@ yourself:
 
 ```powershell
 # Windows, on a new install or an upgrade
-msiexec /i signalith-<version>-x64.msi OPENSEARCHHEAP=4g
+msiexec /i signalith-0.4.2-x64.msi OPENSEARCHHEAP=4g
 # Windows, once installed: in PowerShell as Administrator
 signalith opensearch install -heap 4g
 ```
@@ -428,9 +506,14 @@ gh attestation verify oci://ghcr.io/jrsamsanchez/signalith:0.4.2 --repo jrsamsan
 ```
 
 **With the checksums**: download `SHA256SUMS` and its signatures from the release, then
-check the signature and the files.
+check the signature and the files. For the Sigstore check, use cosign 3 or newer.
 
 ```sh
+v=0.4.2
+base=https://github.com/jrsamsanchez/Signalith/releases/download/v$v
+curl -fsSLO "$base/SHA256SUMS" -O "$base/SHA256SUMS.sigstore.json" \
+  -O "$base/SHA256SUMS.asc" -O "$base/signalith-release-key.asc"
+
 # Sigstore (no key to fetch: the signature names the workflow that made it)
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
   --certificate-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v0.4.2 \
@@ -443,8 +526,20 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
 ```
 
-On Windows, `Get-FileHash signalith-0.4.2-x64.msi` prints the SHA-256 to compare with the
-line in `SHA256SUMS`.
+`gpg --verify` says "Good signature" and then warns "This key is not certified with a
+trusted signature". That is normal: it means you have not signed the key yourself. The
+fingerprint check above is what makes it trustworthy.
+
+**On Windows**, in PowerShell, from the folder holding the download and `SHA256SUMS`
+(download both from the release page first):
+
+```powershell
+$f = 'signalith-0.4.2-x64.msi'
+$h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+if (Select-String -Path SHA256SUMS -SimpleMatch "$h  $f" -Quiet) { 'OK' } else { 'MISMATCH: do not install' }
+```
+
+It prints `OK` when the file matches the line for it in `SHA256SUMS`.
 
 ### The release key's fingerprint
 

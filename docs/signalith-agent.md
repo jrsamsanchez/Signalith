@@ -260,7 +260,9 @@ sudo tail -n 50 /var/lib/signalith-agent/agent.log     # the agent's and osquery
 ### All of them
 
 When Signalith cannot be reached, the agent keeps running the configuration it has and
-Fluent Bit keeps events in its buffer until Signalith is back. The buffer holds at most
+Fluent Bit keeps events in its buffer until Signalith is back. It tries again after a
+random wait of 5 seconds up to a minute, so the buffer starts to drain within about a
+minute of Signalith coming back. The buffer holds at most
 1 GB on disk (4 GB on a network sensor); past that, the oldest events are dropped rather
 than filling the computer's disk.
 
@@ -490,7 +492,7 @@ sudo sh /usr/local/lib/signalith-agent/install.sh --uninstall
 On Windows, in an elevated PowerShell:
 
 ```powershell
-& 'C:\Program Files\Signalith Agent\install.ps1' -Uninstall
+powershell -ExecutionPolicy Bypass -File 'C:\Program Files\Signalith Agent\install.ps1' -Uninstall
 ```
 
 On macOS:
@@ -499,7 +501,7 @@ On macOS:
 sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 ```
 
-Then revoke the line's token in **Settings > Agent tokens** if no other computer uses it.
+Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
 ## When something goes wrong
 

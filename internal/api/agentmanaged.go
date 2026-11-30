@@ -337,6 +337,9 @@ func (s *Server) handleAgentManagedConfig(w http.ResponseWriter, r *http.Request
 	cfg := agentproto.Config{PollSeconds: agentPollSeconds}
 	if goos == "linux" || goos == "windows" {
 		opts := s.agentManagedOptions(server, goos, facts, collect, certs)
+		// An agent from before the retry schedule refuses a configuration
+		// with it, and keeps the one it has until it updates.
+		opts.NoRetrySchedule = !agentproto.HasFeature(r.Header.Get(agentproto.HeaderFeatures), agentproto.FeatureRetrySchedule)
 		a, err := agents.Generate(opts)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)

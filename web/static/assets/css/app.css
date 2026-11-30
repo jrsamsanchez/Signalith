@@ -108,7 +108,7 @@
   /* one accent: indigo. Text/icons use --accent, fills use --accent-fill */
   --accent:        light-dark(#4F46E5, #8E90FF);
   --accent-fill:   #5457E6;
-  --accent-fill-hover: light-dark(#4548D6, #6366F1);
+  --accent-fill-hover: light-dark(#4548D6, #5B5EF0);
   --accent-soft:   light-dark(rgba(84, 87, 230, .07), rgba(124, 126, 255, .11));
   --accent-soft-2: light-dark(rgba(84, 87, 230, .13), rgba(124, 126, 255, .19));
   --accent-ring:   light-dark(rgba(84, 87, 230, .30), rgba(124, 126, 255, .45));
@@ -1194,15 +1194,22 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
   .stage__card { bottom: 112px; }
   .stage__tether { bottom: 158px; }
 }
-/* touch screens: every control is at least 32px tall (SPEC 11) */
+/* touch screens: controls are at least 36px, and the ones used on every
+   page (menu, theme, account, navigation, tabs) 44px, the size a finger
+   needs (SPEC 11, WCAG 2.5.8) */
 @media (pointer: coarse) {
-  :root { --h-sm: 32px; }
-  .seg { height: 36px; }
-  .seg button { height: 32px; }
-  .seg--sm { height: 36px; }
-  .seg--sm button { height: 32px; min-width: 32px; justify-content: center; }
-  .check, .switch, .link-btn { min-height: 32px; }
-  .try button { height: 32px; padding: 0 12px; }
+  :root { --h-sm: 36px; --h-md: 40px; }
+  .seg { height: 44px; }
+  .seg button { height: 40px; }
+  .seg--sm { height: 40px; }
+  .seg--sm button { height: 36px; min-width: 36px; justify-content: center; }
+  .check, .switch, .link-btn { min-height: 36px; }
+  .try button { height: 36px; padding: 0 12px; }
+  .topbar .btn--icon, .topbar .user-btn, .topbar .tenant-btn, .topbar .setup-chip { min-width: 44px; min-height: 44px; }
+  .nav__item { height: 44px; }
+  .set-tab { min-height: 44px; }
+  .field-row { height: 40px; }
+  #page-dashboards button.db-legend-item { min-height: 28px; margin: 0 -6px; }
 }
 /* phones: fields at 16px, so iOS does not zoom the page in when one gets focus */
 @media (max-width: 720px) and (pointer: coarse) {
@@ -1764,7 +1771,10 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 
 /* Body: refreshing dims the old numbers; loading keeps the layout */
 #page-dashboards #db-body { transition: opacity var(--t); }
-#page-dashboards #db-body[data-stale] { opacity: .55; }
+#page-dashboards #db-body:is([data-stale], [data-failed]) { opacity: .55; }
+#page-dashboards #db-failed { margin-bottom: var(--sp-4); }
+#page-dashboards #db-failed > div { flex: 1; min-width: 0; }
+#page-dashboards #db-failed > .btn { flex-shrink: 0; align-self: center; }
 /* lists differ in length, so cards in a row keep their own height */
 #page-dashboards .grid-2 { align-items: start; }
 #page-dashboards .db-sk-value { padding: 4px 0 6px; }
@@ -2337,6 +2347,13 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-cases .c-entry--change .timeline__dot { background: transparent; box-shadow: none; }
 #page-cases .timeline__text .mono { font-size: var(--fs-sm); }
 #page-cases .c-note { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+#page-cases .c-stale { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); border-left: 3px solid var(--warning); }
+#page-cases .c-stale__head { margin: 0; display: flex; gap: 6px; align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
+#page-cases .c-stale__text { margin: 0; color: var(--text); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+#page-cases .c-stale .btn { justify-self: start; }
+#page-cases .c-prev > summary { cursor: pointer; width: fit-content; color: var(--accent); font-size: var(--fs-sm); font-weight: 500; }
+#page-cases .c-prev[open] > summary { margin-bottom: 6px; }
+#page-cases .c-prev__text { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); color: var(--text-2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 #page-cases .c-entry[data-kind="note"] .c-note { padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); }
 #page-cases .c-query { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--sunken); color: var(--text); font: 400 var(--fs-sm)/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 #page-cases .c-search-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-3); font-size: var(--fs-sm); }
@@ -2537,6 +2554,8 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-risk .r-obj__icon { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); color: var(--text-3); background: var(--sunken); }
 #page-risk .r-obj__icon .icon { width: 14px; height: 14px; }
 #page-risk .r-obj .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-base); font-weight: 500; }
+#page-risk .r-obj__names { display: grid; min-width: 0; }
+#page-risk .r-obj__aka { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-sm); }
 #page-risk .r-c-risk { width: 1%; }
 #page-risk .r-c-ctx { width: 34%; max-width: 0; }
 #page-risk .r-ctx { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text-2); }
@@ -6003,7 +6022,23 @@ dialog.modal.sj-dialog[open] { display: flex; flex-direction: column; max-height
 .au-toolbar .input-wrap { flex: 1 1 180px; max-width: 280px; }
 .au-muted { color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .au-fields { font-family: var(--font-mono, monospace); font-size: var(--fs-xs); }
-.au-time { white-space: nowrap; }
+.au-time, .au-server { white-space: nowrap; }
+/* phones: each record is a card, with what happened at full width */
+@media (max-width: 640px) {
+  .au-toolbar .select { flex: 1 1 calc(50% - var(--sp-2)); min-width: 0; }
+  .au-toolbar .input-wrap { flex: 1 1 100%; max-width: none; }
+  .au-toolbar .btn { flex: 1 1 auto; }
+  .au-table thead { display: none; }
+  .au-table, .au-table tbody { display: block; }
+  .au-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "time server" "user action" "what what"; gap: 4px 12px; padding: 12px 16px; box-shadow: inset 0 -1px 0 var(--line-subtle); }
+  .au-table td { display: block; padding: 0; box-shadow: none; min-width: 0; }
+  .au-table .au-time { grid-area: time; color: var(--text-2); font-size: var(--fs-sm); }
+  .au-table .au-server { grid-area: server; justify-self: end; color: var(--text-3); font-size: var(--fs-sm); }
+  .au-table .au-user { grid-area: user; font-weight: 500; overflow-wrap: anywhere; }
+  .au-table .au-action { grid-area: action; justify-self: end; }
+  .au-table .au-what { grid-area: what; overflow-wrap: anywhere; }
+  .au-table .au-none { display: none; }
+}
 .au-table code { font-size: var(--fs-sm); }
 #au-check .card { margin-bottom: var(--sp-3); }
 .au-problems { text-align: left; margin: var(--sp-2) auto 0; padding-left: 1.2em; overflow-wrap: anywhere; }

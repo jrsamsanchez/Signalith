@@ -406,8 +406,8 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: prefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun,
-			Runtime:           cl, RuntimeIndex: runtimeIndex,
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			Runtime: cl, RuntimeIndex: runtimeIndex,
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
 		s.SetSpread(c.Detections.SpreadOn())

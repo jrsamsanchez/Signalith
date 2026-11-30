@@ -222,6 +222,9 @@ async function apiRaw(path, opts) {
   const send = () => {
     const headers = new Headers(opts.headers || {});
     if (configSeen.id) headers.set('X-Signalith-Config-Min', configSeen.id + '.' + configSeen.seq);
+    // The tenant this page shows: the server refuses the request if the
+    // session has moved to another since (a switch in another tab).
+    if (pageTenant) headers.set('X-Signalith-Tenant', pageTenant);
     return fetch(path.replace(/^\//, ''), { ...opts, headers });
   };
   let resp = await send();
@@ -262,6 +265,7 @@ async function api(path, body, method, extraHeaders) {
     else if (typeof toast === 'function') toast(data.error, null, { tone: 'danger', title: 'Your role can’t do that' });
   }
   if ((resp.status === 409 || resp.status === 503) && data.code === 'tenant_unavailable') tenantUnavailable(resp.status, data.error);
+  if (resp.status === 409 && data.code === 'tenant_changed') tenantMoved(data.active);
   // The server could not check the session just now (it restarted while
   // OpenSearch was slow): the session still stands, so the page stays.
   if (resp.status === 503 && data.code === 'session_unchecked') sessionUnchecked(data.error);
@@ -287,6 +291,33 @@ function sessionUnchecked(text) {
   sessionNoted = true;
   setTimeout(() => { sessionNoted = false; }, 30000);
   if (typeof toast === 'function') toast(sentence(text || 'Signalith can’t check your sign-in right now.'), null, { tone: 'danger', title: 'Try again in a few seconds' });
+}
+
+// pageTenant is the tenant this page was loaded for (from api/me), sent
+// with every request. A switch in another tab moves the whole session,
+// so this tab must not go on reading and writing the new tenant's data
+// under the old one's name (WF3-02): the server refuses such requests,
+// and a switch tells the other tabs at once.
+let pageTenant = '';
+let tenantMovedShown = false;
+const tenantChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('signalith-tenant') : null;
+if (tenantChannel) tenantChannel.onmessage = (ev) => { if (ev.data && ev.data.active && pageTenant && ev.data.active !== pageTenant) tenantMoved(ev.data.active); };
+// tenantMoved asks for a reload, which shows the tenant the session works
+// in now; until then nothing on the page is sent.
+function tenantMoved(active) {
+  if (tenantMovedShown || reloading || typeof modalDialog !== 'function') return;
+  tenantMovedShown = true;
+  const d = modalDialog('tenant-moved');
+  d.onclick = null; // only Reload closes it
+  d.addEventListener('cancel', (ev) => ev.preventDefault());
+  const go = el('button', { type: 'button', class: 'btn btn--primary', onclick: () => { reloading = true; location.reload(); } }, icon('refresh-cw'), 'Reload this page');
+  const where = active && active !== 'default' ? `tenant ${active}` : 'the default tenant';
+  fill(d, el('div', { class: 'modal__head' }, el('div', {},
+    el('h2', { class: 'modal__title', id: 'tenant-moved-title' }, 'You switched tenants in another tab'),
+    el('p', { class: 'modal__desc' }, `You now work in ${where}, but this page still shows ${pageTenant === 'default' ? 'the default tenant' : 'tenant ' + pageTenant}. Reload it to see the tenant you work in, so nothing is read or saved in the wrong one.`))),
+  el('div', { class: 'modal__foot' }, go));
+  if (!d.open) d.showModal();
+  go.focus();
 }
 
 // tenantUnavailable tells that the tenant the session works in can't be
@@ -356,6 +387,9 @@ function setRole(role) {
 }
 // roleChanged reloads the app for a new role, and says why once it has.
 const ROLE_NOTE_KEY = 'signalith.roleChanged';
+// RECOVERY_NOTE_KEY is the sign-in page's note, after a sign-in with a
+// recovery code, of the user and how many codes are left.
+const RECOVERY_NOTE_KEY = 'signalith.recovery-left';
 let reloading = false;
 function roleChanged(role) {
   if (reloading) return;
@@ -401,17 +435,27 @@ let freshStorage = false;
 const meReady = fetchMe(5).then((m) => {
   if (m.must_change_password) { toSignIn(true); return m; }
   if (m.must_setup_mfa) { toSignIn(false, true); return m; }
-  freshStorage = claimUserStorage(m.username || m.user || '');
+  const name = m.username || m.user || '';
+  // The sign-in page's note on recovery codes is read before
+  // claimUserStorage, which clears this tab's storage in a new browser or
+  // after signing out, and only for the user it names.
+  let left = null;
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RECOVERY_NOTE_KEY) || 'null');
+    sessionStorage.removeItem(RECOVERY_NOTE_KEY);
+    if (r && typeof r.left === 'number' && r.user === name) left = r.left;
+  } catch (_) { /* ignore */ }
+  freshStorage = claimUserStorage(name);
   me = m;
+  pageTenant = m.active_tenant || '';
   setRole(m.role);
   setScope(m);
   showUser(m);
+  // The role note is left by this user's own page just before it reloaded
+  // (setRole), so claimUserStorage removes it only when someone else
+  // signed in since.
   let note = null;
-  let left = null;
-  try {
-    note = sessionStorage.getItem(ROLE_NOTE_KEY); sessionStorage.removeItem(ROLE_NOTE_KEY);
-    left = sessionStorage.getItem('signalith.recovery-left'); sessionStorage.removeItem('signalith.recovery-left');
-  } catch (_) { /* ignore */ }
+  try { note = sessionStorage.getItem(ROLE_NOTE_KEY); sessionStorage.removeItem(ROLE_NOTE_KEY); } catch (_) { /* ignore */ }
   if (note && typeof toast === 'function') {
     toast(`An admin changed your role to ${m.role_label || m.role}. The page reloaded to match.`, null, { title: 'Your role changed' });
   }
@@ -435,7 +479,9 @@ const meReady = fetchMe(5).then((m) => {
 
 // pageRole is the least role a page needs ('' for any), from its nav item.
 function pageRole(name) {
-  const item = document.querySelector(`.nav__item[data-page="${name}"][data-min-role]`);
+  // Not Settings at the foot of the sidebar: for a tenant it points at the
+  // first Settings page they may open, which needs no more than that page.
+  const item = document.querySelector(`.nav__item[data-page="${name}"][data-min-role]:not([data-settings-home])`);
   return item ? item.dataset.minRole : '';
 }
 const pageAllowed = (name) => (!pageRole(name) || can(pageRole(name))) && !(inTenant() && providerOnly(name));
@@ -2131,7 +2177,9 @@ function noResults(query, matched) {
       // LP-04: a word that finds nothing is more often part of a longer
       // word than out of range.
       ? ['Nothing matched ' + searchRangeText(query) + `. A word matches whole words in the event text, and the start of names such as ${bareWord(query)}.exe, but not text inside a word: try *${bareWord(query)}* to find it anywhere, or a longer range.`]
-      : ['Nothing matched ' + searchRangeText(query) + '. Try a longer range, or check on the ', el('a', { href: '#health', 'data-page': 'health' }, 'Health'), ' page that data is arriving.'],
+      : pageAllowed('health')
+        ? ['Nothing matched ' + searchRangeText(query) + '. Try a longer range, or check on the ', el('a', { href: '#health', 'data-page': 'health' }, 'Health'), ' page that data is arriving.']
+        : ['Nothing matched ' + searchRangeText(query) + '. Try a longer range.'],
     hint: typeof samplePointer === 'function' ? samplePointer() : null,
     action: next ? el('button', {
       type: 'button', class: 'btn btn--secondary btn--sm',
@@ -2397,7 +2445,7 @@ function renderEvents(box, res, opts) {
     const time = el('td', { class: 'time' });
     if (r._time != null) {
       time.append(...(isNaN(d) ? [showText(fmtValue(r._time))] : [
-        el('span', { class: 'ev-date' }, d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' })),
+        el('span', { class: 'ev-date' }, fmtDay(d)),
         el('span', { class: 'ev-clock' }, d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))]));
       time.title = fmtTime(r._time);
       time.addEventListener('click', (ev) => showCellMenu(ev, '_time', r._time, 'events', r, opts.sortable));
@@ -2524,14 +2572,42 @@ function fmtValue(v) {
 // min(_time), max(_time), latest(_time), first_seen, lastTime and the like.
 const timeCol = (c) => /\(_time\)$|^(first|last)_?(seen|time)$/i.test(c);
 
-function fmtTime(v) {
+// fmtTime is how every page shows a time: the date and a 24-hour clock
+// in the browser's time zone, which timeTitle names. opts.seconds false
+// leaves out the seconds.
+function fmtTime(v, opts) {
   // Numbers from stats, such as min(_time) or first_seen, are epoch
   // seconds; a JavaScript time is in milliseconds.
   if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)) v = Number(v);
   if (typeof v === 'number' && Math.abs(v) < 1e12) v *= 1000;
-  const d = new Date(v);
+  const d = v instanceof Date ? v : new Date(v);
   if (isNaN(d)) return fmtValue(v);
-  return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const o = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  if (!opts || opts.seconds !== false) o.second = '2-digit';
+  return d.toLocaleString(undefined, o);
+}
+
+// fmtDay is a date without the time, the same way on every page.
+function fmtDay(v) {
+  const d = v instanceof Date ? v : new Date(v);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// zoneName is the short name of the browser's time zone at a time (EST,
+// GMT+1), which every page uses for the times it shows.
+function zoneName(v) {
+  try {
+    const part = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(v ? new Date(v) : new Date()).find((x) => x.type === 'timeZoneName');
+    return part ? part.value : '';
+  } catch (_) { return ''; }
+}
+
+// timeTitle is the tooltip for a time: the full time and its zone.
+function timeTitle(v) {
+  const d = new Date(v);
+  if (isNaN(d)) return '';
+  const iana = viewerZone();
+  return `${fmtTime(d)} ${zoneName(d)}${iana ? ' (' + iana + ')' : ''}`;
 }
 
 // ---------- export ----------
@@ -2646,7 +2722,7 @@ function drawHistogram(box, rows, range) {
     return el('span', attrs, d.getHours() + d.getMinutes() === 0 && t1 - t0 >= 6 * 3600e3 ? day(d) : hm(d));
   };
   box.replaceChildren(
-    el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${new Date(t0).toLocaleString()} to ${new Date(t1).toLocaleString()}` },
+    el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${fmtTime(t0)} to ${fmtTime(t1)}` },
       ...bars.map((b) => el('span', b.c
         ? { title: tip(b) + ' · click to search only this time', style: `--h:${Math.max(4, 100 * b.c / max).toFixed(1)}%`, onclick: () => setQueryRange(b.t0, b.t1) }
         : { title: tip(b), 'data-zero': '' }))),
@@ -5063,7 +5139,7 @@ function healthPageRender(h) {
     healthPageKpi('inbox', 'Events received', healthPageNum(received), 'Since the server started'),
     healthPageKpi('database', 'Indexed', healthPageNum(indexed), received ? Math.floor((indexed / received) * 1000) / 10 + '% of received' : 'Stored in OpenSearch'),
     healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : 'None since start', failed ? 'warning' : ''),
-    healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? new Date(ing.last_seen).toLocaleString() : 'No events since start'));
+    healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? fmtTime(ing.last_seen) : 'No events since start'));
 
   const osRow = {
     green: ['', 'Healthy', 'Cluster status green.'],
@@ -5262,8 +5338,8 @@ function healthSyslogCard(sl) {
   } else if (!senders.length) {
     body = el('div', { class: 'empty empty--compact hp-sl-empty' },
       el('div', { class: 'empty__title' }, 'No messages yet'),
-      el('p', { class: 'empty__text' }, 'Point a device at this server. Add data shows how, with a test message to try.'),
-      el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: openSyslogSetup }, 'Set up a device')));
+      el('p', { class: 'empty__text' }, can('admin') ? 'Point a device at this server. Add data shows how, with a test message to try.' : 'An admin can point a device at this server from Add data.'),
+      can('admin') ? el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: openSyslogSetup }, 'Set up a device')) : null);
   } else {
     const all = healthPageState.syslogAll;
     const shown = all ? senders : senders.slice(0, 10);
@@ -5274,7 +5350,7 @@ function healthSyslogCard(sl) {
         el('td', { 'data-col': 'sender' }, el('span', { class: 'hp-sl-sender' }, ip, el('span', { class: 'badge badge--mono' }, syslogProto[s.protocol] || s.protocol))),
         el('td', { 'data-col': 'host' }, s.host ? el('span', { class: 'hp-sl-host', title: s.host }, s.host)
           : el('span', { class: 'subtle' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None'))),
-        el('td', { 'data-col': 'seen', class: 'age', title: seen.toLocaleString() }, ago(seen)),
+        el('td', { 'data-col': 'seen', class: 'age', title: timeTitle(seen) }, ago(seen)),
         el('td', { 'data-col': 'count', class: 'num' }, healthPageNum(s.messages), el('span', { class: 'hp-sl-unit' }, s.messages === 1 ? ' message' : ' messages')));
     };
     const table = el('table', { class: 'table hp-sl-table' },

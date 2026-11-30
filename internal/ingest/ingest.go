@@ -79,8 +79,12 @@ func TimeUsable(t, recv time.Time, maxAge time.Duration) bool {
 
 // receivedMark is how far an event's own time may be from when it
 // arrived before the arrival is stored with it (Event.Received): more
-// than an agent's usual delay, so most events don't carry it.
-const receivedMark = 5 * time.Minute
+// than an agent's usual delay of a few seconds, so most events don't
+// carry it, and less than the detections' settle delay
+// (detect.DefaultSettle), so an event that does not carry it is stored
+// in time for every detection window it falls in, and one that does is
+// picked up by the first run after it arrived.
+const receivedMark = 30 * time.Second
 
 // Bulker writes documents in bulk.
 type Bulker interface {

@@ -415,9 +415,10 @@ func TestSAMLReplayOnAnotherServer(t *testing.T) {
 	}
 }
 
-// With two-step sign-in required of everyone and a two-step sign-in
-// context set, the sign-in asks the provider for that context, and only
-// an assertion that names it lets someone in (AUTH-209).
+// With two-step sign-in required of everyone (or admins) and a two-step
+// sign-in context set, the sign-in asks the provider for that context,
+// and only an assertion that names it lets someone in (everyone, or an
+// admin) (AUTH-209, SH-16).
 func TestSAMLRequiresSecondFactorFromProvider(t *testing.T) {
 	const multi = "http://schemas.microsoft.com/claims/multipleauthn"
 	for _, tc := range []struct {
@@ -435,7 +436,12 @@ func TestSAMLRequiresSecondFactorFromProvider(t *testing.T) {
 		{name: "another class", mode: "everyone", context: multi, asks: true,
 			change: func(r *samltest.Response) { r.AuthnContext = "urn:oasis:names:tc:SAML:2.0:ac:classes:X509" }, want: "mfa"},
 		{name: "no context set", mode: "everyone"},
-		{name: "admins only", mode: "admins", context: multi},
+		// With admins required, the context is asked of everyone and
+		// required of admins only (SH-16). The provider's user is an admin.
+		{name: "admins, admin without", mode: "admins", context: multi, asks: true, want: "mfa"},
+		{name: "admins, admin with", mode: "admins", context: multi, asks: true, change: func(r *samltest.Response) { r.AuthnContext = multi }},
+		{name: "admins, analyst", mode: "admins", context: multi, asks: true, change: func(r *samltest.Response) { r.Attributes["groups"] = []string{"soc"} }},
+		{name: "off", mode: "off", context: multi},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ts, s, idp := newSAMLServer(t, func(c *config.SAML) { c.MFAContext = tc.context })

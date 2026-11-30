@@ -331,7 +331,7 @@
           el('span', { class: 'nt-type nt-type--sm', 'data-type': l.system === 'slack' ? 'slack' : 'teams_app' }, icon(l.system === 'slack' ? 'hash' : 'message-square-text')),
           el('div', { class: 'nt-link__text' },
             el('div', { class: 'nt-link__name' }, l.account),
-            el('div', { class: 'nt-link__sub' }, `Signalith user ${l.username} · linked `, el('span', { title: fmtTime(l.created) }, ago(l.created)))),
+            el('div', { class: 'nt-link__sub' }, `Signalith user ${l.username} · linked `, el('span', { title: timeTitle(l.created) }, ago(l.created)))),
           rm);
       }));
     }
@@ -541,7 +541,7 @@
             el('div', { class: 'nt-del__sub' }, el('span', { class: 'show-sm nt-inline' }, `${ch ? ch.name : x.channel_name} · ${ago(x.updated)}`), sub.length ? el('span', {}, sub.join(' · ')) : null)),
           el('td', { class: 'nt-c-channel hide-sm' }, el('span', { class: 'nt-del__ch' }, el('span', { class: 'nt-type nt-type--sm', 'data-type': x.channel_type }, icon(t.icon)), el('span', {}, ch ? ch.name : x.channel_name))),
           el('td', { class: 'nt-c-status' }, deliveryStatus(x)),
-          el('td', { class: 'nt-c-when hide-sm' }, el('span', { class: 'age', title: fmtTime(x.updated) }, ago(x.updated))));
+          el('td', { class: 'nt-c-when hide-sm' }, el('span', { class: 'age', title: timeTitle(x.updated) }, ago(x.updated))));
       });
       bodyEl = el('div', { class: 'table-wrap' }, el('table', { class: 'table nt-del-table' },
         el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Finding'), el('th', { scope: 'col', class: 'hide-sm' }, 'Channel'), el('th', { scope: 'col' }, 'Status'), el('th', { scope: 'col', class: 'hide-sm' }, 'When'))),

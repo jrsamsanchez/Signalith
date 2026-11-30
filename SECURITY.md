@@ -9,11 +9,27 @@ Please report it privately, not in a public issue:
 
 - On GitHub, open the repository's **Security** tab and choose
   **Report a vulnerability**
-  ([direct link](https://github.com/jrsamsanchez/signalith/security/advisories/new)).
+  ([direct link](https://github.com/jrsamsanchez/Signalith/security/advisories/new)).
 
-Say what you found, which version or commit, and how to reproduce it. The
-aim is to answer within a week. Once a fix is out, the advisory is
-published and you are credited unless you ask not to be.
+Say what you found, which version or commit, and how to reproduce it.
+
+What happens next:
+
+| Step | Target |
+| --- | --- |
+| A first answer, saying whether we can reproduce it | Within 7 days |
+| A fix for a high or critical problem, in a patch release | Within 30 days of confirming it |
+| A fix for anything else | In the next planned release |
+| A published GitHub security advisory, with a CVE when it applies | When the fix is released |
+| Public disclosure | When the fix is out, or 90 days after the report, whichever is first, unless we agree another date with you |
+
+We keep you told at each step, and credit you in the advisory and the release
+notes unless you ask not to be. The advisory lists the affected and fixed
+versions, so tools such as Dependabot and OSV can warn people who run an
+affected release.
+
+Please give us that time before talking about it publicly, don't access data
+that isn't yours, and test only against your own install.
 
 ## Supported versions
 

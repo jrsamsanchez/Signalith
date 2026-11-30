@@ -204,7 +204,7 @@ window.sensorText = (function () {
     if (needsConfig(a)) return el('span', { class: 'badge badge--warning' }, icon('circle-alert'), 'Needs a new configuration');
     if (a.silent) {
       const t = new Date(a.last_seen);
-      const when = Date.now() - t.getTime() < 86400000 ? t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : t.toLocaleDateString();
+      const when = Date.now() - t.getTime() < 86400000 ? t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : fmtDay(t);
       return el('span', { class: 'ep-online' }, el('span', { class: 'pulse', 'data-state': 'idle' }), 'Silent since ' + when);
     }
     return el('span', { class: 'ep-online' }, el('span', { class: 'pulse' }), 'Sending, ' + ago(a.last_seen));
@@ -263,10 +263,10 @@ window.sensorText = (function () {
       el('dl', { class: 'ep-facts' },
         ...fact('Version', m.version),
         ...fact('System', [m.system, m.arch].filter(Boolean).join(', ')),
-        ...(m.components || []).flatMap((c) => fact(collectorName(c), [c.version, stateOf(c) + (c.since ? ' since ' + new Date(c.since).toLocaleString() : '')].filter(Boolean).join(', '))),
+        ...(m.components || []).flatMap((c) => fact(collectorName(c), [c.version, stateOf(c) + (c.since ? ' since ' + fmtTime(c.since) : '')].filter(Boolean).join(', '))),
         ...fact('Configuration', m.config_error ? 'Could not get a new one' : m.revision ? 'Up to date (' + m.revision.slice(0, 8) + ')' : 'None yet'),
-        ...fact('Started', m.started ? new Date(m.started).toLocaleString() : ''),
-        ...fact('Status sent', m.received ? new Date(m.received).toLocaleString() + ' (' + ago(m.received) + ')' : '')),
+        ...fact('Started', m.started ? fmtTime(m.started) : ''),
+        ...fact('Status sent', m.received ? fmtTime(m.received) + ' (' + ago(m.received) + ')' : '')),
       why.length ? el('ul', { class: 'ep-agent__why', role: 'list' }, ...why.map((w) => el('li', { 'data-tone': 'warning' }, icon('circle-alert'), el('span', {}, ...[].concat(w))))) : null,
       ...(m.components || []).filter((c) => c.error && c.state !== 'running').map((c) => el('pre', { class: 'ep-agent__log', 'aria-label': collectorName(c) + '’s last lines' }, c.error)),
     ];
@@ -305,7 +305,7 @@ window.sensorText = (function () {
     const tool = (t) => (t ? [t.version, t.running ? 'running' : 'stopped'].filter(Boolean).join(', ') : '');
     const updated = Date.parse(s.rules_updated || '');
     const rules = [s.rules_count ? s.rules_count.toLocaleString() + ' rules' : 'No rules yet',
-      isFinite(updated) ? 'updated ' + new Date(updated).toLocaleString() : '', s.rules_update === 'failed' ? 'the last update failed' : ''].filter(Boolean).join(', ');
+      isFinite(updated) ? 'updated ' + fmtTime(updated) : '', s.rules_update === 'failed' ? 'the last update failed' : ''].filter(Boolean).join(', ');
     return [
       el('h4', { class: 'ep-h4' }, 'Network sensor', warnings.length ? el('span', { class: 'badge badge--warning' }, warnings.length === 1 ? '1 warning' : warnings.length + ' warnings') : null),
       el('dl', { class: 'ep-facts' },
@@ -320,7 +320,7 @@ window.sensorText = (function () {
         ...fact('Disk free', (s.disk_free_percent || 0) + '%' + (s.disk_free_bytes ? ' (' + gb(s.disk_free_bytes) + ')' : '')),
         ...fact('Disk encrypted', s.disk_encrypted ? 'Yes' : 'No'),
         ...fact('Clock synced', s.time_synced ? 'Yes' : 'No'),
-        ...fact('Status sent', s.at ? new Date(s.at).toLocaleString() + ' (' + ago(s.at) + ')' : '')),
+        ...fact('Status sent', s.at ? fmtTime(s.at) + ' (' + ago(s.at) + ')' : '')),
       warnings.length ? el('ul', { class: 'ep-agent__why', role: 'list' }, ...warnings.map((w) => el('li', { 'data-tone': 'warning' }, icon('circle-alert'), w))) : null,
       el('p', { class: 'ep-sensor__more', 'data-min-role': 'admin' }, el('a', { href: '#sensors', 'data-page': 'sensors' }, 'Open in Settings > Network sensors'), ' for its checklist and the rule tuning.'),
     ];
@@ -332,15 +332,15 @@ window.sensorText = (function () {
     const reasons = a.needs_config.concat(a.notes);
     return [
       el('dl', { class: 'ep-facts' },
-        ...fact('Status', a.refusing ? 'Refuses this server’s certificate' : a.silent ? 'Silent since ' + new Date(a.last_seen).toLocaleString() : 'Sending'),
+        ...fact('Status', a.refusing ? 'Refuses this server’s certificate' : a.silent ? 'Silent since ' + fmtTime(a.last_seen) : 'Sending'),
         ...fact('Addresses', a.addresses.join(', ')),
         ...fact('Sends to', a.servers.join(', ')),
         ...fact('Connection', a.refusing ? '' : a.transports.map((t) => (t === 'tls' ? 'HTTPS' : 'Plain HTTP')).join(', ')),
         ...fact('Agent token', a.token_name),
         ...fact('Events in the last hour', a.refusing ? '' : a.events_1h.toLocaleString()),
         ...fact('Refused the certificate', a.refused_1h ? a.refused_1h.toLocaleString() + ' times in the last hour' : ''),
-        ...fact('Last seen', new Date(a.last_seen).toLocaleString() + ' (' + ago(a.last_seen) + ')'),
-        ...fact('First seen', new Date(a.first_seen).toLocaleString()),
+        ...fact('Last seen', fmtTime(a.last_seen) + ' (' + ago(a.last_seen) + ')'),
+        ...fact('First seen', fmtTime(a.first_seen)),
         ...fact('Set up with', a.config_version ? 'Signalith ' + a.config_version : '')),
       reasons.length ? el('ul', { class: 'ep-agent__why', role: 'list' }, ...reasons.map((r) =>
         el('li', { 'data-tone': r === 'old' ? 'info' : 'warning' }, icon(r === 'old' ? 'info' : 'circle-alert'), AGENT_REASON[r] || r))) : null,
@@ -535,7 +535,7 @@ window.sensorText = (function () {
           ...fact('Processor', [h.cpu, mem].filter(Boolean).join(', ')),
           ...fact('Serial', h.serial),
           ...fact('osquery', h.osquery_version),
-          ...fact('Enrolled', new Date(h.enrolled_at).toLocaleString()),
+          ...fact('Enrolled', fmtTime(h.enrolled_at)),
           ...fact('Configuration', h.config_at ? 'Fetched ' + ago(h.config_at) : 'Not fetched yet'),
           ...fact('Last osquery error', h.last_error ? h.last_error + ' (' + ago(h.last_error_at) + ')' : '')),
         el('div', { class: 'ep-host__links' },

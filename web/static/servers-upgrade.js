@@ -174,7 +174,7 @@
       facts.length ? el('dl', { class: 'ca-facts' }, ...facts.map(([k, val]) => el('div', { class: 'ca-fact' }, el('dt', {}, k), el('dd', {}, val)))) : null,
       mig.length ? el('div', {}, el('h4', { class: 'section-title' }, 'Migrations run once for the cluster'),
         el('ul', { class: 'sv-upgrade__notes', role: 'list' }, ...mig.map(([name, at]) => el('li', {}, el('span', { class: 'mono' }, name), ' ',
-          el('span', { class: 'sv-panel__key', title: new Date(at).toLocaleString() }, ago(at)))))) : null);
+          el('span', { class: 'sv-panel__key', title: timeTitle(at) }, ago(at)))))) : null);
   }
 
   function render() {

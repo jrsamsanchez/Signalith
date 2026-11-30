@@ -361,6 +361,9 @@ type Server struct {
 	checksMu             sync.Mutex
 	dirChecks            map[string]dirCheck // when each directory user was last checked
 	dirSlotsOnce         sync.Once
+	hashSlotsOnce        sync.Once
+	hashSlots            chan struct{}  // limits password hashes at once (hashSlot)
+	hashWait             time.Duration  // for tests: in place of the const hashWait
 	dirSlots             chan struct{}  // limits directory connections at once
 	background           sync.WaitGroup // directory checks and API token use records still running
 	settingsMu           sync.Mutex     // serializes saves on the Settings page

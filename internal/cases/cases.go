@@ -55,7 +55,44 @@ const (
 	MaxEventBytes = 64 << 10
 	MaxFindings   = 500
 	MaxTextLen    = 20000
+	// MaxBytes caps a whole case document. The case is one document,
+	// rewritten on every change, so a much larger one makes every change
+	// slow and can trip OpenSearch's memory limits (WF3-06). A change that
+	// would make a case larger than this is refused; one that shrinks it
+	// is always allowed.
+	MaxBytes = 5 << 20
 )
+
+// ErrTooBig refuses a change that would grow a case past MaxBytes.
+var ErrTooBig = errors.New("this investigation is at its size limit (5 MB). Remove pinned events or long notes you no longer need, or open a follow-up case and link it in a note")
+
+// Size is the case's size as stored, in bytes.
+func (c *Case) Size() int {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
+// GuardSize wraps a Modify change so it is refused with ErrTooBig when it
+// would grow the case past MaxBytes.
+func GuardSize(change func(c *Case) (bool, error)) func(c *Case) (bool, error) {
+	return func(c *Case) (bool, error) {
+		before := -1
+		if len(c.Entries) > 0 || len(c.History) > 0 {
+			before = c.Size()
+		}
+		changed, err := change(c)
+		if err != nil || !changed {
+			return changed, err
+		}
+		if after := c.Size(); after > MaxBytes && (before < 0 || after > before) {
+			return false, ErrTooBig
+		}
+		return changed, nil
+	}
+}
 
 // Case is one investigation.
 type Case struct {
@@ -234,6 +271,25 @@ type Update struct {
 	Owner       *string `json:"owner,omitempty"`
 	Resolution  *string `json:"resolution,omitempty"`
 	Comment     string  `json:"comment,omitempty"`
+	// Expect holds the values the change was based on, by field: when
+	// one has changed since, the change is refused (CheckExpected), so a
+	// page opened earlier does not undo a teammate's change.
+	Expect map[string]string `json:"expect,omitempty"`
+}
+
+// ExpectFields are the case fields an Update's Expect may name.
+var ExpectFields = []string{"title", "description", "status", "severity", "owner", "resolution"}
+
+// CheckExpected refuses an Update based on values that changed since,
+// with a findings.StaleError.
+func (c *Case) CheckExpected(expect map[string]string) error {
+	if len(expect) == 0 {
+		return nil
+	}
+	return findings.CheckExpected(expect, map[string]string{
+		"title": c.Title, "description": c.Description, "status": c.Status,
+		"severity": c.Severity, "owner": c.Owner, "resolution": c.Resolution,
+	}, c.History)
 }
 
 // Validate checks an update's values.
@@ -246,6 +302,11 @@ func (u Update) Validate() error {
 	}
 	if u.Severity != nil && !slices.Contains(Severities, *u.Severity) {
 		return fmt.Errorf("severity must be one of %s", strings.Join(Severities, ", "))
+	}
+	for k, v := range u.Expect {
+		if !slices.Contains(ExpectFields, k) || len(v) > MaxTextLen {
+			return fmt.Errorf("expect: %q is not a field a change can be based on", k)
+		}
 	}
 	for _, s := range []*string{u.Title, u.Description, u.Resolution, &u.Comment} {
 		if s != nil && len(*s) > MaxTextLen {
@@ -267,12 +328,13 @@ func (c *Case) Apply(u Update, author string, now time.Time) bool {
 		if nv == *cur {
 			return
 		}
-		from, to := *cur, nv
+		ch := findings.Change{Author: author, Field: field, From: *cur, To: nv, Time: now}
 		if field == "description" || field == "resolution" {
-			// Long text would swamp the activity list.
-			from, to = "", "edited"
+			// Long text would swamp the activity list, so it shows as
+			// edited; the text it replaced is kept so it can be recovered.
+			ch.From, ch.To, ch.Previous = "", "edited", *cur
 		}
-		c.History = append(c.History, findings.Change{Author: author, Field: field, From: from, To: to, Time: now})
+		c.History = append(c.History, ch)
 		*cur = nv
 		changed = true
 	}
