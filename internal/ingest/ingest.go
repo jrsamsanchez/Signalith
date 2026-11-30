@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -444,7 +445,16 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			}
 			full[index] = isFull
 		}
-		if n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull); n > 0 {
+		var lost map[string]any
+		n := p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull, func(k string, v any) {
+			if lost == nil {
+				lost = map[string]any{}
+			}
+			lost[k] = v
+		})
+		// The values of fields left out stay in the raw event (ING3-03).
+		keepDropped(ev.Fields, lost)
+		if n += nReserved; n > 0 {
 			ev.Fields["dropped_fields"] = int64(n)
 			res.FieldsDropped += n
 		}
@@ -602,10 +612,12 @@ func retryable(errs []store.BulkItemError, events []Event, docs []store.IndexedD
 			continue
 		}
 		ev := &events[e.Pos]
-		n := onlyKnown(ev.Fields)
+		lost := map[string]any{}
+		n := onlyKnown(ev.Fields, func(k string, v any) { lost[k] = v })
 		if n == 0 {
 			continue // nothing to leave out; the rejection stands
 		}
+		keepDropped(ev.Fields, lost)
 		prev, _ := ev.Fields["dropped_fields"].(int64)
 		ev.Fields["dropped_fields"] = prev + int64(n)
 		removed += n
@@ -844,49 +856,131 @@ func parseGeneric(r map[string]any) Event {
 }
 
 // recordTime reads Fluent Bit's "date" key, or "@timestamp" when a record
-// has no usable date (JSON sent by a script or another shipper), as epoch
-// seconds or an ISO string, falling back to now. Like every event time, it
-// is then kept within ingest's window (see TimeUsable).
+// has no usable date (JSON sent by a script or another shipper): epoch
+// seconds, milliseconds or microseconds, as a number or a string, or a
+// string in one of timeLayouts or recordLayouts, falling back to now.
+// Like every event time, it is then kept within ingest's window (see
+// TimeUsable).
 //
 // A string with no time zone, such as "2026-10-30 12:00:00", could be in
 // any zone, so it is treated as a syslog line's is: the event takes the
 // collector's time (Fluent Bit's date) or when it arrived, and fields
-// gets the time as written in DeviceClockField (ING-214).
+// gets the time as written in DeviceClockField (ING-214). A time that
+// cannot be read at all is kept there as it was sent (ING3-04), so the
+// event's own time is never lost.
 func recordTime(r map[string]any, now time.Time, fields map[string]any) time.Time {
 	for _, k := range []string{"date", "@timestamp"} {
 		if t, ok := timeValue(r[k]); ok {
 			return t
 		}
 	}
+	if fields == nil {
+		return now.UTC()
+	}
+	if _, set := fields[DeviceClockField]; set {
+		return now.UTC()
+	}
 	for _, k := range []string{"date", "@timestamp"} {
-		if s, ok := r[k].(string); ok && fields != nil {
+		if s, ok := r[k].(string); ok {
 			if t, ok := zonelessTime(s); ok {
-				if _, set := fields[DeviceClockField]; !set {
-					fields[DeviceClockField] = FormatDeviceClock(t)
-				}
-				break
+				fields[DeviceClockField] = FormatDeviceClock(t)
+				return now.UTC()
 			}
+		}
+	}
+	for _, k := range []string{"date", "@timestamp"} {
+		if s, ok := keptValue(r[k]); ok {
+			fields[DeviceClockField] = truncateUTF8(strings.TrimSpace(s), maxDeviceClockLen)
+			break
 		}
 	}
 	return now.UTC()
 }
 
-// timeValue reads a record's time: epoch seconds as a number, or a string
-// in one of timeLayouts.
+// maxDeviceClockLen caps a time kept as sent in DeviceClockField.
+const maxDeviceClockLen = 256
+
+// timeValue reads a record's time: epoch seconds, milliseconds or
+// microseconds as a number or a numeric string (see epochTime), or a
+// string in one of timeLayouts or recordLayouts. Any other number is
+// read as seconds, as before, so the event is retimed with that time in
+// device_time.
 func timeValue(v any) (time.Time, bool) {
 	switch d := v.(type) {
 	case float64:
-		sec := int64(d)
-		return time.Unix(sec, int64((d-float64(sec))*1e9)).UTC(), true
+		return numberTime(d)
 	case json.Number:
 		if f, err := d.Float64(); err == nil {
-			sec := int64(f)
-			return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+			return numberTime(f)
 		}
 	case string:
-		return parseTime(d)
+		if t, ok := parseTime(d); ok {
+			return t, true
+		}
+		s := strings.TrimSpace(d)
+		if f, err := strconv.ParseFloat(s, 64); err == nil && s != "" && (s[0] >= '0' && s[0] <= '9') {
+			return epochTime(f)
+		}
+		for _, l := range recordLayouts {
+			t, err := time.Parse(l, s)
+			if err != nil {
+				continue
+			}
+			if strings.HasSuffix(l, "MST") && !knownZone(t) {
+				return time.Time{}, false
+			}
+			return t.UTC(), true
+		}
 	}
 	return time.Time{}, false
+}
+
+// numberTime reads a number as epochTime does, and any other number but
+// NaN as epoch seconds.
+func numberTime(f float64) (time.Time, bool) {
+	if t, ok := epochTime(f); ok {
+		return t, true
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return time.Time{}, false
+	}
+	sec := int64(f)
+	return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+}
+
+// epochTime reads an epoch time by its size, as senders mean it: seconds
+// up to the year 2286 (1e10), milliseconds from 1e11 to 1e13 and
+// microseconds from 1e14 to 1e16, each with a fraction for finer times. A
+// number between those, zero or less, NaN or an infinity is no time: read
+// as seconds, a time in milliseconds was the year 57879.
+func epochTime(f float64) (time.Time, bool) {
+	switch {
+	case math.IsNaN(f) || f <= 0:
+		return time.Time{}, false
+	case f <= 1e10:
+		sec := int64(f)
+		return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+	case f >= 1e11 && f <= 1e13:
+		ms := int64(f)
+		return time.UnixMilli(ms).Add(time.Duration((f - float64(ms)) * 1e6)).UTC(), true
+	case f >= 1e14 && f <= 1e16:
+		us := int64(f)
+		return time.UnixMicro(us).Add(time.Duration((f - float64(us)) * 1e3)).UTC(), true
+	}
+	return time.Time{}, false
+}
+
+// recordLayouts are further ways JSON senders write a record's time:
+// offsets without a colon (Java and .NET loggers), a space before the
+// time with Z or an offset, Apache's common log format and RFC 1123 (HTTP
+// dates). A fraction of a second after the seconds is read too.
+var recordLayouts = []string{
+	"2006-01-02T15:04:05Z0700",
+	"2006-01-02 15:04:05Z07:00",
+	"2006-01-02 15:04:05Z0700",
+	"02/Jan/2006:15:04:05 -0700",
+	time.RFC1123Z,
+	time.RFC1123,
 }
 
 var timeLayouts = []string{

@@ -5,6 +5,8 @@ package ingest
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -486,7 +488,12 @@ type fieldBudget struct {
 }
 
 type indexNames struct {
+	// day is the newest day the budget was counted for: the index's own
+	// for a daily index, the day being written for a monthly one.
 	day string
+	// granted is how many names (counting dotted prefixes) the budget
+	// granted on day.
+	granted int
 	// paths holds each name and dotted prefix added: true for an object
 	// (a prefix of a longer name), false for a value.
 	paths map[string]bool
@@ -560,7 +567,7 @@ func (b *fieldBudget) takeClashes() []TypeClash {
 // limit is limitTo with the whole budget, as on a server alone, for no
 // sender in particular.
 func (b *fieldBudget) limit(index, day, oldest string, f map[string]any) int {
-	return b.limitTo(index, day, oldest, "", f, maxNewNamesPerIndex, false)
+	return b.limitTo(index, day, oldest, "", f, maxNewNamesPerIndex, false, nil)
 }
 
 // hasUnknown reports whether an event has a field Signalith does not
@@ -580,10 +587,15 @@ func hasUnknown(f map[string]any) bool {
 // budget names (this server's share), or of sender's share of it
 // (1/senderShare; none for sender ""). With full, the index's mapping is
 // near OpenSearch's limit (mappingStop), and no new name is granted;
-// names granted before still pass. It returns how many it dropped. oldest
-// is the first day an event can still be written to; budgets of earlier
-// days are forgotten.
-func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]any, budget int, full bool) int {
+// names granted before still pass. It returns how many it dropped, and
+// gives lost, when set, each name it dropped with its value, so the
+// value can be kept in the raw event (keepDropped). A name that is
+// invalid only for its spaces, such as "User Name", is renamed with _
+// for each run of them (User_Name) when that name is free, instead of
+// being dropped. oldest is the first day an event can still be written
+// to; budgets of earlier days are forgotten. A monthly index's budget
+// starts again on each new day, as a daily index's does.
+func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]any, budget int, full bool, lost func(k string, v any)) int {
 	var unknown []string
 	for k := range f {
 		if !KnownField(k) {
@@ -598,6 +610,9 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 	slices.Sort(unknown)
 	dropped := 0
 	drop := func(k string) {
+		if lost != nil {
+			lost(k, f[k])
+		}
 		delete(f, k)
 		dropped++
 	}
@@ -624,11 +639,27 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 		ix = &indexNames{day: day, paths: map[string]bool{}, bySender: map[string]int{},
 			kinds: map[string]byte{}, firstBy: map[string]string{}, clashed: map[string]bool{}}
 		b.indices[index] = ix
+	} else if day > ix.day && !strings.Contains(index, ix.day) {
+		// A monthly index (its name has no day) on a new day: the day's
+		// budget starts again, as a new daily index's would, and the
+		// names it holds stay known. Its mapping is kept in bounds by
+		// MonthFieldsClose and mappingStop. Without this, one noisy day
+		// used up the monthly index's budget until the first day it was
+		// written aged past oldest, about a week.
+		ix.day = day
+		ix.granted = 0
+		clear(ix.bySender)
 	}
 	for _, k := range unknown {
 		if !validFieldName(k) {
-			drop(k)
-			continue
+			name, ok := spacedName(k, f)
+			if !ok {
+				drop(k)
+				continue
+			}
+			f[name] = f[k]
+			delete(f, k)
+			k = name
 		}
 		if isObject, seen := ix.paths[k]; seen {
 			if isObject {
@@ -660,13 +691,14 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 				break
 			}
 		}
-		if clash || full || len(ix.paths)+added > budget || sender != "" && ix.bySender[sender]+added > budget/senderShare {
+		if clash || full || ix.granted+added > budget || sender != "" && ix.bySender[sender]+added > budget/senderShare {
 			drop(k)
 			continue
 		}
 		if sender != "" {
 			ix.bySender[sender] += added
 		}
+		ix.granted += added
 		for i := 1; i < len(parts); i++ {
 			ix.paths[strings.Join(parts[:i], ".")] = true
 		}
@@ -677,17 +709,106 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 	return dropped
 }
 
+// spacedName returns name with each run of spaces replaced by one _ (and
+// spaces at either end trimmed) when that makes it a valid name that is
+// not taken in f, is not a field Signalith produces and is not reserved.
+func spacedName(name string, f map[string]any) (string, bool) {
+	if !strings.Contains(name, " ") {
+		return "", false
+	}
+	out := strings.Join(strings.Fields(name), "_")
+	if !validFieldName(out) || KnownField(out) || Reserved(out) {
+		return "", false
+	}
+	if _, taken := f[out]; taken {
+		return "", false
+	}
+	return out, true
+}
+
 // onlyKnown removes every field Signalith does not produce itself and
-// returns how many it removed.
-func onlyKnown(f map[string]any) int {
+// returns how many it removed, giving lost, when set, each one removed.
+func onlyKnown(f map[string]any, lost func(k string, v any)) int {
 	n := 0
-	for k := range f {
+	for k, v := range f {
 		if !KnownField(k) {
+			if lost != nil {
+				lost(k, v)
+			}
 			delete(f, k)
 			n++
 		}
 	}
 	return n
+}
+
+// maxKeptBytes caps the text keepDropped adds to one event's message.
+const maxKeptBytes = 64 << 10
+
+// keepDropped adds the fields left out of an event (lost, by name) to its
+// message, the raw event users search as _raw, as name=value pairs in
+// name order, so their values can still be found: a record with its own
+// message would otherwise lose them. A pair whose name and value the
+// message already holds (a record stored whole as its message, or a CEF
+// line its fields came from) is not added again. At most maxKeptBytes are
+// added; the rest is marked with "...".
+func keepDropped(f map[string]any, lost map[string]any) {
+	if len(lost) == 0 {
+		return
+	}
+	msg, _ := f["message"].(string)
+	var sb strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(lost)) {
+		v, ok := keptValue(lost[k])
+		if !ok || strings.Contains(msg, k) && strings.Contains(msg, v) {
+			continue
+		}
+		pair := quoteKept(k) + "=" + quoteKept(v)
+		if sb.Len()+len(pair)+1 > maxKeptBytes {
+			sb.WriteString(" ...")
+			break
+		}
+		sb.WriteByte(' ')
+		sb.WriteString(pair)
+	}
+	if sb.Len() == 0 {
+		return
+	}
+	if strings.TrimSpace(msg) == "" {
+		f["message"] = sb.String()[1:]
+		return
+	}
+	f["message"] = msg + sb.String()
+}
+
+// keptValue is a dropped field's value as text, and false for none.
+func keptValue(v any) (string, bool) {
+	switch x := v.(type) {
+	case nil:
+		return "", false
+	case string:
+		return x, strings.TrimSpace(x) != ""
+	case json.Number:
+		return x.String(), true
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64), true
+	case int64:
+		return strconv.FormatInt(x, 10), true
+	case bool:
+		return strconv.FormatBool(x), true
+	case map[string]any, []any:
+		b, err := json.Marshal(x)
+		return string(b), err == nil
+	}
+	return fmt.Sprint(v), true
+}
+
+// quoteKept quotes a name or value that has spaces, quotes or = in it.
+func quoteKept(s string) string {
+	if strings.ContainsAny(s, " \t\r\n=\"") {
+		return strconv.Quote(s)
+	}
+	return s
 }
 
 // dayOf is the index day of a time.
