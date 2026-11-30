@@ -61,7 +61,7 @@ func TestDenyConfigChanges(t *testing.T) {
 	if err := os.WriteFile(path, []byte("server: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	sid := "S-1-5-80-1111111111-2222222222-3333333333-4444444444-5555555555"
+	sid := "S-1-5-80-1111111111-2222222222-3333333333-4044444444-1555555555"
 	if err := grantAccess(dir, sid, modifyAccess, true); err != nil {
 		t.Fatal(err)
 	}
