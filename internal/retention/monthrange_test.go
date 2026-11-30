@@ -1,0 +1,257 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package retention
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
+)
+
+// eventsAt are documents of events that happened at the times given.
+func eventsAt(ts ...time.Time) []Doc {
+	out := make([]Doc, len(ts))
+	for i, t := range ts {
+		out[i] = Doc{ID: fmt.Sprintf("e-%d", i), Source: json.RawMessage(fmt.Sprintf(`{"@timestamp":%q,"message":"x"}`, t.UTC().Format(time.RFC3339Nano)))}
+	}
+	return out
+}
+
+// firstOf is the first day of t's month.
+func firstOf(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// monthName is the monthly index of cat for the month of t.
+func monthName(cat string, t time.Time) string {
+	return datamodel.MonthIndexName("signalith", cat, datamodel.MonthOf(t))
+}
+
+// The page counts the days a month of events really holds, from its
+// oldest event to its newest, and its oldest day is its oldest event's;
+// retention counts the month's age from its last day (AgeFromDay).
+func TestOverviewCountsTheDaysAMonthHolds(t *testing.T) {
+	f := newFixture(t, Config{Days: 90})
+	now := f.m.now()
+	thisMonth := monthName("endpoint", now)
+	f.mem.AddIndex(thisMonth, GB, eventsAt(now.Add(-time.Hour))...)
+	// A month whose events are from two days 3 days apart, 2 months ago.
+	old := time.Date(now.Year(), now.Month()-2, 20, 9, 0, 0, 0, time.UTC)
+	oldMonth := monthName("authentication", old)
+	f.mem.AddIndex(oldMonth, GB, eventsAt(old, old.AddDate(0, 0, 3))...)
+	// An empty month holds no day.
+	f.mem.AddIndex(monthName("web", now), 1, eventsAt()...)
+	// One whose events cannot be read counts every day, as before.
+	unread := monthName("network_traffic", now)
+	f.mem.AddIndex(unread, GB, testDocs(2)...)
+
+	ov := f.m.Overview(context.Background())
+	if ov.Error != "" {
+		t.Fatal(ov.Error)
+	}
+	cats := map[string]CategoryView{}
+	for _, c := range ov.Categories {
+		cats[c.ID] = c
+	}
+	today := now.Format(time.DateOnly)
+	if c := cats["endpoint"]; c.Days != 1 || c.OldestDay != today || c.NewestDay != today || c.AgeFromDay != firstOf(now).AddDate(0, 1, -1).Format(time.DateOnly) {
+		t.Errorf("endpoint: %+v", c)
+	}
+	if c := cats["authentication"]; c.Days != 4 || c.OldestDay != old.Format(time.DateOnly) || c.NewestDay != old.AddDate(0, 0, 3).Format(time.DateOnly) ||
+		c.AgeFromDay != firstOf(old).AddDate(0, 1, -1).Format(time.DateOnly) {
+		t.Errorf("authentication: %+v", c)
+	}
+	if c := cats["web"]; c.Days != 0 || c.OldestDay != "" || c.AgeFromDay != "" {
+		t.Errorf("web: %+v", c)
+	}
+	if c := cats["network_traffic"]; c.Days != now.Day() || c.OldestDay != time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly) {
+		t.Errorf("network_traffic: %+v", c)
+	}
+}
+
+// countingRanges counts the reads of event ranges.
+type countingRanges struct {
+	*Memory
+	reads atomic.Int32
+}
+
+func (c *countingRanges) EventRanges(ctx context.Context, indices []string) (map[string]EventRange, error) {
+	c.reads.Add(int32(len(indices)))
+	return c.Memory.EventRanges(ctx, indices)
+}
+
+// Event ranges are read again only after rangeTTL, or rangeKeep when the
+// index's count of events did not change; a failed read leaves the month
+// counted as before.
+func TestEventRangesAreCached(t *testing.T) {
+	f := newFixture(t, Config{Days: 90})
+	cr := &countingRanges{Memory: f.mem}
+	f.m.Cluster = cr
+	clock := f.m.now()
+	f.m.Now = func() time.Time { return clock }
+	name := monthName("endpoint", clock)
+	f.mem.AddIndex(name, GB, eventsAt(clock.Add(-time.Hour))...)
+	f.mem.AddIndex(IndexName("signalith", "endpoint", dayAgo(40)), GB, testDocs(1)...)
+	ctx := context.Background()
+	f.m.Overview(ctx)
+	f.m.Overview(ctx)
+	if n := cr.reads.Load(); n != 1 {
+		t.Fatalf("%d reads, want 1 (daily indices are never read)", n)
+	}
+	clock = clock.Add(rangeTTL + time.Second)
+	f.m.Overview(ctx)
+	if n := cr.reads.Load(); n != 1 {
+		t.Fatalf("read again with an unchanged count: %d", n)
+	}
+	f.mem.AddDocs(name, eventsAt(clock.Add(-time.Minute))...)
+	f.m.Overview(ctx)
+	if n := cr.reads.Load(); n != 2 {
+		t.Fatalf("not read again after new events: %d", n)
+	}
+	clock = clock.Add(rangeKeep)
+	f.mem.Fail["ranges"] = errors.New("boom")
+	ov := f.m.Overview(ctx)
+	for _, c := range ov.Categories {
+		if c.ID == "endpoint" && c.Days < clock.Day() {
+			t.Errorf("after a failed read: %+v", c)
+		}
+	}
+}
+
+// The disk guard deletes this month's index of events once its newest
+// event is older than min_days, as it would those days; one with recent
+// events, or whose events could not be read, stays.
+func TestPlanGuardDeletesThisMonthOnceItsNewestEventsAreOld(t *testing.T) {
+	// testNow is 2026-10-12; min_days is 7.
+	quiet := eventMonth("authentication", 10, 300) // newest event 10 days ago
+	busy := eventMonth("endpoint", 10, 300)        // newest event today
+	unknown := eventMonth("web", 10, 300)          // not read
+	old := ix("authentication", 20, 100)           // a day 20 days ago
+	snap := snapOf(old, quiet, busy, unknown)
+	snap.Ranges = map[string]EventRange{
+		quiet.Name: {Oldest: testNow.AddDate(0, 0, -11), Newest: testNow.AddDate(0, 0, -10)},
+		busy.Name:  {Oldest: testNow.AddDate(0, 0, -11), Newest: testNow},
+	}
+	snap.Disk = &Disk{Node: "n", Total: 1000, Available: 0}
+	s := Effective(Config{Days: 0}, Saved{})
+	p := PlanIndices(snap, s)
+	got := byIndex(p)
+	if d := got[old.Name]; d.Rule != RuleGuard {
+		t.Errorf("old day: %+v", d)
+	}
+	d := got[quiet.Name]
+	if d.Action != ActionDelete || d.Rule != RuleGuard || !strings.Contains(d.Reason, "this month's events, the newest 10 days ago") ||
+		!d.guardBefore.Equal(startOfDay(testNow).AddDate(0, 0, -7)) {
+		t.Errorf("quiet month: %+v", d)
+	}
+	for _, n := range []string{busy.Name, unknown.Name} {
+		if d := got[n]; d.Action != ActionKeep || d.Reason != "This month's events" {
+			t.Errorf("%s: %+v", n, d)
+		}
+	}
+	if p.Guard.MonthBytes != 600 {
+		t.Errorf("guard %+v", p.Guard)
+	}
+}
+
+// Close to the guard's limit, the page warns when most data is in this
+// month's indices, which the guard cannot reach yet.
+func TestPlanWarnsWhenTheGuardCannotReachThisMonth(t *testing.T) {
+	busy := eventMonth("endpoint", 10, 700)
+	snap := snapOf(ix("authentication", 20, 50), busy)
+	snap.Ranges = map[string]EventRange{busy.Name: {Oldest: testNow.AddDate(0, 0, -11), Newest: testNow}}
+	snap.Disk = &Disk{Node: "n", Total: 1000, Available: 200} // 80%, guard at 85%
+	p := PlanIndices(snap, Effective(Config{Days: 0}, Saved{}))
+	if p.Guard.State != GuardOK || p.Guard.MonthBytes != 700 {
+		t.Fatalf("guard %+v", p.Guard)
+	}
+	if len(p.Notes) != 1 || !strings.Contains(p.Notes[0], "the guard could free only 50 B now") || !strings.Contains(p.Notes[0], "opensearch.monthly_indices") {
+		t.Errorf("notes %q", p.Notes)
+	}
+	// Far from the limit, or with enough in reach: no warning.
+	snap.Disk.Available = 500
+	if p := PlanIndices(snap, Effective(Config{Days: 0}, Saved{})); len(p.Notes) != 0 {
+		t.Errorf("far from the limit: %q", p.Notes)
+	}
+	snap.Disk.Available = 200
+	snap.Indices = append(snap.Indices, ix("authentication", 30, 900))
+	if p := PlanIndices(snap, Effective(Config{Days: 0}, Saved{})); len(p.Notes) != 0 {
+		t.Errorf("enough in reach: %q", p.Notes)
+	}
+}
+
+// A run deletes this month's index of events for the guard only when a
+// fresh read shows its newest event older than min_days: an event that
+// arrived since the plan keeps it.
+func TestGuardDeletesAQuietMonth(t *testing.T) {
+	f := newFixture(t, Config{Days: 0})
+	now := f.m.now()
+	quiet := monthName("authentication", now)
+	f.mem.AddIndex(quiet, 600*GB, eventsAt(now.AddDate(0, 0, -10))...)
+	busy := monthName("endpoint", now)
+	f.mem.AddIndex(busy, 300*GB, eventsAt(now.AddDate(0, 0, -10), now.Add(-time.Hour))...)
+	f.mem.DiskTotal = 1000 * GB
+	run, err := f.m.Run(context.Background(), TriggerGuard, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.exists(quiet) || !f.exists(busy) || run.Deleted != 1 {
+		t.Errorf("deleted %d; quiet kept %v, busy kept %v: %v", run.Deleted, f.exists(quiet), f.exists(busy), f.mem.Calls)
+	}
+
+	// The check itself, against what OpenSearch holds now.
+	today := startOfDay(now)
+	d := Decision{Index: busy, Category: "endpoint", Day: time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly),
+		Action: ActionDelete, Rule: RuleGuard, guardBefore: today.AddDate(0, 0, -7)}
+	if act := f.m.apply(context.Background(), d, today); !strings.Contains(act.Error, "events of the last days") {
+		t.Errorf("busy month: %+v", act)
+	}
+	f.mem.AddIndex(busy, GB, eventsAt(now.AddDate(0, 0, -9))...)
+	if why := f.m.guardMonth(context.Background(), d, today); why != "" {
+		t.Errorf("quiet now: %q", why)
+	}
+	for _, bad := range []Decision{
+		{Index: d.Index, Category: d.Category, Day: d.Day, Action: ActionDelete, Rule: RuleKeepDays, guardBefore: d.guardBefore},
+		{Index: d.Index, Category: d.Category, Day: d.Day, Action: ActionDelete, Rule: RuleGuard, guardBefore: today},
+	} {
+		if why := f.m.guardMonth(context.Background(), bad, today); why == "" {
+			t.Errorf("allowed %+v", bad)
+		}
+	}
+	f.mem.Fail["ranges"] = errors.New("boom")
+	if why := f.m.guardMonth(context.Background(), d, today); !strings.Contains(why, "could not read") {
+		t.Errorf("failed read: %q", why)
+	}
+}
+
+func TestOpenSearchEventRanges(t *testing.T) {
+	ctx := context.Background()
+	old := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Millisecond)
+	nw := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	s := newScripted(map[string][]answer{"POST /a,b/_search": {
+		ok(fmt.Sprintf(`{"aggregations":{"indices":{"buckets":[{"key":"a","oldest":{"value":%d},"newest":{"value":%d}}]}}}`, old.UnixMilli(), nw.UnixMilli())),
+		status(500),
+	}})
+	o := NewOpenSearch(s)
+	got, err := o.EventRanges(ctx, []string{"a", "b"})
+	if err != nil || !got["a"].Oldest.Equal(old) || !got["a"].Newest.Equal(nw) {
+		t.Fatalf("EventRanges = %+v %v", got, err)
+	}
+	if r, ok := got["b"]; !ok || !r.Oldest.IsZero() {
+		t.Errorf("an index without events: %+v %v", r, ok)
+	}
+	if _, err := o.EventRanges(ctx, []string{"a", "b"}); err == nil {
+		t.Error("error ignored")
+	}
+	if got, err := o.EventRanges(ctx, nil); err != nil || len(got) != 0 {
+		t.Errorf("none: %v %v", got, err)
+	}
+}

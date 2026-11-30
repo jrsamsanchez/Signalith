@@ -1,0 +1,247 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package retention
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// EventRange is when the oldest and newest events of an index happened
+// (@timestamp); both are zero for an index with none.
+type EventRange struct {
+	Oldest, Newest time.Time
+}
+
+// EventRanger is a Cluster that can read when the events of indices
+// happened. A month of events is named after its month, but it may hold
+// only a few days of it (a model that started sending mid-month, or one
+// that is quiet): the page counts the days it really holds, and the disk
+// guard may delete this month's index once its newest events are old
+// enough. Without it, a month counts as every day of it.
+type EventRanger interface {
+	// EventRanges returns the EventRange of each index named; an index it
+	// could not read is left out.
+	EventRanges(ctx context.Context, indices []string) (map[string]EventRange, error)
+}
+
+// rangeTTL is how long an index's EventRange is used before it is read
+// again; rangeKeep how long while its count of events is unchanged.
+const (
+	rangeTTL  = 5 * time.Minute
+	rangeKeep = time.Hour
+)
+
+// rangeCache keeps the EventRanges read last.
+type rangeCache struct {
+	mu      sync.Mutex
+	entries map[string]rangeEntry
+}
+
+type rangeEntry struct {
+	r    EventRange
+	docs int64
+	at   time.Time
+}
+
+// eventRanges returns the EventRange of every monthly event index of ixs
+// whose range could be read, from the cache while it is fresh.
+func (m *Manager) eventRanges(ctx context.Context, ixs []IndexInfo, now time.Time) map[string]EventRange {
+	er, ok := m.Cluster.(EventRanger)
+	if !ok {
+		return nil
+	}
+	out := map[string]EventRange{}
+	c := &m.ranges
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = map[string]rangeEntry{}
+	}
+	present := map[string]bool{}
+	var want []string
+	docs := map[string]int64{}
+	for _, ix := range ixs {
+		if !EventMonth(m.Prefix, ix.Name) || ix.Unavailable {
+			continue
+		}
+		present[ix.Name] = true
+		docs[ix.Name] = ix.Docs
+		e, found := c.entries[ix.Name]
+		age := now.Sub(e.at)
+		if found && age >= 0 && (age < rangeTTL || e.docs == ix.Docs && age < rangeKeep) {
+			out[ix.Name] = e.r
+			continue
+		}
+		want = append(want, ix.Name)
+	}
+	for name := range c.entries {
+		if !present[name] {
+			delete(c.entries, name)
+		}
+	}
+	c.mu.Unlock()
+	for len(want) > 0 {
+		// A few dozen names per request keep its address short.
+		n := min(len(want), 40)
+		got, err := er.EventRanges(ctx, want[:n])
+		if err != nil {
+			m.Log.Debug("could not read when the events of monthly indices happened", "err", err)
+			break
+		}
+		c.mu.Lock()
+		for _, name := range want[:n] {
+			if r, ok := got[name]; ok {
+				out[name] = r
+				c.entries[name] = rangeEntry{r: r, docs: docs[name], at: now}
+			}
+		}
+		c.mu.Unlock()
+		want = want[n:]
+	}
+	return out
+}
+
+// EventRanges reads the oldest and newest @timestamp of each index with
+// one search: an aggregation per index.
+func (o *OpenSearch) EventRanges(ctx context.Context, indices []string) (map[string]EventRange, error) {
+	if len(indices) == 0 {
+		return map[string]EventRange{}, nil
+	}
+	names := make([]string, len(indices))
+	for i, ix := range indices {
+		names[i] = esc(ix)
+	}
+	var out struct {
+		Aggregations struct {
+			Indices struct {
+				Buckets []struct {
+					Key    string `json:"key"`
+					Oldest struct {
+						Value *float64 `json:"value"`
+					} `json:"oldest"`
+					Newest struct {
+						Value *float64 `json:"value"`
+					} `json:"newest"`
+				} `json:"buckets"`
+			} `json:"indices"`
+		} `json:"aggregations"`
+	}
+	err := o.Client.Do(ctx, http.MethodPost, "/"+strings.Join(names, ",")+"/_search?ignore_unavailable=true&allow_no_indices=true", map[string]any{
+		"size": 0,
+		"aggs": map[string]any{"indices": map[string]any{
+			"terms": map[string]any{"field": "_index", "size": len(indices)},
+			"aggs": map[string]any{
+				"oldest": map[string]any{"min": map[string]any{"field": "@timestamp"}},
+				"newest": map[string]any{"max": map[string]any{"field": "@timestamp"}},
+			},
+		}},
+	}, &out)
+	if err != nil {
+		return nil, err
+	}
+	ms := func(v *float64) time.Time {
+		if v == nil {
+			return time.Time{}
+		}
+		return time.UnixMilli(int64(*v)).UTC()
+	}
+	got := map[string]EventRange{}
+	// An index with no events has no bucket: its range is empty.
+	for _, ix := range indices {
+		got[ix] = EventRange{}
+	}
+	for _, b := range out.Aggregations.Indices.Buckets {
+		if _, ok := got[b.Key]; ok {
+			got[b.Key] = EventRange{Oldest: ms(b.Oldest.Value), Newest: ms(b.Newest.Value)}
+		}
+	}
+	return got, nil
+}
+
+// EventRanges reads the @timestamp of the documents of each index; an
+// index with a document without one is left out, as one that cannot be
+// read.
+func (m *Memory) EventRanges(_ context.Context, indices []string) (map[string]EventRange, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.Fail["ranges"]; err != nil {
+		return nil, err
+	}
+	out := map[string]EventRange{}
+	for _, name := range indices {
+		ix, ok := m.indices[name]
+		if !ok {
+			continue
+		}
+		var r EventRange
+		// Documents it was only told the count of have no times.
+		known := len(ix.docs) > 0 || ix.info.Docs == 0
+		for _, d := range ix.docs {
+			var src struct {
+				At time.Time `json:"@timestamp"`
+			}
+			if json.Unmarshal(d.Source, &src) != nil || src.At.IsZero() {
+				known = false
+				break
+			}
+			if r.Oldest.IsZero() || src.At.Before(r.Oldest) {
+				r.Oldest = src.At.UTC()
+			}
+			if src.At.After(r.Newest) {
+				r.Newest = src.At.UTC()
+			}
+		}
+		if known {
+			out[name] = r
+		}
+	}
+	return out, nil
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+// guardMonth checks, before the disk guard deletes this month's index of
+// events (d.guardBefore set), that it may: only the guard does, never a
+// month that has not begun, and only when a fresh read shows its newest
+// event dated before d.guardBefore, at least yesterday. It returns why
+// not, or "".
+func (m *Manager) guardMonth(ctx context.Context, d Decision, today time.Time) string {
+	const recent = "this month's index holds events of the last days, which the disk guard never deletes"
+	_, day, _ := ParseIndex(m.Prefix, d.Index)
+	switch {
+	case d.Rule != RuleGuard || !EventMonth(m.Prefix, d.Index) || day.After(today):
+		return "today's and future days are never deleted"
+	case d.guardBefore.After(today.AddDate(0, 0, -1)):
+		return recent
+	}
+	er, ok := m.Cluster.(EventRanger)
+	if !ok {
+		return recent
+	}
+	got, err := er.EventRanges(ctx, []string{d.Index})
+	if err != nil {
+		return "could not read when the newest events of this month's index happened: " + err.Error()
+	}
+	r, ok := got[d.Index]
+	if !ok || r.Newest.IsZero() || !startOfDay(r.Newest).Before(d.guardBefore) {
+		return recent
+	}
+	return ""
+}
