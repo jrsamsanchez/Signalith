@@ -435,7 +435,9 @@ const meReady = fetchMe(5).then((m) => {
 
 // pageRole is the least role a page needs ('' for any), from its nav item.
 function pageRole(name) {
-  const item = document.querySelector(`.nav__item[data-page="${name}"][data-min-role]`);
+  // Not Settings at the foot of the sidebar: for a tenant it points at the
+  // first Settings page they may open, which needs no more than that page.
+  const item = document.querySelector(`.nav__item[data-page="${name}"][data-min-role]:not([data-settings-home])`);
   return item ? item.dataset.minRole : '';
 }
 const pageAllowed = (name) => (!pageRole(name) || can(pageRole(name))) && !(inTenant() && providerOnly(name));
@@ -665,6 +667,13 @@ $('nav-toggle').addEventListener('click', () => {
   const here = document.querySelector('.nav__item[aria-current="page"]');
   (here || $('jump')).focus();
 });
+// The skip link moves focus to the page without changing the address,
+// which names the page.
+$('skip-link').addEventListener('click', (ev) => {
+  ev.preventDefault();
+  $('content').focus();
+});
+
 document.querySelectorAll('[data-nav-close]').forEach((b) => b.addEventListener('click', () => {
   setNavOpen(false);
   $('nav-toggle').focus();
@@ -1959,16 +1968,30 @@ function bareWord(query) {
   const words = (splitPipes(query)[0] || '').trim().split(/\s+/);
   return words.find((w) => /^[\p{L}\p{N}_]+$/u.test(w) && !/^(AND|OR|NOT|IN)$/.test(w)) || '';
 }
-function noResults(query) {
+function noResults(query, matched) {
   const opts = [...$('time').options];
-  const next = /\b(earliest|latest)\s*=/i.test(splitPipes(query)[0]) ? null : opts[$('time').selectedIndex + 1];
+  let next = /\b(earliest|latest)\s*=/i.test(splitPipes(query)[0]) ? null : opts[$('time').selectedIndex + 1];
+  if (next && (next.value === QUERY_TIME || next.hidden)) next = null; // All time is the last range
+  // Events matched, but the commands after the search made no rows: a
+  // longer range or the Health page won't help, the commands will.
+  if (matched > 0) {
+    const by = [...new Set([...(splitPipes(query)[1] || '').matchAll(/\bby\s+([\w.,\s]+?)(?=\s*(\||$|\n))/gi)]
+      .flatMap((m) => m[1].split(/[\s,]+/)).filter(Boolean))];
+    return stateBox({
+      iconName: 'search', title: 'No rows',
+      text: [`${matched.toLocaleString()} ${matched === 1 ? 'event' : 'events'} matched, but the commands after the search made no rows.` +
+        (by.length ? ` Rows are grouped by ${by.join(', ')}: events without ${by.length === 1 ? 'that field' : 'those fields'} are left out. Check the names on the Events tab.` : '')],
+    });
+  }
   return stateBox({
     iconName: 'search', title: 'No matching events',
     text: bareWord(query)
       // LP-04: a word that finds nothing is more often part of a longer
       // word than out of range.
       ? ['Nothing matched ' + searchRangeText(query) + `. A word matches whole words in the event text, and the start of names such as ${bareWord(query)}.exe, but not text inside a word: try *${bareWord(query)}* to find it anywhere, or a longer range.`]
-      : ['Nothing matched ' + searchRangeText(query) + '. Try a longer range, or check on the ', el('a', { href: '#health', 'data-page': 'health' }, 'Health'), ' page that data is arriving.'],
+      : pageAllowed('health')
+        ? ['Nothing matched ' + searchRangeText(query) + '. Try a longer range, or check on the ', el('a', { href: '#health', 'data-page': 'health' }, 'Health'), ' page that data is arriving.']
+        : ['Nothing matched ' + searchRangeText(query) + '. Try a longer range.'],
     hint: typeof samplePointer === 'function' ? samplePointer() : null,
     action: next ? el('button', {
       type: 'button', class: 'btn btn--secondary btn--sm',
@@ -2291,15 +2314,15 @@ function renderTable(box, res, opts) {
   const rows = res.rows || [];
   const cols = res.columns || [];
   if (!rows.length) {
-    box.replaceChildren(noResults(lastSearch.query));
+    box.replaceChildren(noResults(lastSearch.query, res.matched || 0));
     return;
   }
   const isNum = (c) => rows.every((r) => r[c] == null || typeof r[c] === 'number') && rows.some((r) => typeof r[c] === 'number');
-  const numCols = new Set(cols.filter(isNum));
+  const numCols = new Set(cols.filter((c) => isNum(c) && !timeCol(c)));
   // A short bar beside the first count of a summary table, so the big
   // values stand out.
   const barCol = opts.kind === 'table' && rows.length > 1 ? cols.find((c) => numCols.has(c) && c !== 'percent') : null;
-  const barMax = barCol ? Math.max(...rows.map((r) => Number(r[barCol]) || 0)) || 1 : 1;
+  const barMax = barCol ? rows.reduce((m, r) => Math.max(m, Number(r[barCol]) || 0), 0) || 1 : 1;
   const sort = opts.sortable ? currentSort(lastSearch.query) : null;
   const head = cols.map((c) => {
     const th = el('th', { scope: 'col' });
@@ -2326,7 +2349,7 @@ function renderTable(box, res, opts) {
       td.addEventListener('click', (ev) => { ev.stopPropagation(); go(); });
     } else td.addEventListener('click', (ev) => showCellMenu(ev, c, v, opts.kind, r, false, go));
     if (v == null || v === '') return td;
-    const text = c === '_time' ? fmtTime(v) : fmtValue(v);
+    const text = c === '_time' || timeCol(c) ? fmtTime(v) : fmtValue(v);
     const kind = searchEntityKind(c, v);
     if (c === barCol) {
       td.append(el('div', { class: 'bar-cell' }, el('span', {}, text), el('span', { class: 'bar', 'aria-hidden': 'true' }, el('span', { style: `--w:${Math.max(1, 100 * (Number(v) || 0) / barMax).toFixed(1)}%` }))));
@@ -2360,7 +2383,15 @@ function fmtValue(v) {
   return String(v);
 }
 
+// timeCol is true for a stats column that holds a time in epoch seconds:
+// min(_time), max(_time), latest(_time), first_seen, lastTime and the like.
+const timeCol = (c) => /\(_time\)$|^(first|last)_?(seen|time)$/i.test(c);
+
 function fmtTime(v) {
+  // Numbers from stats, such as min(_time) or first_seen, are epoch
+  // seconds; a JavaScript time is in milliseconds.
+  if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)) v = Number(v);
+  if (typeof v === 'number' && Math.abs(v) < 1e12) v *= 1000;
   const d = new Date(v);
   if (isNaN(d)) return fmtValue(v);
   return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -5092,8 +5123,8 @@ function healthSyslogCard(sl) {
   } else if (!senders.length) {
     body = el('div', { class: 'empty empty--compact hp-sl-empty' },
       el('div', { class: 'empty__title' }, 'No messages yet'),
-      el('p', { class: 'empty__text' }, 'Point a device at this server. Add data shows how, with a test message to try.'),
-      el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: openSyslogSetup }, 'Set up a device')));
+      el('p', { class: 'empty__text' }, can('admin') ? 'Point a device at this server. Add data shows how, with a test message to try.' : 'An admin can point a device at this server from Add data.'),
+      can('admin') ? el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: openSyslogSetup }, 'Set up a device')) : null);
   } else {
     const all = healthPageState.syslogAll;
     const shown = all ? senders : senders.slice(0, 10);

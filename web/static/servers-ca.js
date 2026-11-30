@@ -165,7 +165,7 @@
           el('p', { class: 'ca-text' }, 'The certificate authorities servers used before the cluster’s. They never sign again. Agents whose configuration trusts only one of them are marked “Needs a new configuration” on the ', el('a', { href: '#endpoints', 'data-page': 'endpoints' }, 'Endpoints page'), '.'),
           el('ul', { class: 'ca-list', role: 'list' }, ...retired.map((r) => el('li', {}, fpEl(r.ca_sha256),
             el('span', { class: 'ca-muted' }, `${r.server ? r.server + '’s, ' : ''}retired ${dayText(r.retired_at)}`)))))) : null,
-      rotation(rep),
+      ...rotation(rep),
     ];
   }
 
