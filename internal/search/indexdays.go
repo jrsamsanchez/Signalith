@@ -4,8 +4,11 @@
 package search
 
 import (
+	"fmt"
 	"net/url"
+	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -122,4 +125,98 @@ func narrowToDays(index, prefix string, from, to time.Time) string {
 		d = next
 	}
 	return strings.Join(append(list, parts[1:]...), ",")
+}
+
+// A quiet data model keeps a month in one index, <prefix>-<model>-YYYY.MM,
+// so a pattern naming days, <prefix>-<model>-YYYY.MM.DD or -YYYY.MM.*,
+// matches none of it. Such a pattern also reaches the month's index,
+// limited to the events of the days it names (STO3-02).
+
+// dayPatternRE splits an index pattern that names days of one month:
+// everything up to the year, the year, the month, and the days.
+var dayPatternRE = regexp.MustCompile(`^(.*)([0-9]{4})\.([0-9]{2})\.([0-9*]+(?:-[0-9*]*)?)$`)
+
+// datePartsRE matches a pattern whose last part names days, year.month.day,
+// with wildcards anywhere in it.
+var datePartsRE = regexp.MustCompile(`(^|-)[0-9*]*\.[0-9*]*\.[0-9*]+(-[0-9*]*)?$`)
+
+// monthOfDays returns, for an index pattern naming days of one month, the
+// month's index (a pattern when the model part has wildcards) and the
+// times, from and before, of the runs of days it names. ok is false for a
+// pattern that does not name days. A pattern that names days without a
+// plain year and month, such as -2026.*.01, returns an error: it cannot
+// reach the months stored as one index.
+func monthOfDays(pattern string) (month string, spans [][2]time.Time, ok bool, err error) {
+	pattern = strings.ToLower(pattern)
+	m := dayPatternRE.FindStringSubmatch(pattern)
+	if m == nil {
+		if datePartsRE.MatchString(pattern) && strings.Contains(pattern, "*") {
+			return "", nil, false, fmt.Errorf("index pattern %q names days without naming one year and month, so it cannot reach data models stored by month: name them, as in -2026.11.*, or use earliest= and latest=", pattern)
+		}
+		return "", nil, false, nil
+	}
+	year, _ := strconv.Atoi(m[2])
+	mon, _ := strconv.Atoi(m[3])
+	if mon < 1 || mon > 12 {
+		return "", nil, false, nil
+	}
+	first := time.Date(year, time.Month(mon), 1, 0, 0, 0, 0, time.UTC)
+	var open time.Time
+	for d := first; d.Month() == first.Month(); d = d.AddDate(0, 0, 1) {
+		named, _ := path.Match(m[4], d.Format("02"))
+		switch {
+		case named && open.IsZero():
+			open = d
+		case !named && !open.IsZero():
+			spans = append(spans, [2]time.Time{open, d})
+			open = time.Time{}
+		}
+	}
+	if !open.IsZero() {
+		spans = append(spans, [2]time.Time{open, first.AddDate(0, 1, 0)})
+	}
+	if len(spans) == 0 {
+		// Only parts of busy days (-DD-2), which are stored by day.
+		return "", nil, false, nil
+	}
+	return m[1] + m[2] + "." + m[3], spans, true, nil
+}
+
+// indexDaysQuery matches events of the indices an index pattern names, and
+// of the days it names in a month stored as one index. index is the
+// query for the pattern itself.
+func indexDaysQuery(index map[string]any, month string, spans [][2]time.Time) map[string]any {
+	var days []any
+	for _, s := range spans {
+		days = append(days, map[string]any{"range": map[string]any{TimeField: map[string]any{
+			"gte": s[0].UnixMilli(), "lt": s[1].UnixMilli(), "format": "epoch_millis"}}})
+	}
+	var monthQ map[string]any
+	if strings.Contains(month, "*") {
+		monthQ = map[string]any{"wildcard": map[string]any{indexMeta: map[string]any{"value": month}}}
+	} else {
+		monthQ = map[string]any{"term": map[string]any{indexMeta: map[string]any{"value": month}}}
+	}
+	inMonth := boolQuery("filter", []any{monthQ, map[string]any{"bool": map[string]any{"should": days, "minimum_should_match": 1}}})
+	return map[string]any{"bool": map[string]any{"should": []any{index, inMonth}, "minimum_should_match": 1}}
+}
+
+// monthIndexRE matches the name of a month stored as one index.
+var monthIndexRE = regexp.MustCompile(`-[0-9]{4}\.[0-9]{2}$`)
+
+// dayName is the daily index name an event stored in a month's index
+// would have had, from its time, or "" for an event in a daily index.
+func dayName(index string, eventTime any) string {
+	if !monthIndexRE.MatchString(index) {
+		return ""
+	}
+	s, ok := eventTime.(string)
+	if !ok {
+		return ""
+	}
+	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
+	if err != nil {
+		return ""
+	}
+	return index + t.UTC().Format(".02")
 }
