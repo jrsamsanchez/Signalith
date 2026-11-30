@@ -6,6 +6,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"reflect"
@@ -185,9 +186,13 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if req.New == req.Current {
+	// The new password is compared as the hash keeps it, normalized: a
+	// look-alike of the current one (full-width letters, or accents
+	// composed another way) is the same password, and taking it would
+	// end a temporary password's expiry without changing anything.
+	if subtle.ConstantTimeCompare([]byte(users.NormalizePassword(req.New)), []byte(users.NormalizePassword(req.Current))) == 1 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "same_password", "field": "new_password",
-			"error": "Choose a new password that is different from the current one."})
+			"error": "Choose a new password that is different from the current one. A password that only looks different (such as full-width letters) counts as the same."})
 		return
 	}
 	np, err := s.setOwnPassword(changeContext(r), p, req.New)
