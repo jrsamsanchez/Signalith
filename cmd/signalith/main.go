@@ -282,6 +282,10 @@ func cmdInit(args []string) error {
 	useServiceEnv(*path, os.Stdout)
 	c := config.Default()
 	c.Auth.AdminUser = config.DefaultAdminUser
+	// Admins of a new install use two-step sign-in: each is asked to set
+	// it up right after their first sign-in (SH-05; NIST SP 800-63B AAL2).
+	// An install made before keeps the value its file has.
+	c.Auth.MFARequired = "admins"
 	c.Server.Listen = *listen
 	// Set, so the web port takes no agent traffic. By default on the web
 	// page's host: a server whose page is on loopback only takes agents on

@@ -161,7 +161,9 @@ often it signed in with it before: that is intended. A password you chose yourse
 your own, is never asked to be changed.
 
 Scripts that sign in with the first password must choose a new one first, as an admin
-would:
+would. This works only while two-step sign-in is not required of admins (a new install
+requires it; see [Two-step sign-in](#two-step-sign-in)): otherwise choose the password on
+the web page, and give scripts that only read an API token.
 
 ```sh
 curl -sk -u "signalithadmin:$FIRST" -H 'Content-Type: application/json' \
@@ -508,9 +510,10 @@ built-in admin can also be reset by another admin, or (from the release after 0.
 [Locked out or forgot a password](#locked-out-or-forgot-a-password)).
 
 **Require it.** On the **Settings** page, **Require two-step sign-in**
-(`auth.mfa_required`) is `off` (the default), `admins` (every admin) or `everyone`.
-Someone it applies to who has not set it up is taken straight to setting it up after
-their password, and can do nothing else until they have.
+(`auth.mfa_required`) is `off`, `admins` (every admin) or `everyone`. A new install
+(from the release after 0.4.2) has `admins`; an install made before keeps the value it
+had (`off` unless you changed it). Someone it applies to who has not set it up is taken
+straight to setting it up after their password, and can do nothing else until they have.
 
 Two things to keep in mind when you require it:
 
@@ -523,8 +526,8 @@ Two things to keep in mind when you require it:
   The reset leaves the account's sessions running.
 - **It covers local and directory users and the built-in admin, not single sign-on
   users.** Those sign in at the identity provider, which decides whether a second
-  factor is asked for: require it there. Signalith does not check what the provider
-  says it asked for (`acr`, `amr`).
+  factor is asked for: require it there. Signalith can also check what the provider
+  says it asked for (see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 Wrong codes count toward the failed sign-in limits like wrong passwords, so someone
 who knows your password still cannot guess the code. Scripts cannot use HTTP Basic auth
