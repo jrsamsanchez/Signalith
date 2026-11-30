@@ -99,6 +99,11 @@ an API key, and a feed's password and headers are only said to have changed, nev
 - A server never waits for OpenSearch to log. Lines wait in a spool on disk
   (`audit-spool` in the server's state folder, at most 50 MB, oldest dropped first)
   and are written every few seconds; while OpenSearch is away they wait there.
+- Commands run on a server that change what it does (`signalith cluster`, `signalith tokens`,
+  `signalith passwd`) print their audit line and also leave it in `audit-spool/inbox` of the
+  server's state folder. The server logs it as one of its own audit lines within a few seconds,
+  or when it next starts, marked `via=command line`, with who ran the command (`by`, the
+  computer's user name) and when (`ran_at`).
 - A line written twice (after a restart, or a retry) is stored once.
 - They are kept 400 days by default. Change that, or archive them before they are
   deleted, with the **Audit records** policy on the [Data retention](retention.md)
