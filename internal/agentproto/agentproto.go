@@ -222,6 +222,15 @@ type Component struct {
 	Since string `json:"since,omitempty"`
 	// Error is why it is failed or missing, with the last lines it wrote.
 	Error string `json:"error,omitempty"`
+	// BufferBytes is what Fluent Bit holds on disk waiting to be sent,
+	// and BufferLimit the most it keeps there (the agent sets it from the
+	// disk's free space); past it the oldest is dropped. None from agents
+	// before they reported them, and for other collectors.
+	BufferBytes int64 `json:"buffer_bytes,omitempty"`
+	BufferLimit int64 `json:"buffer_limit,omitempty"`
+	// Dropped counts the times since the agent started that Fluent Bit
+	// said it lost data it could not buffer (a full disk or buffer).
+	Dropped int `json:"dropped,omitempty"`
 }
 
 // Limits on what an agent sends, so a broken or hostile one cannot fill
@@ -286,6 +295,7 @@ func (s Status) Clean() Status {
 		out.Components = append(out.Components, Component{
 			Name: name, Version: short(c.Version), State: c.State, Restarts: restarts,
 			Since: short(c.Since), Error: cut(c.Error),
+			BufferBytes: max(c.BufferBytes, 0), BufferLimit: max(c.BufferLimit, 0), Dropped: max(c.Dropped, 0),
 		})
 	}
 	return out

@@ -35,6 +35,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/agentproto"
@@ -92,6 +93,12 @@ type Agent struct {
 	fbRefused string
 	reported  bool
 	report    chan struct{}
+	// fbBuffer is the folder of Fluent Bit's buffer and fbLimit the
+	// most it may hold, as the agent last wrote its configuration.
+	fbBuffer string
+	fbLimit  int64
+	// dropped counts Fluent Bit's lines saying it lost data.
+	dropped atomic.Int64
 }
 
 // maxConfigBytes caps the configuration the agent reads.
@@ -150,6 +157,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.Out != nil {
 		a.fluentBit.out = a.Out
 	}
+	a.fluentBit.onLine = a.noteFluentBitLine
 	a.osquery = a.newOsquery()
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -164,6 +172,16 @@ func (a *Agent) Run(ctx context.Context) error {
 	// The configuration it last had runs while the server is asked.
 	if cfg, err := a.loadConfig(); err == nil {
 		a.checkLoaded(cfg)
+		if cfg.FluentBit != nil {
+			// Before Fluent Bit starts: a buffer limit for the free space
+			// there is now, and away with the empty chunks a full disk
+			// left (in the buffer folder the check allowed).
+			if err := a.writeFluentBitConf(cfg.FluentBit.Config); err != nil {
+				a.Log.Warn("could not set Fluent Bit's buffer limit for the free disk space; the configuration on disk runs as it is", "err", err)
+			} else if n := removeEmptyChunks(storagePath(cfg.FluentBit.Config)); n > 0 {
+				a.Log.Warn("removed empty chunk files from Fluent Bit's buffer, left when it could not write them", "count", n)
+			}
+		}
 		a.mu.Lock()
 		a.cfg = cfg
 		a.mu.Unlock()
@@ -499,7 +517,7 @@ func (a *Agent) apply(cfg *agentproto.Config, conn *tls.ConnectionState) error {
 		}
 	}
 	if cfg.FluentBit != nil && refused == "" {
-		if err := writeFile(a.Paths.fluentBitConf(), []byte(cfg.FluentBit.Config), 0o600); err != nil {
+		if err := a.writeFluentBitConf(cfg.FluentBit.Config); err != nil {
 			return fmt.Errorf("writing Fluent Bit's configuration: %w", err)
 		}
 	}
@@ -677,10 +695,19 @@ func (a *Agent) Status() agentproto.Status {
 	}
 	oq := a.osqueryComponent()
 	up := a.update
+	buffer, limit := a.fbBuffer, a.fbLimit
 	a.mu.Unlock()
 	var comps []agentproto.Component
 	if a.Paths.FluentBit != "" {
-		comps = append(comps, a.fluentBit.component())
+		fb := a.fluentBit.component()
+		// What waits to be sent, so the Endpoints page can tell a
+		// buffer near its limit (where the oldest is dropped).
+		if buffer != "" {
+			fb.BufferBytes, _ = bufferUsed(buffer)
+			fb.BufferLimit = limit
+		}
+		fb.Dropped = int(a.dropped.Load())
+		comps = append(comps, fb)
 	}
 	if oq != nil {
 		comps = append(comps, *oq)

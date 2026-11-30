@@ -915,6 +915,8 @@ func Generate(o Options) (*Agent, error) {
 	// server's logs and hours of a busy domain controller's, and a sensor, which
 	// sends far more than a host, gets 4 GB. Below the cap batches are
 	// retried until Signalith is back, so a short outage loses nothing.
+	// The Signalith Agent lowers the cap to a share of the free disk
+	// space when it writes this configuration (agentd.bufferCap).
 	limit := hostBufferLimit
 	if sensor {
 		limit = sensorBufferLimit

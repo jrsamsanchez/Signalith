@@ -31,7 +31,7 @@ var testTail = func() string {
 // testFluentBit is a Fluent Bit configuration the agent runs, sending to
 // the test servers' host; note tells configurations apart.
 func testFluentBit(note string) string {
-	return "# " + note + "\n[INPUT]\n    " + testTail + "\n\n[OUTPUT]\n    Name http\n    Match *\n    Host 127.0.0.1\n    tls On\n    tls.verify On\n"
+	return "# " + note + "\n[INPUT]\n    " + testTail + "\n\n[OUTPUT]\n    storage.total_limit_size 1G\n    Name http\n    Match *\n    Host 127.0.0.1\n    tls On\n    tls.verify On\n"
 }
 
 // testFluentBitJSON is testFluentBit as a JSON string.

@@ -222,11 +222,18 @@ window.sensorText = (function () {
   const collectorName = (c) => COLLECTOR[c.name] || c.name;
   const stateOf = (c) => (c.name === 'update' && UPDATE_STATE[c.state]) || STATE[c.state] || c.state;
 
+  // bufferFull: a collector's buffer on disk is nearly at its limit,
+  // past which the oldest events are dropped.
+  const bufferFull = (c) => c.buffer_limit > 0 && c.buffer_bytes >= 0.9 * c.buffer_limit;
+  const bufferSize = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1048576)).toLocaleString() + ' MB');
+
   // managedTrouble is the short word for what is wrong, or ''.
   function managedTrouble(m) {
     if (!m) return '';
     const bad = (m.components || []).find((c) => c.state === 'failed' || c.state === 'missing');
     if (bad) return collectorName(bad) + ' ' + stateOf(bad);
+    if ((m.components || []).some((c) => c.dropped)) return 'Lost events';
+    if ((m.components || []).some(bufferFull)) return 'Buffer nearly full';
     if (m.config_error) return 'Can’t get its configuration';
     return '';
   }
@@ -257,6 +264,8 @@ window.sensorText = (function () {
         if (c.state === 'failed') why.push(['The update to ' + c.version + ' did not go in, and the agent kept the version it has. See why on the computer with ', el('code', {}, logCommand(c)), '.']);
       } else if (c.state === 'missing') why.push(collectorName(c) + ' is not installed. Run the line from Add data > Signalith Agent again on the computer.');
       else if (c.state === 'failed') why.push([collectorName(c) + ' stopped' + (c.restarts ? ' (' + c.restarts + (c.restarts === 1 ? ' restart' : ' restarts') + ')' : '') + '. The agent starts it again; see why on the computer with ', el('code', {}, logCommand(c)), '.']);
+      if (c.dropped) why.push([collectorName(c) + ' said ' + (c.dropped === 1 ? 'once' : c.dropped.toLocaleString() + ' times') + ' since the agent started that it lost events it could not buffer, because the disk or its buffer was full. Free space on the computer’s disk and check it can reach Signalith; see more with ', el('code', {}, logCommand(c)), '.']);
+      else if (bufferFull(c)) why.push(collectorName(c) + '’s buffer holds ' + bufferSize(c.buffer_bytes) + ' of the ' + bufferSize(c.buffer_limit) + ' it may keep while it can’t send to Signalith; past that the oldest events are dropped. Check the computer can reach Signalith.');
     }
     return [
       el('h4', { class: 'ep-h4' }, 'Signalith Agent', trouble ? el('span', { class: 'badge badge--warning' }, trouble) : null),
