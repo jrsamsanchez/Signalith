@@ -108,7 +108,7 @@
   /* one accent: indigo. Text/icons use --accent, fills use --accent-fill */
   --accent:        light-dark(#4F46E5, #8E90FF);
   --accent-fill:   #5457E6;
-  --accent-fill-hover: light-dark(#4548D6, #6366F1);
+  --accent-fill-hover: light-dark(#4548D6, #5B5EF0);
   --accent-soft:   light-dark(rgba(84, 87, 230, .07), rgba(124, 126, 255, .11));
   --accent-soft-2: light-dark(rgba(84, 87, 230, .13), rgba(124, 126, 255, .19));
   --accent-ring:   light-dark(rgba(84, 87, 230, .30), rgba(124, 126, 255, .45));
