@@ -8,3 +8,8 @@ try {
   const t = localStorage.getItem('signalith.theme');
   if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
 } catch (_) { /* storage may be blocked */ }
+// Browsers that ask not to be tracked (Do Not Track or Global Privacy
+// Control) are not counted: GoatCounter's script reads this before it counts.
+if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1') {
+  window.goatcounter = { no_onload: true };
+}

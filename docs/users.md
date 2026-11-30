@@ -247,7 +247,7 @@ expired** and the person cannot sign in with it until an admin resets the passwo
 again.
 
 **Change a user.** Edit their name and email, change their role, disable or enable
-them, reset their password (they get a new temporary password, which works for 24
+them, reset their password (they get a new temporary password, which from the release after 0.4.2 works for 24
 hours, and must change it at the next sign-in), or delete them. Disabling, deleting or resetting a password signs
 that user out everywhere at once. Resetting a password also removes their
 [passkeys](#passkeys).
@@ -325,7 +325,7 @@ they do not reveal which usernames exist. Other answers are:
 | `disabled` (403) | The account is disabled in Signalith |
 | `not_in_group` (403) | A directory user in no group mapped to a role: *"Your directory account is not in a group that can use Signalith."* |
 | `password_expired` (403) | Active Directory says the password expired or must be changed |
-| `temporary_password_expired` (403) | A local user's temporary password is older than `auth.temp_password_max_age` (24 hours by default); an admin resets it again |
+| `temporary_password_expired` (403) | From the release after 0.4.2: a local user's temporary password is older than `auth.temp_password_max_age` (24 hours by default); an admin resets it again |
 | `directory_unavailable` (503) | The directory server could not be reached, or too many directory sign-ins are being checked at once |
 | `locked_out` (429) | Too many wrong passwords; see below |
 | `mfa_required`, `mfa_wrong`, `mfa_basic` | See [Two-step sign-in](#two-step-sign-in) |
@@ -1261,6 +1261,10 @@ manifest, for updates), `GET /api/agent/config` (what the agent runs),
 `POST /api/agent/status` (how its collectors run) and `POST /api/agent/enroll` (the computer's
 [own key](agent-tokens.md#computer-keys)); all five take only an active token made for
 the Signalith Agent, or a computer's key.
+The chat apps' button routes, `POST /api/chat/slack/{channel}` and
+`POST /api/chat/teams/{channel}`, are public too: they check Slack's request signature or
+Teams' Bot Framework token instead of a sign-in (see
+[Buttons in Slack and Teams](notifications.md#buttons-in-slack-and-teams)).
 The two single sign-on routes are public too: `GET /api/auth/oidc/start` sends the browser to
 the identity provider, and `GET /api/auth/oidc/callback` is where it comes back (see
 [Single sign-on](sso.md#how-it-works)). So are the three SAML routes: `GET /api/auth/saml/start` sends the
