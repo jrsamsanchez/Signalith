@@ -497,7 +497,7 @@ func (s *Server) renewSession(w http.ResponseWriter, r *http.Request, p *princip
 			if err != nil {
 				s.Log.Warn("no new session could be started; sign in again", "user", p.Username, "err", err)
 			} else {
-				s.setSessionCookie(w, r, token, p.remember && s.conf().KeepSignedInOn())
+				s.setSessionCookie(w, r, token, s.keepSignedIn(np, p.remember))
 				s.sessions().Delete(r.Context(), p.token)
 				keep = token
 			}

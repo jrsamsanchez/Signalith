@@ -424,10 +424,14 @@ settings.
 
 The web UI keeps you signed in with a session cookie. Sessions end after
 `auth.session_timeout` without activity (**Sign out after** on the Settings page, 1
-hour by default) unless you tick **Keep me signed in**, and always after
+hour by default) unless you tick **Keep me signed in** (not for admins, see below), and always after
 `auth.session_max_age` from sign-in (**Sign in again after**, 24 hours by default,
 from 1 hour to 30 days), with **Keep me signed in** too. The defaults are the NIST SP
-800-63B limits for AAL2, and the Security page flags longer ones. An admin can take
+800-63B limits for AAL2, and the Security page flags longer ones. From the release
+after 0.4.2, **Keep me signed in** keeps only users who are not admins signed in while
+idle: an admin's session always ends after **Sign out after** without use, since a
+browser left signed in as an admin can change every setting and user. Sessions an admin
+kept signed in before the upgrade still end at **Sign in again after**. An admin can take
 **Keep me signed in** away with **Offer Keep me signed in** (`auth.keep_signed_in`,
 on by default) on the Settings page: the box is then hidden, every new session ends
 after **Sign out after** without use, and sessions kept signed in before stay so until

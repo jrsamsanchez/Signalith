@@ -247,6 +247,7 @@ var Registry = []Setting{
 		Placeholder: "24h", EmptyMeans: "24h"},
 	{Key: "auth.keep_signed_in", Scope: ScopeCluster, Section: "general", Label: "Offer Keep me signed in", Type: TypeBool,
 		Help: "Lets people tick Keep me signed in on the sign-in page, so they are not signed out for being idle (they still are after Sign in again after). " +
+			"It never applies to admins, who are always signed out after Sign out after without use. " +
 			"Turn it off to sign everyone out after Sign out after without use; sessions kept signed in before that stay so until they end."},
 	{Key: "auth.mfa_required", Scope: ScopeCluster, Section: "general", Label: "Require two-step sign-in", Type: TypeChoice,
 		Help: "Who must enter a code from an authenticator app after their password. Everyone can turn it on for themselves from the account menu either way. " +
