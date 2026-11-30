@@ -135,7 +135,7 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 		clear(batch)
 		batch, ids, size = batch[:0], ids[:0], 0
 		if err != nil {
-			p.stats.Failed.Add(int64(n - done))
+			p.notStored(n-done, err)
 			return err
 		}
 		total.add(res)

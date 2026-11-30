@@ -169,6 +169,12 @@ refused with 408 and a message saying to send smaller batches (a lower `Flush` i
 Bit's `[SERVICE]` section), and the server log notes it. On the OTLP route it is refused
 with 503 and `Retry-After` instead, which the OpenTelemetry Collector retries.
 
+When OpenSearch refuses events for now (its disk is full, it is too busy, or it does not
+answer), the sender gets 503 and sends the batch again; events of it already stored count
+as duplicates, not twice. The Health page and `/api/health` count these under `ingest` as
+`refused_for_now`, apart from `failed`, which counts only events refused for a reason that
+does not pass, such as a value the index cannot take.
+
 Each event keeps its own time unless that is older than `ingest.max_event_age` (a week
 by default, or the shortest retention period if shorter) or more than an hour ahead. Then it is filed
 under the time it arrived and its own time is kept in `device_time`, so a wrong clock or
