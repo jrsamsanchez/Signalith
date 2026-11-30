@@ -61,12 +61,12 @@ func TestAgentTokenPurposePerIntake(t *testing.T) {
 		hec              int
 		refusedByPurpose bool
 	}{
-		{"linux", 200, 403, 200, true},
-		{"windows", 200, 403, 200, true},
-		{"sensor", 200, 403, 200, true},
-		{"agent", 200, 403, 200, true},
-		{"otel", 403, 200, 200, true},
-		{"osquery", 403, 403, 200, true},
+		{"linux", 200, 403, 403, true},
+		{"windows", 200, 403, 403, true},
+		{"sensor", 200, 403, 403, true},
+		{"agent", 200, 403, 403, true},
+		{"otel", 403, 200, 403, true},
+		{"osquery", 403, 403, 403, true},
 		{"", 200, 200, 200, false},
 	} {
 		_, secret := makeToken(t, ts, "Purpose "+c.purpose, c.purpose)
@@ -140,7 +140,8 @@ func TestOTLPRecordsClientBehindProxy(t *testing.T) {
 		doc[ingest.TokenPurposeField] != "otel" || doc["signalith.token"] != nil {
 		t.Errorf("OTLP doc = %v", doc)
 	}
-	if code, body := agentSend(t, ts.URL, "/services/collector/event", secret, `{"event":"x"}`, map[string]string{"X-Forwarded-For": "198.51.100.8"}); code != 200 {
+	_, hec := makeToken(t, ts, "HEC senders", "")
+	if code, body := agentSend(t, ts.URL, "/services/collector/event", hec, `{"event":"x"}`, map[string]string{"X-Forwarded-For": "198.51.100.8"}); code != 200 {
 		t.Fatalf("hec: %d %s", code, body)
 	}
 	if got := fos.bulk[len(fos.bulk)-1].Doc[ingest.SenderField]; got != "198.51.100.8" {
