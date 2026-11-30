@@ -329,8 +329,9 @@ they do not reveal which usernames exist. Other answers are:
 | `password_expired` (403) | Active Directory says the password expired or must be changed |
 | `temporary_password_expired` (403) | A local user's temporary password is older than `auth.temp_password_max_age` (24 hours by default); an admin resets it again |
 | `directory_unavailable` (503) | The directory server could not be reached, or too many directory sign-ins are being checked at once |
+| `busy` (503) | Many passwords are being checked at once on this server; try again after `Retry-After` (5 seconds) |
 | `locked_out` (429) | Too many wrong passwords; see below |
-| `mfa_required`, `mfa_wrong`, `mfa_basic` | See [Two-step sign-in](#two-step-sign-in) |
+| `mfa_required`, `mfa_wrong`, `mfa_locked`, `mfa_basic` | See [Two-step sign-in](#two-step-sign-in) |
 | `passkey_wrong`, `passkey_expired`, `passkey_cloned`, `passkey_password` | See [Passkeys](#passkeys) |
 
 **Failed sign-in limits.** Wrong passwords are counted so that guessing stays slow,
@@ -341,15 +342,21 @@ but someone guessing your password cannot keep you out:
 | One address, one account | 10 in 15 minutes | That account is refused from that address for 15 minutes, even with the right password |
 | One address, any accounts | 30 in 15 minutes | That address is refused for 15 minutes, except to browsers and addresses that signed in to the account before (below) |
 | One account, from browsers and addresses that never signed in to it | 30 in an hour | Their next tries at that account wait: 1 second, then twice as long after each wrong password, up to 15 minutes. The account itself is never locked |
+| One account, from anyone, in a row | 100 since the last successful sign-in to it | Browsers and addresses that never signed in to it wait 15 minutes after each wrong password, until someone signs in to the account or a day passes without a wrong one. The account itself is never locked |
+| Wrong two-step codes for one account, in a row, after the right password | 20 | Codes from the authenticator app stop working for that account until a recovery code or a passkey is used, or an admin resets its two-step sign-in. See [Two-step sign-in](#two-step-sign-in) |
 
 A successful sign-in clears only the count for its own address and account, so
 signing in to one account never helps someone guess another's password. Sign-ins
 still being checked count too, so a burst of parallel guesses cannot get past the
-limit. Wrong directory passwords count; an unreachable directory does not. Basic
+limit. Wrong two-step codes count like wrong passwords. Wrong directory passwords count; an unreachable directory does not. Basic
 auth, **Test a user** with a password, and **Change password** share these limits.
 An IPv6 address is counted with the rest of its /64 network, since one computer can
 usually use any address in it. A username over 256 bytes or a password over 1,024
 bytes is refused at once, as a wrong one, without being checked, counted or logged.
+Each server checks only as many passwords at once as it has CPUs (at least 2), since
+each check takes about a quarter of a second of one: a sign-in that waits 2 seconds
+for its turn gets `503` with `"code": "busy"` and `Retry-After`, and is not counted
+as a wrong password. Changing your own password takes a turn the same way.
 
 Each failed sign-in is written to the audit log, up to 10 a minute from one address
 and 120 a minute from all of them together, so someone sending made-up names from
@@ -506,6 +513,16 @@ them all.
 passkey. Turning the app off keeps your passkeys and recovery codes; two-step sign-in
 stays on until the last passkey is removed too.
 
+**"Codes from your authenticator app no longer work."** After 20 wrong codes in a
+row for one account, from any browser or server (someone who knows the password may
+be guessing the code), codes from the app are refused for it. Sign in with a recovery
+code or a passkey, which starts the count again, and change your password, since
+whoever entered those codes knew it. An admin's **Reset two-step sign-in** ends it
+too. The moment it happens is in the audit log (`codes_locked=true`, with
+`locked_out=true`, so the **Sign-ins locked out** audit alert tells of it). The count
+is kept with the user, so every server shares it; a server from before this release
+does not keep it, so during a rolling upgrade the count may start again.
+
 **Lost your phone and your recovery codes?** An admin opens **Settings > Users** and
 chooses **Reset two-step sign-in** on your row. You then sign in with your password
 alone, and set it up again. Admins cannot reset their own; another admin can. The
@@ -551,6 +568,7 @@ resets two-step sign-in.
 | --- | --- |
 | `mfa_required` (401) | The password was right; send it again with `"code"` |
 | `mfa_wrong` (401) | Wrong code, or one used already |
+| `mfa_locked` (403) | 20 wrong codes in a row were entered for this account, so codes from the app are refused; a recovery code or a passkey still works |
 | `mfa_basic` (403) | HTTP Basic auth for an account with two-step sign-in, or required to have it |
 | `mfa_setup_required` (403) | Two-step sign-in is required and not set up yet; only the routes under **Every role** work |
 | `mfa_unavailable` (503) | The code could not be checked just now (for example the shared settings cannot be written) |
@@ -1091,8 +1109,13 @@ that are up, but never below 3: with two servers, 5 wrong passwords for one acco
 from one address pause it, and 15 from one address pause the address. A pause on one
 server applies on every server within seconds. As on one server, an account is never
 locked, only slowed down for strangers, and an address under **Proxies and gateways**
-is never paused as a whole. While OpenSearch cannot be used, each server applies its
-own limits only.
+is never paused as a whole. The 100 wrong passwords in a row for one account are
+counted on each server too, divided the same way, and the 15-minute wait that follows
+applies on every server; a successful sign-in ends the count on the server it was
+made on (the others end theirs a day after their last wrong password, or at their
+next sign-in). The 20 wrong two-step codes in a row are kept with the user, in
+OpenSearch, so they are one count for every server. While OpenSearch cannot be used,
+each server applies its own limits only.
 
 ### Changes at the same moment
 
@@ -1179,7 +1202,7 @@ the Settings page and restarts are logged the same way; see
 | --- | --- |
 | `signed in` | `user`, `role`, `source`, `client`, `method` (session, basic or passkey), `mfa` (`app`, `recovery` or `passkey`, when a second step was asked for), `recovery_codes_left` |
 | `password accepted, waiting for the two-step code` | `user`, `client`, `method` |
-| `sign-in failed` | `user`, `client`, `method`, `reason` (for example `wrong password`, `account disabled`, `directory: in no group mapped to a role`), `locked_out` (further tries are refused or slowed down for a while) |
+| `sign-in failed` | `user`, `client`, `method`, `reason` (for example `wrong password`, `account disabled`, `directory: in no group mapped to a role`), `locked_out` (further tries are refused or slowed down for a while); `codes_locked` when codes from the app are refused after 20 wrong ones in a row |
 | `sign-ins from this address are paused …` | `client`, `minutes` |
 | `signed out` | `user`, `client` |
 | `session ended` | `by`, `user`, `session` (its ID in `GET /api/me/sessions`), `pending` (`true` when OpenSearch could not be written, so it ends once it can) |
@@ -1203,7 +1226,7 @@ the Settings page and restarts are logged the same way; see
 | `two-step sign-in reset` | `by` (the admin, or `signalith passwd` or `cli:` and the operating system user for `signalith passwd -reset-mfa`), `user`; for the command also `source=builtin` and `reason` |
 | `new recovery codes made` | `by`, `user` |
 | `recovery code used` | `by`, `user`, `recovery_codes_left` |
-| `two-step code refused` | `user`, `client`, `locked_out` |
+| `two-step code refused` | `user`, `client`, `locked_out`, `codes_locked` (codes from the app are refused after 20 wrong ones in a row) |
 | `password or code entered again` | `by`, `user`, `with` (`password`, `app`, `recovery` or `passkey`) |
 | `recheck refused` | `user`, `client`, `reason`, `locked_out` |
 | `directory settings changed` | `by`, `enabled`, `servers`, `fields` (names only) |
@@ -1513,7 +1536,8 @@ To sign in with a passkey alone (local users and the built-in admin),
 minutes and one answer.
 
 A wrong code answers `400` with `"code": "mfa_wrong"` and counts toward the failed
-sign-in limits. Single sign-on users get `400` with `"code": "mfa_elsewhere"`.
+sign-in limits; after 20 in a row, codes from the app answer `403` with
+`"code": "mfa_locked"`. Single sign-on users get `400` with `"code": "mfa_elsewhere"`.
 
 With a [sign-in notice](sign-in-notice.md) that asks people to agree, `POST /api/login`,
 `POST /api/login/passkey` and `POST /api/demo` need `"agreed": true` in their body, and
