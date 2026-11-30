@@ -234,6 +234,25 @@ type Update struct {
 	Owner       *string `json:"owner,omitempty"`
 	Resolution  *string `json:"resolution,omitempty"`
 	Comment     string  `json:"comment,omitempty"`
+	// Expect holds the values the change was based on, by field: when
+	// one has changed since, the change is refused (CheckExpected), so a
+	// page opened earlier does not undo a teammate's change.
+	Expect map[string]string `json:"expect,omitempty"`
+}
+
+// ExpectFields are the case fields an Update's Expect may name.
+var ExpectFields = []string{"title", "description", "status", "severity", "owner", "resolution"}
+
+// CheckExpected refuses an Update based on values that changed since,
+// with a findings.StaleError.
+func (c *Case) CheckExpected(expect map[string]string) error {
+	if len(expect) == 0 {
+		return nil
+	}
+	return findings.CheckExpected(expect, map[string]string{
+		"title": c.Title, "description": c.Description, "status": c.Status,
+		"severity": c.Severity, "owner": c.Owner, "resolution": c.Resolution,
+	}, c.History)
 }
 
 // Validate checks an update's values.
@@ -246,6 +265,11 @@ func (u Update) Validate() error {
 	}
 	if u.Severity != nil && !slices.Contains(Severities, *u.Severity) {
 		return fmt.Errorf("severity must be one of %s", strings.Join(Severities, ", "))
+	}
+	for k, v := range u.Expect {
+		if !slices.Contains(ExpectFields, k) || len(v) > MaxTextLen {
+			return fmt.Errorf("expect: %q is not a field a change can be based on", k)
+		}
 	}
 	for _, s := range []*string{u.Title, u.Description, u.Resolution, &u.Comment} {
 		if s != nil && len(*s) > MaxTextLen {
@@ -267,12 +291,13 @@ func (c *Case) Apply(u Update, author string, now time.Time) bool {
 		if nv == *cur {
 			return
 		}
-		from, to := *cur, nv
+		ch := findings.Change{Author: author, Field: field, From: *cur, To: nv, Time: now}
 		if field == "description" || field == "resolution" {
-			// Long text would swamp the activity list.
-			from, to = "", "edited"
+			// Long text would swamp the activity list, so it shows as
+			// edited; the text it replaced is kept so it can be recovered.
+			ch.From, ch.To, ch.Previous = "", "edited", *cur
 		}
-		c.History = append(c.History, findings.Change{Author: author, Field: field, From: from, To: to, Time: now})
+		c.History = append(c.History, ch)
 		*cur = nv
 		changed = true
 	}

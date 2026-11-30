@@ -1870,3 +1870,12 @@ nothing is lost. When other changes keep getting in first, `PATCH /api/findings/
 and the case changes answer 409 with "Someone else changed this ... at the same moment.
 Try again."; nothing was changed. In `POST /api/findings/bulk` such a finding is listed
 under `failed` and the others are still updated.
+
+`PATCH /api/findings/{id}` and `PATCH /api/cases/{id}` take an optional `expect` object:
+the values the change was based on, by field, such as
+`{"severity": "critical", "expect": {"severity": "medium"}}`. When one of those fields
+has changed since, nothing is saved and the answer is 412 with `"code": "stale"`, the
+`field`, and who changed it (`by`) and when (`at`). The web pages send only the fields you
+changed, with `expect`, so saving a page opened earlier never undoes a teammate's change.
+When a case's description or resolution is edited, the case history keeps the text it
+replaced (`previous`), and the case page shows it under the edit.

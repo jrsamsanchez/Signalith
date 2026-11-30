@@ -434,6 +434,9 @@ func (s *Server) handleUpdateCase(w http.ResponseWriter, r *http.Request) {
 		if req.Status != nil {
 			status = *req.Status
 		}
+		if err := c.CheckExpected(req.Expect); err != nil {
+			return false, err
+		}
 		if req.CloseFindings && findings.IsOpen(status) {
 			return false, badRequest{errors.New("set the case to resolved or closed to close its findings")}
 		}
@@ -451,7 +454,9 @@ func (s *Server) handleUpdateCase(w http.ResponseWriter, r *http.Request) {
 		return changed, nil
 	})
 	if err != nil {
-		s.writeModifyError(w, err)
+		if !writeStaleField(w, err) {
+			s.writeModifyError(w, err)
+		}
 		return
 	}
 	commented := strings.TrimSpace(req.Comment) != ""
@@ -491,10 +496,10 @@ func (s *Server) handleUpdateCase(w http.ResponseWriter, r *http.Request) {
 
 // addCaseFindings links findings to a case. A finding already in another
 // case moves to this one, since a finding belongs to one investigation.
-// The case is changed first, then each finding, then any case a finding
-// left, each with its own versioned write: if two analysts link one
-// finding to two cases at once, the finding names the last, and that
-// last link's "moved" step takes it out of the other case.
+// The case is changed first, then each finding, each with its own
+// versioned write; then the case and any case the finding left are made
+// to agree with the finding's case_id, which is what counts when two
+// analysts link one finding to two cases at once.
 func (s *Server) addCaseFindings(ctx context.Context, caseID string, ids []string, user string) (*cases.Case, map[string]string, error) {
 	failed := map[string]string{}
 	if s.Findings == nil {
@@ -557,21 +562,58 @@ func (s *Server) addCaseFindings(ctx context.Context, caseID string, ids []strin
 			failed[id] = err.Error()
 			continue
 		}
-		if prev == "" || prev == c.ID {
-			continue
-		}
-		_, err = s.modifyCase(ctx, prev, func(old *cases.Case) (bool, error) {
-			if !old.RemoveFinding(id, user, time.Now().UTC()) {
-				return false, nil
-			}
-			old.History[len(old.History)-1].To = "moved to " + c.ID
-			return true, nil
-		})
-		if err != nil && !errors.Is(err, cases.ErrNotFound) {
+		cur, err := s.reconcileCaseFinding(ctx, id, []string{c.ID, prev}, user)
+		if err != nil {
 			failed[id] = err.Error()
+		} else if cur != nil {
+			c = cur
 		}
 	}
 	return c, failed, nil
+}
+
+// reconcileCaseFinding makes the cases named in ids agree with the
+// finding's case_id: the case it names lists it and the others do not.
+// Links racing each other would otherwise leave a finding listed by no
+// case or by two (WF3-03). Each case re-reads the finding inside its own
+// versioned change, so whichever request changes the finding last also
+// settles these cases last. It returns ids[0]'s case when it read or
+// changed it.
+func (s *Server) reconcileCaseFinding(ctx context.Context, fid string, ids []string, user string) (*cases.Case, error) {
+	var first *cases.Case
+	for i, cid := range ids {
+		if cid == "" || slices.Contains(ids[:i], cid) {
+			continue
+		}
+		c, err := s.modifyCase(ctx, cid, func(c *cases.Case) (bool, error) {
+			f, err := s.Findings.Get(ctx, fid)
+			if err != nil {
+				return false, nil
+			}
+			listed := slices.Contains(c.Findings, fid)
+			switch {
+			case f.CaseID == c.ID && !listed:
+				return c.AddFinding(f, user, time.Now().UTC())
+			case f.CaseID != c.ID && listed:
+				c.RemoveFinding(fid, user, time.Now().UTC())
+				if f.CaseID != "" {
+					c.History[len(c.History)-1].To = "moved to " + f.CaseID
+				}
+				return true, nil
+			}
+			return false, nil
+		})
+		if errors.Is(err, cases.ErrNotFound) && i > 0 {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 {
+			first = c
+		}
+	}
+	return first, nil
 }
 
 func (s *Server) handleAddCaseFindings(w http.ResponseWriter, r *http.Request) {

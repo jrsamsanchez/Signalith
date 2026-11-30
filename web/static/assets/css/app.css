@@ -2337,6 +2337,13 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-cases .c-entry--change .timeline__dot { background: transparent; box-shadow: none; }
 #page-cases .timeline__text .mono { font-size: var(--fs-sm); }
 #page-cases .c-note { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+#page-cases .c-stale { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); border-left: 3px solid var(--warning); }
+#page-cases .c-stale__head { margin: 0; display: flex; gap: 6px; align-items: center; color: var(--text-2); font-size: var(--fs-sm); }
+#page-cases .c-stale__text { margin: 0; color: var(--text); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+#page-cases .c-stale .btn { justify-self: start; }
+#page-cases .c-prev > summary { cursor: pointer; width: fit-content; color: var(--accent); font-size: var(--fs-sm); font-weight: 500; }
+#page-cases .c-prev[open] > summary { margin-bottom: 6px; }
+#page-cases .c-prev__text { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); color: var(--text-2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 #page-cases .c-entry[data-kind="note"] .c-note { padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); }
 #page-cases .c-query { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--sunken); color: var(--text); font: 400 var(--fs-sm)/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
 #page-cases .c-search-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-3); font-size: var(--fs-sm); }
