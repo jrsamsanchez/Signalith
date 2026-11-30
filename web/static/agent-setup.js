@@ -97,6 +97,11 @@
     }
     const server = agentServerValue();
     agentServerSent = server;
+    // The same warning as a hand-made configuration: a line that installs
+    // from and sends to localhost only works on this computer.
+    let loopback = false;
+    try { loopback = !!server && agentLoopbackHost(new URL(server).hostname); } catch (_) { /* the line's own answer says what is wrong */ }
+    agentServerWarn({ server_loopback: loopback, server_url: server });
     const q = new URLSearchParams();
     if (server) q.set('server', server);
     try {
