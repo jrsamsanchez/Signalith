@@ -126,7 +126,7 @@ func TestUserStorageEndsWithTheSession(t *testing.T) {
 	if !strings.Contains(sign, "if (!change && !mfa) clearUserStorage();") {
 		t.Errorf("toSignIn does not clear the user's storage: %s", sign)
 	}
-	if !strings.Contains(src, "freshStorage = claimUserStorage(m.username || m.user || '');") {
+	if !strings.Contains(src, "const name = m.username || m.user || '';") || !strings.Contains(src, "freshStorage = claimUserStorage(name);") {
 		t.Error("api/me does not claim the stored state for the user signed in")
 	}
 	// The last query is read only once api/me has answered.

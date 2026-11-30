@@ -67,7 +67,16 @@ type MFA struct {
 	// That code and older ones are refused, so a code someone saw cannot
 	// be used again.
 	LastStep int64
+	// Failures counts the wrong codes in a row since the last code or
+	// passkey that was accepted, on every server. At MaxCodeFailures,
+	// codes from the app are refused until a recovery code or a passkey
+	// is accepted, or an admin resets two-step sign-in.
+	Failures int
 }
+
+// CodesLocked reports whether codes from the app are refused after
+// MaxCodeFailures wrong codes in a row.
+func (m *MFA) CodesLocked() bool { return m != nil && m.Failures >= MaxCodeFailures }
 
 // On reports whether m asks for a second step at sign-in: a code from
 // the app, or a passkey.
@@ -113,6 +122,9 @@ var (
 	// ErrNoSetup refuses to confirm a set-up that was never started or
 	// took too long.
 	ErrNoSetup = errors.New("start setting up two-step sign-in again: the QR code is no longer valid")
+	// ErrCodesLocked refuses a code from the app after MaxCodeFailures
+	// wrong codes in a row. It is also an ErrWrongCode.
+	ErrCodesLocked = fmt.Errorf("%w: too many wrong codes in a row, so codes from the authenticator app are refused; use a recovery code or a passkey, or ask an admin to reset two-step sign-in", ErrWrongCode)
 	// ErrNoBuiltinMFA says this store keeps no two-step sign-in for the
 	// built-in admin.
 	ErrNoBuiltinMFA = errors.New("two-step sign-in for the built-in admin is not kept here")
@@ -128,6 +140,14 @@ const (
 	SetupFor = 15 * time.Minute
 	// RecoveryCodes is how many recovery codes a user gets.
 	RecoveryCodes = 10
+	// MaxCodeFailures is how many wrong codes in a row, after the right
+	// password, stop codes from the app from being accepted (SH-06).
+	// Each guess at an app code has about a 3 in a million chance (three
+	// codes are accepted at a time), so the cap keeps the chance of a
+	// guesser with the password under 1 in 10,000 between two sign-ins
+	// of the real user, well below NIST SP 800-63B's limit of 100; and
+	// it is far more wrong codes than a person types in a row.
+	MaxCodeFailures = 20
 )
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -286,10 +306,12 @@ const (
 )
 
 // CodeResult is a code that was accepted: which kind, and how many
-// recovery codes are left.
+// recovery codes are left. For a code refused, Failures is how many wrong
+// codes in a row the user has now.
 type CodeResult struct {
-	Kind CodeKind
-	Left int
+	Kind     CodeKind
+	Left     int
+	Failures int
 }
 
 // useCode checks code against m at t and returns m as it is after: the
@@ -300,7 +322,11 @@ func useCode(m *MFA, code string, t time.Time) (*MFA, CodeResult, error) {
 	}
 	code = normalizeCode(code)
 	next := m.clone()
+	next.Failures = 0
 	if isAppCode(code) {
+		if m.CodesLocked() {
+			return nil, CodeResult{}, ErrCodesLocked
+		}
 		if !m.AppOn() || m.Secret == "" {
 			return nil, CodeResult{}, ErrWrongCode
 		}
@@ -463,7 +489,7 @@ func (s *Store) ConfirmMFA(ctx context.Context, name, code string) ([]string, er
 		}
 		next := cur.clone()
 		codes, next.Recovery = newRecoveryCodes(cur.Secret)
-		next.Pending, next.NoApp, next.Since, next.LastStep = false, false, now, step
+		next.Pending, next.NoApp, next.Since, next.LastStep, next.Failures = false, false, now, step, 0
 		return next, true, nil
 	})
 	if err != nil {
@@ -476,18 +502,42 @@ func (s *Store) ConfirmMFA(ctx context.Context, name, code string) ([]string, er
 // remembers that it was used: the same code is refused after. Two
 // servers that check the same code at once write the same user, and the
 // second sees the first's write, so only one accepts it.
+//
+// A wrong code is written too, as one more failure in a row (MFA.Failures,
+// kept with the user so every server counts it): ErrWrongCode, with the
+// count in the result. Past MaxCodeFailures, codes from the app are
+// refused unchecked (ErrCodesLocked), while recovery codes are still
+// checked: each carries about 50 random bits, too many to guess. A code
+// that is accepted starts the count again.
 func (s *Store) UseMFACode(ctx context.Context, name, code string) (CodeResult, error) {
 	var res CodeResult
+	var wrong error
 	now := s.now()
 	err := s.changeMFA(ctx, name, func(cur *MFA) (*MFA, bool, error) {
+		wrong = nil
 		next, r, err := useCode(cur, code, now)
+		if errors.Is(err, ErrWrongCode) {
+			// Counted, so the cap holds however many servers and
+			// addresses the guesses come from.
+			wrong = err
+			next = cur.clone()
+			next.Failures = min(cur.Failures+1, 1<<20)
+			res = CodeResult{Failures: next.Failures}
+			return next, false, nil
+		}
 		if err != nil {
 			return nil, false, err
 		}
 		res = r
 		return next, false, nil
 	})
-	return res, err
+	if err != nil {
+		return CodeResult{}, err
+	}
+	if wrong != nil {
+		return res, wrong
+	}
+	return res, nil
 }
 
 // CheckAppCode checks an authenticator app code of name's two-step

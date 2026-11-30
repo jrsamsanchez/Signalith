@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,6 +134,9 @@ type principal struct {
 	tokenID string
 	// codeUsed is the two-step code this sign-in was made with.
 	codeUsed *users.CodeResult
+	// codeFailures is how many wrong two-step codes in a row the user
+	// has after a code this sign-in refused.
+	codeFailures int
 	// signedIn is when the session (Method "session") was made: signing
 	// in counts as entering the password again (see rechecked).
 	signedIn time.Time
@@ -514,14 +518,15 @@ func principalFromUser(u users.User) *principal {
 // tempPasswordExpired reports whether u is a local user whose temporary
 // password (from Add user or Reset password) is older than
 // auth.temp_password_max_age (NIST SP 800-63B and OWASP ASVS ask for
-// such one-time secrets to expire). It counts from the last time an admin
-// set the password or changed the account (User.Updated), which only an
-// admin can move on. The built-in admin's first password is never
+// such one-time secrets to expire). It counts from when an admin set the
+// password (User.TempSignInSince): editing the user's name, role or
+// state does not restart it. The built-in admin's first password is never
 // counted: an install may wait days for its first sign-in, and
 // signalith passwd replaces it anyway.
 func (s *Server) tempPasswordExpired(u users.User) bool {
-	return u.Source == users.SourceLocal && u.MustChangePassword && !u.Updated.IsZero() &&
-		time.Since(u.Updated) > s.conf().TempSignInMaxAge()
+	since := u.TempSignInSince()
+	return u.Source == users.SourceLocal && u.MustChangePassword && !since.IsZero() &&
+		time.Since(since) > s.conf().TempSignInMaxAge()
 }
 
 // signInError is a refused sign-in, with the status and words to send.
@@ -558,6 +563,10 @@ var (
 		msg: "Signalith could not reach the directory server to check your password. Try again in a minute, or ask an admin."}
 	errDegraded = &signInError{status: http.StatusServiceUnavailable, code: "degraded", retryAfter: time.Minute,
 		msg: "OpenSearch cannot be used right now, so only admins can sign in. Try again later."}
+	// errHashBusy refuses a sign-in while every password hash slot
+	// stays taken (hashSlot).
+	errHashBusy = &signInError{status: http.StatusServiceUnavailable, code: "busy", retryAfter: 5 * time.Second,
+		msg: "Signalith is checking many sign-ins right now. Try again in a few seconds."}
 	errDirectoryBusy = &signInError{status: http.StatusServiceUnavailable, code: "directory_unavailable", retryAfter: 30 * time.Second,
 		msg: "Signalith is checking many directory sign-ins right now. Try again in a minute."}
 )
@@ -790,16 +799,29 @@ func (s *Server) signIn(r *http.Request, name, password string, step secondFacto
 	}
 	if err != nil {
 		var f auth.Failure
-		if errors.Is(err, errWrongCredentials) || errors.Is(err, errWrongCode) || errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned) {
+		if errors.Is(err, errWrongCredentials) || errors.Is(err, errWrongCode) || errors.Is(err, errCodesLocked) ||
+			errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned) {
 			f = attempt.Fail()
 		} else {
 			// Unreachable directory, or a right password for an account
 			// that may not sign in: no guess was refused.
 			attempt.Done()
 		}
-		attrs := slices.Concat([]any{"user", name}, from.logAttrs(), []any{"method", method, "reason", reason, "locked_out", f.LockedOut()})
-		code := errors.Is(err, errWrongCode) || errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned)
-		if n := s.auditSignInFailure(from, f, code); n > 0 {
+		// Codes from the app stop working for the account past
+		// users.MaxCodeFailures wrong codes in a row, from anywhere: the
+		// failure that does it is always recorded, as a lockout.
+		codesLocked := errors.Is(err, errCodesLocked) || p != nil && p.codeFailures >= users.MaxCodeFailures
+		lockedNow := p != nil && p.codeFailures == users.MaxCodeFailures
+		attrs := slices.Concat([]any{"user", name}, from.logAttrs(), []any{"method", method, "reason", reason, "locked_out", f.LockedOut() || codesLocked})
+		if codesLocked {
+			attrs = append(attrs, "codes_locked", true)
+		}
+		code := errors.Is(err, errWrongCode) || errors.Is(err, errCodesLocked) || errors.Is(err, errPasskeyWrong) || errors.Is(err, errPasskeyCloned)
+		n := s.auditSignInFailure(from, f, code)
+		if n == 0 && lockedNow {
+			n = 1
+		}
+		if n > 0 {
 			if n > 1 {
 				// This client's failures since its last record.
 				attrs = append(attrs, "failures", n)
@@ -838,6 +860,14 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	if name == "" || password == "" {
 		return nil, "empty username or password", errWrongCredentials
 	}
+	// The password hash checks below are bounded for the whole server
+	// (SH-17): the limits per address do not stop many addresses from
+	// keeping every CPU busy with bcrypt.
+	hashDone, err := s.hashSlot(ctx)
+	if err != nil {
+		return nil, "too many sign-ins being checked at once", errHashBusy
+	}
+	defer hashDone()
 	store := s.userStore()
 	if s.isBuiltin(name) {
 		if s.builtinOff() {
@@ -847,6 +877,7 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 			return nil, "built-in admin turned off", errWrongCredentials
 		}
 		ok, local := s.checkBuiltinPassword(password, true)
+		hashDone()
 		if !ok {
 			return nil, "wrong password", errWrongCredentials
 		}
@@ -856,7 +887,9 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 		return p, "", nil
 	}
 	if u, ok := store.Get(name); ok && u.Source == users.SourceLocal {
-		if !store.CheckPassword(u.Username, password) {
+		ok := store.CheckPassword(u.Username, password)
+		hashDone()
+		if !ok {
 			return nil, "wrong password", errWrongCredentials
 		}
 		if u.Disabled {
@@ -896,6 +929,8 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	go func() {
 		defer close(hashed)
 		store.WasteTime(name, password)
+		// The slot is not held while the directory answers.
+		hashDone()
 	}()
 	defer func() { <-hashed }()
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -964,6 +999,37 @@ type dirCheck struct {
 	at      time.Time
 	rev     uint64
 	running bool
+}
+
+// hashWait is how long a sign-in waits for a password hash slot before
+// it is refused (errHashBusy), unless Server.hashWait is set.
+const hashWait = 2 * time.Second
+
+// hashSlots is how many password hashes (bcrypt, about a quarter of a
+// second of one CPU each) are checked or made at once on this server.
+func hashSlots() int { return max(2, runtime.GOMAXPROCS(0)) }
+
+// hashSlot waits for a free password hash slot, for at most hashWait,
+// and returns a function that frees it, which may be called more than
+// once. Every password checked or hashed for a request takes one: sign-in,
+// HTTP Basic auth, entering the password again and changing your own.
+func (s *Server) hashSlot(ctx context.Context) (func(), error) {
+	s.hashSlotsOnce.Do(func() { s.hashSlots = make(chan struct{}, hashSlots()) })
+	wait := hashWait
+	if s.hashWait > 0 {
+		wait = s.hashWait
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case s.hashSlots <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-s.hashSlots }) }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errors.New("too many passwords being checked")
+	}
 }
 
 // directorySlot waits for a free directory connection, for at most 10

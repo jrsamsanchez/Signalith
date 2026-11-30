@@ -1234,6 +1234,12 @@ func TestBuiltinUse(t *testing.T) {
 			}},
 		{name: "never", set: func(f *Facts) { f.Users.Others = 3 }, state: Good,
 			line: "People sign in with their own accounts. The built-in admin has never signed in."},
+		{name: "unknown", set: func(f *Facts) { f.Users.Others = 3; f.Users.BuiltinSignInUnknown = true }, state: Good,
+			line: "People sign in with their own accounts."},
+		{name: "still on, unknown", set: func(f *Facts) {
+			f.Users.OtherAdmins, f.Users.LocalAdmins, f.Users.BuiltinSignInUnknown = 1, 1, true
+		}, state: Attention,
+			line: "The built-in admin is still on, though 1 person has a local admin account of their own."},
 	})
 }
 
@@ -1260,6 +1266,30 @@ func TestUserFactsFrom(t *testing.T) {
 	mk("carol", users.Viewer, true)
 	u := UserFactsFrom(st, "admin", now)
 	if !u.Local || u.OtherAdmins != 1 || u.Others != 2 || len(u.StaleTemporary) != 1 || u.StaleTemporary[0] != "bob" {
+		t.Errorf("%+v", u)
+	}
+}
+
+// With shared users the store cannot tell the built-in admin's last
+// sign-in; the shared last sign-ins can.
+func TestUserFactsSharedSignIns(t *testing.T) {
+	st := users.NewMemory()
+	st.SignIns = func(context.Context, string, bool) {}
+	u := UserFactsFrom(st, "Admin", now)
+	if !u.BuiltinSignInUnknown || u.BuiltinLastSignIn != nil {
+		t.Fatalf("%+v", u)
+	}
+	at := now.Add(-time.Minute)
+	u.BuiltinSignInFrom(map[string]time.Time{"admin": at}, nil)
+	if u.BuiltinSignInUnknown || u.BuiltinLastSignIn == nil || !u.BuiltinLastSignIn.Equal(at) {
+		t.Errorf("%+v", u)
+	}
+	u.BuiltinSignInFrom(nil, errors.New("unreachable"))
+	if !u.BuiltinSignInUnknown || u.BuiltinLastSignIn != nil {
+		t.Errorf("%+v", u)
+	}
+	u.BuiltinSignInFrom(map[string]time.Time{}, nil)
+	if u.BuiltinSignInUnknown || u.BuiltinLastSignIn != nil {
 		t.Errorf("%+v", u)
 	}
 }

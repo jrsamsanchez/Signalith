@@ -387,6 +387,9 @@ function setRole(role) {
 }
 // roleChanged reloads the app for a new role, and says why once it has.
 const ROLE_NOTE_KEY = 'signalith.roleChanged';
+// RECOVERY_NOTE_KEY is the sign-in page's note, after a sign-in with a
+// recovery code, of the user and how many codes are left.
+const RECOVERY_NOTE_KEY = 'signalith.recovery-left';
 let reloading = false;
 function roleChanged(role) {
   if (reloading) return;
@@ -432,18 +435,27 @@ let freshStorage = false;
 const meReady = fetchMe(5).then((m) => {
   if (m.must_change_password) { toSignIn(true); return m; }
   if (m.must_setup_mfa) { toSignIn(false, true); return m; }
-  freshStorage = claimUserStorage(m.username || m.user || '');
+  const name = m.username || m.user || '';
+  // The sign-in page's note on recovery codes is read before
+  // claimUserStorage, which clears this tab's storage in a new browser or
+  // after signing out, and only for the user it names.
+  let left = null;
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RECOVERY_NOTE_KEY) || 'null');
+    sessionStorage.removeItem(RECOVERY_NOTE_KEY);
+    if (r && typeof r.left === 'number' && r.user === name) left = r.left;
+  } catch (_) { /* ignore */ }
+  freshStorage = claimUserStorage(name);
   me = m;
   pageTenant = m.active_tenant || '';
   setRole(m.role);
   setScope(m);
   showUser(m);
+  // The role note is left by this user's own page just before it reloaded
+  // (setRole), so claimUserStorage removes it only when someone else
+  // signed in since.
   let note = null;
-  let left = null;
-  try {
-    note = sessionStorage.getItem(ROLE_NOTE_KEY); sessionStorage.removeItem(ROLE_NOTE_KEY);
-    left = sessionStorage.getItem('signalith.recovery-left'); sessionStorage.removeItem('signalith.recovery-left');
-  } catch (_) { /* ignore */ }
+  try { note = sessionStorage.getItem(ROLE_NOTE_KEY); sessionStorage.removeItem(ROLE_NOTE_KEY); } catch (_) { /* ignore */ }
   if (note && typeof toast === 'function') {
     toast(`An admin changed your role to ${m.role_label || m.role}. The page reloaded to match.`, null, { title: 'Your role changed' });
   }

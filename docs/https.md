@@ -375,6 +375,11 @@ without it, either:
     -d '{"action":"rollback"}' https://localhost:9000/api/security/ca
   ```
 
+  This signs in with a password, so it works only for an admin without two-step
+  sign-in. A new package, Windows or Helm install requires two-step sign-in of
+  admins: there, open the page by
+  the server's IP address instead.
+
   On Windows, in PowerShell, use `curl.exe` and
   `C:\ProgramData\Signalith\tls\ca.pem`. In Docker, run it on the computer that runs
   Docker with the `ca.pem` from `docker compose cp signalith:/var/lib/signalith/tls/ca.pem .`.

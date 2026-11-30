@@ -94,6 +94,11 @@ func TestResetPasswordRefusals(t *testing.T) {
 	if code, out := own(`{"current_password":"Harbor-maple-63","new_password":"Harbor-maple-63"}`); code != http.StatusBadRequest || out["code"] != "same_password" {
 		t.Errorf("same: %d %v", code, out)
 	}
+	// A look-alike that normalizes to the current password (full-width
+	// letters and digits) is the same password too (SH-11).
+	if code, out := own(`{"current_password":"Harbor-maple-63","new_password":"Ｈａｒｂｏｒ-ｍａｐｌｅ-６３"}`); code != http.StatusBadRequest || out["code"] != "same_password" {
+		t.Errorf("look-alike of the same: %d %v", code, out)
+	}
 	var code2 int
 	var last map[string]any
 	for i := 0; i < 30 && code2 != http.StatusTooManyRequests; i++ {
