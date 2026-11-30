@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/jrsamsanchez/signalith/internal/securefile"
 )
 
 // A junction in a data folder is checked as the folder it leads to, so
@@ -66,6 +68,22 @@ func TestDenyConfigChanges(t *testing.T) {
 	if err := denyConfigChanges(path, sid); err != nil {
 		t.Fatal(err)
 	}
+	if deny := deniedTo(t, path, sid); deny&configChangeRights != configChangeRights {
+		t.Errorf("denied %#x on signalith.yaml, want %#x", deny, configChangeRights)
+	}
+	// An admin command that writes the file again (a new file renamed
+	// into place) keeps the denial.
+	if err := securefile.WriteFile(path, []byte("server: {listen: 127.0.0.1:9000}\n")); err != nil {
+		t.Fatal(err)
+	}
+	if deny := deniedTo(t, path, sid); deny&configChangeRights != configChangeRights {
+		t.Errorf("after a rewrite, denied %#x on signalith.yaml, want %#x", deny, configChangeRights)
+	}
+}
+
+// deniedTo returns the rights path's access list denies to sid.
+func deniedTo(t *testing.T, path, sid string) windows.ACCESS_MASK {
+	t.Helper()
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +105,5 @@ func TestDenyConfigChanges(t *testing.T) {
 			deny |= ace.Mask
 		}
 	}
-	if deny&configChangeRights != configChangeRights {
-		t.Errorf("denied %#x on signalith.yaml, want %#x", deny, configChangeRights)
-	}
+	return deny
 }
