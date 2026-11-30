@@ -90,6 +90,7 @@ func setup(t *testing.T) (*store.Client, *search.Engine, string) {
 		_ = cl.DeleteIndex(ctx, prefix+"_cases")
 		_ = cl.DeleteIndex(ctx, prefix+"_runtime")
 	})
+	search.FieldType = ingest.FieldType // as the server sets it
 	eng := &search.Engine{Store: cl, Opt: search.Options{IndexPrefix: prefix, DefaultEarliest: "-24h"}}
 	return cl, eng, prefix
 }

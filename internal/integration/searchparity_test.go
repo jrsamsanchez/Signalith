@@ -7,6 +7,8 @@ package integration
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
@@ -166,6 +168,8 @@ func TestSearchParity(t *testing.T) {
 		"user=alice", "user!=alice", "NOT user=alice", "user=a*", "user!=a*",
 		"user=*", "NOT user=*",
 		"host=h1 bytes!=3", "(user!=bob OR bytes!=2)",
+		// Numbers sent as text compare as numbers (SRCH3-06).
+		"code>100", "code>=200", "code<99", "code<=99", "code>99.5", "NOT code>100", "user>b", "bytes>3",
 	} {
 		pushed := countIn(t, eng, "UTC", base+f+" | stats count")
 		inMemory := countIn(t, eng, "UTC", base+"| eval _parity=1 | search "+f+" | stats count")
@@ -174,7 +178,70 @@ func TestSearchParity(t *testing.T) {
 		}
 	}
 	// field!=value needs the field (SRCH3-05).
-	for f, want := range map[string]int{"bytes!=5": 36, "user!=alice": 14, "NOT user=alice": 28, "NOT bytes=5": 50} {
+	for f, want := range map[string]int{"code>100": 32, "code<=99": 16, "bytes!=5": 36, "user!=alice": 14, "NOT user=alice": 28, "NOT bytes=5": 50} {
+		if got := countIn(t, eng, "UTC", base+f+" | stats count"); got != want {
+			t.Errorf("%s: %d, want %d", f, got, want)
+		}
+	}
+}
+
+// A search that fails on some shards fails, never returning the rest as
+// the whole answer (SRCH3-04), and mistakes in a search are the user's
+// to fix, not a server error (SRCH3-08).
+func TestSearchFailuresAreNotPartial(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	now := time.Now().UTC()
+	day := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339Nano) }
+	// mixf is text on one day and a number on another, as dynamic
+	// mapping makes it.
+	putEvents(t, cl, prefix, "authentication", []map[string]any{
+		{"@timestamp": day(2), "mixf": "abc", "bytes": 1},
+		{"@timestamp": day(1), "mixf": 5, "bytes": 2},
+		{"@timestamp": day(1), "mixf": 7, "bytes": 3},
+	})
+	base := "index=" + prefix + "-authentication-* earliest=-3d "
+	for _, q := range []string{
+		"(mixf=abc OR mixf=5) | stats count",
+		"NOT mixf=abc | stats count",
+		"bytes>abc | stats count",
+		`user=~"(" | stats count`,
+		"| eval z=1 | timechart count",
+	} {
+		parsed, err := query.Parse(base + q)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		res, err := eng.Execute(context.Background(), parsed)
+		var qe *search.QueryError
+		if !errors.As(err, &qe) {
+			t.Errorf("%s: %v %v, want a query error", q, res, err)
+		}
+	}
+	// What works on every shard still runs.
+	if got := countIn(t, eng, "UTC", base+"mixf=5 | stats count"); got != 1 {
+		t.Errorf("mixf=5: %d", got)
+	}
+}
+
+// A number field keeps its fractions whatever the first value of the day
+// was (SRCH3-07).
+func TestNumbersKeepFractions(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	now := time.Now().UTC()
+	var docs []map[string]any
+	for i, d := range []float64{7, 2.9, 1.5, 7} {
+		docs = append(docs, map[string]any{"@timestamp": now.Add(-time.Duration(i) * time.Second).Format(time.RFC3339Nano), "dur": d})
+	}
+	// One at a time, so 7 is the first value the index sees.
+	for _, d := range docs {
+		putEvents(t, cl, prefix, "authentication", []map[string]any{d})
+	}
+	base := "index=" + prefix + "-authentication-* earliest=-1h "
+	res := run(t, eng, base+"| stats sum(dur) as s max(dur) as m min(dur) as n")
+	if len(res.Rows) != 1 || fmt.Sprint(res.Rows[0]["s"]) != "18.4" || fmt.Sprint(res.Rows[0]["n"]) != "1.5" {
+		t.Errorf("stats: %v", res.Rows)
+	}
+	for f, want := range map[string]int{"dur=7": 2, "dur>2.5": 3, "dur=2.9": 1} {
 		if got := countIn(t, eng, "UTC", base+f+" | stats count"); got != want {
 			t.Errorf("%s: %d, want %d", f, got, want)
 		}

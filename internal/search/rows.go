@@ -255,7 +255,7 @@ func applyCommand(ctx context.Context, res *Result, c query.Command) error {
 	case *query.AddTotals:
 		return applyAddTotals(ctx, res, c)
 	case *query.Timechart:
-		return fmt.Errorf("timechart must come before other commands that change results")
+		return &QueryError{Msg: "timechart must come before other commands that change results"}
 	default:
 		return fmt.Errorf("command %q is not supported here", c.Name())
 	}

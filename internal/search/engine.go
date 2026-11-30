@@ -370,6 +370,12 @@ func (e *Engine) Compile(q *query.Query) (*Plan, error) {
 	}
 	p, err := e.compile(q)
 	if err != nil {
+		// A search that does not compile is the user's to fix
+		// (SRCH3-08).
+		var qe *QueryError
+		if !errors.As(err, &qe) {
+			err = &QueryError{Msg: err.Error(), Err: err}
+		}
 		return nil, err
 	}
 	// A subsearch that does not compile fails the search before it runs.
@@ -1026,7 +1032,7 @@ func (e *Engine) post(ctx context.Context, res *Result, cmds []query.Command, q 
 
 func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	o := e.opts()
-	resp, err := e.Store.Search(ctx, p.Index, p.Body)
+	resp, err := e.searchStore(ctx, p.Index, p.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -1165,7 +1171,7 @@ func (e *Engine) allBuckets(ctx context.Context, p *Plan, resp map[string]any, m
 		next["aggs"] = nextAggs
 		next["track_total_hits"] = false
 		var err error
-		resp, err = e.Store.Search(ctx, p.Index, next)
+		resp, err = e.searchStore(ctx, p.Index, next)
 		if err != nil {
 			return nil, false, err
 		}

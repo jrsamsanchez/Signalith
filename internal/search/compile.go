@@ -165,6 +165,9 @@ func compareQuery(c *query.Compare) (map[string]any, error) {
 			} else {
 				v = toDateMath(c.Value)
 			}
+		} else if n, ok := parseNumber(c.Value); ok && field != RawField && compareByScript(field) {
+			f, _ := asFloat(n)
+			return compareScript(field, key, f, c.Value), nil
 		}
 		return map[string]any{"range": map[string]any{field: map[string]any{key: v}}}, nil
 	}

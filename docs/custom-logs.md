@@ -136,6 +136,10 @@ changes how events are stored. Saving, changing and deleting a parser are writte
 | Syslog programs per parser | 16 |
 | Files per agent input | 8, absolute paths without `..`, commas, quotes or shell characters, and none that hold secrets: the agent's and Signalith's own folders, `/etc/shadow`, `/etc/sudoers`, SSH and private key folders, `*.key`, `*.pfx`, the Windows registry hives |
 
+A field a sender adds is stored as text when its value is text and as a number (a double,
+whole or not) when its value is a JSON number. A number sent as text, such as `"404"`, still
+compares as a number in `status>=400`.
+
 Field names must be valid Signalith field names, and a parser cannot write the fields
 Signalith sets itself (`datamodel`, `@timestamp`, risk fields and the like). A parser that
 fails on a record leaves it to the built-in parsers, so one bad line cannot fail a batch.

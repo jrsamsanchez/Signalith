@@ -23,7 +23,7 @@ import (
 // hashes the template says so): a server only replaces a template of a
 // lower version, so an older Signalith started next to a newer one does
 // not put its older template back.
-const TemplateVersion = 49
+const TemplateVersion = 50
 
 // totalFieldsLimit is index.mapping.total_fields.limit: the most fields one
 // daily index may have. It leaves room above the known fields, a day's
@@ -34,7 +34,7 @@ const totalFieldsLimit = 2500
 // templateHash is the SHA-256 of IndexTemplate("p", auto replicas) as
 // JSON, which TestTemplateVersionBumped compares, so a change to the
 // template cannot go out without a new TemplateVersion.
-const templateHash = "c9bfd9294b15f926e825420e8554c9f2a1de01b0c46717ad3591b0a8342510a4"
+const templateHash = "f63dcddc1d8045489d656abd82de8913e013dcf02920c3e4921a26ce0a3b6001"
 
 // IndexTemplate returns the OpenSearch index template every Signalith index
 // uses: strings are exact-match keywords (fast filters and stats), the raw
@@ -98,6 +98,19 @@ func IndexTemplate(prefix string, replicas map[string]any) map[string]any {
 			"mappings": map[string]any{
 				"date_detection": false,
 				"dynamic_templates": []any{
+					// Every number a sender adds is a double, whole or not:
+					// typed by the first value of each day, a whole number
+					// first made the field long, which cut the fractions of
+					// the rest and dropped them from sums and filters
+					// (SRCH3-07).
+					map[string]any{"whole_numbers_as_doubles": map[string]any{
+						"match_mapping_type": "long",
+						"mapping":            map[string]any{"type": "double"},
+					}},
+					map[string]any{"numbers_as_doubles": map[string]any{
+						"match_mapping_type": "double",
+						"mapping":            map[string]any{"type": "double"},
+					}},
 					map[string]any{"strings_as_keywords": map[string]any{
 						"match_mapping_type": "string",
 						"mapping":            map[string]any{"type": "keyword", "ignore_above": 8191},
