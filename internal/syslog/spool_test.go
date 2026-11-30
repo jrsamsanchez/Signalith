@@ -33,8 +33,13 @@ type flaky struct {
 	// with an error, as when a connection resets after OpenSearch took a
 	// batch.
 	storeThenFail int
-	docs          []store.IndexedDoc
-	ids           map[string]bool
+	// stuck refuses, for now, every document whose message has it, as
+	// OpenSearch might one event among others it takes; blockIndex
+	// refuses every document for that index as one with
+	// index.blocks.write set (what retention's compaction does).
+	stuck, blockIndex string
+	docs              []store.IndexedDoc
+	ids               map[string]bool
 }
 
 func (f *flaky) Bulk(ctx context.Context, docs []store.IndexedDoc) (errs []store.BulkItemError, err error) {
@@ -56,6 +61,11 @@ func (f *flaky) Bulk(ctx context.Context, docs []store.IndexedDoc) (errs []store
 		switch {
 		case strings.Contains(fmt.Sprint(d.Doc["message"]), "unmappable"):
 			errs = append(errs, store.BulkItemError{Index: d.Index, Pos: i, Status: http.StatusBadRequest, Type: "mapper_parsing_exception", Reason: "mapper_parsing_exception: failed to parse"})
+		case f.stuck != "" && strings.Contains(fmt.Sprint(d.Doc["message"]), f.stuck):
+			errs = append(errs, store.BulkItemError{Index: d.Index, Pos: i, Status: http.StatusTooManyRequests, Type: "es_rejected_execution_exception", Reason: "es_rejected_execution_exception: this one"})
+		case d.Index == f.blockIndex:
+			errs = append(errs, store.BulkItemError{Index: d.Index, Pos: i, Status: http.StatusForbidden, Type: "cluster_block_exception",
+				Reason: "index [" + d.Index + "] blocked by: [FORBIDDEN/8/index write (api)];"})
 		case f.busy:
 			errs = append(errs, store.BulkItemError{Index: d.Index, Pos: i, Status: http.StatusTooManyRequests, Type: "es_rejected_execution_exception", Reason: "es_rejected_execution_exception: queue full"})
 		case d.ID != "" && f.ids[d.ID]:
@@ -314,6 +324,9 @@ func TestSpoolRecords(t *testing.T) {
 	if back2, _ := decode(again); back2[0].ID != a.ID {
 		t.Error("the ID changed when spooled again")
 	}
+	if a.DroppedFields != 1 || a.Arrived.IsZero() {
+		t.Errorf("dropped fields %d, arrived %v", a.DroppedFields, a.Arrived)
+	}
 	if _, bad := decode([]byte("not json\n{}\n")); bad != 2 {
 		t.Errorf("bad lines: %d", bad)
 	}
@@ -403,6 +416,146 @@ func TestSpoolStartTrustsNoFile(t *testing.T) {
 		}
 		if _, _, err := sp.read(sp.files[0]); err == nil {
 			t.Error("read through a link")
+		}
+	}
+}
+
+// TestSpoolKeepsArrivalAndDroppedFields: a spooled event keeps when it
+// arrived and how many of its fields were left out, through the spool
+// and a second spooling, and a line from an older version without them
+// still reads (ING3-07).
+func TestSpoolKeepsArrivalAndDroppedFields(t *testing.T) {
+	arrived := time.Now().Add(-3 * time.Hour).UTC()
+	evs := []ingest.Event{
+		{Time: arrived.Add(-time.Hour), Arrived: arrived, Model: "Other", Fields: map[string]any{"message": "a", "dropped_fields": int64(4)}},
+		// Spooled straight after a write, which set Received.
+		{Time: arrived.Add(-time.Hour), Received: arrived, Model: "Other", Fields: map[string]any{"message": "b"}},
+	}
+	data, _ := encodeTries(evs, []int{2}, time.Now())
+	back, tries, bad := decodeTries(data)
+	if bad != 0 || len(back) != 2 {
+		t.Fatalf("decoded %d, %d bad", len(back), bad)
+	}
+	for i, ev := range back {
+		if !ev.Arrived.Equal(arrived) {
+			t.Errorf("%d: arrived %v, want %v", i, ev.Arrived, arrived)
+		}
+	}
+	if back[0].DroppedFields != 4 || back[1].DroppedFields != 0 || tries[0] != 2 || tries[1] != 0 {
+		t.Errorf("dropped fields %d %d, tries %v", back[0].DroppedFields, back[1].DroppedFields, tries)
+	}
+	again, _ := encode(back)
+	if back2, _ := decode(again); !back2[0].Arrived.Equal(arrived) || back2[0].DroppedFields != 4 {
+		t.Errorf("spooled again: %+v", back2[0])
+	}
+
+	old := fmt.Sprintf(`{"time":%q,"model":"Other","fields":{"message":"x"},"id":"x1"}`, arrived.Format(time.RFC3339Nano))
+	back, tries, bad = decodeTries([]byte(old + "\n"))
+	if bad != 0 || len(back) != 1 || !back[0].Arrived.IsZero() || back[0].DroppedFields != 0 || tries[0] != 0 || back[0].ID != "x1" {
+		t.Errorf("an older line: %+v %v %d", back, tries, bad)
+	}
+
+	// Through the receiver and the pipeline: the stored event says when
+	// it arrived, not when the spool wrote it.
+	dir := t.TempDir()
+	sp, err := openSpool(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.add(evs[:1]); err != nil {
+		t.Fatal(err)
+	}
+	fo := &flaky{}
+	startSpooled(t, dir, fo, Config{})
+	waitFor(t, "the spooled event", func() bool { return len(fo.stored()) == 1 })
+	fo.mu.Lock()
+	doc := fo.docs[0].Doc
+	fo.mu.Unlock()
+	if doc[ingest.ReceivedField] != arrived.Format(time.RFC3339Nano) || doc["dropped_fields"] != int64(4) {
+		t.Errorf("stored %v, dropped_fields %v", doc[ingest.ReceivedField], doc["dropped_fields"])
+	}
+}
+
+// TestWriteBlockedDayDoesNotStopSyslog: a late event for a day whose index
+// takes no more writes is stored under its arrival, and syslog goes on;
+// nothing goes to the spool (ING3-02).
+func TestWriteBlockedDayDoesNotStopSyslog(t *testing.T) {
+	old := time.Now().Add(-3 * 24 * time.Hour).UTC()
+	fo := &flaky{blockIndex: "sig-other-" + old.Format("2006.01.02")}
+	r, _ := startSpooled(t, t.TempDir(), fo, Config{BatchSize: 10})
+	late := fmt.Appendf(nil, "<13>1 %s h app - - - late", old.Format(time.RFC3339))
+	handleAll(r, append([][]byte{late}, messages("current", 20)...))
+	waitFor(t, "all stored", func() bool { return len(fo.stored()) == 21 })
+	if s := r.Stats(); s.Spooled != 0 || s.WriteFailed != 0 || r.blocked.Load() {
+		t.Errorf("stats %+v", s)
+	}
+	fo.mu.Lock()
+	defer fo.mu.Unlock()
+	for _, d := range fo.docs {
+		if d.Doc["message"] == "late" && (d.Index == fo.blockIndex || d.Doc["device_time"] == nil) {
+			t.Errorf("the late event: %s %v", d.Index, d.Doc)
+		}
+	}
+}
+
+// TestSpoolDoesNotStallBehindOneEvent: an event OpenSearch refuses for
+// now while it takes the others neither holds back the newer batches nor
+// sends new ones to the spool, and once it was refused in maxReplayTries
+// replays while OpenSearch took others, it is taken out and counted.
+// While OpenSearch takes nothing, the tries do not count (ING3-02).
+func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
+	dir := t.TempDir()
+	fo := &flaky{down: errDown, stuck: "stuck"}
+	r, _ := startSpooled(t, dir, fo, Config{BatchSize: 5, FlushInterval: 10 * time.Millisecond})
+	handleAll(r, messages("stuck", 1))
+	handleAll(r, messages("waiting", 24))
+	waitFor(t, "25 spooled", func() bool { return r.Stats().Spooled == 25 })
+
+	// Too busy for everything: many replays, none of which count. Then
+	// down again, so no replay rewrites a batch while it is read here.
+	fo.set(nil, true)
+	time.Sleep(300 * time.Millisecond)
+	fo.set(errDown, false)
+	time.Sleep(150 * time.Millisecond)
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("spool: %v %v", entries, err)
+	}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tries, _ := decodeTries(data)
+		for _, n := range tries {
+			if n != 0 {
+				t.Fatalf("a try counted while OpenSearch took nothing: %v", tries)
+			}
+		}
+	}
+
+	fo.set(nil, false)
+	waitFor(t, "the others written", func() bool { return len(fo.stored()) == 24 })
+	// New batches go to OpenSearch, not to the spool behind the stuck one.
+	handleAll(r, messages("live", 5))
+	waitFor(t, "the live batch", func() bool { return len(fo.stored()) == 29 })
+	if s := r.Stats(); s.Spooled != 25 {
+		t.Errorf("spooled %d", s.Spooled)
+	}
+	// It is given up on once OpenSearch took others in enough replays.
+	i := 0
+	waitFor(t, "the stuck event given up", func() bool {
+		i++
+		handleAll(r, [][]byte{fmt.Appendf(nil, "<13>1 %s h app - - - more %d", time.Now().UTC().Format(time.RFC3339), i)})
+		return r.Stats().SpoolGaveUp == 1
+	})
+	waitFor(t, "the spool empty", func() bool { return r.Stats().SpoolEvents == 0 })
+	if s := r.Stats(); s.WriteFailed != 1 || s.Replayed != 24 {
+		t.Errorf("after: %+v", s)
+	}
+	for _, m := range fo.stored() {
+		if strings.Contains(m, "stuck") {
+			t.Errorf("stored %q", m)
 		}
 	}
 }
