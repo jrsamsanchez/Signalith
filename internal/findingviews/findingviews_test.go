@@ -57,7 +57,7 @@ func TestOpenSearch(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].ID != "b" || got[1].Query != "owner=__me" {
 		t.Fatalf("Get = %+v, %v", got, err)
 	}
-	if src := fake.Source("fv_runtime", "findingviews:ana@acme"); src["kind"] != kind || src["user"] != "ana@acme" {
+	if src := fake.Source("fv_runtime", "findingviews:ana@acme"); src["kind"] != Findings.name || src["user"] != "ana@acme" {
 		t.Errorf("stored document = %v", src)
 	}
 	if got, _ := o.Get(ctx, "ana"); len(got) != 0 {

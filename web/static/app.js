@@ -1473,19 +1473,38 @@ async function toggleField(f) {
   box.setAttribute('aria-busy', 'true');
   box.replaceChildren(...[desc, ...[72, 54, 38].map((w) => el('div', { class: 'fv fv--skeleton' }, el('span', { class: 'skeleton', style: `width:${w}%` })))].filter(Boolean));
   try {
-    const q = new URLSearchParams({ field: f.name, datamodel: currentDatamodel(), earliest: timeEarliest() });
-    const rows = await api('api/fields/values?' + q);
+    // After an events search, the top values are those of its events, so
+    // they match the results on screen; otherwise they are counted over
+    // the data model in the time range, and the box says so.
+    const evs = lastSearch && lastSearch.events && lastSearch.query === (queryBox.value.trim() || '*') ? lastSearch.events.rows || [] : [];
+    let rows;
+    let scope;
+    if (evs.length) {
+      const counts = new Map();
+      for (const ev of evs) {
+        for (const v of [].concat(ev[f.name] ?? [])) {
+          if (v === '' || (typeof v === 'object' && v !== null)) continue;
+          counts.set(v, (counts.get(v) || 0) + 1);
+        }
+      }
+      rows = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([v, c]) => ({ [f.name]: v, count: c, percent: 100 * c / evs.length }));
+      scope = evs.length === 1 ? 'In the one event of this search' : `In the ${evs.length.toLocaleString()} events of this search`;
+    } else {
+      const q = new URLSearchParams({ field: f.name, datamodel: currentDatamodel(), earliest: timeEarliest() });
+      rows = await api('api/fields/values?' + q);
+      scope = `Across all ${currentDatamodel() ? currentDatamodel().replaceAll('_', ' ') + ' ' : ''}data in this time range, not only this search`;
+    }
     if (openField !== f.name) return;
     const total = rows.reduce((s, r) => s + (Number(r.count) || 0), 0) || 1;
     const items = rows.map((r) => {
       const v = r[f.name];
       const pct = typeof r.percent === 'number' ? r.percent : 100 * (Number(r.count) || 0) / total;
-      return el('button', { type: 'button', class: 'fv', title: `Filter on ${f.name}=${fmtValue(v)} (${Number(r.count).toLocaleString()} events)`, onclick: () => addSearchTerm(f.name + '=' + quoteValue(v)) },
+      return el('button', { type: 'button', class: 'fv', title: `Filter on ${f.name}=${fmtValue(v)} (${Number(r.count).toLocaleString()} event${Number(r.count) === 1 ? '' : 's'})`, onclick: () => addSearchTerm(f.name + '=' + quoteValue(v)) },
         el('code', {}, fmtValue(v)), el('span', { class: 'num' }, (pct < 1 && pct > 0 ? '<1' : Math.round(pct)) + '%'),
         el('span', { class: 'bar' }, el('span', { style: `--w:${Math.max(1, Math.min(100, pct)).toFixed(1)}%` })));
     });
-    box.replaceChildren(...[desc,
-      ...(items.length ? items : [el('p', { class: 'fv-desc' }, 'No values in this time range.')]),
+    box.replaceChildren(...[desc, el('p', { class: 'fv-desc fv-scope' }, scope),
+      ...(items.length ? items : [el('p', { class: 'fv-desc' }, evs.length ? 'None of these events has this field.' : 'No values in this time range.')]),
       el('button', { type: 'button', class: 'link-btn fv-more', onclick: () => { setQuery(splitPipes(queryBox.value)[0].trim() + '\n| top limit=20 ' + f.name); runSearch(); } }, 'Top values as a table')].filter(Boolean));
   } catch (e) {
     if (openField !== f.name) return;
@@ -1783,6 +1802,14 @@ function withoutQueryTime(query) {
 function queryTimeLabel(t) {
   const units = { s: ['second', 'seconds'], m: ['minute', 'minutes'], h: ['hour', 'hours'], d: ['day', 'days'], w: ['week', 'weeks'] };
   const m = !t.latest && t.earliest && t.earliest.match(/^-(\d+)([smhdw])$/);
+  // A custom range (ISO times): its start and end in this browser's time.
+  const a = t.earliest && /^\d{4}-/.test(t.earliest) ? new Date(t.earliest) : null;
+  const b = t.latest && /^\d{4}-/.test(t.latest) ? new Date(t.latest) : null;
+  if (a && b && !isNaN(a) && !isNaN(b)) {
+    const day = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const hm = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return `${day(a)} ${hm(a)} – ${a.toDateString() === b.toDateString() ? '' : day(b) + ' '}${hm(b)}`;
+  }
   if (!m) return 'Set in query';
   const n = Number(m[1]);
   return n === 1 ? 'Last ' + units[m[2]][0] : `Last ${n} ${units[m[2]][1]}`;
@@ -1826,6 +1853,7 @@ async function runSearch(opts) {
     if (seq !== searchSeq) return;
     lastSearch = { query, earliest, res, events: res.kind === 'events' ? res : null, eventsQuery: res.kind === 'events' ? null : eventsPart(query) };
     lastSearch.tab = res.kind === 'timechart' && (res.rows || []).length ? 'viz' : res.kind === 'events' ? 'events' : 'stats';
+    noteRecentSearch(query, earliest);
     renderResult();
     // The histogram is a second, smaller search; run it once the query is
     // known to be valid and to match something.
@@ -1849,12 +1877,168 @@ $('run').addEventListener('click', () => runSearch({ writeLookups: true }));
 $('time').addEventListener('change', () => {
   const v = $('time').value;
   if (v === QUERY_TIME) return;
+  if (v === 'custom') {
+    syncTimePicker(); // back to the range in use until the dialog sets one
+    openCustomRange();
+    return;
+  }
   pickedTime = v;
   try { localStorage.setItem('signalith.time', v); } catch (_) { /* ignore */ }
   const t = queryTime(queryBox.value);
   if (t.earliest != null || t.latest != null) setQuery(withoutQueryTime(queryBox.value));
   runSearch();
 });
+
+// ---------- search: saved and recent searches ----------
+// Saved searches are the user's own, kept on the server so they follow
+// them to any browser (api/me/search-views); recent ones stay in this
+// browser, and go when someone signs out.
+const RECENT_KEY = 'signalith.searches.recent';
+const savedSearches = { list: null, error: '' };
+function recentSearches() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]').filter((r) => r && typeof r.q === 'string'); } catch (_) { return []; }
+}
+function noteRecentSearch(q, earliest) {
+  const list = recentSearches().filter((r) => !(r.q === q && r.earliest === earliest));
+  list.unshift({ q, earliest, at: Date.now() });
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 15))); } catch (_) { /* storage may be blocked */ }
+}
+function viewParams(v) {
+  const p = new URLSearchParams(v.query);
+  return { q: p.get('q') || '', earliest: p.get('earliest') || '' };
+}
+function openSavedSearch(q, earliest) {
+  $('search-saved').removeAttribute('open');
+  const sel = $('time');
+  if (earliest && earliest !== QUERY_TIME && [...sel.options].some((o) => o.value === earliest)) {
+    sel.value = earliest;
+    pickedTime = earliest;
+  }
+  setQuery(q);
+  syncTimePicker();
+  runSearch();
+}
+const rangeName = (e) => ([...$('time').options].find((o) => o.value === e && e !== 'custom') || {}).textContent || '';
+async function putSavedSearches(list) {
+  const out = await api('api/me/search-views', { views: list }, 'PUT');
+  savedSearches.list = out.views || [];
+}
+function renderSavedMenu() {
+  const panel = $('search-saved-panel');
+  const item = (q, earliest, name, extra) => el('div', { class: 'search-saved__row' },
+    el('button', { type: 'button', class: 'menu__item', role: 'menuitem', title: q, onclick: () => openSavedSearch(q, earliest) },
+      el('span', { class: 'search-saved__name' }, name || q.split('\n')[0]),
+      el('span', { class: 'search-saved__q' }, (name ? q.replace(/\s+/g, ' ') + ' · ' : '') + (rangeName(earliest) || 'Range set in the query'))),
+    extra || null);
+  const saved = savedSearches.list;
+  const kids = [el('div', { class: 'search-saved__group' }, 'Saved searches')];
+  if (saved === null) kids.push(el('p', { class: 'search-saved__empty' }, savedSearches.error || 'Loading…'));
+  else if (!saved.length) kids.push(el('p', { class: 'search-saved__empty' }, 'None yet. Name this search below to keep it.'));
+  else {
+    kids.push(...saved.map((v) => {
+      const { q, earliest } = viewParams(v);
+      const del = el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: `Delete ${v.name}`, 'aria-label': `Delete the saved search ${v.name}`, onclick: async (ev) => {
+        ev.stopPropagation();
+        try { await putSavedSearches(saved.filter((x) => x.id !== v.id)); } catch (e) { toast(sentence(e.message), null, { tone: 'danger', title: 'Couldn’t delete it' }); }
+        renderSavedMenu();
+      } }, icon('trash-2'));
+      return item(q, earliest, v.name, del);
+    }));
+  }
+  const recent = recentSearches();
+  if (recent.length) {
+    kids.push(el('div', { class: 'search-saved__group' }, 'Recent'), ...recent.slice(0, 8).map((r) => item(r.q, r.earliest, '')));
+  }
+  const name = el('input', { class: 'input input--sm', type: 'text', maxlength: '60', placeholder: 'Name this search', 'aria-label': 'Name for this search' });
+  const form = el('form', { class: 'search-saved__save' }, name, el('button', { type: 'submit', class: 'btn btn--secondary btn--sm' }, 'Save'));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const n = name.value.trim();
+    const q = queryBox.value.trim();
+    if (!n || !q) { name.focus(); return; }
+    const list = (savedSearches.list || []).filter((v) => v.name.toLowerCase() !== n.toLowerCase());
+    const id = 's-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const p = new URLSearchParams({ q });
+    const e = timeEarliest();
+    if (e) p.set('earliest', e);
+    try {
+      await putSavedSearches([{ id, name: n, query: p.toString() }, ...list]);
+      toast(`Saved as “${n}”.`);
+    } catch (e2) {
+      toast(sentence(e2.message), null, { tone: 'danger', title: 'Couldn’t save the search' });
+    }
+    renderSavedMenu();
+  });
+  kids.push(form);
+  panel.replaceChildren(...kids);
+}
+$('search-saved').addEventListener('toggle', async () => {
+  if (!$('search-saved').open) return;
+  renderSavedMenu();
+  if (savedSearches.list !== null) return;
+  try {
+    savedSearches.list = (await api('api/me/search-views')).views || [];
+    savedSearches.error = '';
+  } catch (e) {
+    savedSearches.error = 'Couldn’t load your saved searches: ' + e.message;
+  }
+  renderSavedMenu();
+});
+
+// ---------- search: custom time range ----------
+// setQueryRange searches from one time to another: the query gets its own
+// earliest= and latest= (ISO times in UTC), which the picker then shows.
+function setQueryRange(from, to) {
+  const iso = (t) => new Date(t).toISOString().replace(/\.000Z$/, 'Z');
+  const [search, rest] = splitPipes(withoutQueryTime(queryBox.value.trim() || '*'));
+  setQuery(`${search.trim()} earliest=${iso(from)} latest=${iso(to)}` + (rest ? '\n' + rest.trim() : ''));
+  syncTimePicker();
+  runSearch();
+}
+
+// openCustomRange asks for a start and an end, in this browser's time.
+function openCustomRange() {
+  let d = $('custom-range');
+  if (!d) {
+    d = el('dialog', { id: 'custom-range', class: 'modal', 'aria-labelledby': 'custom-range-title' });
+    document.body.append(d);
+    d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); });
+  }
+  const pad = (n) => String(n).padStart(2, '0');
+  const local = (t) => { const x = new Date(t); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}T${pad(x.getHours())}:${pad(x.getMinutes())}`; };
+  const t = queryTime(queryBox.value);
+  const now = Date.now();
+  const parsed = (v) => { const x = v && /^\d{4}-/.test(v) ? Date.parse(v) : NaN; return isNaN(x) ? null : x; };
+  const from = el('input', { type: 'datetime-local', id: 'cr-from', class: 'input', required: '', value: local(parsed(t.earliest) ?? now - 3600e3) });
+  const to = el('input', { type: 'datetime-local', id: 'cr-to', class: 'input', required: '', value: local(parsed(t.latest) ?? now) });
+  const err = el('p', { class: 'field-error hidden', id: 'cr-error', role: 'alert' });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'this browser’s time zone';
+  const form = el('form', { method: 'dialog' },
+    el('div', { class: 'modal__head' }, el('div', {}, el('h2', { class: 'modal__title', id: 'custom-range-title' }, 'Custom time range'),
+      el('p', { class: 'modal__desc' }, `Times are in ${zone}.`)),
+    el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm modal__close', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))),
+    el('div', { class: 'modal__body' },
+      el('div', { class: 'field' }, el('label', { class: 'label', for: 'cr-from' }, 'From'), from),
+      el('div', { class: 'field' }, el('label', { class: 'label', for: 'cr-to' }, 'To'), to), err),
+    el('div', { class: 'modal__foot' },
+      el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'),
+      el('button', { type: 'submit', class: 'btn btn--primary' }, 'Search this range')));
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const a = Date.parse(from.value);
+    const b = Date.parse(to.value);
+    const bad = isNaN(a) || isNaN(b) ? 'Enter a start and an end.' : a >= b ? 'The end must be after the start.' : '';
+    err.textContent = bad;
+    err.classList.toggle('hidden', !bad);
+    (isNaN(a) ? from : to).setAttribute('aria-invalid', String(!!bad));
+    if (bad) return;
+    d.close();
+    setQueryRange(a, b);
+  });
+  d.replaceChildren(form);
+  d.showModal();
+  from.focus();
+}
 
 function setSearching(on) {
   $('run').disabled = on;
@@ -2436,7 +2620,9 @@ function drawHistogram(box, rows, range) {
   };
   box.replaceChildren(
     el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${new Date(t0).toLocaleString()} to ${new Date(t1).toLocaleString()}` },
-      ...bars.map((b) => el('span', b.c ? { title: tip(b), style: `--h:${Math.max(4, 100 * b.c / max).toFixed(1)}%` } : { title: tip(b), 'data-zero': '' }))),
+      ...bars.map((b) => el('span', b.c
+        ? { title: tip(b) + ' · click to search only this time', style: `--h:${Math.max(4, 100 * b.c / max).toFixed(1)}%`, onclick: () => setQueryRange(b.t0, b.t1) }
+        : { title: tip(b), 'data-zero': '' }))),
     el('div', { class: 'histogram__axis', 'aria-hidden': 'true' }, ...timeTicks(t0, t1, Math.max(2, Math.min(5, Math.floor(width / 110)))).map(label)));
   box.classList.remove('hidden');
 }

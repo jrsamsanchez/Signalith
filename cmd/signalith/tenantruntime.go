@@ -525,6 +525,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		Sample:            sampleLoader,
 		SetupGuide:        &setupguide.OpenSearch{Docs: cl, Prefix: prefix},
 		FindingViews:      &findingviews.OpenSearch{Docs: cl, Prefix: prefix},
+		SearchViews:       &findingviews.OpenSearch{Docs: cl, Prefix: prefix, Kind: findingviews.Searches},
 		ExceptionRequests: &exceptionreqs.OpenSearch{Docs: cl, Prefix: prefix},
 		CaseTemplates:     &casetemplates.OpenSearch{Docs: cl, Prefix: prefix},
 		Content:           updater,

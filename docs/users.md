@@ -1290,7 +1290,7 @@ request, so a server that has not yet read that change reads it first (see
 `DELETE /api/me/passkeys/{id}`, `POST /api/me/passkeys/challenge`,
 `GET /api/me/sessions`, `DELETE /api/me/sessions`, `DELETE /api/me/sessions/{id}`.
 
-**Viewer:** `GET /api/me/setup`, `PUT /api/me/setup` (your own answers to the [setup guide](getting-started.md#the-setup-guide)), `GET /api/me/finding-views`, `PUT /api/me/finding-views` (your own [saved views](detections.md#the-findings-queue) of the findings queue), `GET /api/health` (with `?scope=cluster`, totals for every server), `POST /api/search`, `POST /api/explain`,
+**Viewer:** `GET /api/me/setup`, `PUT /api/me/setup` (your own answers to the [setup guide](getting-started.md#the-setup-guide)), `GET /api/me/finding-views`, `PUT /api/me/finding-views` (your own [saved views](detections.md#the-findings-queue) of the findings queue), `GET /api/me/search-views`, `PUT /api/me/search-views` (your own [saved searches](query-language.md#building-a-query-in-the-ui)), `GET /api/health` (with `?scope=cluster`, totals for every server), `POST /api/search`, `POST /api/explain`,
 `POST /api/build`, `POST /api/parse`, `GET /api/datamodels`, `GET /api/fields`,
 `GET /api/fields/values`, `GET /api/language`, `GET /api/ask`,
 `GET /api/detections`, `GET /api/detections/{id}`, `GET /api/detections/{id}/yaml`,
