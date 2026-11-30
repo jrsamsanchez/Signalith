@@ -507,11 +507,17 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	res.Sensor = storedSensor(events, errs, recv)
 	limited := 0
 	for _, e := range errs {
-		if Temporary(e) {
+		// A block on the index of the arrival day itself (with monthly
+		// indices, this month's, which retention may block for a moment
+		// before a last check) is not about the event: it is refused
+		// for now, as for OpenSearch's load, and sent again later.
+		atArrival := WriteBlocked(e) && e.Pos >= 0 && e.Pos < len(docs) && e.Pos < len(events) &&
+			docs[e.Pos].Index == p.Rollover.IndexFor(prefix, events[e.Pos].Model, recv)
+		if Temporary(e) || atArrival {
 			res.Temporary++
 			if e.Pos >= 0 && e.Pos < res.Received && !slices.Contains(res.TemporaryAt, e.Pos) {
 				res.TemporaryAt = append(res.TemporaryAt, e.Pos)
-				if Busy(e) {
+				if Busy(e) || atArrival {
 					res.BusyAt = append(res.BusyAt, e.Pos)
 				}
 			}
@@ -663,8 +669,9 @@ func (p *Pipeline) resend(ctx context.Context, errs []store.BulkItemError, docs 
 // index takes no more writes (see WriteBlocked), documents that file them
 // under the time they arrived (recv), with their own time as device_time,
 // and their positions in events. docs[pos].Index is changed to the new
-// index. An event already filed under its arrival is left as refused: its
-// index is blocked whatever time it gets.
+// index. An event already filed under its arrival is left as refused,
+// and write counts it, like a refiled event whose new index is blocked
+// too, as refused for now: that block is not about the event.
 func (p *Pipeline) refileBlocked(errs []store.BulkItemError, events []Event, docs []store.IndexedDoc, recv time.Time, prefix string) ([]store.IndexedDoc, []int) {
 	var refile []store.IndexedDoc
 	var pos []int
@@ -680,8 +687,10 @@ func (p *Pipeline) refileBlocked(errs []store.BulkItemError, events []Event, doc
 		if ev.DeviceTime.IsZero() {
 			ev.DeviceTime = ev.Time
 		}
-		// Today's index, which retention never blocks; a spooled event
-		// keeps its arrival in Received.
+		// The arrival day's index. Retention may block even that for a
+		// moment (with monthly indices it is this month's, blocked before
+		// a last check), so a refusal there is one for now (see write). A
+		// spooled event keeps its arrival in Received.
 		ev.Time, ev.Received = recv, time.Time{}
 		if a := ev.Arrived; !a.IsZero() && recv.Sub(a) > receivedMark {
 			ev.Received = a

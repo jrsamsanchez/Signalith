@@ -179,8 +179,10 @@ storage after** on the Data retention page, whatever it is set to; rather than r
 a policy, Signalith files the older events under their arrival. An event for a day whose
 index takes no more writes for another reason (someone set `index.blocks.write` or
 `index.blocks.read_only` on it) is filed under its arrival the same way, and counted in
-`retimed`; only OpenSearch's flood-stage block (`read_only_allow_delete`, a full disk),
-which it lifts by itself, makes senders send events again later.
+`retimed`. OpenSearch's flood-stage block (`read_only_allow_delete`, a full disk), which
+it lifts by itself, and a block on the index of the arrival day itself (with monthly
+indices this month's, which retention may block for a moment), make senders send events
+again later.
 
 Within that window the sender's time is the event's time, so a sender can date an event
 days back or up to an hour ahead. When that time is more than 5 minutes from when the

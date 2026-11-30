@@ -138,12 +138,24 @@ func TestWriteBlockedDayIsRefiled(t *testing.T) {
 		t.Fatalf("flood stage: %+v %v", res, err)
 	}
 
-	// Today's index blocked as well: refused for good, not for now.
+	// The arrival day's index blocked as well (retention blocks this
+	// month's index for a moment before a last check): refused for now,
+	// as for OpenSearch's load, not for good, both for a refiled event
+	// and for one filed under its arrival from the start.
 	b = &blockingBulk{blocked: map[string]store.BulkItemError{oldIndex: indexWriteBlock, today: indexWriteBlock}}
 	p.Store = b
-	res, err = p.IngestEvents(context.Background(), []Event{{Time: old, Model: "Other", Fields: map[string]any{"message": "late"}}})
-	if err != nil || res.Rejected != 1 || res.Temporary != 0 || len(b.docs) != 0 {
+	res, err = p.IngestEvents(context.Background(), []Event{
+		{Time: old, Model: "Other", Fields: map[string]any{"message": "late"}},
+		{Time: now.Add(-time.Minute), Model: "Other", Fields: map[string]any{"message": "current"}},
+	})
+	if err != nil || res.Rejected != 2 || res.Temporary != 2 || len(res.TemporaryAt) != 2 || len(res.BusyAt) != 2 || len(b.docs) != 0 {
 		t.Fatalf("both blocked: %+v %v", res, err)
+	}
+	// Once the block is lifted, both are stored.
+	delete(b.blocked, today)
+	res, err = p.IngestEvents(context.Background(), []Event{{Time: old, Model: "Other", Fields: map[string]any{"message": "late"}}})
+	if err != nil || res.Indexed != 1 || len(b.docs) != 1 || b.docs[0].Index != today {
+		t.Fatalf("after the block: %+v %v %+v", res, err, b.docs)
 	}
 }
 
