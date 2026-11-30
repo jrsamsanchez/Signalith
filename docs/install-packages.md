@@ -193,6 +193,16 @@ runs the same `install.ps1` as a manual install: the config and state go to
 the service runs as its own account, `NT SERVICE\Signalith`; and firewall rules open
 the web UI, agent and syslog ports. Its output is in `C:\Windows\Temp\signalith-install.log`.
 
+The service account may change what is in `C:\ProgramData\Signalith`, but not
+`signalith.yaml`, which it only reads (settings saved on the Settings page go to a file of
+their own). Each install, upgrade and repair gives the account the data folders and
+certificate files that `signalith.yaml` and the Settings page name, except any in the
+Windows folder, in Program Files or the folder of `signalith.exe`, in ProgramData outside
+`C:\ProgramData\Signalith`, a user's profile or `AppData` folder, or a drive's root. Those are
+skipped with a warning in the log, since a service someone took over could otherwise be
+given Windows' own files. Keep an archive folder or certificates elsewhere in a folder of
+their own, such as `D:\SignalithArchive`. Access an earlier version gave is left as it is.
+
 A new install takes syslog over TLS on port 6514 only, and opens only that syslog port.
 Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so it is off; turn it
 on later on **Add data** > **Syslog** (the page then gives the firewall rules for 514), or

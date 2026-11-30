@@ -28,7 +28,10 @@
 #
 # The service runs as its own account, NT SERVICE\Signalith, which may
 # change files only in the config folder (and in data folders set in
-# signalith.yaml). Only SYSTEM, Administrators and that account can read
+# signalith.yaml), but not signalith.yaml itself, which it only reads.
+# "signalith service install" never gives it Windows' own folders,
+# Program Files, the rest of ProgramData, user profiles or a drive's root,
+# whatever signalith.yaml or the Settings page names. Only SYSTEM, Administrators and that account can read
 # the config folder, since it holds the master key, the encrypted
 # passwords and keys, and the key of the HTTPS certificate. It is also the
 # state folder, where the server keeps its identity among the servers that
@@ -398,7 +401,8 @@ Invoke-Checked "signalith validate" { & $exe validate -c $config }
 # failure. It also gives that account the data folders signalith.yaml
 # names outside this folder, such as an archive on another disk, and the
 # folder of the Settings page's file, and read access to the certificate
-# and key files that signalith.yaml or the Settings page names.
+# and key files that signalith.yaml or the Settings page names, except in
+# system and program folders, and keeps it from changing signalith.yaml.
 Invoke-Checked "signalith service install" { & $exe service install -c $config }
 # Waits until the service runs, and stops here, naming the log, if it
 # stops again instead.
