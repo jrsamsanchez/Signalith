@@ -260,7 +260,9 @@ sudo tail -n 50 /var/lib/signalith-agent/agent.log     # the agent's and osquery
 ### All of them
 
 When Signalith cannot be reached, the agent keeps running the configuration it has and
-Fluent Bit keeps events in its buffer until Signalith is back. The buffer holds at most
+Fluent Bit keeps events in its buffer until Signalith is back. It tries again after a
+random wait of 5 seconds up to a minute, so the buffer starts to drain within about a
+minute of Signalith coming back. The buffer holds at most
 1 GB on disk (4 GB on a network sensor); past that, the oldest events are dropped rather
 than filling the computer's disk.
 

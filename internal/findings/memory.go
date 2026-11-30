@@ -169,6 +169,9 @@ func Matches(f *Finding, flt Filter) bool {
 	if !flt.Since.IsZero() && f.Created.Before(flt.Since) {
 		return false
 	}
+	if !flt.RaisedSince.IsZero() && f.Raised().Before(flt.RaisedSince) {
+		return false
+	}
 	if !flt.UpdatedSince.IsZero() && f.Updated.Before(flt.UpdatedSince) {
 		return false
 	}

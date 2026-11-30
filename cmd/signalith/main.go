@@ -1652,8 +1652,8 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: c.OpenSearch.IndexPrefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun,
-			Runtime:           cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			Runtime: cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
 		s.SetSpread(c.Detections.SpreadOn())
