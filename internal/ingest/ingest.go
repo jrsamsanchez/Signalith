@@ -634,16 +634,18 @@ func Temporary(e store.BulkItemError) bool {
 
 // TemporaryError reports whether a whole write failed for a reason that
 // may pass, as Temporary does for one event: OpenSearch could not be
-// reached or did not answer in time, or it answered 429, a 5xx or a
-// cluster block. A request it refused for good (another 4xx, such as a
-// wrong password) is not.
+// reached or did not answer in time, or it answered 429, a 5xx, a
+// cluster block or 413 (the request was larger than its
+// http.max_content_length: store.BulkGroup splits such requests, and
+// sent again in smaller requests the events are taken). A request it
+// refused for good (another 4xx, such as a wrong password) is not.
 func TemporaryError(err error) bool {
 	if err == nil {
 		return false
 	}
 	var se *store.Error
 	if errors.As(err, &se) {
-		return se.Status == http.StatusTooManyRequests || se.Status >= 500 ||
+		return se.Status == http.StatusTooManyRequests || se.Status >= 500 || se.Status == http.StatusRequestEntityTooLarge ||
 			strings.Contains(se.Body, "cluster_block_exception") || strings.Contains(se.Body, "es_rejected_execution_exception")
 	}
 	return true
