@@ -435,7 +435,9 @@ const meReady = fetchMe(5).then((m) => {
 
 // pageRole is the least role a page needs ('' for any), from its nav item.
 function pageRole(name) {
-  const item = document.querySelector(`.nav__item[data-page="${name}"][data-min-role]`);
+  // Not Settings at the foot of the sidebar: for a tenant it points at the
+  // first Settings page they may open, which needs no more than that page.
+  const item = document.querySelector(`.nav__item[data-page="${name}"][data-min-role]:not([data-settings-home])`);
   return item ? item.dataset.minRole : '';
 }
 const pageAllowed = (name) => (!pageRole(name) || can(pageRole(name))) && !(inTenant() && providerOnly(name));
@@ -1928,7 +1930,9 @@ function noResults(query) {
       // LP-04: a word that finds nothing is more often part of a longer
       // word than out of range.
       ? ['Nothing matched ' + searchRangeText(query) + `. A word matches whole words in the event text, and the start of names such as ${bareWord(query)}.exe, but not text inside a word: try *${bareWord(query)}* to find it anywhere, or a longer range.`]
-      : ['Nothing matched ' + searchRangeText(query) + '. Try a longer range, or check on the ', el('a', { href: '#health', 'data-page': 'health' }, 'Health'), ' page that data is arriving.'],
+      : pageAllowed('health')
+        ? ['Nothing matched ' + searchRangeText(query) + '. Try a longer range, or check on the ', el('a', { href: '#health', 'data-page': 'health' }, 'Health'), ' page that data is arriving.']
+        : ['Nothing matched ' + searchRangeText(query) + '. Try a longer range.'],
     hint: typeof samplePointer === 'function' ? samplePointer() : null,
     action: next ? el('button', {
       type: 'button', class: 'btn btn--secondary btn--sm',
@@ -5049,8 +5053,8 @@ function healthSyslogCard(sl) {
   } else if (!senders.length) {
     body = el('div', { class: 'empty empty--compact hp-sl-empty' },
       el('div', { class: 'empty__title' }, 'No messages yet'),
-      el('p', { class: 'empty__text' }, 'Point a device at this server. Add data shows how, with a test message to try.'),
-      el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: openSyslogSetup }, 'Set up a device')));
+      el('p', { class: 'empty__text' }, can('admin') ? 'Point a device at this server. Add data shows how, with a test message to try.' : 'An admin can point a device at this server from Add data.'),
+      can('admin') ? el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: openSyslogSetup }, 'Set up a device')) : null);
   } else {
     const all = healthPageState.syslogAll;
     const shown = all ? senders : senders.slice(0, 10);

@@ -1764,7 +1764,10 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 
 /* Body: refreshing dims the old numbers; loading keeps the layout */
 #page-dashboards #db-body { transition: opacity var(--t); }
-#page-dashboards #db-body[data-stale] { opacity: .55; }
+#page-dashboards #db-body:is([data-stale], [data-failed]) { opacity: .55; }
+#page-dashboards #db-failed { margin-bottom: var(--sp-4); }
+#page-dashboards #db-failed > div { flex: 1; min-width: 0; }
+#page-dashboards #db-failed > .btn { flex-shrink: 0; align-self: center; }
 /* lists differ in length, so cards in a row keep their own height */
 #page-dashboards .grid-2 { align-items: start; }
 #page-dashboards .db-sk-value { padding: 4px 0 6px; }
@@ -6003,7 +6006,23 @@ dialog.modal.sj-dialog[open] { display: flex; flex-direction: column; max-height
 .au-toolbar .input-wrap { flex: 1 1 180px; max-width: 280px; }
 .au-muted { color: var(--text-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .au-fields { font-family: var(--font-mono, monospace); font-size: var(--fs-xs); }
-.au-time { white-space: nowrap; }
+.au-time, .au-server { white-space: nowrap; }
+/* phones: each record is a card, with what happened at full width */
+@media (max-width: 640px) {
+  .au-toolbar .select { flex: 1 1 calc(50% - var(--sp-2)); min-width: 0; }
+  .au-toolbar .input-wrap { flex: 1 1 100%; max-width: none; }
+  .au-toolbar .btn { flex: 1 1 auto; }
+  .au-table thead { display: none; }
+  .au-table, .au-table tbody { display: block; }
+  .au-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "time server" "user action" "what what"; gap: 4px 12px; padding: 12px 16px; box-shadow: inset 0 -1px 0 var(--line-subtle); }
+  .au-table td { display: block; padding: 0; box-shadow: none; min-width: 0; }
+  .au-table .au-time { grid-area: time; color: var(--text-2); font-size: var(--fs-sm); }
+  .au-table .au-server { grid-area: server; justify-self: end; color: var(--text-3); font-size: var(--fs-sm); }
+  .au-table .au-user { grid-area: user; font-weight: 500; overflow-wrap: anywhere; }
+  .au-table .au-action { grid-area: action; justify-self: end; }
+  .au-table .au-what { grid-area: what; overflow-wrap: anywhere; }
+  .au-table .au-none { display: none; }
+}
 .au-table code { font-size: var(--fs-sm); }
 #au-check .card { margin-bottom: var(--sp-3); }
 .au-problems { text-align: left; margin: var(--sp-2) auto 0; padding-left: 1.2em; overflow-wrap: anywhere; }
