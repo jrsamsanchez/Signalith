@@ -629,6 +629,11 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", "/var/log/auth.log,/var/log/secure"},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-auth.db"},
+				// A line longer than the buffer would otherwise stop
+				// Fluent Bit reading the file for good; any local user can
+				// write one with logger, so long lines are skipped.
+				{"Buffer_Max_Size", longLineBuffer},
+				{"Skip_Long_Lines", "On"},
 				{"storage.type", "filesystem"},
 			}))
 			// ClamAV's own log files (clamd, clamonacc, freshclam). Path_Key
@@ -640,6 +645,8 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", "/var/log/clamav/*.log"},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-clamav.db"},
+				{"Buffer_Max_Size", longLineBuffer},
+				{"Skip_Long_Lines", "On"},
 				{"storage.type", "filesystem"},
 			}))
 			b.WriteString(section("FILTER", [][2]string{
@@ -661,6 +668,7 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", strings.Join(WebAccessLogs, ",")},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-web.db"},
+				{"Buffer_Max_Size", longLineBuffer},
 				{"Skip_Long_Lines", "On"},
 				{"storage.type", "filesystem"},
 			}))
@@ -925,6 +933,10 @@ func Generate(o Options) (*Agent, error) {
 	a.Config = b.String()
 	return a, nil
 }
+
+// longLineBuffer is the longest line a host's log inputs read; longer
+// ones are skipped (Skip_Long_Lines), never a reason to stop reading.
+const longLineBuffer = "256k"
 
 // The most a host's and a sensor's Fluent Bit keep on disk for Signalith
 // while it cannot be reached.
