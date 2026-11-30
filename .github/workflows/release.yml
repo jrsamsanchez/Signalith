@@ -56,6 +56,28 @@ jobs:
             echo "::error::CI on main at ${SHA::7} is $1/$2 ($3). Wait for it to pass, or tag a green commit, then re-run this workflow."
             exit 1
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      # The Docker quick start at the tag must run this release, so someone
+      # who checks out the tag gets it, not the release before.
+      - name: The Docker quick start names this release
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="\${SIGNALITH_VERSION:-${TAG#v}}"
+          bad=0
+          for f in deploy/docker/docker-compose.yml deploy/docker/docker-compose.server.yml; do
+            if grep -n 'SIGNALITH_VERSION:-' "$f" | grep -vF "$want"; then
+              echo "::error file=$f::the quick start's default version is not ${TAG#v}; set $want in the release commit (docs/releasing.md)"
+              bad=1
+            fi
+          done
+          exit $bad
 
   packages:
     needs: ci-green
@@ -86,6 +108,8 @@ jobs:
       PUBLISH: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - if: env.PUBLISH == 'true'
@@ -177,6 +201,8 @@ jobs:
       PUBLISH: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Package the chart
         run: |
           helm version
@@ -279,6 +305,8 @@ jobs:
       PUBLISH: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: '{binaries,linux-packages,windows-packages,helm-chart}'
