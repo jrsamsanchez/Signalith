@@ -460,6 +460,10 @@ func UserFactsFrom(st *users.Store, builtin string, now time.Time) UserFacts {
 		return u
 	}
 	u.BuiltinLastSignIn = st.BuiltinLastSignIn()
+	// With shared users the sign-ins are recorded apart from the store
+	// (users.Store.SignIns), so it cannot tell; the caller reads them
+	// where they are kept (BuiltinSignInFrom).
+	u.BuiltinSignInUnknown = st.SignIns != nil && u.BuiltinLastSignIn == nil
 	u.BuiltinOff = st.BuiltinDisabled()
 	week := now.Add(-7 * 24 * time.Hour)
 	for _, x := range st.List() {
@@ -482,6 +486,20 @@ func UserFactsFrom(st *users.Store, builtin string, now time.Time) UserFacts {
 		}
 	}
 	return u
+}
+
+// BuiltinSignInFrom sets the built-in admin's last sign-in from the
+// shared last sign-ins, by user name, that the Users page lists: err is
+// the error reading them, which leaves it unknown.
+func (u *UserFacts) BuiltinSignInFrom(seen map[string]time.Time, err error) {
+	if err != nil {
+		u.BuiltinLastSignIn, u.BuiltinSignInUnknown = nil, true
+		return
+	}
+	u.BuiltinSignInUnknown = false
+	if at, ok := seen[strings.ToLower(u.BuiltinName)]; ok {
+		u.BuiltinLastSignIn = &at
+	}
 }
 
 // FeedsFrom lists the enabled threat intel feeds, as the Threat intel

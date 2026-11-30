@@ -346,6 +346,11 @@ type OpenSearchFacts struct {
 type UserFacts struct {
 	BuiltinName       string
 	BuiltinLastSignIn *time.Time
+	// BuiltinSignInUnknown is true when the built-in admin's last
+	// sign-in could not be read, as when the users are shared and the
+	// shared last sign-ins are out of reach: a nil BuiltinLastSignIn then
+	// does not mean it never signed in.
+	BuiltinSignInUnknown bool
 	// OtherAdmins counts enabled admins other than the built-in admin,
 	// and Others every other enabled account.
 	OtherAdmins, Others int

@@ -899,3 +899,56 @@ func TestUsersPendingNamesOldServers(t *testing.T) {
 		t.Errorf("a server not in a cluster: %v", out["shared_pending"])
 	}
 }
+
+// UI-ACC-02: with shared users the Security page reads the built-in
+// admin's last sign-in where the Users page does, so it never says the
+// built-in admin has never signed in while it is signed in.
+func TestSecurityBuiltinSignInShared(t *testing.T) {
+	c := newMemberCluster(t, nil)
+	admin, _ := c.a.signIn("admin", "s3cret-pass")
+	c.a.addUser(admin, "jlee", "first-password-1", users.Analyst)
+	line := func() string {
+		_, out, _ := c.a.call("GET", "/api/security?recheck=1", "", admin, nil)
+		checks, _ := out["checks"].([]any)
+		for _, x := range checks {
+			if v := x.(map[string]any); v["id"] == "accounts.builtin_use" {
+				s, _ := v["line"].(string)
+				return s
+			}
+		}
+		return ""
+	}
+	var got string
+	waitFor(t, "the built-in admin's sign-in on the Security page", func() bool {
+		got = line()
+		return strings.Contains(got, "The built-in admin last signed in")
+	})
+	if strings.Contains(got, "never") {
+		t.Errorf("%q", got)
+	}
+}
+
+// UI-ACC-02: adding a user brings the Security page's answer up to date
+// without waiting for the next hourly run.
+func TestSecurityRechecksAfterUserChange(t *testing.T) {
+	c := newMemberCluster(t, nil)
+	admin, _ := c.a.signIn("admin", "s3cret-pass")
+	line := func() string {
+		_, out, _ := c.a.call("GET", "/api/security", "", admin, nil)
+		checks, _ := out["checks"].([]any)
+		for _, x := range checks {
+			if v := x.(map[string]any); v["id"] == "accounts.builtin_use" {
+				s, _ := v["line"].(string)
+				return s
+			}
+		}
+		return ""
+	}
+	if got := line(); got != "Only the built-in admin signs in so far." {
+		t.Fatalf("%q", got)
+	}
+	c.a.addUser(admin, "jlee", "first-password-1", users.Analyst)
+	waitFor(t, "the Security page counts the new user", func() bool {
+		return strings.HasPrefix(line(), "People sign in with their own accounts.")
+	})
+}
