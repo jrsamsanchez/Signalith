@@ -51,7 +51,9 @@ The usual [ingest limits](sending-data.md#ingest-limits) apply: up to 16 MB per 
 (after unpacking gzip), 200,000 events, and 1 MB per event. Senders share the server
 fairly with every other agent, by token. When the server is busy or OpenSearch is down,
 the answer is 503 with `Retry-After`, and senders send again; a request sent again is not
-stored twice.
+stored twice (with the exceptions in [Ingest limits](sending-data.md#ingest-limits): an
+event without a `time` first sent before UTC midnight and sent again more than 30 minutes
+after it, or one sent again after its day rolled over to a new part).
 
 ## What the events become
 

@@ -244,3 +244,22 @@ func TestBulkGroupManyCallers(t *testing.T) {
 		t.Fatalf("%d documents sent, want 2000", total)
 	}
 }
+
+// A bulk group reads documents' versions through its client, and says so
+// when it has none.
+func TestBulkGroupMGetVersions(t *testing.T) {
+	g := newBulkGroup(nil, 1, DefaultBulkGroupBytes)
+	if _, err := g.MGetVersions(context.Background(), []Ref{{Index: "a", ID: "1"}}); err == nil {
+		t.Error("no client: no error")
+	}
+	want := Ref{Index: "a", ID: "1"}
+	g.versions = func(_ context.Context, refs []Ref) (map[Ref]Version, error) {
+		return map[Ref]Version{refs[0]: {Version: 1}}, nil
+	}
+	if got, err := g.MGetVersions(context.Background(), []Ref{want}); err != nil || got[want].Version != 1 {
+		t.Errorf("%v %v", got, err)
+	}
+	if NewBulkGroup(&Client{}, 0).versions == nil {
+		t.Error("NewBulkGroup reads through its client")
+	}
+}
