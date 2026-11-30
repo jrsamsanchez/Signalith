@@ -86,6 +86,10 @@ type Stats struct {
 	Errors    int64
 	LastError string
 	LastFlush time.Time
+	// Held counts the records OpenSearch refused that this server keeps
+	// and tries again, and LastRefusal says why the last was refused.
+	Held        int64
+	LastRefusal string
 }
 
 // Sink keeps audit events in an append-only spool on disk and writes
@@ -140,6 +144,14 @@ type Sink struct {
 	lostMarks []lostMark
 	curFirst  chainRef
 	curLast   chainRef
+
+	// The records OpenSearch refused, kept in heldFile (see held.go):
+	// how many, their size, when they were last tried, and why the last
+	// was refused.
+	held        int64
+	heldBytes   int64
+	heldTried   time.Time
+	lastRefusal string
 }
 
 // segment is one closed spool file, with its first and last chained
@@ -178,6 +190,7 @@ func NewSink(opts SinkOptions) *Sink {
 	}
 	s.load()
 	s.loadHead()
+	s.loadHeld()
 	return s
 }
 
@@ -687,7 +700,7 @@ func (s *Sink) Stats() Stats {
 		n++
 	}
 	return Stats{SpooledBytes: s.total, Segments: n, Written: s.written, Lost: s.lost, Errors: s.errs,
-		LastError: s.lastErr, LastFlush: s.lastFlush}
+		LastError: s.lastErr, LastFlush: s.lastFlush, Held: s.held, LastRefusal: s.lastRefusal}
 }
 
 // Run flushes the spool every opts.Every until ctx ends, then once more
@@ -715,7 +728,7 @@ func (s *Sink) Run(ctx context.Context) {
 // OpenSearch refuses writes for now (a cluster block, 429, a 5xx, or no
 // answer), the segment is kept and the flush stops there, to try again
 // later; an event refused for good, such as one OpenSearch cannot parse,
-// is dropped and counted as lost.
+// is kept apart and tried again (see held.go).
 func (s *Sink) Flush(ctx context.Context) error {
 	s.flushing.Lock()
 	defer s.flushing.Unlock()
@@ -754,6 +767,7 @@ func (s *Sink) Flush(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 	}
+	s.retryHeld(ctx)
 	s.mu.Lock()
 	if s.failing {
 		s.log.Info("audit: writing the audit records to OpenSearch again")
@@ -804,6 +818,7 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 			return err
 		}
 		var refused []Event
+		var reason, index string
 		for _, e := range errs {
 			switch {
 			case e.Conflict():
@@ -813,23 +828,37 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 				if e.Pos >= 0 && e.Pos < len(batchEvs) {
 					refused = append(refused, batchEvs[e.Pos])
 				}
-				s.log.Warn("audit: OpenSearch refused an audit record, dropping it", "index", e.Index, "reason", e.Reason)
+				reason, index = e.Reason, e.Index
 			}
 		}
+		if len(refused) > 0 {
+			s.log.Warn("audit: OpenSearch refused audit records; keeping them to try again", "records", len(refused), "index", index, "reason", reason)
+		}
 		s.mu.Lock()
+		over, news := s.holdLocked(refused, reason, index)
 		s.written += int64(len(batch) - len(refused))
-		s.lost += int64(len(refused))
-		// The records refused are named in an audit.lost record, so their
-		// gap in the chain is not taken for a removal.
-		for _, ev := range refused {
+		s.lost += int64(len(over))
+		// The records that did not fit are named in an audit.lost record,
+		// so their gap in the chain is not taken for a removal.
+		for _, ev := range over {
 			if ev.Chain != "" {
 				s.lostLocked(chainRef{node: ev.NodeID, chain: ev.Chain, seq: ev.Seq, hash: ev.Hash()}, "OpenSearch refused them")
 			}
 		}
-		if len(refused) > 0 {
+		if len(over) > 0 {
 			s.writeLostLocked(0)
 		}
+		if news != nil {
+			// Chained and signed with the rest, and handed to the tap now,
+			// as OpenSearch may refuse it too.
+			s.addLocked(*news)
+		}
 		s.mu.Unlock()
+		if news != nil {
+			if tap := s.tapped(); tap != nil {
+				tap(*news)
+			}
+		}
 	}
 	if bad > 0 {
 		s.mu.Lock()

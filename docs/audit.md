@@ -118,13 +118,29 @@ since:
   so a restart continues the chain. A server that lost its spool folder starts a new chain,
   its first line marked `chain_start`; the check counts that as a chain started, not as
   lines removed.
-- When the spool is full and drops its oldest lines, or OpenSearch refuses a line for good,
+- When OpenSearch refuses a line for good, the server keeps it in `audit-spool/refused.ndjson`
+  (up to 10 MB), already chained and signed, writes an `audit.refused` line and tries the kept
+  lines again every minute. Before each try it takes any ingest pipeline off the audit index:
+  Signalith never sets one there, and one that fails makes OpenSearch refuse every line. The
+  **Audit records lost or settings tampered with** alert goes out for `audit.refused` even
+  while OpenSearch refuses everything.
+- When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells
   that gap from a removal.
+- After `signalith restore` puts a server's files back from a backup, the server notes where
+  its chain was. Once it writes to OpenSearch again, it names the lines the restored OpenSearch
+  snapshot lacks (those written between the snapshot and the backup) in a signed `audit.lost`
+  line, so a restore does not read as lines removed.
 - Every hour the server that runs the background jobs writes an `audit.checkpoint` line naming
   the latest line of every server. Removing the last lines of a server leaves no gap that a
   later line of its own would show; the checkpoint, chained and signed in its own server's
   lines, still names them.
+
+The server that runs the background jobs also runs the check every hour after the
+checkpoint, over the last 25 hours (the last 35 days in the first hour of each day, UTC). Lines
+it finds changed or removed in two checks in a row (a gap seen once may be lines still on their
+way) are reported once in an `audit.tamper` line, which the **Audit records lost or settings
+tampered with** alert is about.
 
 Check with **Check integrity** on this page, `GET /api/audit/verify`, or from the shell:
 
@@ -143,7 +159,8 @@ settings say sign theirs in a month of the range after they started that retenti
 current month, and every month whose last day is within the audit category's `keep_days` on
 the server running the check), at least two hours of it, it also reports lines **removed at
 the end** for that month: the audit indices, a month's index, or every line in them, were
-deleted. It exits 2 when it finds any. Only signed `audit.lost` and
+deleted. It exits 2 when it finds any, and 3 when it finds none but this server holds no
+cluster key, so it could check only the lines' links and not their signatures. Only signed `audit.lost` and
 `audit.checkpoint` lines count, as anyone who can write to OpenSearch could write unsigned
 ones; a gap where nothing is signed and only an unsigned `audit.lost` line names it is
 counted as **unverifiable**. It also counts the lines dropped and recorded, the unsigned ones, those signed with a cluster key this server

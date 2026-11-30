@@ -75,7 +75,7 @@ func (r *runner) auditAlertSource(c *config.Config, cl *store.Client) func() not
 	prefix := c.OpenSearch.IndexPrefix
 	return func() notify.AuditSource {
 		if r.auditOn() {
-			return notify.AuditIndex{Client: cl, Prefix: prefix}
+			return notify.WithRefusals{Src: notify.AuditIndex{Client: cl, Prefix: prefix}, Tap: r.audit.tap}
 		}
 		return r.audit.tap
 	}
@@ -144,6 +144,7 @@ func (r *runner) useAudit(ctx context.Context, in *instance, c *config.Config, c
 		return k.ID(), k.AuditKey()
 	})
 	in.jobs.Go(func() { ensureAuditTemplate(ctx, cl, c, r.log) })
+	in.jobs.Go(func() { noteAuditRestore(ctx, r.audit.sink, cl, r.log) })
 	node := r.node
 	name, id := node.Name(), node.ID()
 	ret.History = &clusterarchive.History{Client: cl, Prefix: prefix, Log: r.log, Server: name, NodeID: id, Epoch: node.Lease().Epoch}
@@ -196,6 +197,26 @@ func ensureAuditTemplate(ctx context.Context, cl *store.Client, c *config.Config
 			return
 		}
 		log.Warn("could not save the audit records' index template; trying again", "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// noteAuditRestore names the audit records a restore from a backup lost
+// (audit.Sink.NoteRestore), trying again for a while when OpenSearch does
+// not answer.
+func noteAuditRestore(ctx context.Context, sink *audit.Sink, cl *store.Client, log *slog.Logger) {
+	for wait := 5 * time.Second; ; wait = min(2*wait, 5*time.Minute) {
+		tctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := sink.NoteRestore(tctx, cl)
+		cancel()
+		if err == nil {
+			return
+		}
+		log.Warn("could not name the audit records lost to the restore from a backup; trying again", "err", err)
 		select {
 		case <-ctx.Done():
 			return
@@ -371,7 +392,7 @@ const auditCheckpointEvery = time.Hour
 // would show; the checkpoint, chained in this server's records, still
 // names them (see audit.Verify).
 func (r *runner) auditCheckpointJob(c *config.Config, cl *store.Client) cluster.Job {
-	prefix, sink, log := c.OpenSearch.IndexPrefix, r.audit.sink, r.log
+	prefix, sink, log, rt := c.OpenSearch.IndexPrefix, r.audit.sink, r.log, r.shared
 	var keys func() *shared.KeySet
 	if sh := r.shared; sh != nil {
 		keys = func() *shared.KeySet { return sh.Hub().Keys() }
@@ -381,6 +402,7 @@ func (r *runner) auditCheckpointJob(c *config.Config, cl *store.Client) cluster.
 		// are written.
 		wait := 5 * time.Minute
 		failing := false
+		st := &auditCheckState{}
 		for {
 			select {
 			case <-ctx.Done():
@@ -402,8 +424,70 @@ func (r *runner) auditCheckpointJob(c *config.Config, cl *store.Client) cluster.
 			if len(heads) > 0 {
 				sink.Add(audit.CheckpointEvent(heads))
 			}
+			checkAuditRecords(ctx, c, cl, keys, rt, log, st, time.Now())
 		}
 	}}
+}
+
+// auditCheckRange is how far back the hourly audit check reads, and
+// auditCheckDaily how far back it reads once a day; auditCheckLag leaves
+// out the latest records, which may still be in a server's spool.
+const (
+	auditCheckRange = 25 * time.Hour
+	auditCheckDaily = 35 * 24 * time.Hour
+	auditCheckLag   = 15 * time.Minute
+)
+
+// auditCheckState is what the last hourly audit check found, and which
+// of it was reported.
+type auditCheckState struct {
+	seen, reported map[string]bool
+}
+
+// checkAuditRecords runs the integrity check over the recent audit
+// records (the last 35 days in the first hour of each day UTC) and logs an
+// audit.tamper record, which the audit integrity alert is about, for the
+// records found changed or removed in two checks in a row: a gap seen once
+// may be records still on their way, or refused by OpenSearch and kept to
+// try again (SH-04). Each problem is reported once while it lasts.
+func checkAuditRecords(ctx context.Context, c *config.Config, cl *store.Client, keys func() *shared.KeySet, rt *shared.Runtime,
+	log *slog.Logger, st *auditCheckState, now time.Time) {
+	back := auditCheckRange
+	if now.UTC().Hour() == 0 {
+		back = auditCheckDaily
+	}
+	q := audit.VerifyQuery{From: now.Add(-back), To: now.Add(-auditCheckLag), SignedSince: auditSignedSince(rt), KeptFrom: auditKeptFrom(c, now)}
+	vctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	rep, err := audit.Verify(vctx, cl, c.OpenSearch.IndexPrefix, q, auditKeys(c, keys))
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Warn("could not run the hourly audit integrity check", "err", err)
+		}
+		return
+	}
+	found, reported := map[string]bool{}, map[string]bool{}
+	var news []audit.Problem
+	for _, p := range rep.Problems {
+		k := fmt.Sprintf("%s/%s/%s/%d", p.Kind, p.NodeID, p.Chain, p.Seq)
+		found[k] = true
+		switch {
+		case st.reported[k]:
+			reported[k] = true
+		case st.seen[k]:
+			reported[k] = true
+			news = append(news, p)
+		}
+	}
+	st.seen, st.reported = found, reported
+	if len(news) == 0 {
+		return
+	}
+	first := news[0]
+	log.Warn("audit.tamper: the hourly audit check found audit records changed or removed", "audit", true, "by", "signalith",
+		"problems", len(news), "from", q.From.UTC().Format(time.RFC3339), "to", q.To.UTC().Format(time.RFC3339),
+		"changed", rep.Edited, "signature_removed", rep.Stripped, "not_linked", rep.Broken, "removed", rep.Missing,
+		"removed_at_end", rep.Truncated, "first_server", first.Server, "first_kind", first.Kind, "first_detail", first.Detail)
 }
 
 // configExportDir is the folder of the daily exports of the shared

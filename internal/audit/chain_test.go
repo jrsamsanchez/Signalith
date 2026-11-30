@@ -208,6 +208,8 @@ func TestRefusedRecordsAreNamed(t *testing.T) {
 		return errs, err
 	})
 	s.SetTarget(bulker, testPrefix)
+	HeldRetry = 0
+	defer func() { HeldRetry = time.Minute }()
 	for range 2 {
 		if err := s.Flush(context.Background()); err != nil {
 			t.Fatal(err)
@@ -217,9 +219,95 @@ func TestRefusedRecordsAreNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Dropped != 1 || r.Records != 5 || r.Tampered() {
+	// The refused record was kept and written once OpenSearch took it,
+	// after an audit.refused record (SH-03).
+	if r.Dropped != 0 || r.Records != 6 || r.OK != 6 || r.Tampered() || s.Stats().Held != 0 {
+		t.Fatalf("report %+v, held %d", r, s.Stats().Held)
+	}
+}
+
+// Records OpenSearch keeps refusing are kept on disk, not dropped; the
+// tap hears about it at once, and an ingest pipeline set on the audit
+// index is taken off before they are tried again (SH-03).
+func TestRefusedRecordsAreKept(t *testing.T) {
+	fake := ostest.New(t)
+	c := store.New(store.Config{URL: fake.URL})
+	dir := t.TempDir()
+	s := NewSink(SinkOptions{Dir: dir, NodeID: "n1", Prefix: testPrefix})
+	s.SetKeySource(keySource("k1"))
+	var tapped []Event
+	s.SetTap(func(ev Event) { tapped = append(tapped, ev) })
+	addN(s, 3, 0)
+	refuse := true
+	var healed []string
+	bulker := &healBulk{bulk: func(ctx context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error) {
+		if !refuse {
+			return c.Bulk(ctx, docs)
+		}
+		var errs []store.BulkItemError
+		for i, d := range docs {
+			errs = append(errs, store.BulkItemError{Index: d.Index, Reason: "pipeline with id [x] does not exist", Pos: i, Type: "illegal_argument_exception", Status: 400})
+		}
+		return errs, nil
+	}, do: func(method, path string, body any) {
+		if method == "PUT" {
+			healed = append(healed, path)
+			refuse = false
+		}
+	}}
+	s.SetTarget(bulker, testPrefix)
+	HeldRetry = time.Hour
+	defer func() { HeldRetry = time.Minute }()
+	for range 3 {
+		if err := s.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := s.Stats(); st.Held != 4 || st.Lost != 0 {
+		t.Fatalf("held %d lost %d, want 4 held (3 records and the audit.refused record)", st.Held, st.Lost)
+	}
+	if len(tapped) == 0 || tapped[len(tapped)-1].Action != ActionRefused {
+		t.Fatalf("tap heard %+v", tapped)
+	}
+	// Kept across a restart.
+	s2 := NewSink(SinkOptions{Dir: dir, NodeID: "n1", Prefix: testPrefix})
+	if st := s2.Stats(); st.Held != 4 {
+		t.Fatalf("after restart held %d", st.Held)
+	}
+	HeldRetry = 0
+	s2.SetTarget(bulker, testPrefix)
+	if err := s2.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(healed) == 0 || s2.Stats().Held != 0 {
+		t.Fatalf("healed %v, held %d", healed, s2.Stats().Held)
+	}
+	r, err := Verify(context.Background(), c, testPrefix, VerifyQuery{}, testKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Records != 4 || r.OK != 4 || r.Tampered() {
 		t.Fatalf("report %+v", r)
 	}
+}
+
+// healBulk is a Bulker whose audit index has an ingest pipeline set.
+type healBulk struct {
+	bulk func(ctx context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error)
+	do   func(method, path string, body any)
+}
+
+func (h *healBulk) Bulk(ctx context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error) {
+	return h.bulk(ctx, docs)
+}
+
+func (h *healBulk) Do(_ context.Context, method, path string, body any, out any) error {
+	h.do(method, path, body)
+	if method == "GET" && out != nil {
+		idx := strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/_settings")
+		return json.Unmarshal([]byte(`{"`+idx+`":{"settings":{"index":{"default_pipeline":"x"}}}}`), out)
+	}
+	return nil
 }
 
 type bulkFunc func(ctx context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error)

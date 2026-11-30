@@ -230,6 +230,10 @@ func main() {
 	if errors.Is(err, errTampered) {
 		os.Exit(2)
 	}
+	if errors.Is(err, errUnverified) {
+		fmt.Fprintln(os.Stderr, "Only the records' links were checked:", err)
+		os.Exit(3)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)

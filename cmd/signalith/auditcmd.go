@@ -32,12 +32,20 @@ reads the records of every server, or of -server alone, from -from up to
 the end of -to (dates such as 2026-10-01, or RFC 3339 times), and checks
 them with every cluster key this server holds.
 
-It exits 0 when nothing was changed or removed, 2 when something was, and
-1 when the records cannot be read.`
+It exits 0 when nothing was changed or removed, 2 when something was, 3
+when no record was found changed or removed but the records' MACs could
+not be checked (this server holds no cluster key), and 1 when the records
+cannot be read.`
 
 // errTampered is verify finding records changed or removed; main exits 2
 // with it.
 var errTampered = errors.New("audit records were changed or removed")
+
+// errUnverified is verify finding nothing wrong without a cluster key to
+// check the records' MACs with: only their links were checked, which
+// anyone who can write to OpenSearch can make (SH-28). main exits 3 with
+// it.
+var errUnverified = errors.New("the audit records' signatures could not be checked: this server holds no cluster key")
 
 func cmdAudit(args []string) error {
 	if len(args) == 0 || args[0] != "verify" {
@@ -92,6 +100,9 @@ func cmdAudit(args []string) error {
 	}
 	if rep.Tampered() {
 		return errTampered
+	}
+	if keys == nil && rep.Records > 0 {
+		return errUnverified
 	}
 	return nil
 }
