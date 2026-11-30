@@ -174,7 +174,7 @@
         el('div', { class: 'tk-problem__head' },
           el('a', { href: '#cases?id=' + encodeURIComponent(p.case_id), class: 'mono' }, p.case_id),
           el('span', {}, p.key ? `${c ? c.label : p.connection} ${p.key}` : (c ? c.label : p.connection)),
-          el('span', { class: 'tk-problem__when', title: fmtTime(p.error_at) }, ago(p.error_at))),
+          el('span', { class: 'tk-problem__when', title: timeTitle(p.error_at) }, ago(p.error_at))),
         el('p', { class: 'tk-problem__err' }, p.error));
     });
     return el('section', { class: 'card', 'aria-labelledby': 'tk-prob-title' },

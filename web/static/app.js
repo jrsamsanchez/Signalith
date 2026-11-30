@@ -2213,7 +2213,7 @@ function renderEvents(box, res, opts) {
     const time = el('td', { class: 'time' });
     if (r._time != null) {
       time.append(...(isNaN(d) ? [showText(fmtValue(r._time))] : [
-        el('span', { class: 'ev-date' }, d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' })),
+        el('span', { class: 'ev-date' }, fmtDay(d)),
         el('span', { class: 'ev-clock' }, d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))]));
       time.title = fmtTime(r._time);
       time.addEventListener('click', (ev) => showCellMenu(ev, '_time', r._time, 'events', r, opts.sortable));
@@ -2340,14 +2340,42 @@ function fmtValue(v) {
 // min(_time), max(_time), latest(_time), first_seen, lastTime and the like.
 const timeCol = (c) => /\(_time\)$|^(first|last)_?(seen|time)$/i.test(c);
 
-function fmtTime(v) {
+// fmtTime is how every page shows a time: the date and a 24-hour clock
+// in the browser's time zone, which timeTitle names. opts.seconds false
+// leaves out the seconds.
+function fmtTime(v, opts) {
   // Numbers from stats, such as min(_time) or first_seen, are epoch
   // seconds; a JavaScript time is in milliseconds.
   if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)) v = Number(v);
   if (typeof v === 'number' && Math.abs(v) < 1e12) v *= 1000;
-  const d = new Date(v);
+  const d = v instanceof Date ? v : new Date(v);
   if (isNaN(d)) return fmtValue(v);
-  return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const o = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  if (!opts || opts.seconds !== false) o.second = '2-digit';
+  return d.toLocaleString(undefined, o);
+}
+
+// fmtDay is a date without the time, the same way on every page.
+function fmtDay(v) {
+  const d = v instanceof Date ? v : new Date(v);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// zoneName is the short name of the browser's time zone at a time (EST,
+// GMT+1), which every page uses for the times it shows.
+function zoneName(v) {
+  try {
+    const part = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(v ? new Date(v) : new Date()).find((x) => x.type === 'timeZoneName');
+    return part ? part.value : '';
+  } catch (_) { return ''; }
+}
+
+// timeTitle is the tooltip for a time: the full time and its zone.
+function timeTitle(v) {
+  const d = new Date(v);
+  if (isNaN(d)) return '';
+  const iana = viewerZone();
+  return `${fmtTime(d)} ${zoneName(d)}${iana ? ' (' + iana + ')' : ''}`;
 }
 
 // ---------- export ----------
@@ -2462,7 +2490,7 @@ function drawHistogram(box, rows, range) {
     return el('span', attrs, d.getHours() + d.getMinutes() === 0 && t1 - t0 >= 6 * 3600e3 ? day(d) : hm(d));
   };
   box.replaceChildren(
-    el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${new Date(t0).toLocaleString()} to ${new Date(t1).toLocaleString()}` },
+    el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${fmtTime(t0)} to ${fmtTime(t1)}` },
       ...bars.map((b) => el('span', b.c ? { title: tip(b), style: `--h:${Math.max(4, 100 * b.c / max).toFixed(1)}%` } : { title: tip(b), 'data-zero': '' }))),
     el('div', { class: 'histogram__axis', 'aria-hidden': 'true' }, ...timeTicks(t0, t1, Math.max(2, Math.min(5, Math.floor(width / 110)))).map(label)));
   box.classList.remove('hidden');
@@ -4877,7 +4905,7 @@ function healthPageRender(h) {
     healthPageKpi('inbox', 'Events received', healthPageNum(received), 'Since the server started'),
     healthPageKpi('database', 'Indexed', healthPageNum(indexed), received ? Math.floor((indexed / received) * 1000) / 10 + '% of received' : 'Stored in OpenSearch'),
     healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : 'None since start', failed ? 'warning' : ''),
-    healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? new Date(ing.last_seen).toLocaleString() : 'No events since start'));
+    healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? fmtTime(ing.last_seen) : 'No events since start'));
 
   const osRow = {
     green: ['', 'Healthy', 'Cluster status green.'],
@@ -5088,7 +5116,7 @@ function healthSyslogCard(sl) {
         el('td', { 'data-col': 'sender' }, el('span', { class: 'hp-sl-sender' }, ip, el('span', { class: 'badge badge--mono' }, syslogProto[s.protocol] || s.protocol))),
         el('td', { 'data-col': 'host' }, s.host ? el('span', { class: 'hp-sl-host', title: s.host }, s.host)
           : el('span', { class: 'subtle' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None'))),
-        el('td', { 'data-col': 'seen', class: 'age', title: seen.toLocaleString() }, ago(seen)),
+        el('td', { 'data-col': 'seen', class: 'age', title: timeTitle(seen) }, ago(seen)),
         el('td', { 'data-col': 'count', class: 'num' }, healthPageNum(s.messages), el('span', { class: 'hp-sl-unit' }, s.messages === 1 ? ' message' : ' messages')));
     };
     const table = el('table', { class: 'table hp-sl-table' },

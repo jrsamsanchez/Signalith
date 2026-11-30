@@ -223,7 +223,7 @@
         el('div', { class: 'tk-name' }, el('span', {}, t.name),
           here ? el('span', { class: 'badge badge--accent', title: 'Your session works in this tenant now' }, 'You’re here') : null),
         el('div', { class: 'tk-hint mono' }, t.id)),
-      el('td', { 'data-col': 'created' }, t.created ? el('span', { title: new Date(t.created).toLocaleString() + by }, day(t.created) + by) : null),
+      el('td', { 'data-col': 'created' }, t.created ? el('span', { title: timeTitle(t.created) + by }, day(t.created) + by) : null),
       el('td', { 'data-col': 'status' }, t.disabled ? status('off', 'Off') : status('ok', 'On')),
       el('td', { 'data-col': 'act' }, menu));
   }

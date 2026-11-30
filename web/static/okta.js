@@ -69,10 +69,10 @@
     if (!s) return dxAlert('info', 'Not set up yet', 'Once the Okta domain, the app and its key are saved in Settings, Signalith starts reading within a minute.');
     if (s.error) return dxAlert('warning', 'Couldn’t check the System Log', s.error);
     if (!s.last_run) return dxAlert('info', 'Starting', 'The settings are saved. The first read starts within a minute and goes back 24 hours.');
-    const read = s.until ? el('span', { title: new Date(s.until).toLocaleString() }, ago(s.until)) : 'nothing yet';
+    const read = s.until ? el('span', { title: timeTitle(s.until) }, ago(s.until)) : 'nothing yet';
     const facts = el('ul', { class: 'st-problems' },
       el('li', {}, b(s.domain), ': read up to ', read),
-      el('li', {}, 'Last look ', el('span', { title: new Date(s.last_run).toLocaleString() }, ago(s.last_run)), ', with ',
+      el('li', {}, 'Last look ', el('span', { title: timeTitle(s.last_run) }, ago(s.last_run)), ', with ',
         String(s.last_records || 0), s.last_records === 1 ? ' new event' : ' new events'),
       s.last_error ? el('li', { class: 'field-error' }, s.last_error) : null);
     return dxAlert(s.last_error ? 'warning' : 'success', s.last_error ? 'Reading, with problems' : 'Reading the System Log', null, facts);

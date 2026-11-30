@@ -80,7 +80,7 @@
 
   function table(events) {
     return el('div', { class: 'table-wrap' }, el('table', { class: 'table au-table' },
-      el('thead', {}, el('tr', {}, el('th', {}, 'Time'), el('th', {}, 'Server'), el('th', {}, 'User'), el('th', {}, 'Action'), el('th', {}, 'What happened'))),
+      el('thead', {}, el('tr', {}, el('th', { title: 'Times are in ' + (viewerZone() || 'UTC') }, `Time (${zoneName()})`), el('th', {}, 'Server'), el('th', {}, 'User'), el('th', {}, 'Action'), el('th', {}, 'What happened'))),
       el('tbody', { id: 'au-rows' }, ...events.map(row))));
   }
 

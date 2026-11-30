@@ -25,8 +25,8 @@ refreshCaseCount();
 
 // ---------- small helpers ----------
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`;
-const fullTime = (t) => new Date(t).toLocaleString();
-const shortDate = (t) => new Date(t).toLocaleDateString();
+const fullTime = (t) => fmtTime(t);
+const shortDate = (t) => fmtDay(t);
 const sizeText = (n) => (n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : plural(n, 'byte'));
 // shortAgo drops the "ago" for table cells: 48m, 3h, 2d.
 const shortAgo = (t) => { const a = ago(t); return a === 'just now' ? 'now' : a.replace(/ ago$/, ''); };
@@ -454,7 +454,7 @@ function tasksCard(c) {
       box.disabled = true;
       if (!await caseCall(c.id, path(t), { done: box.checked }, 'PATCH', 'Couldn’t update the task')) { box.checked = !box.checked; box.disabled = false; }
     });
-    const meta = t.done && t.done_by ? el('span', { class: 'c-task__meta', title: fmtTime(t.done_at) }, `${t.done_by} · ${when(t.done_at)}`)
+    const meta = t.done && t.done_by ? el('span', { class: 'c-task__meta', title: timeTitle(t.done_at) }, `${t.done_by} · ${when(t.done_at)}`)
       : t.owner ? el('span', { class: 'owner c-task__owner', title: 'Owner: ' + t.owner }, caseAvatar(t.owner), el('span', { class: 'owner__name' }, t.owner)) : null;
     const mine = analyst && !t.done && currentUser && t.owner !== currentUser
       ? el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Take this task', 'aria-label': 'Take: ' + t.title,
