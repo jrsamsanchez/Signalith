@@ -478,3 +478,13 @@ func TestExecuteRecoversPanic(t *testing.T) {
 		t.Fatalf("Run = %v, %v", res, err)
 	}
 }
+
+// The time range is half-open, as in Splunk: an event stamped at one
+// detection window's end is read by the next window only (DET3-05).
+func TestLatestIsExclusive(t *testing.T) {
+	p := compile(t, `* earliest=2026-01-01T00:00:00Z latest=2026-01-01T00:05:00Z`)
+	got := asJSON(p.Body["query"])
+	if !strings.Contains(got, `"gte":"2026-01-01T00:00:00Z"`) || !strings.Contains(got, `"lt":"2026-01-01T00:05:00Z"`) || strings.Contains(got, `"lte"`) {
+		t.Errorf("time range %s", got)
+	}
+}

@@ -93,6 +93,13 @@ Rules of thumb:
 - Do not put `earliest=` or `latest=` in the query; `lookback` sets the window.
 - Make `lookback` at least as long as `schedule`, or events between runs are missed.
   A little overlap is fine; throttling keeps overlapping runs from raising duplicates.
+- For a rule that counts (`stats count ... | where count > 10`), look back the window
+  plus the schedule: to count 5 minutes, look back `10m` every `5m`. A burst that
+  spans two runs is then counted whole in one of them. Rules drafted from plain English
+  are made this way.
+- A window includes its start and leaves out its end, as Splunk's `earliest` and
+  `latest` do, so an event stamped exactly at the end of one run's window is counted
+  by the next run only.
 - Without `throttle.fields`, the whole result row is the throttle key.
 - Without `throttle.window`, a rule whose `lookback` is longer than its `schedule`
   holds each row back for `lookback`, so a row that overlapping runs both see raises
@@ -114,7 +121,10 @@ Rules of thumb:
   start together. Every server works these times out the same way, from
   OpenSearch's clock.
 - **What a run searches.** Each run searches the `lookback` that ends at its scheduled
-  time, even when it starts a little late.
+  time, even when it starts a little late. It starts a minute after that time, so
+  events sent in the window's last seconds are stored and searchable first.
+- **Events that arrive late** are still looked at (see
+  [Events that arrive late](#events-that-arrive-late)).
 - **Missed runs are made up.** When runs are missed, because every worker was busy or
   no server was running detections, they are run later, oldest first, so nothing in
   between goes unsearched. They are made up as far back as `detections.catch_up`
@@ -150,6 +160,34 @@ Rules of thumb:
 - The Detections page shows late runs and skipped runs under **Behind schedule**, and
   the Health page warns while a detection waits longer than its schedule, and for a day
   after runs were skipped.
+
+## Events that arrive late
+
+Some events reach Signalith well after they happened: the buffer an agent sends when
+Signalith or the network comes back after an outage, a laptop that was offline, a slow
+relay. By then the runs whose windows they fall in have run.
+
+Signalith stores when such an event arrived in `signalith_received` (for every event
+more than 30 seconds from its own time; see
+[Sending data](sending-data.md)). Each scheduled run also takes the events that
+arrived since the run before it and that are older than its own window, and runs the
+detection over them together with its window. So:
+
+- An event that arrives late is looked at once, by the first run after it arrives, as
+  it would have been on time. A rule that looks at single events raises a finding for
+  it as usual.
+- A rule that counts (`stats count by src | where count > 10`) counts the late events
+  with its window's, so a burst that arrives in a buffer is counted when it arrives.
+- Its findings are raised with the run's time, and the drilldown reaches back to the
+  oldest late event. Notifications and playbooks pick them up like any other finding.
+- Events that arrive more than a day after they happened are stored and searchable but
+  raise nothing. Queries that read other sources too (a subsearch, `join`, `append`,
+  `inputlookup`) look only at their window.
+- The detection's details say how many late events its last run and all its runs took
+  (`last_late_events` and `late_events` in `GET /api/detections`).
+
+Agents send what they buffered within about a minute of Signalith coming back (see
+[Signalith Agent](signalith-agent.md)).
 
 ## Risk
 

@@ -2026,6 +2026,7 @@ function renderDetectionInspector() {
           st.last_risk ? dxPlural(st.last_risk, 'risk event') : '',
           st.last_suppressed ? `${st.last_suppressed} matched an exception` : '',
         ].filter(Boolean).join(', ') + (st.capped ? '. Stopped at the most findings one run may raise.' : '')] : null,
+        st.late_events ? ['Late events', `${dxPlural(st.late_events, 'event')} that arrived after their time looked at so far` + (st.last_late_events ? `, ${st.last_late_events.toLocaleString()} in the last run` : '') + '. Each run also takes the events that arrived late since the one before.'] : null,
         st.sampled ? ['Sampled', `${(st.sampled_of || 0).toLocaleString()} events matched, but the commands after the search counted only the newest ${st.sampled.toLocaleString()}, so counts may be low. Put stats right after the search, or narrow it, to count every event.`] : null,
         st.last_error ? ['Problem', errorKindLabel(st)] : null,
         lagText(st) || dxSkipped(st) ? ['Behind schedule', [lagText(st), dxSkipped(st) ? skippedText(st) : ''].filter(Boolean).join(' ')] : null,

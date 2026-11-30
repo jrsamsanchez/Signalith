@@ -117,6 +117,10 @@ type Filter struct {
 	// used to find findings raised from sample entities (hosts, IPs, users).
 	EntityValues []string `json:"entity_values,omitempty"`
 	Since        time.Time
+	// RaisedSince keeps findings raised at or after this time (see
+	// Finding.Raised): a finding a late or catch-up run raised for an
+	// older slot counts from when it was raised, not from its slot.
+	RaisedSince time.Time
 	// UpdatedSince keeps findings changed at or after this time, so
 	// dashboards see old findings closed recently.
 	UpdatedSince time.Time
