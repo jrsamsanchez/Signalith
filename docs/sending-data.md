@@ -309,11 +309,23 @@ Over UDP the sender address can be forged, so for trusted senders use TCP or TLS
 restrict the port with a firewall as well. The Windows installer limits its firewall
 rules to the `syslog.allow` senders.
 
-Without `syslog.allow`, any computer that can reach a listener can send syslog in any
-device's name, over TLS too (TLS proves the server to the device, not the device to the
-server). Signalith keeps taking it, so an existing setup keeps working, but says so in its
-log each time it starts (`syslog is accepted from any computer that can reach these
-listeners`), naming each listener that is not on `127.0.0.1` or `::1`.
+Without `syslog.allow`, syslog is taken only from private, loopback and link-local
+addresses: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `127.0.0.0/8`,
+`::1`, `169.254.0.0/16` and `fe80::/10`. A sender on any other address is dropped,
+counted as rejected on the **Health** page, and named in the server log at most once a
+minute (`dropped syslog from a sender on a public address: while syslog.allow is
+empty, ...`). Any computer on those networks can still send syslog in any device's name,
+over TLS too (TLS proves the server to the device, not the device to the server), so
+Signalith says so in its log each time it starts, naming each listener that is not on
+`127.0.0.1` or `::1`. To take syslog from every address, set `syslog.allow` to
+`[0.0.0.0/0, "::/0"]`; the log and the Security page then say that syslog is accepted from
+anywhere.
+
+**Upgrading:** before this was the default, an empty `syslog.allow` took syslog from every
+address. Devices that send from public addresses (across the internet, or through a NAT
+or cloud load balancer that keeps their public address) are now dropped. List their
+addresses or ranges in `syslog.allow` before you upgrade, and check the server log and
+the **Health** page's rejected count after.
 
 Ports below 1024 need extra permission on Linux. The systemd unit grants it; when
 running Signalith another way, use a port such as `0.0.0.0:1514`. When devices send to a

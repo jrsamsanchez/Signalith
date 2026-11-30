@@ -632,7 +632,7 @@ func cmdValidate(args []string) error {
 		fmt.Printf("%d ticketing connections (Jira or ServiceNow), set on Settings > Ticketing.\n", len(s.Connections))
 	}
 	if s := syslogSummary(c); s != "" {
-		allow := "any sender"
+		allow := "private, loopback and link-local senders only"
 		if len(c.Syslog.Allow) > 0 {
 			allow = strings.Join(c.Syslog.Allow, ", ")
 		}
@@ -1460,7 +1460,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		for _, l := range receiver.Stats().Listeners {
 			addrs = append(addrs, l.Protocol, l.Address)
 		}
-		allow := "any sender"
+		allow := "private, loopback and link-local senders only"
 		if len(c.Syslog.Allow) > 0 {
 			allow = strings.Join(c.Syslog.Allow, ", ")
 		}

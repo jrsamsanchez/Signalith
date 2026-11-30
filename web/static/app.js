@@ -4540,7 +4540,7 @@ function syslogRejectedSince(sl) {
   const base = (syslogState.base && syslogState.base.rejected) || {};
   const now = sl.rejected_by || {};
   const why = [
-    ['not_allowed', 'the sender isn’t in syslog.allow' + (sl.last_not_allowed ? ` (latest ${sl.last_not_allowed})` : '')], ['too_large', 'the message was over 64 KB'],
+    ['not_allowed', ((sl.allow || []).length ? 'the sender isn’t in syslog.allow' : 'the sender is on a public address, and syslog.allow is empty') + (sl.last_not_allowed ? ` (latest ${sl.last_not_allowed})` : '')], ['too_large', 'the message was over 64 KB'],
     ['bad_framing', 'the TCP stream was not syslog'], ['too_many_connections', 'too many connections were open'],
     ['too_many_from_sender', 'that sender had too many connections open'],
   ].map(([k, text]) => [(now[k] || 0) - (base[k] || 0), text]).filter(([n]) => n > 0);
@@ -5028,7 +5028,7 @@ function healthSyslogCard(sl) {
     return el('li', { class: 'hp-sl-l' }, dot, el('b', {}, syslogProto[p]), el('span', { class: 'mono' }, l.address),
       l.port && String(l.port) !== port ? el('span', { class: 'hp-sl-l__pub' }, 'devices send to ' + l.port) : null);
   }), el('li', { class: 'hp-sl-l hp-sl-allow' }, icon('shield', 'icon--sm'),
-    el('span', {}, (sl.allow || []).length ? 'Accepts only ' + sl.allow.join(', ') : 'Accepts any sender')));
+    el('span', {}, (sl.allow || []).length ? 'Accepts only ' + sl.allow.join(', ') : 'Accepts private, loopback and link-local addresses only')));
 
   const stat = (label, n, tone, tip) => {
     const attrs = { class: 'hp-sl-stat' };
@@ -5091,7 +5091,7 @@ function healthSyslogRejected(sl) {
   const tcp = (n) => `TCP ${n === 1 ? 'connection' : 'connections'}`;
   // [count, what, more]: one reason reads as a sentence, several as a list with counts.
   const why = [
-    rb.not_allowed && [rb.not_allowed, 'from senders that are not allowed', [...(sl.last_not_allowed ? [' (latest ', el('span', { class: 'mono' }, sl.last_not_allowed), ')'] : []),
+    rb.not_allowed && [rb.not_allowed, (sl.allow || []).length ? 'from senders that are not allowed' : 'from senders on public addresses (with no Allowed senders listed, only private, loopback and link-local addresses are accepted)', [...(sl.last_not_allowed ? [' (latest ', el('span', { class: 'mono' }, sl.last_not_allowed), ')'] : []),
       '. To accept one, ', ...syslogAllowWhere()]],
     rb.too_large && [rb.too_large, 'over 64 KB, the most a message may be', ['.']],
     rb.bad_framing && [rb.bad_framing, `from ${tcp(rb.bad_framing)} that did not send syslog`, ['.']],
