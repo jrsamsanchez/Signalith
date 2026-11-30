@@ -1201,6 +1201,9 @@ function renderFindingDetail(box, data, opts = {}) {
   const errText = el('p', {});
   const err = el('div', { class: 'alert hidden', 'data-tone': 'danger', role: 'alert' }, icon('circle-alert'), el('div', {}, el('b', {}, 'Couldn’t save.'), errText));
   const fail = (e) => { errText.textContent = e.message; err.classList.remove('hidden'); err.scrollIntoView({ block: 'nearest' }); };
+  // A save refused because someone changed the finding meanwhile: the
+  // drawer now shows their change, and says so.
+  if (opts.staleError) { errText.textContent = opts.staleError; err.classList.remove('hidden'); }
 
   const save = dxBtn('primary', 'Save', null, { title: 'Save (Ctrl+Enter)', action: 'save' });
   save.addEventListener('click', async () => {
@@ -1208,15 +1211,27 @@ function renderFindingDetail(box, data, opts = {}) {
     err.classList.add('hidden');
     const prev = { status: f.status, severity: f.severity, disposition: f.disposition || '', owner: f.owner || '' };
     const next = { status: status.value, severity: severity.value, disposition: disposition.value, owner: owner.value.trim() };
-    const changed = Object.keys(next).some((k) => next[k] !== prev[k]);
+    // Only what the analyst changed is sent, with the values it was based
+    // on: a teammate's change since the drawer opened is never undone.
+    const sent = fieldChanges(prev, next);
+    const changed = Object.keys(sent).length > 0;
     if (!changed && !comment.value.trim()) { dxNotify('Nothing to save.'); return; }
     save.disabled = true;
     try {
-      await api('api/findings/' + encodeURIComponent(f.id), { ...next, comment: comment.value }, 'PATCH');
-      dxNotify('Finding saved.', changed ? { label: 'Undo', run: () => undoFinding(f.id, prev) } : null);
+      await api('api/findings/' + encodeURIComponent(f.id), { ...sent, expect: fieldValues(prev, sent), comment: comment.value }, 'PATCH');
+      dxNotify('Finding saved.', changed ? { label: 'Undo', run: () => undoFinding(f.id, fieldValues(prev, sent), sent) } : null);
       await loadFindings({ quiet: true });
       if (openFinding === f.id) showFinding(f.id, { focus: false });
-    } catch (e) { fail(e); save.disabled = false; }
+    } catch (e) {
+      fail(e);
+      save.disabled = false;
+      if (e.code === 'stale') {
+        // Someone changed it meanwhile: show their change, keep the note.
+        const note = comment.value;
+        await loadFindings({ quiet: true });
+        if (openFinding === f.id) showFinding(f.id, { focus: false, keepNote: note, staleError: e.message });
+      }
+    }
   });
   comment.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); save.click(); } });
 
@@ -1227,8 +1242,9 @@ function renderFindingDetail(box, data, opts = {}) {
       const prev = { owner: f.owner || '', status: f.status };
       mine.disabled = true;
       try {
-        await api('api/findings/' + encodeURIComponent(f.id), { owner: currentUser, status: f.status === 'new' ? 'in_progress' : f.status }, 'PATCH');
-        dxNotify(f.status === 'new' ? 'Assigned to you and moved to In progress.' : 'Assigned to you.', { label: 'Undo', run: () => undoFinding(f.id, prev) });
+        const sent = fieldChanges(prev, { owner: currentUser, status: f.status === 'new' ? 'in_progress' : f.status });
+        await api('api/findings/' + encodeURIComponent(f.id), { ...sent, expect: fieldValues(prev, sent) }, 'PATCH');
+        dxNotify(f.status === 'new' ? 'Assigned to you and moved to In progress.' : 'Assigned to you.', { label: 'Undo', run: () => undoFinding(f.id, fieldValues(prev, sent), sent) });
         const note = comment.value;
         await loadFindings({ quiet: true });
         if (openFinding === f.id) showFinding(f.id, { focus: false, keepNote: note });
@@ -1357,9 +1373,21 @@ function findingRespond(f) {
     rpRunsSection({ findingId: f.id }));
 }
 
-async function undoFinding(id, prev) {
+// fieldChanges returns the fields of next that differ from prev.
+function fieldChanges(prev, next) {
+  return Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== prev[k]));
+}
+
+// fieldValues returns obj's values for the keys of keys.
+function fieldValues(obj, keys) {
+  return Object.fromEntries(Object.keys(keys).map((k) => [k, obj[k]]));
+}
+
+// undoFinding puts prev back, unless someone changed those fields again
+// since this user's change (after).
+async function undoFinding(id, prev, after) {
   try {
-    await api('api/findings/' + encodeURIComponent(id), prev, 'PATCH');
+    await api('api/findings/' + encodeURIComponent(id), { ...prev, expect: after }, 'PATCH');
     dxNotify('Change undone.');
   } catch (e) { dxNotify('Couldn’t undo: ' + e.message, null, { tone: 'danger' }); }
   await loadFindings({ quiet: true });

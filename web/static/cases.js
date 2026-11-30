@@ -418,6 +418,12 @@ async function caseCall(id, path, body, method, errTitle = 'Couldn’t update th
     return res;
   } catch (e) {
     toastError(errTitle, e);
+    // Someone changed the case since it was opened: show their change.
+    // Unsaved edits in the details form are kept for a second look.
+    if (e.code === 'stale' && caseState.open === id && $('page-cases').classList.contains('active')) {
+      caseState.stale = { id, field: e.data && e.data.field, by: e.data && e.data.by };
+      await showCase(id);
+    }
     return null;
   }
 }
@@ -574,6 +580,22 @@ function caseRespond(c) {
   } });
 }
 
+// casePatch is the change from the case as the page showed it (c) to the
+// values v: only the fields that differ, with the values they were based
+// on, so the server refuses the save when a teammate changed one of them
+// since, instead of undoing their change (WF3-01).
+function casePatch(c, v) {
+  const body = {};
+  const expect = {};
+  for (const [k, val] of Object.entries(v)) {
+    if (val === (c[k] || '')) continue;
+    body[k] = val;
+    expect[k] = c[k] || '';
+  }
+  if (Object.keys(expect).length) body.expect = expect;
+  return body;
+}
+
 // ----- details: status, severity, owner, description -----
 const DETAIL_EDITS = ['severity', 'owner', 'description', 'resolution'];
 function detailsCard(c, linked, edits) {
@@ -604,6 +626,24 @@ function detailsCard(c, linked, edits) {
     const inputs = { severity, owner, description: desc, resolution };
     for (const [k, v] of Object.entries(edits)) if (inputs[k]) inputs[k].value = v;
   }
+  // After a save refused because a teammate changed a field meanwhile, the
+  // field keeps this user's edit and shows what is saved now, with a way
+  // to take that instead.
+  const stale = caseState.stale && caseState.stale.id === c.id && edits && caseState.stale.field in edits ? caseState.stale : null;
+  caseState.stale = null;
+  const staleNote = (k, input) => {
+    if (!stale || stale.field !== k) return null;
+    const saved = c[k] || '';
+    const box = el('div', { class: 'c-stale', role: 'status' },
+      el('p', { class: 'c-stale__head' }, icon('circle-alert', 'icon--xs'), `${stale.by || 'Someone'} changed this after you opened the case. Saved now:`),
+      el('p', { class: 'c-stale__text' }, saved || (k === 'owner' ? 'Unassigned' : 'Empty')),
+      el('button', { type: 'button', class: 'btn btn--ghost btn--sm', onclick: () => {
+        input.value = saved;
+        box.remove();
+        sync();
+      } }, 'Use the saved version'));
+    return box;
+  };
   const save = el('button', { type: 'button', class: 'btn btn--secondary', disabled: '' }, 'Save changes');
   const dirty = () => {
     const v = values();
@@ -625,17 +665,18 @@ function detailsCard(c, linked, edits) {
   });
   save.addEventListener('click', async () => {
     const done = busy(save, 'Saving…');
-    if (await caseCall(c.id, '', values(), 'PATCH', 'Couldn’t save the case')) toast('Case saved.');
+    if (await caseCall(c.id, '', casePatch(c, values()), 'PATCH', 'Couldn’t save the case')) toast('Case saved.');
     else done();
   });
 
+  // Assigning takes only the owner (and starts the work): unsaved edits in
+  // the form stay unsaved.
   const mine = currentUser && c.owner !== currentUser ? el('button', { type: 'button', class: 'btn btn--ghost', onclick: async (ev) => {
-    const prev = { owner: c.owner || '', status: c.status };
-    const body = Object.assign(values(), { owner: currentUser });
-    if (body.status === 'new') body.status = 'in_progress';
+    const body = casePatch(c, { owner: currentUser, status: c.status === 'new' ? 'in_progress' : c.status });
+    const undo = casePatch({ owner: currentUser, status: body.status || c.status }, { owner: c.owner || '', status: c.status });
     const done = busy(ev.currentTarget);
     if (await caseCall(c.id, '', body, 'PATCH')) {
-      toast('Assigned to you.', { label: 'Undo', run: () => caseCall(c.id, '', prev, 'PATCH') });
+      toast('Assigned to you.', { label: 'Undo', run: () => caseCall(c.id, '', undo, 'PATCH') });
     } else done();
   } }, icon('user-plus'), 'Assign to me') : null;
 
@@ -644,9 +685,9 @@ function detailsCard(c, linked, edits) {
     el('div', { class: 'card__head' }, el('h3', { class: 'card__title', id: 'cd-head' }, 'Details')),
     el('div', { class: 'card__body c-details__body' },
       el('div', { class: 'form-grid' }, field('Status', status), field('Severity', severity)),
-      field('Owner', owner),
-      field('Description', desc),
-      resolution ? field('Resolution', resolution) : null),
+      field('Owner', owner, staleNote('owner', owner)),
+      field('Description', desc, staleNote('description', desc)),
+      resolution ? field('Resolution', resolution, staleNote('resolution', resolution)) : null),
     el('div', { class: 'card__foot c-details__foot' }, save, mine));
 }
 
@@ -707,7 +748,10 @@ function resolveCase(c, linked, status, details) {
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       err.classList.add('hidden');
-      const body = Object.assign({}, details || {}, { status: outcome, resolution: text.value.trim() });
+      const body = casePatch(c, Object.assign({}, details || {}, { status: outcome, resolution: text.value.trim() }));
+      // The case's status is checked even when only the resolution changes.
+      body.status = outcome;
+      body.expect = Object.assign(body.expect || {}, { status: c.status });
       if (openLinked.length && also.checked) {
         body.close_findings = true;
         body.disposition = disp.value;
@@ -718,6 +762,13 @@ function resolveCase(c, linked, status, details) {
         res = await api('api/cases/' + encodeURIComponent(c.id), body, 'PATCH');
       } catch (e) {
         restore();
+        if (e.code === 'stale') {
+          // A teammate changed the case meanwhile: show it as it is now.
+          d.close();
+          toastError('The case was not changed', e);
+          if (caseState.open === c.id) showCase(c.id);
+          return;
+        }
         showAlert(err, 'The case was not changed.', sentence(e.message));
         return;
       }
@@ -1040,6 +1091,7 @@ function historyNode(h) {
     return v;
   };
   let text;
+  let body = null;
   switch (h.field) {
     case 'finding':
       text = h.to === 'removed' ? [who, ' removed finding ', el('span', { class: 'mono' }, h.from)]
@@ -1047,14 +1099,21 @@ function historyNode(h) {
       break;
     case 'entity': text = [who, ' added entity ', el('span', { class: 'mono' }, h.to)]; break;
     case 'timeline': text = [who, ` removed a ${h.from} from the timeline`]; break;
-    case 'description': case 'resolution': text = [who, ` edited the ${h.field}`]; break;
+    case 'description': case 'resolution':
+      text = [who, ` edited the ${h.field}`];
+      // The text the edit replaced, so an overwrite can be recovered.
+      if (h.previous) {
+        body = el('details', { class: 'c-prev' }, el('summary', {}, 'Text before this edit'),
+          el('p', { class: 'c-prev__text' }, h.previous));
+      }
+      break;
     case 'title': text = [who, ' renamed the case to ', el('b', {}, h.to)]; break;
     case 'tasks': text = [who, ` added ${h.to === '1 added' ? 'a task' : String(h.to).replace(/ added$/, ' tasks')}`]; break;
     case 'task': text = h.to === 'done' ? [who, ' finished ', el('b', {}, h.from)] : h.to === 'reopened' ? [who, ' reopened ', el('b', {}, h.from)] : [who, ' removed the task ', el('b', {}, h.from)]; break;
     case 'ticket': text = h.from ? [who, ' replaced the deleted ticket ', el('b', {}, h.from), ' with ', el('b', {}, h.to)] : [who, ' opened ticket ', el('b', {}, h.to)]; break;
     default: text = [who, ` changed ${h.field} from `, el('b', {}, label(h.field, h.from)), ' to ', el('b', {}, label(h.field, h.to))];
   }
-  return tlItem({ kind: 'change', icon: CASE_HISTORY_ICON[h.field] || 'history', time: h.time, text, change: true });
+  return tlItem({ kind: 'change', icon: CASE_HISTORY_ICON[h.field] || 'history', time: h.time, text, body, change: true });
 }
 
 // changeRun folds consecutive field changes into "5 changes by sam · Show".
