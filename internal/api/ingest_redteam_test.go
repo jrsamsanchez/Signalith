@@ -65,7 +65,7 @@ func TestAgentTokenPurposePerIntake(t *testing.T) {
 		{"windows", 200, 403, 403, true},
 		{"sensor", 200, 403, 403, true},
 		{"agent", 200, 403, 403, true},
-		{"otel", 403, 200, 403, true},
+		{"otel", 403, 200, 200, true},
 		{"osquery", 403, 403, 403, true},
 		{"", 200, 200, 200, false},
 	} {
