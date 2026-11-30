@@ -151,7 +151,7 @@
     const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Password' });
     const gen = el('p', { class: 'hint u-pw-note' }, icon('info'), 'Signalith makes one up and shows it to you once.');
     const set = el('div', { class: 'u-pw-set hidden' },
-      field('Password', pass, 'At least 8 characters.'),
+      field('Password', pass, 'At least 8 characters, not a common or easily guessed password.'),
       withMustChange ? el('label', { class: 'check' }, must, 'Ask them to choose their own at first sign-in') : null);
     const sync = () => {
       seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
@@ -1324,7 +1324,7 @@
       modalHead('u-pw-dialog', 'Change your password', 'Other browsers signed in as you are signed out.', close),
       el('div', { class: 'modal__body' }, err,
         field('Current password', cur),
-        field('New password', next, 'At least 8 characters.'),
+        field('New password', next, 'At least 8 characters, not a common or easily guessed password.'),
         field('New password again', again)),
       footer(cancelButton(d), submit));
     form.addEventListener('submit', async (ev) => {

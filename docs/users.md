@@ -291,8 +291,12 @@ A new password, chosen on the Users page, at **Change password**, with
   bytes bcrypt reads is reduced to a keyed SHA-256 of all of it first, so nothing is
   cut off; a server older than this one in the same cluster cannot check such a
   password);
-- not on a list of about 2,000 commonly used passwords (from
-  [SecLists](https://github.com/danielmiessler/SecLists)), whatever the case;
+- not one of about 100,000 commonly used passwords (from
+  [SecLists](https://github.com/danielmiessler/SecLists)), whatever the case, nor one
+  of them with digits or symbols added at the end (`password123!`, `admin2024`) or
+  with look-alike characters for letters (`P@ssw0rd`: `@` `4` for a, `0` for o, `1` `!`
+  for i or l, `3` for e, `5` `$` for s, `7` for t). Only the whole password is judged
+  this way: a longer passphrase that merely holds a common word is fine;
 - not one character or a short group repeated (`aaaaaaaa`, `abcabcabc`) or a run of
   characters in order (`12345678`, `abcdefgh`, `87654321`);
 - not containing the username (for usernames of 3 or more characters), and not
@@ -304,7 +308,10 @@ characters, all match the same password, and the rules above check that form. A
 password set before this keeps working as it was typed then.
 
 These follow NIST SP 800-63B: there are no rules about mixing upper case, digits or
-symbols. Passwords set before these rules are not checked
+symbols. The minimum is 8 characters for every account. SP 800-63B-4 asks for 15 when a
+password is the only way an account signs in, and 8 with a second factor, so use
+[two-step sign-in](#two-step-sign-in), or a longer passphrase, for any account
+without it. Passwords set before these rules are not checked
 again; they keep working until they are changed. Temporary passwords Signalith makes
 up always pass.
 
