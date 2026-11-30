@@ -168,6 +168,15 @@ Each object gets one risk event in the Risk data model with `risk_object`,
 `risk_message` (the rendered title), `detection_id`, `mitre` and `mitre_tactic`,
 plus the row's entity fields. Search them with `datamodel=Risk`.
 
+When the asset or identity list ties a value to other names of the same person or
+host, the risk is filed under one name, so it adds up in one place and the risk
+incident detections below count it together: a user under the first name in the
+identity's `identity` column (so `CORP\dan.sato` and `dan.sato@corp.example` both
+count as `dan.sato`), a system under the asset's first `host` (or its first `ip`
+when it has no host name). An address that is only inside a listed `cidr` range
+stays as it is, since a range is many hosts. The row's entity fields keep the name
+the event was seen as.
+
 Fourteen built-in detections are risk-only. Two **risk incident** detections (tagged
 `risk-incident`) read the Risk data model and raise findings:
 
@@ -191,7 +200,9 @@ what added its risk: each entry opens the detection that added it, with a link t
 the finding raised with it (or, for a risk-only detection, to the risk event in
 Search). Click an ATT&CK tactic to show only the entries for that tactic. Each user
 or system in the list has a bar for its score, the number of detections and tactics,
-and its asset or identity context.
+and its asset or identity context. Risk stored under several names of the same user or
+system, such as risk recorded before the lists named them, shows as one row with
+the other names under it, and its detail lists them under **Also known as**.
 
 Risk events are stored under the Risk data model (`datamodel=Risk`) in
 `<prefix>-risk-YYYY.MM.DD` indices, which ordinary searches leave out.

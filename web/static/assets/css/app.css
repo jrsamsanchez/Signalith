@@ -2554,6 +2554,8 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-risk .r-obj__icon { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); color: var(--text-3); background: var(--sunken); }
 #page-risk .r-obj__icon .icon { width: 14px; height: 14px; }
 #page-risk .r-obj .mono { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-base); font-weight: 500; }
+#page-risk .r-obj__names { display: grid; min-width: 0; }
+#page-risk .r-obj__aka { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-sm); }
 #page-risk .r-c-risk { width: 1%; }
 #page-risk .r-c-ctx { width: 34%; max-width: 0; }
 #page-risk .r-ctx { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--text-2); }

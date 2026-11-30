@@ -4,8 +4,10 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -163,7 +165,7 @@ func (s *Server) handleRiskObjects(w http.ResponseWriter, r *http.Request) {
 			By: []string{"risk_object", "risk_object_type"},
 		},
 		&query.Sort{Keys: []query.SortKey{{Field: "risk_score", Desc: true}}},
-		&query.Head{N: 200},
+		&query.Head{N: 1000},
 	}}
 	if t := r.URL.Query().Get("type"); t != "" {
 		if !slices.Contains(detect.RiskObjectTypes, t) {
@@ -180,6 +182,10 @@ func (s *Server) handleRiskObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lastSeenAsTime(res.Rows)
+	res.Rows = s.mergeRiskAliases(res.Rows)
+	if len(res.Rows) > 200 {
+		res.Rows = res.Rows[:200]
+	}
 	for _, row := range res.Rows {
 		if s.Assets == nil {
 			break
@@ -195,6 +201,67 @@ func (s *Server) handleRiskObjects(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"objects": res.Rows, "query": q.String()})
+}
+
+// mergeRiskAliases folds rows for names the asset and identity lists tie
+// to one person or host (dan.sato and CORP\dan.sato, a host and its
+// address) into one row under the name risk is now filed under, with the
+// names it was seen as in aliases (UI-AN-09). Risk written before the
+// lists named them is stored under each name. Scores and event counts add
+// up; distinct detections and tactics take the largest, as the rows do
+// not say which overlap. Rows stay sorted by score.
+func (s *Server) mergeRiskAliases(rows []search.Row) []search.Row {
+	if s.Assets == nil {
+		return rows
+	}
+	type key struct{ typ, name string }
+	byKey := map[key]search.Row{}
+	var out []search.Row
+	for _, row := range rows {
+		obj, _ := row["risk_object"].(string)
+		typ, _ := row["risk_object_type"].(string)
+		name, _, ok := s.Assets.RiskKey(typ, obj)
+		if !ok {
+			out = append(out, row)
+			continue
+		}
+		k := key{typ, strings.ToLower(name)}
+		m, seen := byKey[k]
+		if !seen {
+			m = search.Row{}
+			for f, v := range row {
+				m[f] = v
+			}
+			m["risk_object"] = name
+			m["aliases"] = []string{}
+			byKey[k] = m
+			out = append(out, m)
+		} else {
+			for _, f := range []string{"risk_score", "events"} {
+				a, _ := toFloat(m[f])
+				b, _ := toFloat(row[f])
+				m[f] = a + b
+			}
+			for _, f := range []string{"detections", "tactics"} {
+				a, _ := toFloat(m[f])
+				if b, ok := toFloat(row[f]); ok && b > a {
+					m[f] = row[f]
+				}
+			}
+			if ls, _ := row["last_seen"].(string); ls > fmt.Sprint(m["last_seen"]) {
+				m["last_seen"] = ls
+			}
+		}
+		if !strings.EqualFold(obj, name) {
+			m["aliases"] = append(m["aliases"].([]string), obj)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b search.Row) int {
+		x, _ := toFloat(a["risk_score"])
+		y, _ := toFloat(b["risk_score"])
+		return cmp.Compare(y, x)
+	})
+	return out
 }
 
 // lastSeenAsTime turns each row's last_seen, max(_time) in epoch seconds,
@@ -221,8 +288,25 @@ func (s *Server) handleRiskObject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("object and type (user, system or other) are required"))
 		return
 	}
+	// Every name the lists give the object counts as the object, since
+	// risk written before the lists named it is stored under each name.
+	var objMatch query.Expr = &query.Compare{Field: "risk_object", Op: "=", Value: obj}
+	var aliases []string
+	if s.Assets != nil {
+		if name, names, ok := s.Assets.RiskKey(typ, obj); ok {
+			or := &query.Or{}
+			for _, n := range names {
+				or.Children = append(or.Children, &query.Compare{Field: "risk_object", Op: "=", Value: n, Exact: true})
+			}
+			if !slices.ContainsFunc(names, func(n string) bool { return n == obj }) {
+				or.Children = append(or.Children, &query.Compare{Field: "risk_object", Op: "=", Value: obj, Exact: true})
+			}
+			objMatch, obj = or, name
+			aliases = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return strings.EqualFold(n, name) })
+		}
+	}
 	q := &query.Query{Datamodel: datamodel.RiskModel, Earliest: since, Search: &query.And{Children: []query.Expr{
-		&query.Compare{Field: "risk_object", Op: "=", Value: obj},
+		objMatch,
 		&query.Compare{Field: "risk_object_type", Op: "=", Value: typ},
 	}}, Commands: []query.Command{&query.Head{N: 500}}}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
@@ -238,7 +322,10 @@ func (s *Server) handleRiskObject(w http.ResponseWriter, r *http.Request) {
 			total += v
 		}
 	}
-	resp := map[string]any{"events": res.Rows, "total": total, "query": q.String()}
+	resp := map[string]any{"events": res.Rows, "total": total, "query": q.String(), "object": obj}
+	if len(aliases) > 0 {
+		resp["aliases"] = aliases
+	}
 	if s.Assets != nil {
 		field := "dest"
 		if typ == "user" {
