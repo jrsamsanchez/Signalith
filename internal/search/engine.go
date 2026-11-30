@@ -249,6 +249,9 @@ type Result struct {
 	// the search could take: it is how many, the newest, they ran over.
 	// Their rows (counts, groups, filters) cover only those.
 	Sampled int `json:"sampled,omitempty"`
+	// Approximate is set when OpenSearch could not be sure the series
+	// a timechart split by a field shows are those with the most events.
+	Approximate bool `json:"approximate,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -654,7 +657,13 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 				case c.Limit > 0:
 					size = min(c.Limit, maxTimechartSeries)
 				}
-				terms := map[string]any{"field": storedField(c.By), "size": size}
+				// Each shard sends its counts of up to
+				// maxRankedGroups values, not OpenSearch's default
+				// of a few more than size, so the series are the
+				// largest over every index of the range; when a
+				// shard has more values the result says it may not
+				// be (SRCH3-10).
+				terms := map[string]any{"field": storedField(c.By), "size": size, "shard_size": maxRankedGroups}
 				series := map[string]any{"terms": terms}
 				if summed {
 					// A summary row stands for many events: the
@@ -1131,6 +1140,11 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		res.Kind = "timechart"
 		tc := p.transform.(*query.Timechart)
 		if p.split != nil {
+			aggs, _ := resp["aggregations"].(map[string]any)
+			series, _ := aggs["series"].(map[string]any)
+			if errBound, _ := asFloat(fmt.Sprint(series["doc_count_error_upper_bound"])); errBound > 0 {
+				res.Approximate = true
+			}
 			if resp, err = e.timechartSplit(ctx, p, tc, resp); err != nil {
 				return nil, err
 			}

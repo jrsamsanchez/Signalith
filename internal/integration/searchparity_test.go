@@ -271,3 +271,31 @@ func TestSearchWords(t *testing.T) {
 		t.Errorf("stats | search u0*: %d rows, want 10", got)
 	}
 }
+
+// timechart by a field shows the values with the most events over the
+// whole range, though no one day's index ranks them first (SRCH3-10).
+func TestTimechartSeriesOverManyDays(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	now := time.Now().UTC()
+	var docs []map[string]any
+	for d := 1; d <= 8; d++ {
+		at := now.AddDate(0, 0, -d).Format(time.RFC3339Nano)
+		for k := 0; k < 20; k++ {
+			for i := 0; i < 10; i++ {
+				docs = append(docs, map[string]any{"@timestamp": at, "user": fmt.Sprintf("d%d_%d", d, k)})
+			}
+		}
+		for i := 0; i < 9; i++ {
+			docs = append(docs, map[string]any{"@timestamp": at, "user": "steady"})
+		}
+	}
+	putEvents(t, cl, prefix, "authentication", docs)
+	res := run(t, eng, "index="+prefix+"-authentication-* earliest=-10d | timechart span=1d limit=5 count by user")
+	found := false
+	for _, c := range res.Columns {
+		found = found || c == "steady"
+	}
+	if !found {
+		t.Errorf("series %v leave out steady, the user with the most events", res.Columns)
+	}
+}
