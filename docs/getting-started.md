@@ -126,8 +126,10 @@ The [packages](install-packages.md) are the easiest way on Linux; these steps in
 hand.
 
 1. Download `signalith-linux-amd64` (or `-arm64`) and `install.sh` from the
-   [latest release](https://github.com/jrsamsanchez/Signalith/releases/latest), then, in
-   the folder holding both:
+   [latest release](https://github.com/jrsamsanchez/Signalith/releases/latest).
+   [Check the download](install-packages.md#check-a-download) against the release's signed
+   `SHA256SUMS` before you run anything from it.
+   Then, in the folder holding both:
 
     ```sh
     sudo sh install.sh --binary ./signalith-linux-amd64
@@ -188,7 +190,9 @@ From 0.3.1 on it installs OpenSearch as well, so there is nothing to set up firs
 
 1. Download `signalith-<version>-windows-amd64.zip` from the
    [latest release](https://github.com/jrsamsanchez/Signalith/releases/latest) and unpack
-   it. It holds `signalith.exe` and `install.ps1` side by side. Open PowerShell as
+   it. [Check the download](install-packages.md#check-a-download) against the release's
+   signed `SHA256SUMS` first, since the next lines lift Windows' guard against downloaded
+   scripts. The zip holds `signalith.exe` and `install.ps1` side by side. Open PowerShell as
    Administrator (right-click **Windows PowerShell** > **Run as administrator**), go to
    that folder with `cd`, and run:
 
