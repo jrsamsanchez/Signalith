@@ -645,7 +645,7 @@
     if (!dash.updated) { t.textContent = ''; return; }
     $('db-every').classList.toggle('hidden', !live || !dash.updated);
     t.textContent = live ? `· updated ${sinceText(dash.updated)} ·` : `Updated ${sinceText(dash.updated)}`;
-    t.title = new Date(dash.updated).toLocaleString();
+    t.title = fmtTime(dash.updated);
   }
 
   // ---------- time range ----------

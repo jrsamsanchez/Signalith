@@ -340,7 +340,7 @@ async function showRiskObject(object, type) {
   head.append(el('div', { class: 'inspector__meta' },
     el('span', {}, 'Risk in the ' + RISK_SINCE_LABEL[since]),
     row && row.last_seen ? el('span', { class: 'dotsep' }) : null,
-    row && row.last_seen ? el('span', { title: fmtTime(row.last_seen) }, 'last seen ' + ago(row.last_seen)) : null));
+    row && row.last_seen ? el('span', { title: timeTitle(row.last_seen) }, 'last seen ' + ago(row.last_seen)) : null));
   const stat = (label, value) => el('div', {}, el('span', { class: 'r-stat__label' }, label), value);
   const sections = [el('div', { class: 'r-stats' },
     stat('Risk', el('span', { class: 'r-stat__value' }, riskScore(res.total, Math.max(res.total, ...(riskState.objs || []).map((o) => o.risk_score || 0))))),
@@ -425,7 +425,7 @@ function riskEventItem(e, links) {
       el('span', { class: 'r-ev__meta' }, el('span', { class: 'mono' }, id),
         e.risk_priority ? el('span', {}, `${PRIORITY_LABEL[e.risk_priority] || e.risk_priority} priority, base ${riNum(e.risk_base_score)}`) : null),
       actions),
-    el('span', { class: 'timeline__time', title: fmtTime(e._time) }, ago(e._time)));
+    el('span', { class: 'timeline__time', title: timeTitle(e._time) }, ago(e._time)));
 }
 
 // riskEventLinks looks up, for the risk events on screen, which of their

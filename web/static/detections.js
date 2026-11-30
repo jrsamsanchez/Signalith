@@ -213,7 +213,7 @@ const dxDots = (...items) => {
 };
 const dxKv = (pairs) => el('dl', { class: 'kv dx-kv' }, ...pairs.filter(Boolean).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 const dxPlural = (n, word) => `${typeof n === 'number' ? n.toLocaleString() : n} ${word}${n === 1 ? '' : 's'}`;
-const dxClock = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dxClock = (t) => fmtTime(t, { seconds: false });
 // dxAge is a short age for table columns: now, 4m, 3h, 2d.
 function dxAge(t) {
   const s = (Date.now() - new Date(t).getTime()) / 1000;
@@ -672,7 +672,7 @@ function findingRow(f) {
     el('td', { 'data-col': 'title' }, el('div', { class: 'cell-title', title: f.title }, open), el('div', { class: 'cell-sub' }, ...findingChips(f))),
     el('td', { 'data-col': 'status' }, statusBadge(f.status), dueChip(f), el('span', { class: 'cell-det', title: 'Detection: ' + f.detection_id }, f.detection_id)),
     el('td', { 'data-col': 'owner' }, dxOwner(f.owner)),
-    el('td', { 'data-col': 'age', class: 'num age', title: fmtTime(f.created) }, dxAge(f.created)));
+    el('td', { 'data-col': 'age', class: 'num age', title: timeTitle(f.created) }, dxAge(f.created)));
   tr.addEventListener('click', () => showFinding(f.id));
   return tr;
 }
@@ -1151,7 +1151,7 @@ function historyText(h) {
 }
 const FINDING_HISTORY_ICON = { created: 'crosshair', status: 'circle-dot', owner: 'user', severity: 'gauge', disposition: 'flag' };
 function findingActivity(f) {
-  const time = (t) => el('span', { class: 'timeline__time', title: fmtTime(t) }, dxAge(t));
+  const time = (t) => el('span', { class: 'timeline__time', title: timeTitle(t) }, dxAge(t));
   const dot = (name) => el('span', { class: 'timeline__dot' }, icon(name));
   return [
     ...(f.comments || []).map((c) => ({ t: c.time, node: el('li', {}, dot('message-square-text'),
@@ -1300,8 +1300,8 @@ function renderFindingDetail(box, data, opts = {}) {
       el('h2', { class: 'inspector__title', id: 'fd-title', tabindex: '-1' }, f.title),
       el('div', { class: 'row dx-tags' }, sev, statusBadge(f.status), detBadge),
       el('div', { class: 'inspector__meta' }, ...dxDots(
-        el('span', { title: fmtTime(f.created) }, 'Detected ' + ago(f.created)),
-        el('span', { class: 'tabular' }, dxClock(f.created)), raisedLater(f), caseLink, dueText(f, data.due)))),
+        el('span', { title: timeTitle(f.created) }, 'Detected ' + ago(f.created)),
+        el('span', { class: 'tabular', title: timeTitle(f.created) }, dxClock(f.created)), raisedLater(f), caseLink, dueText(f, data.due)))),
     dxTabs(prefix, tabs, fnd.tab, setTab),
     el('div', { class: 'inspector__body' },
       dxPanel(prefix, 'overview', fnd.tab,
@@ -1547,7 +1547,7 @@ function lastRunCell(st, d) {
   if (!st.last_run) return [el('div', { class: 'dx-line muted' }, 'Not yet'), next || skip ? el('span', { class: 'dx-meta' }, skip, next) : null];
   const second = st.last_error ? el('span', { class: 'dx-meta dx-fail', title: st.last_error }, errorKindLabel(st))
     : el('span', { class: 'dx-meta', title: next }, skip, st.last_findings ? dxPlural(st.last_findings, 'new finding') : st.last_results ? dxPlural(st.last_results, 'result') : 'No results');
-  return [el('div', { class: 'dx-line', title: fmtTime(st.last_run) }, ago(st.last_run)), second];
+  return [el('div', { class: 'dx-line', title: timeTitle(st.last_run) }, ago(st.last_run)), second];
 }
 
 // errorKindLabel names what went wrong in the last scheduled run, short.
@@ -1615,7 +1615,7 @@ function raisedLater(f) {
 function manualText(m) {
   const who = [m.by ? 'by ' + m.by : '', m.node ? 'on ' + m.node : ''].filter(Boolean).join(' ');
   const what = m.error ? 'it failed: ' + m.error : `${dxPlural(m.results, 'result')}, ${dxPlural(m.findings, 'new finding')}${m.throttled ? `, ${m.throttled} held back as repeats` : ''}${m.risk ? `, ${dxPlural(m.risk, 'risk event')}` : ''}`;
-  return el('span', { title: fmtTime(m.at) }, `Run now${who ? ' ' + who : ''}, ${ago(m.at)}: ${what}`);
+  return el('span', { title: timeTitle(m.at) }, `Run now${who ? ' ' + who : ''}, ${ago(m.at)}: ${what}`);
 }
 
 function detectionRow(d) {
@@ -2045,7 +2045,7 @@ function renderDetectionInspector() {
           dxBtn('ghost', 'Open in Search', () => openSearch(d.query, '-' + (d.lookback || '24h')), { sm: true, icon: 'search' })),
         el('pre', { class: 'dx-code' }, d.query)),
       dxSection('Last run', dxKv([
-        ['When', st.last_run ? el('span', { title: fmtTime(st.last_run) }, ago(st.last_run) + (st.last_duration_ms ? ` · took ${st.last_duration_ms} ms` : '') + (st.node ? ` · on ${st.node}` : '')) : 'Not run on schedule yet'],
+        ['When', st.last_run ? el('span', { title: timeTitle(st.last_run) }, ago(st.last_run) + (st.last_duration_ms ? ` · took ${st.last_duration_ms} ms` : '') + (st.node ? ` · on ${st.node}` : '')) : 'Not run on schedule yet'],
         st.last_slot ? ['Searched up to', el('span', {}, fmtTime(st.last_slot))] : null,
         st.last_run ? ['Results', [
           dxPlural(st.last_results, 'result'), dxPlural(st.last_findings, 'new finding'),
@@ -2299,7 +2299,7 @@ function exceptionsSection(d, admin) {
     return el('li', { class: 'dx-ex' + (ended ? ' dx-ex--ended' : '') },
       el('div', { class: 'dx-ex__what' }, ...what),
       el('div', { class: 'dx-ex__meta' }, ...dxDots(el('span', {}, exceptionWhen(e)), e.by ? el('span', {}, 'by ' + e.by) : null,
-        e.added ? el('span', { title: fmtTime(e.added) }, 'added ' + ago(e.added)) : null)),
+        e.added ? el('span', { title: timeTitle(e.added) }, 'added ' + ago(e.added)) : null)),
       e.comment ? el('p', { class: 'dx-ex__note' }, e.comment) : null,
       admin ? dxBtn('ghost', '', () => removeException(d.id, e.id), { sm: true, icon: 'trash-2', title: 'Remove this exception', cls: 'dx-ex__del' }) : null);
   });
@@ -2400,7 +2400,7 @@ function scopedExceptionsDialog() {
       return el('li', { class: 'dx-ex' + (ended ? ' dx-ex--ended' : '') },
         el('div', { class: 'dx-ex__what' }, el('span', { class: 'badge badge--accent' }, scopeLabel(e.scope)), ...what),
         el('div', { class: 'dx-ex__meta' }, ...dxDots(el('span', {}, exceptionWhen(e)), e.by ? el('span', {}, 'by ' + e.by) : null,
-          e.added ? el('span', { title: fmtTime(e.added) }, 'added ' + ago(e.added)) : null)),
+          e.added ? el('span', { title: timeTitle(e.added) }, 'added ' + ago(e.added)) : null)),
         e.comment ? el('p', { class: 'dx-ex__note' }, e.comment) : null,
         admin ? dxBtn('ghost', '', () => removeScopedException(e.id, load), { sm: true, icon: 'trash-2', title: 'Remove this exception', cls: 'dx-ex__del' }) : null);
     })));

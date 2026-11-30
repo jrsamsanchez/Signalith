@@ -301,7 +301,7 @@
       el('td', { 'data-col': 'status' }, el('div', { class: 'u-status-cell' }, el('span', { class: 'u-status', 'data-state': state, title: stateTitle }, stateLabel), mfaBadge(u))),
       el('td', { 'data-col': 'last' }, u.last_sign_in
         // With shared users, the server they signed in on last, too.
-        ? el('div', {}, el('span', { class: 'age', title: new Date(u.last_sign_in).toLocaleString() + (u.last_sign_in_server ? ` on ${u.last_sign_in_server}` : '') }, ago(u.last_sign_in)),
+        ? el('div', {}, el('span', { class: 'age', title: timeTitle(u.last_sign_in) + (u.last_sign_in_server ? ` on ${u.last_sign_in_server}` : '') }, ago(u.last_sign_in)),
           u.last_sign_in_server ? el('div', { class: 'u-last__on' }, 'on ' + u.last_sign_in_server) : null)
         : el('span', { class: 'u-never' }, 'Never')),
       el('td', { 'data-col': 'act' }, rowMenu(u)));
@@ -934,7 +934,7 @@
   function provenance(v) {
     const f = v.from || {};
     const on = f.node ? ` on ${f.node}` : '';
-    const when = f.at ? `, ${new Date(f.at).toLocaleString()}` : '';
+    const when = f.at ? `, ${fmtTime(f.at)}` : '';
     const from = {
       yaml: `Applied from signalith.yaml${on}${when}.`,
       page: `Saved on this page${on}${when}.`,
@@ -1382,7 +1382,7 @@
         el('div', { class: 'modal__body' }, dxEmpty({ tone: 'danger', icon: 'circle-alert', title: 'Couldn’t load your sessions', text: sentence(e.message), action: dxRetry(openSessions) })));
       return;
     }
-    const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const fmtWhen = (t) => fmtTime(t, { seconds: false });
     const others = list.filter((x) => !x.current).length;
     const rows = list.map((x) => {
       const what = [`Signed in ${fmtWhen(x.created)}`, `last used ${ago(x.last_seen)}`, x.remember ? 'kept signed in' : ''].filter(Boolean).join(' · ');
@@ -1392,7 +1392,7 @@
         end.addEventListener('click', () => endSession(x));
       }
       return el('li', {},
-        el('div', { class: 'mfa-key__text' }, el('b', { class: 'mono' }, x.client || 'Unknown address'), el('span', { title: new Date(x.last_seen).toLocaleString() }, what)),
+        el('div', { class: 'mfa-key__text' }, el('b', { class: 'mono' }, x.client || 'Unknown address'), el('span', { title: timeTitle(x.last_seen) }, what)),
         x.current ? el('span', { class: 'mfa-key__tag' }, 'This browser') : end);
     });
     const endAll = el('button', { type: 'button', class: 'btn btn--secondary' }, icon('log-out'), 'Sign out other sessions');
@@ -1438,7 +1438,6 @@
     openMFA();
   });
 
-  const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
   function codeInput(id, recovery) {
     const n = el('input', { id, class: 'input input--lg mfa-code', autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '6', placeholder: '123456', spellcheck: 'false' });

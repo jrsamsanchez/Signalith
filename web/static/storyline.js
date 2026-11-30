@@ -312,7 +312,7 @@ function slSpan(a, b) {
   const db = new Date(b);
   const ms = db - da;
   const day = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const hm = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const hm = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   if (ms < 60e3) return `${day(da)}, ${hm(da)}`;
   const dur = ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : ms < 2 * 86400e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 86400e3)} days`;
   return da.toDateString() === db.toDateString() ? `${day(da)}, ${hm(da)} to ${hm(db)} (${dur})` : `${day(da)} to ${day(db)} (${dur})`;
@@ -329,9 +329,9 @@ function slItem(it, st) {
   const tactics = sl.view === 'time' && (it.tactics || []).length
     ? (it.tactics || []).map((t) => el('span', { class: 'tech tech--plain' }, (st.phases.find((p) => p.tactic === t) || {}).name || t)) : [];
   const b = el('button', { type: 'button', class: 'sl-item', 'data-item': it.id, 'data-sev': it.severity || '' },
-    el('span', { class: 'sl-item__time', title: fmtTime(it.time) },
+    el('span', { class: 'sl-item__time', title: timeTitle(it.time) },
       el('span', {}, d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })),
-      el('span', { class: 'tabular' }, d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))),
+      el('span', { class: 'tabular' }, d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }))),
     el('span', { class: 'sl-item__main' },
       el('span', { class: 'sl-item__title' }, it.title || it.detection_id || 'Risk event'),
       el('span', { class: 'sl-item__meta' },
@@ -380,7 +380,7 @@ function slLanes(st) {
       const tx = x(t);
       s.append(slSvg('line', { class: 'sl-grid-line', x1: tx, x2: tx, y1: top, y2: top + phases.length * rowH }));
       const d = new Date(t);
-      const label = (t1 - t0) > 2 * 86400e3 ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      const label = (t1 - t0) > 2 * 86400e3 ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
       s.append(slSvg('text', { class: 'sl-tick', x: tx, y: H - 8, 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' }, label));
     }
     phases.forEach((p, i) => {

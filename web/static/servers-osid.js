@@ -15,8 +15,7 @@
   // renewed is worth a warning.
   const SOON_DAYS = 30;
   const S = { rep: null, at: 0, busy: false, seq: 0, ticker: null, failed: null };
-  const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
-  const dayText = (t) => new Date(t).toLocaleDateString('en-GB', DAY);
+  const dayText = (t) => fmtDay(t);
   const daysLeft = (t) => (new Date(t).getTime() - Date.now()) / 86400000;
   const short = (fp) => (fp || '').split(':').slice(0, 8).join(':') + '…';
   const live = (s) => s.state !== 'offline' && s.state !== 'stopped';
