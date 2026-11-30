@@ -137,8 +137,17 @@ func TestAgentReportsBuffer(t *testing.T) {
 	old := diskFree
 	defer func() { diskFree = old }()
 	diskFree = func(string) (int64, error) { return 200 << 20, nil }
-	p := testPaths(t)
-	p.FluentBit = "fluent-bit"
+	// Resolved: the check refuses Windows short names (RUNNER~1).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Paths{Conf: filepath.Join(dir, "conf"), State: filepath.Join(dir, "state"), FluentBit: "fluent-bit"}
+	for _, d := range []string{p.Conf, p.State} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a := &Agent{Paths: p, Settings: Settings{Server: "https://127.0.0.1:7779"}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), started: time.Now()}
 	a.fluentBit = newProc("fluentbit", a.Log, time.Now, func() {})
 	buf := filepath.Join(p.State, "fluent-bit", "buffer")
