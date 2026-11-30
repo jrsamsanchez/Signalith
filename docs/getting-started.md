@@ -20,11 +20,12 @@ next to Signalith. Or try it first, with nothing to install, in the
 
 ## Docker quick start
 
-Clone the repository and start it (later, run the commands from that folder):
+It needs [Git](https://git-scm.com/downloads) and Docker Compose 2.20 or newer (Docker
+Desktop has it). Clone the repository and start it (later, run the commands from that folder):
 
 ```sh
-git clone https://github.com/jrsamsanchez/Signalith.git signalith
-cd signalith
+git clone https://github.com/jrsamsanchez/Signalith.git
+cd Signalith
 docker compose -f deploy/docker/docker-compose.yml up -d
 docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password
 ```
@@ -34,7 +35,9 @@ the admin password, the agents' ingest token and the certificates OpenSearch and
 Signalith use with each other, and keeps them in Docker volumes; no password is written
 in the compose files. The last command shows the admin password.
 
-Open **https://localhost:9000** and sign in as `signalithadmin` with that password. Since
+Open **https://localhost:9000** and sign in as `signalithadmin` with that password. The
+browser warns about the certificate the first time, because Signalith made it itself;
+[trust the certificate](https.md#trust-the-certificate) to stop the warning. Since
 Signalith made it, you are then asked to choose your own before anything else; from then
 on `signalith initial-password` no longer shows the first one, which no longer works.
 
@@ -122,16 +125,18 @@ browser; on a [multi-tenant](multi-tenant.md) install each tenant's users have t
 The [packages](install-packages.md) are the easiest way on Linux; these steps install by
 hand.
 
-1. Install Signalith:
+1. Download `signalith-linux-amd64` (or `-arm64`) and `install.sh` from the
+   [latest release](https://github.com/jrsamsanchez/Signalith/releases/latest), then, in
+   the folder holding both:
 
     ```sh
-    sudo install -m 0755 signalith-linux-amd64 /usr/local/bin/signalith
-    sudo useradd --system --no-create-home signalith
-    sudo signalith init -c /etc/signalith/signalith.yaml -opensearch http://127.0.0.1:9200
-    sudo chown -R signalith /etc/signalith /var/lib/signalith
-    sudo cp deploy/systemd/signalith.service /etc/systemd/system/
-    sudo systemctl enable --now signalith
+    sudo sh install.sh --binary ./signalith-linux-amd64
     ```
+
+    It installs the program as `/usr/local/bin/signalith`, creates the `signalith`
+    system account, `/etc/signalith` and `/var/lib/signalith` with the same owners and
+    permissions as the packages, installs the systemd unit, runs `signalith init` and
+    starts the service.
 
     `init` prints the admin password once, and where it put the master key that
     encrypts the passwords and keys Signalith stores
@@ -155,7 +160,9 @@ hand.
     demo security setup, whose passwords and certificates are public, and have Signalith
     sign in with a certificate of its own: [Securing OpenSearch](opensearch-security.md).
 
-3. Open `https://<server>:9000` and sign in as `signalithadmin`.
+3. Open `https://<server>:9000` and sign in as `signalithadmin`. The browser warns
+   about the certificate the first time, because Signalith made it itself;
+   [trust the certificate](https.md#trust-the-certificate) to stop the warning.
 
 To upgrade, stop the service, replace the program and the unit, encrypt passwords an
 older version kept as plain text, and start it again:
@@ -163,7 +170,6 @@ older version kept as plain text, and start it again:
 ```sh
 sudo systemctl stop signalith
 sudo install -m 0755 signalith-linux-amd64 /usr/local/bin/signalith
-sudo cp deploy/systemd/signalith.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo signalith secrets encrypt
 sudo systemctl start signalith
@@ -180,27 +186,44 @@ The easiest way is the `.msi` installer: see [Install from packages](install-pac
 From 0.3.1 on it installs OpenSearch as well, so there is nothing to set up first; with 0.3.0, install OpenSearch first and give the installer its address with
 `OPENSEARCHURL`. To install by hand instead:
 
-1. In an elevated PowerShell, from the folder holding `signalith.exe` and
-   `deploy\windows\install.ps1`:
+1. Download `signalith-<version>-windows-amd64.zip` from the
+   [latest release](https://github.com/jrsamsanchez/Signalith/releases/latest) and unpack
+   it. It holds `signalith.exe` and `install.ps1` side by side. Open PowerShell as
+   Administrator (right-click **Windows PowerShell** > **Run as administrator**), go to
+   that folder with `cd`, and run:
 
     ```powershell
-    .\install.ps1
+    Get-ChildItem | Unblock-File
+    powershell -ExecutionPolicy Bypass -File .\install.ps1 -SavePassword
     ```
 
+    `Unblock-File` clears the "downloaded from the internet" mark, and
+    `-ExecutionPolicy Bypass` lets this one script run without changing Windows'
+    policy, which blocks scripts by default.
+
     From 0.3.1, this installs OpenSearch on this computer (see
-    [OpenSearch on Windows](install-packages.md#opensearch-on-windows)), writes
+    [OpenSearch on Windows](install-packages.md#opensearch-on-windows)), installs
+    Signalith in `C:\Program Files\Signalith`, writes
     `C:\ProgramData\Signalith\signalith.yaml`, installs the **Signalith** service and
     starts it. The service runs as its own account, `NT SERVICE\Signalith`, and only
     SYSTEM, Administrators and that account can read `C:\ProgramData\Signalith`. To use an
-    OpenSearch you run yourself instead, give its address:
-    `.\install.ps1 -OpenSearchUrl https://opensearch.example.com:9200`, then
+    OpenSearch you run yourself instead, add its address:
+    `-OpenSearchUrl https://opensearch.example.com:9200`, then
     [secure it](opensearch-security.md).
 
-2. Open `https://localhost:9000` and sign in as `signalithadmin`
-   ([trust the certificate](https.md#trust-the-certificate) to stop the warning). To see
-   the first password, run `signalith initial-password` in PowerShell as Administrator.
+2. Show the first admin password, in the same PowerShell:
 
-To upgrade, put the new `signalith.exe` next to the script and run it again: it stops
+    ```powershell
+    & "$env:ProgramFiles\Signalith\signalith.exe" initial-password
+    ```
+
+    (`-SavePassword` keeps it for this command; without it, the script prints it once.)
+
+3. Open `https://localhost:9000` and sign in as `signalithadmin`. The browser warns
+   about the certificate the first time, because Signalith made it itself;
+   [trust the certificate](https.md#trust-the-certificate) to stop the warning.
+
+To upgrade, unpack the new release's zip and run the same two lines from its folder: it stops
 the service, replaces the program, encrypts passwords an older version kept as plain
 text, moves the service off LocalSystem and starts it again. An archive folder outside
 `C:\ProgramData\Signalith` (`retention.archive_dir`), and certificate and key files named in
@@ -211,9 +234,10 @@ Before going back to an older version, run `signalith secrets decrypt`.
 
 ## Install from packages
 
-Each [release](https://github.com/jrsamsanchez/Signalith/releases) has signed `.deb`,
-`.rpm` and `.msi` packages that install Signalith as a service in one step, and a
-container image. See [Install from packages](install-packages.md).
+Each [release](https://github.com/jrsamsanchez/Signalith/releases) has `.deb`, `.rpm`
+and `.msi` packages that install Signalith as a service in one step, and a container
+image. The `.deb` and `.rpm` are GPG-signed; the `.msi` is not Authenticode-signed yet
+(see [Code signing](code-signing.md)). See [Install from packages](install-packages.md).
 
 ## Send data
 
@@ -241,6 +265,8 @@ certificate ([Signalith Agent](signalith-agent.md)).
 
 - Learn the [query language](query-language.md), or ask questions in plain English on
   the Search page.
+- Follow [Your first finding](first-finding.md): load the sample data and triage a
+  finding from start to finish, in about half an hour.
 - Review the built-in [detections](detections.md) and import Sigma rules.
 - Add [users](users.md), or sign in with Active Directory, LDAP or
   [single sign-on](sso.md).

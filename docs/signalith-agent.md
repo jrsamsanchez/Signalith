@@ -490,7 +490,7 @@ sudo sh /usr/local/lib/signalith-agent/install.sh --uninstall
 On Windows, in an elevated PowerShell:
 
 ```powershell
-& 'C:\Program Files\Signalith Agent\install.ps1' -Uninstall
+powershell -ExecutionPolicy Bypass -File 'C:\Program Files\Signalith Agent\install.ps1' -Uninstall
 ```
 
 On macOS:
@@ -499,7 +499,7 @@ On macOS:
 sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 ```
 
-Then revoke the line's token in **Settings > Agent tokens** if no other computer uses it.
+Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
 ## When something goes wrong
 

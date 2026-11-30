@@ -488,7 +488,7 @@ Resolving or closing a finding asks for a disposition, so the false positive rat
 of each detection stays honest. **Resolve** on selected findings opens the edit
 dialog with the status set; pick the disposition there. Closing a case with its
 findings asks for one disposition for them all. Playbooks set their own. To turn the check off, set `detections.require_disposition: false`
-(Settings > Detections).
+(Settings > Server > Detections).
 
 ### The findings queue
 
@@ -524,7 +524,7 @@ from when that run raised it, not from the end of its slot, so catch-up findings
 late the moment they appear.
 They start at 15 minutes and 4 hours for critical, 1 hour and 24 hours for high, 4 hours
 and 3 days for medium, and 24 hours and 7 days for low; informational findings have none.
-Change them under **Settings > Detections** (`detections.sla.critical_respond`,
+Change them under **Settings > Server > Detections** (`detections.sla.critical_respond`,
 `detections.sla.critical_resolve` and so on; `0` means no target).
 
 The queue shows when each open finding is next due (**Due 12m**, amber within the hour)
@@ -786,7 +786,7 @@ with Splunk's Web field names:
 The sourcetype is `nginx:access` or `apache:access`. A line that is not a request
 (an error Apache wrote to the wrong file) stays in Other.
 
-Query strings can carry tokens and passwords. **Settings > General > Query strings in web
+Query strings can carry tokens and passwords. **Settings > Server > General > Query strings in web
 addresses** (`ingest.url_query`) can hide their values or remove them as events are stored,
 in the fields and the raw line alike; rules that look at query values then see less (see
 [Query strings in web addresses](network-sensor.md#query-strings-in-web-addresses)).
