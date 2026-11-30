@@ -23,7 +23,8 @@ Not supported, because no server is built for them:
 
 - **macOS.** Run the server in Docker instead, for a trial. The agent runs on macOS
   ([below](#agent)).
-- **Windows on ARM (arm64).**
+- **Windows on ARM (arm64)**, natively. The x64 `.msi` installs and runs under Windows' x64
+  emulation, and people use it that way, but the project does not test it yet.
 - **32-bit** systems, and Linux on other processors.
 
 The deb and rpm packages list no Linux versions: they need systemd, and the program has

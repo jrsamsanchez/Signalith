@@ -6,6 +6,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"crypto/subtle"
 	"errors"
 	"net/http"
 	"reflect"
@@ -152,6 +153,15 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		writeSignInError(w, err)
 		return
 	}
+	// Checking the current password and hashing the new one take a
+	// password hash slot, like a sign-in, and nothing more.
+	hashDone, err := s.hashSlot(r.Context())
+	if err != nil {
+		attempt.Done()
+		writeSignInError(w, errHashBusy)
+		return
+	}
+	defer hashDone()
 	right := false
 	if builtin {
 		right, _ = s.checkBuiltinPassword(req.Current, false)
@@ -176,12 +186,17 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if req.New == req.Current {
+	// The new password is compared as the hash keeps it, normalized: a
+	// look-alike of the current one (full-width letters, or accents
+	// composed another way) is the same password, and taking it would
+	// end a temporary password's expiry without changing anything.
+	if subtle.ConstantTimeCompare([]byte(users.NormalizePassword(req.New)), []byte(users.NormalizePassword(req.Current))) == 1 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "same_password", "field": "new_password",
-			"error": "Choose a new password that is different from the current one."})
+			"error": "Choose a new password that is different from the current one. A password that only looks different (such as full-width letters) counts as the same."})
 		return
 	}
 	np, err := s.setOwnPassword(changeContext(r), p, req.New)
+	hashDone()
 	if errors.Is(err, users.ErrBusy) {
 		writeUserError(w, err)
 		return
@@ -211,7 +226,7 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		if err != nil {
 			s.Log.Warn("password changed, but no new session could be started; sign in again with the new password", "user", p.Username, "err", err)
 		} else {
-			s.setSessionCookie(w, r, token, p.remember && s.conf().KeepSignedInOn())
+			s.setSessionCookie(w, r, token, s.keepSignedIn(np, p.remember))
 			s.sessions().Delete(r.Context(), p.token)
 			keep = token
 		}
@@ -227,10 +242,10 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 	if builtin && p.MustChangePassword {
 		s.firstPasswordChanged()
 	}
-	if builtin && s.security().Report() != nil {
+	if builtin {
 		// The Security page shows the new password's check at once,
 		// not after the next hourly run.
-		go s.security().run(context.WithoutCancel(r.Context()), s.gatherSecurity, true)
+		s.recheckSecurity(r)
 	}
 	np.Method = p.Method
 	s.noteMFA(np)
@@ -517,6 +532,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "user created", "user", u.Username, "role", u.Role, "must_change_password", mustChange)
+	s.recheckSecurity(r)
 	resp := map[string]any{"user": s.viewUser(u, userOf(r))}
 	if generated != "" {
 		// Shown once; it is not stored anywhere but as a hash.
@@ -614,6 +630,9 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			s.audit(r, "user enabled", "user", u.Username)
 		}
 	}
+	if u.Role != cur.Role || u.Disabled != cur.Disabled {
+		s.recheckSecurity(r)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -662,10 +681,8 @@ func (s *Server) setBuiltinDisabled(w http.ResponseWriter, r *http.Request, off 
 		} else {
 			s.audit(r, "user enabled", "user", name, "source", users.SourceBuiltin)
 		}
-		if s.security().Report() != nil {
-			// The Security page's checks about the built-in admin change.
-			go s.security().run(context.WithoutCancel(r.Context()), s.gatherSecurity, true)
-		}
+		// The Security page's checks about the built-in admin change.
+		s.recheckSecurity(r)
 	}
 	out := map[string]any{"user": s.builtinView(userOf(r))}
 	if changed && off {
@@ -699,6 +716,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	ended := s.sessions().EndUser(r.Context(), u.Username, "")
 	s.audit(r, "user deleted", "user", u.Username, "source", u.Source, "role", u.Role, "sessions_ended", ended)
 	s.releaseNotebooks(r.Context(), u.Username, userOf(r), u.Tenant == "")
+	s.recheckSecurity(r)
 	out := map[string]any{"deleted": u.Username}
 	s.noteTokensKept(r, u.Username, out)
 	writeJSON(w, http.StatusOK, out)

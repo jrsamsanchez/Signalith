@@ -170,7 +170,7 @@
     const body = [];
     const facts = [['Active key', rot.active ? el('span', { class: 'mono' }, rot.active) : null],
       ['Servers holding it', plural((lc.members || []).length, 'server', 'servers')]];
-    if (rot.catch_up_until) facts.push(['Offline servers catch up until', new Date(rot.catch_up_until).toLocaleString()]);
+    if (rot.catch_up_until) facts.push(['Offline servers catch up until', fmtTime(rot.catch_up_until)]);
     body.push(el('dl', { class: 'ca-facts' }, ...facts.filter(([, v]) => v).map(([k, v]) => el('div', { class: 'ca-fact' }, el('dt', {}, k), el('dd', {}, v)))));
     if (rot.in_progress) {
       body.push(el('div', { class: 'alert', 'data-tone': 'info', role: 'status' }, icon('refresh-cw'),

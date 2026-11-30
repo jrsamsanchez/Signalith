@@ -120,7 +120,7 @@ Usage:
   signalith join      '<token>' [-c file] [--name] [--listen] [--agent-listen] [--node-url] [--copy-syslog] [--no-start] [--merge] [--yes]   add this server to a cluster
   signalith opensearch-check <url> [--ca file] [--cert file --key file] [--user u]   check OpenSearch is ready for several servers
   signalith service   install|uninstall|start|stop     manage the Windows service
-  signalith opensearch install|remove|status [-zip FILE]   the OpenSearch the Windows installer sets up on this computer
+  signalith opensearch install|remove|status [-zip FILE] [-heap SIZE]   the OpenSearch Signalith sets up on this computer (Linux or Windows)
   signalith opensearch-certs [-ca-dir DIR] -node NAME [-san ...] [-peer ...] -out DIR   certificates to secure your own OpenSearch
   signalith bootstrap-docker [-opensearch-name NAME] [-nodes N] [-export-ca-key] [-apply-security] [-new-ca]   prepare the Docker quick start (its setup service runs this)
   signalith bootstrap-kubernetes -prefix NAME [-opensearch=false] [-opensearch-name NAME]   make the Helm chart's Kubernetes Secrets (its setup Job runs this)
@@ -282,6 +282,10 @@ func cmdInit(args []string) error {
 	useServiceEnv(*path, os.Stdout)
 	c := config.Default()
 	c.Auth.AdminUser = config.DefaultAdminUser
+	// Admins of a new install use two-step sign-in: each is asked to set
+	// it up right after their first sign-in (SH-05; NIST SP 800-63B AAL2).
+	// An install made before keeps the value its file has.
+	c.Auth.MFARequired = "admins"
 	c.Server.Listen = *listen
 	// Set, so the web port takes no agent traffic. By default on the web
 	// page's host: a server whose page is on loopback only takes agents on
@@ -1652,8 +1656,8 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: c.OpenSearch.IndexPrefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun,
-			Runtime:           cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			Runtime: cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
 		s.SetSpread(c.Detections.SpreadOn())

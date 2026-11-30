@@ -121,7 +121,7 @@ It must match the `ca_sha256` Signalith logs when it starts. On the server:
 | Install | Command |
 | --- | --- |
 | Docker quick start, in the Signalith folder | `docker compose -f deploy/docker/docker-compose.yml logs signalith \| grep ca_sha256` (PowerShell: `... logs signalith \| Select-String ca_sha256`) |
-| Linux (systemd) | `journalctl -u signalith \| grep ca_sha256`, or `openssl x509 -in /var/lib/signalith/tls/ca.pem -noout -fingerprint -sha256` |
+| Linux (systemd) | `sudo journalctl -u signalith \| grep ca_sha256`, or `sudo openssl x509 -in /var/lib/signalith/tls/ca.pem -noout -fingerprint -sha256` |
 | Windows service | `Select-String ca_sha256 C:\ProgramData\Signalith\signalith.log`, or `certutil -dump C:\ProgramData\Signalith\tls\ca.pem` |
 
 Once one computer trusts the CA, the fingerprint on the **Add data** page is a fine check
@@ -374,6 +374,11 @@ without it, either:
   curl --cacert /var/lib/signalith/tls/ca.pem -u signalithadmin -H 'Content-Type: application/json' \
     -d '{"action":"rollback"}' https://localhost:9000/api/security/ca
   ```
+
+  This signs in with a password, so it works only for an admin without two-step
+  sign-in. A new package, Windows or Helm install requires two-step sign-in of
+  admins: there, open the page by
+  the server's IP address instead.
 
   On Windows, in PowerShell, use `curl.exe` and
   `C:\ProgramData\Signalith\tls\ca.pem`. In Docker, run it on the computer that runs

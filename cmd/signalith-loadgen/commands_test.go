@@ -247,16 +247,18 @@ func TestChurnCommand(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	rep := readJSONReport(t, report)
-	var saved int64
-	var converge float64
+	var saved, converged int64
 	for _, p := range rep.Phases {
 		saved += p.Counts["churn_saved"]
-		converge = max(converge, p.Values["settings_converge_seconds"])
+		converged += p.Latencies["settings_converge"].Count
 	}
 	if saved == 0 {
 		t.Errorf("no setting saved: %+v", rep.Phases)
 	}
-	if converge <= 0 {
+	// Every save's convergence is timed. Against these in-process servers
+	// it can take less than the clock's resolution on Windows, so the time
+	// itself may be 0.
+	if converged == 0 {
 		t.Errorf("no convergence time: %+v", rep.Phases)
 	}
 

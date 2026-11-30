@@ -4,35 +4,97 @@
 package users
 
 import (
+	"bytes"
+	"compress/gzip"
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
 )
 
-// commonPasswordList holds commonly used passwords of at least
-// MinPasswordLength characters, one per line in lower case. It comes from
-// SecLists (see NOTICE).
+// commonPasswordList is a gzip-compressed list of commonly used
+// passwords, one per line, in NFKC and lower case, sorted. It comes from
+// SecLists (see NOTICE), made with .github/scripts/common-passwords.py:
+// about 100,000 of the most common passwords, less those the check finds
+// through another entry (password1 through password, p@ssw0rd through
+// password). Entries shorter than MinPasswordLength are there to be found
+// as what is left of a password after folding and stripping
+// (commonForms).
 //
-//go:embed common-passwords.txt
-var commonPasswordList string
+//go:embed common-passwords.txt.gz
+var commonPasswordList []byte
 
-// commonPasswords is commonPasswordList as a set.
-var commonPasswords = sync.OnceValue(func() map[string]struct{} {
-	set := make(map[string]struct{}, 2100)
-	for _, line := range strings.Split(commonPasswordList, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			set[strings.ToLower(line)] = struct{}{}
+// commonPasswords is commonPasswordList as a sorted list.
+var commonPasswords = sync.OnceValue(func() []string {
+	zr, err := gzip.NewReader(bytes.NewReader(commonPasswordList))
+	if err != nil {
+		panic("users: the common password list is damaged: " + err.Error())
+	}
+	data, err := io.ReadAll(zr)
+	if err != nil {
+		panic("users: the common password list is damaged: " + err.Error())
+	}
+	list := strings.Fields(string(data))
+	if !slices.IsSorted(list) {
+		slices.Sort(list)
+	}
+	return list
+})
+
+// isCommonPassword reports whether lower, a password in NFKC and lower
+// case, is a commonly used one, or one dressed up (commonForms).
+func isCommonPassword(lower string) bool {
+	list := commonPasswords()
+	for _, f := range commonForms(lower) {
+		if _, ok := slices.BinarySearch(list, f); ok {
+			return true
 		}
 	}
-	return set
-})
+	return false
+}
+
+// minCommonBase is the fewest characters a folded or stripped form of a
+// password needs to be looked up: a password that is "abc" with digits
+// after it is refused for other reasons or not at all.
+const minCommonBase = 4
+
+// leet folds the characters that commonly stand in for letters ("p@ssw0rd")
+// back to the letters. 1 stands for i or l, so it is folded both ways.
+var (
+	leetI = strings.NewReplacer("@", "a", "4", "a", "0", "o", "3", "e", "5", "s", "$", "s", "7", "t", "!", "i", "1", "i")
+	leetL = strings.NewReplacer("@", "a", "4", "a", "0", "o", "3", "e", "5", "s", "$", "s", "7", "t", "!", "i", "1", "l")
+)
+
+// commonForms returns the forms of lower to look up in the list: lower
+// itself, lower without the digits and symbols at its end ("password123!"
+// and "admin2024" are password and admin), and both of those with look-
+// alike characters folded to letters ("P@ssw0rd1" is password). Only the
+// whole password is judged this way: a long passphrase that merely holds
+// a common word is not one of these forms.
+// .github/scripts/common-passwords.py does the same.
+func commonForms(lower string) []string {
+	forms := []string{lower}
+	add := func(f string) {
+		if len([]rune(f)) >= minCommonBase && !slices.Contains(forms, f) {
+			forms = append(forms, f)
+		}
+	}
+	stripped := strings.TrimRightFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) })
+	for _, x := range []string{lower, stripped} {
+		add(x)
+		add(leetI.Replace(x))
+		add(leetL.Replace(x))
+	}
+	return forms
+}
 
 // The reasons a new password is refused besides its length.
 var (
-	ErrCommonPassword   = errors.New("this password is on a list of commonly used passwords; choose another")
+	ErrCommonPassword   = errors.New("this password is a commonly used one, or one with only digits, symbols or look-alike characters changed; choose another")
 	ErrSequencePassword = errors.New("this password is a repeated or sequential run of characters (such as aaaaaaaa, 12345678 or abcdefgh); choose another")
 	ErrUsernamePassword = errors.New("this password contains the username; choose another")
 	ErrProductPassword  = errors.New("this password is the word signalith with only digits or symbols added; choose another")
@@ -40,7 +102,8 @@ var (
 
 // CheckNewPassword checks a password someone chooses for the user named
 // username, as NIST SP 800-63B asks: long enough, not too long,
-// not a commonly used password, not a repeated or sequential run of
+// not a commonly used password (or one with digits or symbols added, or
+// letters swapped for look-alikes), not a repeated or sequential run of
 // characters, and not the username or the product's name dressed up. It
 // checks the password as HashPassword keeps it, normalized.
 // username may be empty when it is not known. Passwords already set are
@@ -51,9 +114,8 @@ func CheckNewPassword(username, pw string) error {
 		return err
 	}
 	lower := strings.ToLower(pw)
-	if _, ok := commonPasswords()[lower]; ok {
-		return ErrCommonPassword
-	}
+	// The narrower rules come first, so the reason given is the most
+	// telling one: 12345678 is a sequence before it is common.
 	if isRun(lower) {
 		return ErrSequencePassword
 	}
@@ -62,6 +124,9 @@ func CheckNewPassword(username, pw string) error {
 	}
 	if strings.TrimFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) }) == "signalith" {
 		return ErrProductPassword
+	}
+	if isCommonPassword(lower) {
+		return ErrCommonPassword
 	}
 	return nil
 }

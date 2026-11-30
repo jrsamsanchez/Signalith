@@ -1,7 +1,8 @@
 # Sizing and scaling out
 
 One Signalith server with one OpenSearch node is a complete install: it stores every
-data model, runs every detection and keeps 90 days without any tuning. This page says
+data model and runs every detection. From the release after 0.4.2 it also keeps 90 days
+without any tuning; on 0.4.2 and older, read [Shards on 0.4.2](#shards-on-042) first. This page says
 what that one machine holds, what to watch as it fills, and what to add, in order, when
 it is not enough. The measured rates behind it are in
 [Performance and sizing](performance.md).
@@ -83,12 +84,25 @@ Upgrade servers one at a time as [Rolling upgrade](servers.md#rolling-upgrade-on
 says. A feature that changes what is stored, like monthly indices, starts only once
 every server runs a version that reads it.
 
+### Shards on 0.4.2
+
+0.4.2 and older store every data model by day. On one OpenSearch node, about 11 data
+models kept 90 days fill the 1,000-shard limit, and OpenSearch then refuses new indices,
+roughly 12 weeks after install. Until you upgrade to the release after 0.4.2, do one of
+these on a single node:
+
+- keep fewer days (60 days fits about 16 data models, 30 days about 32), on the
+  [Data retention](retention.md) page, or
+- raise `cluster.max_shards_per_node` as step 4 below shows.
+
+The OpenSearch card on the **Servers** page warns before the limit is reached.
+
 ## What adds room for shards
 
 In order of preference:
 
-1. **Leave Store quiet data models by month on** (the default). It is the largest
-   saving, and costs nothing to run.
+1. **Leave Store quiet data models by month on** (the default from the release after
+   0.4.2). It is the largest saving, and costs nothing to run.
 2. **Keep fewer days** of the categories you need least.
 3. **Add an OpenSearch data node.** The limit is per data node.
 4. **Raise `cluster.max_shards_per_node`.** It is a soft limit, meant to stop runaway

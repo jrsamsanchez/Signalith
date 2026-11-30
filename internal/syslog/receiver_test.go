@@ -227,6 +227,12 @@ func TestTLS(t *testing.T) {
 	if s := r.Stats(); s.Senders[0].Protocol != "tls" {
 		t.Errorf("senders = %+v", s.Senders)
 	}
+	// A TLS 1.2 sender that offers only CBC with SHA-1 is refused (SH-21).
+	if c, err := tls.Dial("tcp", addr(t, r, "tls"), &tls.Config{RootCAs: pool, ServerName: "127.0.0.1", MaxVersion: tls.VersionTLS12,
+		CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA}}); err == nil {
+		c.Close()
+		t.Error("a CBC-only TLS 1.2 sender was accepted")
+	}
 
 	// Plain text to the TLS port is not syslog.
 	plain, err := net.Dial("tcp", addr(t, r, "tls"))

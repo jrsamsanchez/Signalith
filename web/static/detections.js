@@ -227,7 +227,7 @@ const dxDots = (...items) => {
 };
 const dxKv = (pairs) => el('dl', { class: 'kv dx-kv' }, ...pairs.filter(Boolean).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 const dxPlural = (n, word) => `${typeof n === 'number' ? n.toLocaleString() : n} ${word}${n === 1 ? '' : 's'}`;
-const dxClock = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dxClock = (t) => fmtTime(t, { seconds: false });
 // dxAge is a short age for table columns: now, 4m, 3h, 2d.
 function dxAge(t) {
   const s = (Date.now() - new Date(t).getTime()) / 1000;
@@ -687,7 +687,7 @@ function findingRow(f) {
     el('td', { 'data-col': 'title' }, el('div', { class: 'cell-title', title: f.title }, open), el('div', { class: 'cell-sub' }, ...findingChips(f))),
     el('td', { 'data-col': 'status' }, statusBadge(f.status), dueChip(f), el('span', { class: 'cell-det', title: 'Detection: ' + f.detection_id }, f.detection_id)),
     el('td', { 'data-col': 'owner' }, dxOwner(f.owner)),
-    el('td', { 'data-col': 'age', class: 'num age', title: fmtTime(f.created) }, dxAge(f.created)));
+    el('td', { 'data-col': 'age', class: 'num age', title: timeTitle(f.created) }, dxAge(f.created)));
   tr.addEventListener('click', () => showFinding(f.id));
   return tr;
 }
@@ -1168,7 +1168,7 @@ function historyText(h) {
 }
 const FINDING_HISTORY_ICON = { created: 'crosshair', status: 'circle-dot', owner: 'user', severity: 'gauge', disposition: 'flag' };
 function findingActivity(f) {
-  const time = (t) => el('span', { class: 'timeline__time', title: fmtTime(t) }, dxAge(t));
+  const time = (t) => el('span', { class: 'timeline__time', title: timeTitle(t) }, dxAge(t));
   const dot = (name) => el('span', { class: 'timeline__dot' }, icon(name));
   return [
     ...(f.comments || []).map((c) => ({ t: c.time, node: el('li', {}, dot('message-square-text'),
@@ -1218,6 +1218,9 @@ function renderFindingDetail(box, data, opts = {}) {
   const errText = el('p', {});
   const err = el('div', { class: 'alert hidden', 'data-tone': 'danger', role: 'alert' }, icon('circle-alert'), el('div', {}, el('b', {}, 'Couldn’t save.'), errText));
   const fail = (e) => { errText.textContent = e.message; err.classList.remove('hidden'); err.scrollIntoView({ block: 'nearest' }); };
+  // A save refused because someone changed the finding meanwhile: the
+  // drawer now shows their change, and says so.
+  if (opts.staleError) { errText.textContent = opts.staleError; err.classList.remove('hidden'); }
 
   const save = dxBtn('primary', 'Save', null, { title: 'Save (Ctrl+Enter)', action: 'save' });
   save.addEventListener('click', async () => {
@@ -1225,15 +1228,27 @@ function renderFindingDetail(box, data, opts = {}) {
     err.classList.add('hidden');
     const prev = { status: f.status, severity: f.severity, disposition: f.disposition || '', owner: f.owner || '' };
     const next = { status: status.value, severity: severity.value, disposition: disposition.value, owner: owner.value.trim() };
-    const changed = Object.keys(next).some((k) => next[k] !== prev[k]);
+    // Only what the analyst changed is sent, with the values it was based
+    // on: a teammate's change since the drawer opened is never undone.
+    const sent = fieldChanges(prev, next);
+    const changed = Object.keys(sent).length > 0;
     if (!changed && !comment.value.trim()) { dxNotify('Nothing to save.'); return; }
     save.disabled = true;
     try {
-      await api('api/findings/' + encodeURIComponent(f.id), { ...next, comment: comment.value }, 'PATCH');
-      dxNotify('Finding saved.', changed ? { label: 'Undo', run: () => undoFinding(f.id, prev) } : null);
+      await api('api/findings/' + encodeURIComponent(f.id), { ...sent, expect: fieldValues(prev, sent), comment: comment.value }, 'PATCH');
+      dxNotify('Finding saved.', changed ? { label: 'Undo', run: () => undoFinding(f.id, fieldValues(prev, sent), sent) } : null);
       await loadFindings({ quiet: true });
       if (openFinding === f.id) showFinding(f.id, { focus: false });
-    } catch (e) { fail(e); save.disabled = false; }
+    } catch (e) {
+      fail(e);
+      save.disabled = false;
+      if (e.code === 'stale') {
+        // Someone changed it meanwhile: show their change, keep the note.
+        const note = comment.value;
+        await loadFindings({ quiet: true });
+        if (openFinding === f.id) showFinding(f.id, { focus: false, keepNote: note, staleError: e.message });
+      }
+    }
   });
   comment.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); save.click(); } });
 
@@ -1244,8 +1259,9 @@ function renderFindingDetail(box, data, opts = {}) {
       const prev = { owner: f.owner || '', status: f.status };
       mine.disabled = true;
       try {
-        await api('api/findings/' + encodeURIComponent(f.id), { owner: currentUser, status: f.status === 'new' ? 'in_progress' : f.status }, 'PATCH');
-        dxNotify(f.status === 'new' ? 'Assigned to you and moved to In progress.' : 'Assigned to you.', { label: 'Undo', run: () => undoFinding(f.id, prev) });
+        const sent = fieldChanges(prev, { owner: currentUser, status: f.status === 'new' ? 'in_progress' : f.status });
+        await api('api/findings/' + encodeURIComponent(f.id), { ...sent, expect: fieldValues(prev, sent) }, 'PATCH');
+        dxNotify(f.status === 'new' ? 'Assigned to you and moved to In progress.' : 'Assigned to you.', { label: 'Undo', run: () => undoFinding(f.id, fieldValues(prev, sent), sent) });
         const note = comment.value;
         await loadFindings({ quiet: true });
         if (openFinding === f.id) showFinding(f.id, { focus: false, keepNote: note });
@@ -1301,8 +1317,8 @@ function renderFindingDetail(box, data, opts = {}) {
       el('h2', { class: 'inspector__title', id: 'fd-title', tabindex: '-1' }, f.title),
       el('div', { class: 'row dx-tags' }, sev, statusBadge(f.status), detBadge),
       el('div', { class: 'inspector__meta' }, ...dxDots(
-        el('span', { title: fmtTime(f.created) }, 'Detected ' + ago(f.created)),
-        el('span', { class: 'tabular' }, dxClock(f.created)), raisedLater(f), caseLink, dueText(f, data.due)))),
+        el('span', { title: timeTitle(f.created) }, 'Detected ' + ago(f.created)),
+        el('span', { class: 'tabular', title: timeTitle(f.created) }, dxClock(f.created)), raisedLater(f), caseLink, dueText(f, data.due)))),
     dxTabs(prefix, tabs, fnd.tab, setTab),
     el('div', { class: 'inspector__body' },
       dxPanel(prefix, 'overview', fnd.tab,
@@ -1374,9 +1390,21 @@ function findingRespond(f) {
     rpRunsSection({ findingId: f.id }));
 }
 
-async function undoFinding(id, prev) {
+// fieldChanges returns the fields of next that differ from prev.
+function fieldChanges(prev, next) {
+  return Object.fromEntries(Object.entries(next).filter(([k, v]) => v !== prev[k]));
+}
+
+// fieldValues returns obj's values for the keys of keys.
+function fieldValues(obj, keys) {
+  return Object.fromEntries(Object.keys(keys).map((k) => [k, obj[k]]));
+}
+
+// undoFinding puts prev back, unless someone changed those fields again
+// since this user's change (after).
+async function undoFinding(id, prev, after) {
   try {
-    await api('api/findings/' + encodeURIComponent(id), prev, 'PATCH');
+    await api('api/findings/' + encodeURIComponent(id), { ...prev, expect: after }, 'PATCH');
     dxNotify('Change undone.');
   } catch (e) { dxNotify('Couldn’t undo: ' + e.message, null, { tone: 'danger' }); }
   await loadFindings({ quiet: true });
@@ -1536,7 +1564,7 @@ function lastRunCell(st, d) {
   if (!st.last_run) return [el('div', { class: 'dx-line muted' }, 'Not yet'), next || skip ? el('span', { class: 'dx-meta' }, skip, next) : null];
   const second = st.last_error ? el('span', { class: 'dx-meta dx-fail', title: st.last_error }, errorKindLabel(st))
     : el('span', { class: 'dx-meta', title: next }, skip, st.last_findings ? dxPlural(st.last_findings, 'new finding') : st.last_results ? dxPlural(st.last_results, 'result') : 'No results');
-  return [el('div', { class: 'dx-line', title: fmtTime(st.last_run) }, ago(st.last_run)), second];
+  return [el('div', { class: 'dx-line', title: timeTitle(st.last_run) }, ago(st.last_run)), second];
 }
 
 // errorKindLabel names what went wrong in the last scheduled run, short.
@@ -1604,7 +1632,7 @@ function raisedLater(f) {
 function manualText(m) {
   const who = [m.by ? 'by ' + m.by : '', m.node ? 'on ' + m.node : ''].filter(Boolean).join(' ');
   const what = m.error ? 'it failed: ' + m.error : `${dxPlural(m.results, 'result')}, ${dxPlural(m.findings, 'new finding')}${m.throttled ? `, ${m.throttled} held back as repeats` : ''}${m.risk ? `, ${dxPlural(m.risk, 'risk event')}` : ''}`;
-  return el('span', { title: fmtTime(m.at) }, `Run now${who ? ' ' + who : ''}, ${ago(m.at)}: ${what}`);
+  return el('span', { title: timeTitle(m.at) }, `Run now${who ? ' ' + who : ''}, ${ago(m.at)}: ${what}`);
 }
 
 function detectionRow(d) {
@@ -2034,7 +2062,7 @@ function renderDetectionInspector() {
           dxBtn('ghost', 'Open in Search', () => openSearch(d.query, '-' + (d.lookback || '24h')), { sm: true, icon: 'search' })),
         el('pre', { class: 'dx-code' }, d.query)),
       dxSection('Last run', dxKv([
-        ['When', st.last_run ? el('span', { title: fmtTime(st.last_run) }, ago(st.last_run) + (st.last_duration_ms ? ` · took ${st.last_duration_ms} ms` : '') + (st.node ? ` · on ${st.node}` : '')) : 'Not run on schedule yet'],
+        ['When', st.last_run ? el('span', { title: timeTitle(st.last_run) }, ago(st.last_run) + (st.last_duration_ms ? ` · took ${st.last_duration_ms} ms` : '') + (st.node ? ` · on ${st.node}` : '')) : 'Not run on schedule yet'],
         st.last_slot ? ['Searched up to', el('span', {}, fmtTime(st.last_slot))] : null,
         st.last_run ? ['Results', [
           dxPlural(st.last_results, 'result'), dxPlural(st.last_findings, 'new finding'),
@@ -2043,6 +2071,7 @@ function renderDetectionInspector() {
           st.last_risk ? dxPlural(st.last_risk, 'risk event') : '',
           st.last_suppressed ? `${st.last_suppressed} matched an exception` : '',
         ].filter(Boolean).join(', ') + (st.capped ? '. Stopped at the most findings one run may raise.' : '')] : null,
+        st.late_events ? ['Late events', `${dxPlural(st.late_events, 'event')} that arrived after their time looked at so far` + (st.last_late_events ? `, ${st.last_late_events.toLocaleString()} in the last run` : '') + '. Each run also takes the events that arrived late since the one before.'] : null,
         st.sampled ? ['Sampled', `${(st.sampled_of || 0).toLocaleString()} events matched, but the commands after the search counted only the newest ${st.sampled.toLocaleString()}, so counts may be low. Put stats right after the search, or narrow it, to count every event.`] : null,
         st.last_error ? ['Problem', errorKindLabel(st)] : null,
         lagText(st) || dxSkipped(st) ? ['Behind schedule', [lagText(st), dxSkipped(st) ? skippedText(st) : ''].filter(Boolean).join(' ')] : null,
@@ -2287,7 +2316,7 @@ function exceptionsSection(d, admin) {
     return el('li', { class: 'dx-ex' + (ended ? ' dx-ex--ended' : '') },
       el('div', { class: 'dx-ex__what' }, ...what),
       el('div', { class: 'dx-ex__meta' }, ...dxDots(el('span', {}, exceptionWhen(e)), e.by ? el('span', {}, 'by ' + e.by) : null,
-        e.added ? el('span', { title: fmtTime(e.added) }, 'added ' + ago(e.added)) : null)),
+        e.added ? el('span', { title: timeTitle(e.added) }, 'added ' + ago(e.added)) : null)),
       e.comment ? el('p', { class: 'dx-ex__note' }, e.comment) : null,
       admin ? dxBtn('ghost', '', () => removeException(d.id, e.id), { sm: true, icon: 'trash-2', title: 'Remove this exception', cls: 'dx-ex__del' }) : null);
   });
@@ -2388,7 +2417,7 @@ function scopedExceptionsDialog() {
       return el('li', { class: 'dx-ex' + (ended ? ' dx-ex--ended' : '') },
         el('div', { class: 'dx-ex__what' }, el('span', { class: 'badge badge--accent' }, scopeLabel(e.scope)), ...what),
         el('div', { class: 'dx-ex__meta' }, ...dxDots(el('span', {}, exceptionWhen(e)), e.by ? el('span', {}, 'by ' + e.by) : null,
-          e.added ? el('span', { title: fmtTime(e.added) }, 'added ' + ago(e.added)) : null)),
+          e.added ? el('span', { title: timeTitle(e.added) }, 'added ' + ago(e.added)) : null)),
         e.comment ? el('p', { class: 'dx-ex__note' }, e.comment) : null,
         admin ? dxBtn('ghost', '', () => removeScopedException(e.id, load), { sm: true, icon: 'trash-2', title: 'Remove this exception', cls: 'dx-ex__del' }) : null);
     })));

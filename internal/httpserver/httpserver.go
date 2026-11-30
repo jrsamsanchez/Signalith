@@ -9,7 +9,6 @@ package httpserver
 
 import (
 	"bytes"
-	"crypto/tls"
 	"io"
 	"log"
 	"log/slog"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/jrsamsanchez/signalith/internal/clientaddr"
 	"github.com/jrsamsanchez/signalith/internal/proxyproto"
+	"github.com/jrsamsanchez/signalith/internal/tlsauto"
 )
 
 // Timeouts and limits for every connection. Request bodies have their own
@@ -67,7 +67,7 @@ func New(handler http.Handler, lim Limits, logger *slog.Logger) *http.Server {
 		IdleTimeout:       IdleTimeout,
 		WriteTimeout:      WriteTimeout,
 		MaxHeaderBytes:    MaxHeaderBytes,
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSConfig:         tlsauto.ServerConfig(),
 		HTTP2:             &http.HTTP2Config{MaxConcurrentStreams: MaxStreamsPerConnection},
 		ErrorLog:          errorLog(logger),
 	}
