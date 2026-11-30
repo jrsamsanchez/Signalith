@@ -2240,7 +2240,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			"another server that shares its OpenSearch does. The Data retention and feed settings are read-only here")
 	}
 	if r.node != nil {
-		ret.Leader = func() (bool, string) { return r.node.RunsJobs(), r.node.JobHolder() }
+		// RunsGuard: while OpenSearch refuses writes, a server may run the
+		// disk guard in place of a job holder that is gone.
+		ret.Leader = func() (bool, string) { return r.node.RunsGuard(), r.node.JobHolder() }
 		ret.Fence = r.node.Check
 		snaps.Allowed, snaps.Fence = r.node.RunsJobs, r.node.Check
 		// The scheduler, the feeds and the notifications ask before each
@@ -2370,6 +2372,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			Busy:        jobsBusy(ret, r.shared),
 			DetTenants:  r.detPrints.all,
 			DetReleased: r.detPrints.released,
+			// While OpenSearch refuses writes, whether the job holder still
+			// runs is told by its node URL.
+			Probe: cluster.DialProbe,
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {

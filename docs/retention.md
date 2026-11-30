@@ -583,6 +583,9 @@ disk is full, it refuses every write, so no server can confirm that in the usual
 The server that runs the jobs then keeps them, as long as it can read that nothing
 changed, and runs only retention, so the disk guard can delete the oldest days and
 free space. Detections and feed downloads wait until OpenSearch accepts writes again.
+If that server stops meanwhile, another server runs the disk guard in its place (see
+[When OpenSearch's disk is full](servers.md#when-opensearchs-disk-is-full)), only
+while it can read that nothing changed and writes are still refused.
 
 **Servers that are not part of the cluster** (an older version, or a server without
 the cluster key) keep using their own files: page settings in their own

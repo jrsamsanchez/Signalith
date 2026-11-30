@@ -809,14 +809,14 @@ func TestRuntimeIndexTemplate(t *testing.T) {
 // and has days it may delete, is known only there. The admins' text says
 // what the guard does unless it was turned off.
 func TestFullDiskBannerClaimsNothing(t *testing.T) {
-	text, banner := fullDiskWarning(JobsStatus{Holder: "n_a", HolderName: "siem-a"})
+	text, banner := fullDiskWarning(JobsStatus{Holder: "n_a", HolderName: "siem-a"}, guardView{})
 	if strings.Contains(banner, "deleting") || strings.Contains(banner, "free") || !strings.Contains(banner, "refuses new events") {
 		t.Errorf("banner %q", banner)
 	}
 	if !strings.Contains(text, "siem-a keeps only the retention disk guard running: unless it was turned off") {
 		t.Errorf("text %q", text)
 	}
-	if _, banner := fullDiskWarning(JobsStatus{}); !strings.Contains(banner, "No server is deleting old days") {
+	if _, banner := fullDiskWarning(JobsStatus{}, guardView{}); !strings.Contains(banner, "No server is deleting old days") {
 		t.Errorf("no holder: %q", banner)
 	}
 }
