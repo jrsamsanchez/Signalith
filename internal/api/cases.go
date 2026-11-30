@@ -22,6 +22,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/findings"
 	"github.com/jrsamsanchez/signalith/internal/query"
 	"github.com/jrsamsanchez/signalith/internal/safelog"
+	"github.com/jrsamsanchez/signalith/internal/store"
 	"github.com/jrsamsanchez/signalith/internal/users"
 )
 
@@ -59,6 +60,13 @@ func writeCaseError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, cases.ErrBusy):
 		writeError(w, http.StatusConflict, errCaseBusy)
+	case errors.Is(err, cases.ErrTooBig):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": err.Error(), "code": "case_too_big"})
+	case store.RefusalOf(err) == store.RefusedBusy:
+		// OpenSearch is short of memory or queue room just now: say so,
+		// and when to try again, rather than a bare 502.
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "OpenSearch is too busy to save this just now. Try again in a few seconds.", "code": "busy"})
 	default:
 		writeError(w, http.StatusBadGateway, err)
 	}
@@ -74,7 +82,7 @@ func writeCaseError(w http.ResponseWriter, err error) {
 // cases do not wait.
 func (s *Server) modifyCase(ctx context.Context, id string, change func(c *cases.Case) (bool, error)) (*cases.Case, error) {
 	defer s.caseLocks.lock(id)()
-	return s.Cases.Modify(ctx, id, change)
+	return s.Cases.Modify(ctx, id, cases.GuardSize(change))
 }
 
 // caseLocks holds a lock for each case being changed on this server, and
