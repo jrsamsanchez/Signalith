@@ -323,9 +323,10 @@ anywhere.
 
 **Upgrading:** before this was the default, an empty `syslog.allow` took syslog from every
 address. Devices that send from public addresses (across the internet, or through a NAT
-or cloud load balancer that keeps their public address) are now dropped. List their
-addresses or ranges in `syslog.allow` before you upgrade, and check the server log and
-the **Health** page's rejected count after.
+or cloud load balancer that keeps their public address) are now dropped. So are devices
+on `100.64.0.0/10` (carrier-grade NAT, and Tailscale addresses), which is not treated as
+private. List their addresses or ranges in `syslog.allow` before you upgrade, and check
+the server log and the **Health** page's rejected count after.
 
 Ports below 1024 need extra permission on Linux. The systemd unit grants it; when
 running Signalith another way, use a port such as `0.0.0.0:1514`. When devices send to a
