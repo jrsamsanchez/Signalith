@@ -43,7 +43,6 @@
     return t;
   }
 
-  const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
   const footer = (...kids) => el('div', { class: 'modal__foot' }, ...kids);
   const closeBtn = (d, text) => el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, text || 'Cancel');
 

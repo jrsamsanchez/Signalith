@@ -22,6 +22,10 @@ type StoredMFA struct {
 	Recovery []string  `json:"recovery,omitempty"`
 	Since    time.Time `json:"since"`
 	LastStep int64     `json:"last_step,omitempty"`
+	// Failures is MFA.Failures. A server from before it ignores it, and
+	// writes it back as 0 when it changes the user: the count starts
+	// again, so a rolling upgrade can never lock anyone out.
+	Failures int `json:"failures,omitempty"`
 	// Handle and Passkeys are kept as they are: a passkey's public key
 	// is no secret.
 	Handle   []byte    `json:"handle,omitempty"`
@@ -60,7 +64,7 @@ func (m *StoredMFA) Open(keys MFAKeys, field string) *MFA {
 		return nil
 	}
 	out := (&MFA{Pending: m.Pending, NoApp: m.NoApp, Recovery: m.Recovery, Since: m.Since, LastStep: m.LastStep,
-		Handle: m.Handle, Passkeys: m.Passkeys, Spent: m.Spent}).clone()
+		Handle: m.Handle, Passkeys: m.Passkeys, Spent: m.Spent, Failures: m.Failures}).clone()
 	if secrets.IsSealed(m.Secret) {
 		out.Sealed = m.Secret
 	}
@@ -83,7 +87,7 @@ func SealMFA(keys MFAKeys, field string, m *MFA) (*StoredMFA, error) {
 	}
 	c := m.clone()
 	out := &StoredMFA{Pending: m.Pending, NoApp: m.NoApp, Recovery: c.Recovery, Since: m.Since.UTC(), LastStep: m.LastStep,
-		Handle: c.Handle, Passkeys: c.Passkeys, Spent: c.Spent}
+		Handle: c.Handle, Passkeys: c.Passkeys, Spent: c.Spent, Failures: m.Failures}
 	switch {
 	case m.Secret == "":
 		out.Secret = m.Sealed

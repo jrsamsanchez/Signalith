@@ -728,6 +728,9 @@ func (s *Server) triageChanges(ctx context.Context, id string, u findings.Update
 	need := u.Status != nil && !findings.IsOpen(*u.Status) && s.conf() != nil && s.conf().Detections.RequireDispositionOn()
 	var changes []findings.Change
 	f, err := s.Findings.Modify(ctx, id, func(f *findings.Finding) (bool, error) {
+		if err := f.CheckExpected(u.Expect); err != nil {
+			return false, err
+		}
 		if need && findings.IsOpen(f.Status) && (u.Disposition == nil || *u.Disposition == "") && f.Disposition == "" {
 			return false, errNeedsDisposition
 		}
@@ -745,6 +748,22 @@ func (s *Server) triageChanges(ctx context.Context, id string, u findings.Update
 		return changed, nil
 	})
 	return f, changes, err
+}
+
+// writeStaleField answers a change refused because a field it was based on
+// changed since (412, naming the field, who and when). It reports whether
+// err was one.
+func writeStaleField(w http.ResponseWriter, err error) bool {
+	var st *findings.StaleError
+	if !errors.As(err, &st) {
+		return false
+	}
+	body := map[string]any{"error": st.Error(), "code": "stale", "field": st.Field, "by": st.By}
+	if !st.At.IsZero() {
+		body["at"] = st.At
+	}
+	writeJSON(w, http.StatusPreconditionFailed, body)
+	return true
 }
 
 // errFindingBusy is what an analyst sees when other changes to the same
@@ -768,6 +787,9 @@ func (s *Server) handleUpdateFinding(w http.ResponseWriter, r *http.Request) {
 	var unknown errUnknownOwner
 	if errors.Is(err, errNeedsDisposition) || errors.As(err, &unknown) {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if writeStaleField(w, err) {
 		return
 	}
 	if errors.Is(err, findings.ErrNotFound) {

@@ -91,7 +91,7 @@ function rpRunDetail(r) {
       el('dt', {}, 'Target'), el('dd', {}, el('span', { class: 'mono' }, r.target), ' ', el('span', { class: 'muted' }, rpNoun(r.target_kind))),
       el('dt', {}, 'Run by'), el('dd', {}, who),
       r.reason ? el('dt', {}, 'Reason') : null, r.reason ? el('dd', { class: 'rp-reason' }, r.reason) : null,
-      el('dt', {}, 'When'), el('dd', {}, el('span', { title: new Date(r.started).toLocaleString() }, new Date(r.started).toLocaleString()), dur ? ` · ${dur}` : ''),
+      el('dt', {}, 'When'), el('dd', {}, el('span', { title: timeTitle(r.started) }, fmtTime(r.started)), dur ? ` · ${dur}` : ''),
       r.server ? el('dt', {}, 'Server') : null, r.server ? el('dd', { class: 'mono' }, r.server) : null,
       el('dt', {}, 'Run ID'), el('dd', { class: 'mono' }, r.id)),
     r.output ? el('div', { class: 'rp-output' }, el('div', { class: 'section-title' }, 'Output'), el('pre', { class: 'rp-pre', tabindex: '0' }, r.output)) : null);

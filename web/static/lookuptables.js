@@ -32,7 +32,7 @@
   }
 
   // ---------- small parts ----------
-  const full = (t) => new Date(t).toLocaleString();
+  const full = (t) => fmtTime(t);
   function day(t) {
     const d = new Date(t);
     if (!isFinite(d)) return '';

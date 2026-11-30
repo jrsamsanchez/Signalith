@@ -155,7 +155,7 @@ func (p Playbook) Matches(f *findings.Finding) bool {
 	if f.Sample != "" && !p.Trigger.IncludeSample {
 		return false
 	}
-	if f.Created.Before(p.Since) {
+	if f.Raised().Before(p.Since) {
 		return false
 	}
 	if !notify.AtLeast(f.EffectiveUrgency(), p.Trigger.MinUrgency) {

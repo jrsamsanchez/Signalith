@@ -299,15 +299,37 @@ func installService(m *mgr.Mgr, path string) error {
 		}
 	}
 	access := serviceAccess(abs)
+	// Never Windows' own folders, a program's, a user's profile or the
+	// rest of ProgramData, whatever signalith.yaml or the Settings page
+	// names: the service may change the Settings page's file, and could
+	// otherwise be given what it needs to run code as SYSTEM. Access given
+	// before is left as it is.
+	limits := windowsGrantLimits(exe, filepath.Dir(abs))
+	refused := func(path string, err error, fix string) bool {
+		var r *refusedError
+		if !errors.As(err, &r) {
+			return false
+		}
+		fmt.Printf("Warning: %s was not given access to %s, since %s. Move it to a folder of its own (such as on another disk), or give the access yourself if you are sure: %s\n", serviceAccount, path, r.why, fix)
+		return true
+	}
 	for _, dir := range access.write {
-		if err := grantAccess(dir, sid, modifyAccess, true); err != nil {
-			fmt.Printf("Warning: could not give %s access to %s (%v). Run: icacls \"%s\" /grant \"*%s:(OI)(CI)M\"\n", serviceAccount, dir, err, dir, sid)
+		fix := fmt.Sprintf(`icacls "%s" /grant "*%s:(OI)(CI)M"`, dir, sid)
+		if err := grantServiceAccess(dir, sid, modifyAccess, true, limits.refusal); err != nil && !refused(dir, err, fix) {
+			fmt.Printf("Warning: could not give %s access to %s (%v). Run: %s\n", serviceAccount, dir, err, fix)
 		}
 	}
 	for _, f := range access.read {
-		if err := grantAccess(f, sid, readAccess, false); err != nil {
-			fmt.Printf("Warning: %s may not be able to read %s, which signalith.yaml or the Settings page names (%v). Run: icacls \"%s\" /grant \"*%s:RX\"\n", serviceAccount, f, err, f, sid)
+		fix := fmt.Sprintf(`icacls "%s" /grant "*%s:RX"`, f, sid)
+		if err := grantServiceAccess(f, sid, readAccess, false, limits.refusal); err != nil && !refused(f, err, fix) {
+			fmt.Printf("Warning: %s may not be able to read %s, which signalith.yaml or the Settings page names (%v). Run: %s\n", serviceAccount, f, err, fix)
 		}
+	}
+	// The service reads signalith.yaml but never writes it, so it may not
+	// change it, nor delete or rename the config folder, though it may
+	// change the rest of what is in that folder.
+	if err := denyConfigChanges(abs, sid); err != nil {
+		fmt.Printf("Warning: could not keep %s from changing %s (%v). Run: icacls \"%s\" /deny \"*%s:(W,D,WDAC,WO)\"\n", serviceAccount, abs, err, abs, sid)
 	}
 	fmt.Printf("%s the %s service using %s.\n", verb, serviceName, abs)
 	fmt.Printf("It runs as %s, which may change files in: %s\n", serviceAccount, strings.Join(access.shown, ", "))
@@ -334,32 +356,7 @@ func grantAccess(path, sid string, rights windows.ACCESS_MASK, inherit bool) err
 	if err != nil {
 		return err
 	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return err
-	}
-	ctrl, _, err := sd.Control()
-	if err != nil {
-		return err
-	}
-	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.UNPROTECTED_DACL_SECURITY_INFORMATION)
-	if ctrl&windows.SE_DACL_PROTECTED != 0 {
-		info = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
-	}
-	inheritance := uint32(windows.NO_INHERITANCE)
-	if inherit {
-		inheritance = windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT
-	}
-	acl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
-		AccessPermissions: rights,
-		AccessMode:        windows.GRANT_ACCESS,
-		Inheritance:       inheritance,
-		Trustee: windows.TRUSTEE{
-			TrusteeForm:  windows.TRUSTEE_IS_SID,
-			TrusteeType:  windows.TRUSTEE_IS_WELL_KNOWN_GROUP,
-			TrusteeValue: windows.TrusteeValueFromSID(s),
-		},
-	}}, dacl)
+	acl, info, err := addEntry(sd, s, rights, windows.GRANT_ACCESS, inherit)
 	if err != nil {
 		return err
 	}

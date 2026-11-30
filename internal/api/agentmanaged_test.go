@@ -180,6 +180,17 @@ func TestManagedAgentConfig(t *testing.T) {
 		t.Error("the config holds a token")
 	}
 
+	// An agent from before the retry schedule (no features header) gets a
+	// configuration it allows; one that lists it gets the schedule, so its
+	// buffer drains within a minute of an outage (INS3-02).
+	if strings.Contains(cfg.FluentBit.Config, "scheduler.") {
+		t.Errorf("an older agent got the retry schedule:\n%s", cfg.FluentBit.Config)
+	}
+	code, _, body2 := agentDo(t, ts, "GET", path, agent, "", "", map[string]string{agentproto.HeaderFeatures: strings.Join(agentproto.Features, ",")})
+	if code != 200 || !strings.Contains(body2, "scheduler.base") || !strings.Contains(body2, "scheduler.cap") {
+		t.Errorf("retry schedule: %d %s", code, body2)
+	}
+
 	// Unchanged: 304.
 	if code, _, _ := agentDo(t, ts, "GET", path, agent, "", "", map[string]string{"If-None-Match": h.Get("ETag")}); code != http.StatusNotModified {
 		t.Errorf("same revision: %d", code)

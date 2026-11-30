@@ -342,6 +342,7 @@ func (a *Agent) request(ctx context.Context, method, path string, q url.Values, 
 	req.Header.Set("Authorization", "Bearer "+a.Settings.secret())
 	req.Header.Set(agentproto.HeaderName, a.Name)
 	req.Header.Set(agentproto.HeaderVersion, a.Version)
+	req.Header.Set(agentproto.HeaderFeatures, strings.Join(agentproto.Features, ","))
 	req.Header.Set("User-Agent", "signalith-agent/"+a.Version)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
