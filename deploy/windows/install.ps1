@@ -42,6 +42,13 @@
 # Add data > Syslog later. An upgrade keeps the config as it is.
 # Firewall rules are added only for the syslog listeners the config turns
 # on, and admit only the syslog.allow senders when the config lists any.
+# All the firewall rules apply on domain and private networks only, so a
+# laptop on a public network (a cafe's Wi-Fi) does not offer the sign-in
+# page there: -FirewallProfile Domain,Private,Public (or Any) opens them on
+# public networks too. An upgrade keeps the networks the rules had, except
+# that rules from an older version (which opened every network) move to
+# domain and private networks, unless this computer is on a public network
+# now, where that could cut it off (the script then says so).
 #
 # To add this computer to the servers of an existing Signalith (a cluster),
 # use the line from Servers > Add a server, which downloads this script,
@@ -83,9 +90,17 @@ param(
   [string]$From = "",
   [string]$Version = "",
   [string]$Sha256 = "",
-  [string]$Binary = ""
+  [string]$Binary = "",
+  # The network profiles (Domain, Private, Public or Any) the firewall
+  # rules apply on. Empty: the ones the rules had, or Domain,Private.
+  [string]$FirewallProfile = ""
 )
 $ErrorActionPreference = "Stop"
+# Checked before anything is changed: a profile New-NetFirewallRule refuses
+# would leave the ports without a rule.
+if ($FirewallProfile -and $FirewallProfile -notmatch '^\s*(Any|(Domain|Private|Public)(\s*,\s*(Domain|Private|Public))*)\s*$') {
+  throw "-FirewallProfile must be Any, or one or more of Domain, Private and Public separated by commas (such as Domain,Private), not '$FirewallProfile'."
+}
 
 $system = "S-1-5-18"
 $admins = "S-1-5-32-544"
@@ -405,14 +420,42 @@ if ($LASTEXITCODE -eq 0) {
     if ($kind -eq "agents" -and $port) { $agentPort = $port; $agentScope = $scope }
   }
 }
+# The network profiles the rules apply on: -FirewallProfile, else the
+# ones this script chose before (its rules say so in their description),
+# else Domain,Private. Rules an older version made apply on every profile,
+# Public too; they move to Domain,Private, unless a network this computer
+# is on now is public, since that would cut it off. Those are left as they
+# were, without the description, so a later run looks again.
+$firewallNote = "Added by the Signalith installer."
+$owned = @(Get-NetFirewallRule -DisplayName 'Signalith', 'Signalith agents', 'Signalith syslog *' -ErrorAction SilentlyContinue)
+$onPublic = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { "$($_.NetworkCategory)" -eq "Public" }).Count -gt 0
+$fwProfile = "Domain,Private"
+$fwNote = $firewallNote
+if ($FirewallProfile) {
+  $fwProfile = $FirewallProfile
+} elseif ($owned.Count -gt 0) {
+  $mine = @($owned | Where-Object { $_.Description -eq $firewallNote })
+  if ($mine.Count -gt 0) {
+    $fwProfile = $mine[0].Profile.ToString() -replace ' ', ''
+  } elseif ($onPublic) {
+    $fwProfile = "Any"
+    $fwNote = "Left open on public networks by the Signalith installer, as an older version made it."
+    Write-Warning "This computer is on a public network, so its Signalith firewall rules stay open on public networks, as before. Once the network is marked private (or the computer is in a domain), run this script again (or repair the .msi) to close them there."
+  }
+}
+if ($onPublic -and $fwProfile -notmatch 'Public|Any') {
+  Write-Warning "This computer is on a public network, where the firewall keeps other computers from reaching Signalith. If they need to, mark the network private (Set-NetConnectionProfile -NetworkCategory Private) or run this script with -FirewallProfile Any (the .msi: FIREWALLPROFILE=Any)."
+}
+$firewall = @{ Profile = ($fwProfile -split ',' | ForEach-Object { $_.Trim() }); Description = $fwNote }
 Remove-NetFirewallRule -DisplayName "Signalith" -ErrorAction SilentlyContinue
 if ($webScope -ne "local") {
-  New-NetFirewallRule -DisplayName "Signalith" -Direction Inbound -Protocol TCP -LocalPort $webPort -Program $exe -Action Allow -ErrorAction SilentlyContinue | Out-Null
+  New-NetFirewallRule -DisplayName "Signalith" -Direction Inbound -Protocol TCP -LocalPort $webPort -Program $exe -Action Allow @firewall -ErrorAction SilentlyContinue | Out-Null
 }
 Remove-NetFirewallRule -DisplayName "Signalith agents" -ErrorAction SilentlyContinue
 if ($agentPort -and $agentScope -ne "local") {
-  New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort $agentPort -Program $exe -Action Allow -ErrorAction SilentlyContinue | Out-Null
+  New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort $agentPort -Program $exe -Action Allow @firewall -ErrorAction SilentlyContinue | Out-Null
 }
+Write-Host "Firewall: the Signalith ports are open on these network profiles: $fwProfile."
 
 # Open the syslog ports the config turns on (syslog.udp, syslog.tcp,
 # syslog.tls), only to the senders in syslog.allow when it lists any.
@@ -421,12 +464,15 @@ $ports = @(& $exe validate -c $config -syslog-ports)
 if ($LASTEXITCODE -ne 0) {
   Write-Warning "Could not read the syslog settings in $config, so no firewall rules for syslog were added. Fix the config, then run this script again."
 } else {
+  # Rules for syslog listeners the config no longer has go too, so a port
+  # turned off is not left open.
+  Remove-NetFirewallRule -DisplayName 'Signalith syslog *' -ErrorAction SilentlyContinue
   foreach ($line in $ports) {
     $kind, $port, $allow = $line -split ' '
     if (-not $port) { continue }
     $protocol = if ($kind -eq "udp") { "UDP" } else { "TCP" }
     $name = "Signalith syslog $($kind.ToUpper()) $port"
-    $rule = @{ DisplayName = $name; Direction = "Inbound"; Protocol = $protocol; LocalPort = $port; Action = "Allow" }
+    $rule = @{ DisplayName = $name; Direction = "Inbound"; Protocol = $protocol; LocalPort = $port; Action = "Allow" } + $firewall
     $from = "any sender"
     if ($allow -and $allow -ne "any") {
       $rule.RemoteAddress = $allow -split ','
