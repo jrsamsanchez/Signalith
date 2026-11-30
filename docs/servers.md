@@ -250,6 +250,9 @@ again; it then takes the jobs over as usual. The alert says when the server that
 the jobs has not been heard from, and which server runs the guard instead, or why
 none does. A server whose address the others don't know (a container without
 `server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
+If the network splits so that the server that runs the jobs still reaches OpenSearch
+but another server can't reach it, both may run the disk guard at once. Both delete
+from the oldest days, so their deletions overlap rather than add up.
 
 ## Clocks
 
