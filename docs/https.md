@@ -376,7 +376,8 @@ without it, either:
   ```
 
   This signs in with a password, so it works only for an admin without two-step
-  sign-in. A new install requires two-step sign-in of admins: there, open the page by
+  sign-in. A new package, Windows or Helm install requires two-step sign-in of
+  admins: there, open the page by
   the server's IP address instead.
 
   On Windows, in PowerShell, use `curl.exe` and

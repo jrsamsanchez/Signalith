@@ -161,8 +161,8 @@ often it signed in with it before: that is intended. A password you chose yourse
 your own, is never asked to be changed.
 
 Scripts that sign in with the first password must choose a new one first, as an admin
-would. This works only while two-step sign-in is not required of admins (a new install
-requires it; see [Two-step sign-in](#two-step-sign-in)): otherwise choose the password on
+would. This works only while two-step sign-in is not required of admins (a new package,
+Windows or Helm install requires it; see [Two-step sign-in](#two-step-sign-in)): otherwise choose the password on
 the web page, and give scripts that only read an API token.
 
 ```sh
@@ -539,8 +539,9 @@ built-in admin can also be reset by another admin, or (from the release after 0.
 
 **Require it.** On the **Settings** page, **Require two-step sign-in**
 (`auth.mfa_required`) is `off`, `admins` (every admin) or `everyone`. A new install
-(from the release after 0.4.2) has `admins`; an install made before keeps the value it
-had (`off` unless you changed it). Someone it applies to who has not set it up is taken
+made with `signalith init` (the Linux packages and Windows) or the Helm chart, from the
+release after 0.4.2, has `admins`; the Docker quick start, and an install made before,
+have `off` unless you change it. Someone it applies to who has not set it up is taken
 straight to setting it up after their password, and can do nothing else until they have.
 
 Two things to keep in mind when you require it:

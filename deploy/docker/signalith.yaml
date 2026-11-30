@@ -46,12 +46,6 @@ auth:
   # 0.3.1 keeps the name it has (admin): the name its servers share is
   # used, so it signs in as before.
   admin_user: signalithadmin
-  # Admins use two-step sign-in (a code from an authenticator app, or a
-  # passkey): each is asked to set it up right after signing in, and an
-  # admin's password no longer works over HTTP Basic (scripts that only
-  # read use an API token). Set "off" here, or change it on the Settings
-  # page, to stop requiring it.
-  mfa_required: admins
 cluster:
   # May run the background jobs (detections, threat intel downloads,
   # retention). Servers that share one OpenSearch take turns; turn it off
