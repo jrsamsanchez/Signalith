@@ -1880,7 +1880,11 @@ function searchFromLink(query) {
   }
   setQuery(q);
   syncTimePicker();
-  runSearch();
+  // A link fills the search but does not run it: a link from someone
+  // else should not start a heavy search, or a lookup at an outside
+  // provider, before the analyst has read the query.
+  $('run').focus();
+  toast('Opened from a link. Read the query, then press Search to run it.', null, { title: 'Search not run yet' });
 }
 $('time').addEventListener('change', () => {
   const v = $('time').value;
