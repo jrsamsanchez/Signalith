@@ -231,7 +231,7 @@ In expressions `_time` is seconds since 1970, as in Splunk, so
 | `"text"`, `42`, `1.5e3` | A string (double quotes) or a number |
 | `+ - * / %` | Arithmetic. `+` also joins two strings. Dividing by zero gives null |
 | `.` | Joins values as text, with spaces around it: `user . "@" . domain` |
-| `= != < <= > >=` | Compare numbers as numbers, everything else as case-sensitive text. A multivalue field equals a value when any of its values does |
+| `= != < <= > >=` | Compare numbers as numbers, everything else as case-sensitive text. A multivalue field equals a value when any of its values does. In the search itself, `<` and `>` with a number on a field stored as text (status codes, ports sent as strings) read each value as a number, which is slower than on a number field: narrow the time range or add other terms when comparing over a lot of data |
 | `LIKE` | `user LIKE "adm%"`: `%` is any run of characters, `_` any one character, case-sensitive |
 | `AND`, `OR`, `XOR`, `NOT` (or `!`), `( )` | Combine conditions |
 

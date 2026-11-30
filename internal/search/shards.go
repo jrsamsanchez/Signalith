@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -42,7 +43,7 @@ func failureOf(v any) shardFailure {
 	for c, ok := m["caused_by"].(map[string]any); ok; c, ok = c["caused_by"].(map[string]any) {
 		t, _ := c["type"].(string)
 		r, _ := c["reason"].(string)
-		if r != "" {
+		if r != "" && cleanReason(r) != "" {
 			f.kind, f.reason = t, r
 		}
 	}
@@ -72,12 +73,29 @@ func failedSearch(resp map[string]any) error {
 	return shardError(f, int(failed), int(total))
 }
 
+// maxReason bounds the OpenSearch reason a search error passes on.
+const maxReason = 300
+
+// cleanReason is the part of an OpenSearch reason a user may see: never
+// the query it quotes after "failed to create query:", which holds the
+// filters Signalith adds (scope, time bounds, fencing), and at most
+// maxReason characters.
+func cleanReason(r string) string {
+	if i := strings.Index(r, "failed to create query"); i >= 0 {
+		r = strings.TrimRight(strings.TrimSpace(r[:i]), ":;,")
+	}
+	if rs := []rune(r); len(rs) > maxReason {
+		r = string(rs[:maxReason]) + "…"
+	}
+	return r
+}
+
 func shardError(f shardFailure, failed, total int) error {
 	where := "part of the data"
 	if total > 0 {
 		where = fmt.Sprintf("%d of %d shards", failed, total)
 	}
-	reason := f.reason
+	reason := cleanReason(f.reason)
 	if reason == "" {
 		reason = "no reason given"
 	}
@@ -94,6 +112,9 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 		return nil, storeSearchError(err)
 	}
 	if err := failedSearch(resp); err != nil {
+		// The whole failure, query and all, only in the server's log.
+		sh, _ := resp["_shards"].(map[string]any)
+		slog.Warn("search failed on some shards", "index", index, "timed_out", resp["timed_out"], "failures", sh["failures"])
 		return nil, err
 	}
 	return resp, nil
@@ -133,5 +154,9 @@ func storeSearchError(err error) error {
 	if f.reason == "" || !(userFailures[f.kind] || strings.Contains(f.reason, "does not support case insensitive")) {
 		return err
 	}
-	return &QueryError{Msg: fmt.Sprintf("OpenSearch could not run the search: %s", f.reason), Err: err}
+	reason := cleanReason(f.reason)
+	if reason == "" {
+		return err
+	}
+	return &QueryError{Msg: fmt.Sprintf("OpenSearch could not run the search: %s", reason), Err: err}
 }
