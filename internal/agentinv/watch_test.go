@@ -177,3 +177,38 @@ func TestSensorWatchHostAgents(t *testing.T) {
 		t.Fatalf("new silence: %d events", len(out.events))
 	}
 }
+
+// refusingEvents refuses every event for now while refuse is set, as
+// OpenSearch does while its disk is full.
+type refusingEvents struct {
+	written
+	refuse bool
+}
+
+func (r *refusingEvents) IngestEvents(ctx context.Context, evs []ingest.Event) (*ingest.Result, error) {
+	if !r.refuse {
+		return r.written.IngestEvents(ctx, evs)
+	}
+	res := &ingest.Result{Received: len(evs), Rejected: len(evs), Temporary: len(evs)}
+	for i := range evs {
+		res.TemporaryAt = append(res.TemporaryAt, i)
+	}
+	return res, nil
+}
+
+// A silent sensor's event OpenSearch refused for now is written again at
+// the next check (ING3-01).
+func TestSensorWatchWritesAgainWhenRefusedForNow(t *testing.T) {
+	now := time.Now().UTC()
+	list := &listOf{agents: []Agent{{Key: "k1", Name: "nsm-01", LastSeen: now.Add(-22 * time.Minute), Sensor: &ingest.SensorStatus{}}}}
+	out := &refusingEvents{refuse: true}
+	w := &SensorWatch{Agents: list, Events: out, Now: func() time.Time { return now }}
+	if err := w.Check(context.Background()); !errors.Is(err, ingest.ErrRefusedForNow) || len(out.events) != 0 {
+		t.Fatalf("refused: %v, %d events", err, len(out.events))
+	}
+	out.refuse = false
+	now = now.Add(time.Minute)
+	if err := w.Check(context.Background()); err != nil || len(out.events) != 1 {
+		t.Fatalf("written again: %v, %d events", err, len(out.events))
+	}
+}

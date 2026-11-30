@@ -258,7 +258,15 @@ func (p *Poller) read(ctx context.Context, c *Client, now time.Time) (int, error
 			break
 		}
 		if len(recs) > 0 {
-			if _, err := p.Ingest(ctx, ingest.OktaTag, recs); err != nil {
+			res, err := p.Ingest(ctx, ingest.OktaTag, recs)
+			if err == nil {
+				// Events OpenSearch refused for now (a full disk, a full
+				// write queue) are not stored: the page is read again next
+				// round, and the events stored from it count as duplicates
+				// (each has a document ID from its uuid).
+				err = res.RefusedForNow()
+			}
+			if err != nil {
 				readErr = fmt.Errorf("store events: %w", err)
 				break
 			}

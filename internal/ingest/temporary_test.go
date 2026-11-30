@@ -81,3 +81,19 @@ func TestTemporaryError(t *testing.T) {
 		}
 	}
 }
+
+func TestRefusedForNow(t *testing.T) {
+	var none *Result
+	if none.RefusedForNow() != nil || (&Result{Received: 3, Indexed: 2, Rejected: 1}).RefusedForNow() != nil {
+		t.Error("an error without events refused for now")
+	}
+	p := &Pipeline{Store: &refusingBulk{at: []int{1}, status: http.StatusTooManyRequests, typ: "cluster_block_exception"}, Prefix: "sig"}
+	events := []Event{{Model: "Other", Fields: map[string]any{"message": "a"}}, {Model: "Other", Fields: map[string]any{"message": "b"}}}
+	res, err := p.IngestEvents(context.Background(), events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.RefusedForNow(); !errors.Is(err, ErrRefusedForNow) || err.Error() != "OpenSearch refused events for now: 1 of 2 events (cluster_block_exception)" {
+		t.Errorf("err %v", err)
+	}
+}
