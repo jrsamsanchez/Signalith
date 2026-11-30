@@ -1194,15 +1194,22 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
   .stage__card { bottom: 112px; }
   .stage__tether { bottom: 158px; }
 }
-/* touch screens: every control is at least 32px tall (SPEC 11) */
+/* touch screens: controls are at least 36px, and the ones used on every
+   page (menu, theme, account, navigation, tabs) 44px, the size a finger
+   needs (SPEC 11, WCAG 2.5.8) */
 @media (pointer: coarse) {
-  :root { --h-sm: 32px; }
-  .seg { height: 36px; }
-  .seg button { height: 32px; }
-  .seg--sm { height: 36px; }
-  .seg--sm button { height: 32px; min-width: 32px; justify-content: center; }
-  .check, .switch, .link-btn { min-height: 32px; }
-  .try button { height: 32px; padding: 0 12px; }
+  :root { --h-sm: 36px; --h-md: 40px; }
+  .seg { height: 44px; }
+  .seg button { height: 40px; }
+  .seg--sm { height: 40px; }
+  .seg--sm button { height: 36px; min-width: 36px; justify-content: center; }
+  .check, .switch, .link-btn { min-height: 36px; }
+  .try button { height: 36px; padding: 0 12px; }
+  .topbar .btn--icon, .topbar .user-btn, .topbar .tenant-btn, .topbar .setup-chip { min-width: 44px; min-height: 44px; }
+  .nav__item { height: 44px; }
+  .set-tab { min-height: 44px; }
+  .field-row { height: 40px; }
+  #page-dashboards button.db-legend-item { min-height: 28px; margin: 0 -6px; }
 }
 /* phones: fields at 16px, so iOS does not zoom the page in when one gets focus */
 @media (max-width: 720px) and (pointer: coarse) {
