@@ -5,11 +5,10 @@ package clusterauth
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/secrets"
@@ -55,14 +54,16 @@ type UserBody struct {
 	shared.Extra  `json:"-"`
 }
 
-// tempSignInFor names a password hash for UserBody.TempSignInFor: a
-// short digest, not the hash itself.
+// tempSignInFor names a password hash for UserBody.TempSignInFor: the
+// random salt of a bcrypt hash, which differs for every hash made, or
+// any other hash as it is (the body holds it already). Nothing is
+// hashed again, so nothing is learned about the password.
 func tempSignInFor(h string) string {
-	if h == "" {
-		return ""
+	// $2a$12$ then 22 characters of salt, then the hash.
+	if len(h) >= 29 && strings.HasPrefix(h, "$2") && h[3] == '$' && h[6] == '$' {
+		return h[7:29]
 	}
-	sum := sha256.Sum256([]byte("signalith temp sign-in v1\x00" + h))
-	return hex.EncodeToString(sum[:8])
+	return h
 }
 
 // mfaKeys seal authenticator keys with the active cluster key, and open
