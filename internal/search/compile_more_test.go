@@ -24,7 +24,7 @@ func TestCompareQueryForms(t *testing.T) {
 		{query.Compare{Field: IndexField, Op: "=", Value: "Signalith-X*", Exact: true}, `{"term":{"_index":{"value":"signalith-x*"}}}`},
 		{query.Compare{Field: "_time", Op: "=", Value: "5", Exact: true}, `{"term":{"@timestamp":{"value":"5"}}}`},
 		{query.Compare{Field: "n", Op: "=", Value: "5", Exact: true}, `{"term":{"n":{"value":"5"}}}`},
-		{query.Compare{Field: "u", Op: "!=", Value: "a*", Exact: true}, `{"bool":{"must_not":[{"term":{"u":{"case_insensitive":true,"value":"a*"}}}]}}`},
+		{query.Compare{Field: "u", Op: "!=", Value: "a*", Exact: true}, `{"bool":{"filter":[{"exists":{"field":"u"}}],"must_not":[{"term":{"u":{"case_insensitive":true,"value":"a*"}}}]}}`},
 		{query.Compare{Field: "_time", Op: "=", Value: "x"}, `{"term":{"@timestamp":{"case_insensitive":true,"value":"x"}}}`},
 		{query.Compare{Field: RawField, Op: "=~", Value: "x"}, ``},
 		{query.Compare{Field: "_time", Op: "=~", Value: "x"}, ``},

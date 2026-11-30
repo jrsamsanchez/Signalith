@@ -55,7 +55,7 @@ add `-explain` to see the compiled request. `signalith ask "failed logins from
 | `field=val*` | Wildcard match with `*` and `?` |
 | `field=*` | The field has any value |
 | `src=10.0.0.0/8`, `src=fe80::/10` | An IPv4 or IPv6 address range (CIDR) |
-| `field!=value` | Does not match |
+| `field!=value` | Has the field, with another value. Events without the field do not match, as in Splunk; `NOT field=value` matches them too |
 | `field=~"pattern"` | Regular expression ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)), found anywhere in the value unless `^` or `$` anchor it, and case-sensitive unless it starts with `(?i)`. Also works in `where`. Word boundaries (`\b`), `(?m)` and `^`/`$` other than at the ends are refused, since the search runs in OpenSearch |
 | `field>10`, `>=`, `<`, `<=` | Numeric (or text) comparison |
 | `field IN (a, b, c)` | Any of several values. In `eval` and `where` expressions, `field IN ("a", "b")` is `in(field, "a", "b")` |
@@ -64,7 +64,7 @@ add `-explain` to see the compiled request. `signalith ask "failed logins from
 | `NOT term`, `( ... )` | Negation and grouping |
 | `[ \| inputlookup owners \| fields user ]` | A subsearch. It runs first, and each of its result rows becomes a term: `field=value` for each of the row's fields (fields that start with `_` are skipped), ANDed within a row, ORed across rows, as in Splunk. A subsearch with no rows matches nothing, so `NOT [ ... ]` keeps everything. A plain event search inside it takes up to `search.max_events` events, the newest, and the result is marked *Sampled* when more match. Rows that repeat the same values count once; it may give at most 1,000 values, so narrow it with `fields`, `dedup` or `head`. A value is matched as it is: a `*` or `?` in an event's value is that character, not a wildcard (the `search` and `query` fields are read as search terms and text, as in Splunk) |
 | `a OR b` | Either. As in SPL, OR binds tighter than the implicit AND, so `x a OR b` means `x AND (a OR b)` |
-| `earliest=-7d@d latest=now` | Time range; overrides the UI time picker |
+| `earliest=-7d@d latest=now` | Time range; overrides the UI time picker. `earliest` is included and `latest` is not, as in Splunk: `earliest=-1d@d latest=@d` is all of yesterday and none of today |
 
 Relative times: `-30s`, `-15m`, `-4h`, `-7d`, `-2w`, `-1mon`, `-1q`, `-1y`, optionally
 snapped with `@d`, `@h`, `@w`, `@mon`, `@q` or `@y`, and chained as in Splunk (`@d-1h`,

@@ -120,7 +120,16 @@ func compareQuery(c *query.Compare) (map[string]any, error) {
 			q = exactQuery(c.Field, c.Value)
 		}
 		if c.Op == "!=" {
-			return boolQuery("must_not", []any{q}), nil
+			if c.Field == IndexField {
+				// Every event has an index; _index takes no exists.
+				return boolQuery("must_not", []any{q}), nil
+			}
+			// f!=v needs f, as in Splunk and in memory; NOT f=v
+			// does not (SRCH3-05).
+			return map[string]any{"bool": map[string]any{
+				"filter":   []any{map[string]any{"exists": map[string]any{"field": storedField(c.Field)}}},
+				"must_not": []any{q},
+			}}, nil
 		}
 		return q, nil
 	case "=~":

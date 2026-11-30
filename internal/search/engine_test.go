@@ -488,3 +488,20 @@ func TestLatestIsExclusive(t *testing.T) {
 		t.Errorf("time range %s", got)
 	}
 }
+
+// latest= is exclusive, and times Signalith works out go as epoch
+// milliseconds with no time zone (SRCH3-01, SRCH3-02).
+func TestSearchRange(t *testing.T) {
+	ny, _ := time.LoadLocation("America/New_York")
+	got, _ := json.Marshal(searchRange("-1d@d", "@d", ny))
+	if want := `[{"range":{"@timestamp":{"gte":"now-1d/d","lt":"now/d","time_zone":"America/New_York"}}}]`; string(got) != want {
+		t.Errorf("snaps: %s", got)
+	}
+	got, _ = json.Marshal(searchRange("1793404800", "10/31/2026:20:00:00", ny))
+	if want := `[{"range":{"@timestamp":{"format":"epoch_millis","gte":1793404800000}}},{"range":{"@timestamp":{"format":"epoch_millis","lt":1793491200000}}}]`; string(got) != want {
+		t.Errorf("epoch: %s", got)
+	}
+	if r := searchRange("0", "", time.UTC); len(r) != 0 {
+		t.Errorf("all time: %v", r)
+	}
+}

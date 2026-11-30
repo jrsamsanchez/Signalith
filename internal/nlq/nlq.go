@@ -1544,7 +1544,9 @@ func (t *translator) finish() *query.Query {
 			continue
 		}
 		if o[0].op == "!=" {
-			terms = append(terms, &query.Compare{Field: "src", Op: "!=", Value: o[0].value}, &query.Compare{Field: "dest", Op: "!=", Value: o[0].value})
+			// Neither side is the value; an event without one of them
+			// still counts (f!=v needs f).
+			terms = append(terms, &query.Not{Child: &query.Compare{Field: "src", Op: "=", Value: o[0].value}}, &query.Not{Child: &query.Compare{Field: "dest", Op: "=", Value: o[0].value}})
 			continue
 		}
 		terms = append(terms, &query.Or{Children: []query.Expr{

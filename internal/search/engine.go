@@ -518,23 +518,12 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 		sum = e.summaryPlan(q, filters, first, earliest, time.Now().UTC())
 	}
 	loc := zoneOf(q.TimeZone)
-	timeRange := map[string]any{}
-	if earliest != "" && earliest != "0" {
-		timeRange["gte"] = toDateMathIn(earliest, loc)
-	}
-	if q.Latest != "" {
-		// Latest is exclusive, as in Splunk: an event stamped at the end
-		// of one detection window falls in the next one only (DET3-05).
-		timeRange["lt"] = toDateMathIn(q.Latest, loc)
-	}
-	if len(timeRange) > 0 && loc != time.UTC {
-		timeRange["time_zone"] = loc.String()
-	}
+	timeRange := searchRange(earliest, q.Latest, loc)
 	switch {
 	case sum != nil:
 		fs = append(fs, sum.timeFilter(), sum.clause())
 	case len(timeRange) > 0:
-		fs = append(fs, map[string]any{"range": map[string]any{TimeField: timeRange}})
+		fs = append(fs, timeRange...)
 	}
 	index, err := e.IndexPattern(q)
 	if err != nil {
@@ -1419,4 +1408,38 @@ func timechartRows(resp map[string]any, tc *query.Timechart, summed bool) ([]Row
 		}
 	}
 	return rows, append(cols, series...)
+}
+
+// searchRange is the range filters of a search's earliest= and latest=.
+// latest= is exclusive, as in Splunk: lt, which OpenSearch rounds down,
+// so latest=@d or a date ends at its start, not at the end of its day
+// (SRCH3-02). Times Signalith works out itself, in the search's time zone
+// (epoch seconds, MM/DD/YYYY:HH:MM:SS, weeks, quarters, chained snaps),
+// go as epoch milliseconds in a range of their own: OpenSearch would
+// apply a range's time zone to them again (SRCH3-01). Date math and ISO
+// times OpenSearch reads in the search's time zone.
+func searchRange(earliest, latest string, loc *time.Location) []any {
+	math := map[string]any{}
+	var out []any
+	bound := func(key, v string) {
+		m := toDateMathIn(v, loc)
+		if ms, err := strconv.ParseInt(m, 10, 64); err == nil {
+			out = append(out, map[string]any{"range": map[string]any{TimeField: map[string]any{key: ms, "format": "epoch_millis"}}})
+			return
+		}
+		math[key] = m
+	}
+	if earliest != "" && earliest != "0" {
+		bound("gte", earliest)
+	}
+	if latest != "" {
+		bound("lt", latest)
+	}
+	if len(math) > 0 {
+		if loc != time.UTC {
+			math["time_zone"] = loc.String()
+		}
+		out = append([]any{map[string]any{"range": map[string]any{TimeField: math}}}, out...)
+	}
+	return out
 }
