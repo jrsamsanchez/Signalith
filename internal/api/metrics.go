@@ -259,6 +259,7 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 	if sy.Enabled {
 		w.Counter("signalith_syslog_messages_received", "Syslog messages accepted from allowed senders.", metrics.L(float64(sy.Received)))
 		w.Counter("signalith_syslog_messages_dropped", "Syslog messages lost because the queue was full or the server was stopping.", metrics.L(float64(sy.Dropped)))
+		w.Counter("signalith_syslog_udp_kernel_dropped", "Syslog UDP messages the operating system dropped before they were read, because the socket's buffer was full (Linux only).", metrics.L(float64(sy.UDPKernelDropped)))
 		w.Counter("signalith_syslog_messages_write_failed", "Syslog messages OpenSearch did not store and the spool did not keep.", metrics.L(float64(sy.WriteFailed)))
 		rb := sy.RejectedBy
 		w.Counter("signalith_syslog_messages_rejected", "Syslog messages and connections turned away, by why.",

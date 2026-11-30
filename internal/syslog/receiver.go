@@ -176,6 +176,11 @@ type Receiver struct {
 	listeners []Listener
 	tlsConf   *tls.Config
 
+	// udpID names the UDP socket in the kernel's drop counts (see
+	// udpKernelDrops), 0 when unknown; kernelDropped is its last count.
+	udpID         uint64
+	kernelDropped atomic.Int64
+
 	readers  sync.WaitGroup
 	done     chan struct{}
 	started  bool
@@ -258,6 +263,10 @@ type Stats struct {
 	// Dropped counts received messages lost because the queue was full
 	// (OpenSearch slower than the senders) or the server was stopping.
 	Dropped int64 `json:"dropped"`
+	// UDPKernelDropped counts UDP messages the operating system dropped
+	// before the receiver read them, because the socket's buffer was full
+	// (they came faster than it could read). Only Linux says; 0 elsewhere.
+	UDPKernelDropped int64 `json:"udp_kernel_dropped"`
 	// WriteFailed counts messages OpenSearch did not store and the spool
 	// did not keep: it refused them for good (such as a field it cannot
 	// map), or it was down and there is no spool.
@@ -389,6 +398,7 @@ func (r *Receiver) Start(ctx context.Context) error {
 		r.udp = pc.(*net.UDPConn)
 		// A bigger socket buffer rides out bursts while a reader is busy.
 		_ = r.udp.SetReadBuffer(4 << 20)
+		r.udpID = udpSocketID(r.udp)
 		r.listeners = append(r.listeners, r.listener("udp", r.cfg.UDP, r.udp.LocalAddr()))
 	}
 	var protos []string
@@ -1234,6 +1244,11 @@ func (r *Receiver) Stats() Stats {
 		Queued:  len(r.queue),
 		Senders: r.senders.list(),
 	}
+	if n, ok := udpKernelDrops(r.udpID); ok {
+		// Kept, as the count goes when the socket is closed.
+		r.kernelDropped.Store(n)
+	}
+	s.UDPKernelDropped = r.kernelDropped.Load()
 	sp := r.spool.stats()
 	s.Spooled, s.Replayed, s.SpoolDropped = sp.spooled, sp.replayed, sp.dropped
 	s.SpoolEvents, s.SpoolBytes, s.SpoolMaxBytes, s.SpoolSkipped = sp.events, sp.bytes, sp.max, sp.skipped

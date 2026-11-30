@@ -323,6 +323,14 @@ listens on 5514 and sets it to 514). The **Health** page (and `/api/health`, und
 listeners, how many messages were received, dropped, not written and rejected, and the
 most recent senders.
 
+UDP has no way to slow a sender down: when messages come faster than the server reads
+them (bursts of tens of thousands a second, or a sustained rate above roughly 10,000 a
+second on a small server), the operating system drops what does not fit in the socket's
+buffer before Signalith sees it. On Linux the Health page counts these as
+`udp_kernel_dropped` (and the `signalith_syslog_udp_kernel_dropped_total` metric); other
+systems do not say. For busy senders, such as firewalls, use TCP or TLS, which make the
+sender wait instead of losing messages.
+
 ### When OpenSearch is down
 
 Syslog devices do not send a message again, so Signalith keeps what it cannot write.
