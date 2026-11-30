@@ -255,3 +255,83 @@ func TestOpenSearchEventRanges(t *testing.T) {
 		t.Errorf("none: %v %v", got, err)
 	}
 }
+
+// lateEvent is a cluster where an event lands in an index just before its
+// write block takes effect, not refreshed yet.
+type lateEvent struct {
+	*Memory
+	at time.Time
+}
+
+func (l *lateEvent) BlockWrites(ctx context.Context, index string, block bool) error {
+	if block && !l.at.IsZero() {
+		l.Memory.AddUnrefreshed(index, eventsAt(l.at)...)
+	}
+	return l.Memory.BlockWrites(ctx, index, block)
+}
+
+// callsOn returns the calls on index, in order.
+func callsOn(mem *Memory, index string) []string {
+	var out []string
+	for _, c := range mem.Calls {
+		if op, ix, _ := strings.Cut(c, " "); ix == index {
+			out = append(out, op)
+		}
+	}
+	return out
+}
+
+// Before the guard deletes this month's index, it blocks its writes and
+// refreshes it, then reads its newest event again: one that landed
+// before the block keeps the index, which is made writable again.
+func TestGuardBlocksThisMonthBeforeTheLastCheck(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		f := newFixture(t, Config{Days: 0})
+		now := f.m.now()
+		le := &lateEvent{Memory: f.mem}
+		f.m.Cluster = le
+		quiet := monthName("authentication", now)
+		f.mem.AddIndex(quiet, 600*GB, eventsAt(now.AddDate(0, 0, -10))...)
+		f.mem.DiskTotal = 700 * GB
+		if late {
+			le.at = now.Add(-time.Minute)
+		}
+		run, err := f.m.Run(context.Background(), TriggerGuard, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(callsOn(f.mem, quiet), ",")
+		info, _, kept := f.mem.Index(quiet)
+		switch {
+		case !late && (got != "block=true,refresh,delete" || kept || run.Deleted != 1):
+			t.Errorf("quiet: calls %s, kept %v, deleted %d", got, kept, run.Deleted)
+		case late && (got != "block=true,refresh,block=false" || !kept || info.WriteBlocked || run.Deleted != 0):
+			t.Errorf("late event: calls %s, kept %v, blocked %v, deleted %d", got, kept, info.WriteBlocked, run.Deleted)
+		}
+	}
+}
+
+// A block that cannot be set keeps the index; under OpenSearch's
+// flood-stage block, which takes no writes either, the guard goes on.
+func TestGuardMonthBlockFailures(t *testing.T) {
+	f := newFixture(t, Config{Days: 0})
+	now := f.m.now()
+	quiet := monthName("authentication", now)
+	f.mem.AddIndex(quiet, 600*GB, eventsAt(now.AddDate(0, 0, -10))...)
+	f.mem.DiskTotal = 700 * GB
+	f.mem.Fail["block "+quiet] = errors.New("boom")
+	if _, err := f.m.Run(context.Background(), TriggerGuard, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !f.exists(quiet) || strings.Contains(strings.Join(callsOn(f.mem, quiet), ","), "delete") {
+		t.Fatalf("deleted without a block: %v", f.mem.Calls)
+	}
+	delete(f.mem.Fail, "block "+quiet)
+	f.mem.SetIndex(quiet, func(ix *IndexInfo) { ix.DiskBlocked = true })
+	if _, err := f.m.Run(context.Background(), TriggerGuard, ""); err != nil {
+		t.Fatal(err)
+	}
+	if f.exists(quiet) {
+		t.Errorf("kept under the flood-stage block: %v", f.mem.Calls)
+	}
+}

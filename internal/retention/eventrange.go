@@ -6,6 +6,7 @@ package retention
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -244,4 +245,27 @@ func (m *Manager) guardMonth(ctx context.Context, d Decision, today time.Time) s
 		return recent
 	}
 	return ""
+}
+
+// blockMonth blocks writes to this month's index of events before the
+// disk guard deletes it, and refreshes it so a read sees every event
+// that landed before the block. It reports whether it set the block,
+// which thaw lifts if the index is kept after all. Under OpenSearch's
+// flood-stage block the index takes no writes anyway.
+func (m *Manager) blockMonth(ctx context.Context, d Decision) (bool, error) {
+	set := false
+	if !d.writeBlock {
+		err := m.Cluster.BlockWrites(ctx, d.Index, true)
+		switch {
+		case err == nil:
+			set = true
+		case !isFloodStage(err):
+			return false, fmt.Errorf("could not make this month's index read-only before deleting it, so it was kept: %w", err)
+		}
+	}
+	if err := m.Cluster.Refresh(ctx, d.Index); err != nil {
+		m.thaw(ctx, d, set)
+		return false, fmt.Errorf("could not refresh this month's index before deleting it, so it was kept: %w", err)
+	}
+	return set, nil
 }

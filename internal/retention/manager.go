@@ -883,6 +883,24 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 		act.Error = err.Error()
 		return act
 	}
+	// This month's index of events may still take events: block its
+	// writes, then make sure again that its newest event is old enough,
+	// so none can land between that check and the delete.
+	monthSet := false
+	if !d.guardBefore.IsZero() {
+		set, err := m.blockMonth(ctx, d)
+		if err != nil {
+			act.Error = err.Error()
+			return act
+		}
+		monthSet = set
+		if why := m.guardMonth(ctx, d, today); why != "" {
+			m.thaw(ctx, d, monthSet)
+			act.Error = "refused: " + why
+			return act
+		}
+		d.writesBlocked = true
+	}
 	var err error
 	switch {
 	case d.Action == ActionCompact:
@@ -907,6 +925,8 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	}
 	if err != nil {
 		act.Error = err.Error()
+		// Kept after all: it takes events again.
+		m.thaw(ctx, d, monthSet)
 	}
 	act.Time = m.now()
 	return act
