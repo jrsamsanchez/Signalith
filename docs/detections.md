@@ -93,6 +93,13 @@ Rules of thumb:
 - Do not put `earliest=` or `latest=` in the query; `lookback` sets the window.
 - Make `lookback` at least as long as `schedule`, or events between runs are missed.
   A little overlap is fine; throttling keeps overlapping runs from raising duplicates.
+- For a rule that counts (`stats count ... | where count > 10`), look back the window
+  plus the schedule: to count 5 minutes, look back `10m` every `5m`. A burst that
+  spans two runs is then counted whole in one of them. Rules drafted from plain English
+  are made this way.
+- A window includes its start and leaves out its end, as Splunk's `earliest` and
+  `latest` do, so an event stamped exactly at the end of one run's window is counted
+  by the next run only.
 - Without `throttle.fields`, the whole result row is the throttle key.
 - Without `throttle.window`, a rule whose `lookback` is longer than its `schedule`
   holds each row back for `lookback`, so a row that overlapping runs both see raises
@@ -114,7 +121,10 @@ Rules of thumb:
   start together. Every server works these times out the same way, from
   OpenSearch's clock.
 - **What a run searches.** Each run searches the `lookback` that ends at its scheduled
-  time, even when it starts a little late.
+  time, even when it starts a little late. It starts a minute after that time, so
+  events sent in the window's last seconds are stored and searchable first.
+- **Events that arrive late** are still looked at (see
+  [Events that arrive late](#events-that-arrive-late)).
 - **Missed runs are made up.** When runs are missed, because every worker was busy or
   no server was running detections, they are run later, oldest first, so nothing in
   between goes unsearched. They are made up as far back as `detections.catch_up`
@@ -151,6 +161,34 @@ Rules of thumb:
   the Health page warns while a detection waits longer than its schedule, and for a day
   after runs were skipped.
 
+## Events that arrive late
+
+Some events reach Signalith well after they happened: the buffer an agent sends when
+Signalith or the network comes back after an outage, a laptop that was offline, a slow
+relay. By then the runs whose windows they fall in have run.
+
+Signalith stores when such an event arrived in `signalith_received` (for every event
+more than 30 seconds from its own time; see
+[Sending data](sending-data.md)). Each scheduled run also takes the events that
+arrived since the run before it and that are older than its own window, and runs the
+detection over them together with its window. So:
+
+- An event that arrives late is looked at once, by the first run after it arrives, as
+  it would have been on time. A rule that looks at single events raises a finding for
+  it as usual.
+- A rule that counts (`stats count by src | where count > 10`) counts the late events
+  with its window's, so a burst that arrives in a buffer is counted when it arrives.
+- Its findings are raised with the run's time, and the drilldown reaches back to the
+  oldest late event. Notifications and playbooks pick them up like any other finding.
+- Events that arrive more than a day after they happened are stored and searchable but
+  raise nothing. Queries that read other sources too (a subsearch, `join`, `append`,
+  `inputlookup`) look only at their window.
+- The detection's details say how many late events its last run and all its runs took
+  (`last_late_events` and `late_events` in `GET /api/detections`).
+
+Agents send what they buffered within about a minute of Signalith coming back (see
+[Signalith Agent](signalith-agent.md)).
+
 ## Risk
 
 A `risk` section makes the detection add risk to the users and systems in each
@@ -167,6 +205,15 @@ Each object gets one risk event in the Risk data model with `risk_object`,
 `risk_object_type`, `risk_score`, `risk_base_score`, `risk_priority`,
 `risk_message` (the rendered title), `detection_id`, `mitre` and `mitre_tactic`,
 plus the row's entity fields. Search them with `datamodel=Risk`.
+
+When the asset or identity list ties a value to other names of the same person or
+host, the risk is filed under one name, so it adds up in one place and the risk
+incident detections below count it together: a user under the first name in the
+identity's `identity` column (so `CORP\dan.sato` and `dan.sato@corp.example` both
+count as `dan.sato`), a system under the asset's first `host` (or its first `ip`
+when it has no host name). An address that is only inside a listed `cidr` range
+stays as it is, since a range is many hosts. The row's entity fields keep the name
+the event was seen as.
 
 Fourteen built-in detections are risk-only. Two **risk incident** detections (tagged
 `risk-incident`) read the Risk data model and raise findings:
@@ -191,7 +238,9 @@ what added its risk: each entry opens the detection that added it, with a link t
 the finding raised with it (or, for a risk-only detection, to the risk event in
 Search). Click an ATT&CK tactic to show only the entries for that tactic. Each user
 or system in the list has a bar for its score, the number of detections and tactics,
-and its asset or identity context.
+and its asset or identity context. Risk stored under several names of the same user or
+system, such as risk recorded before the lists named them, shows as one row with
+the other names under it, and its detail lists them under **Also known as**.
 
 Risk events are stored under the Risk data model (`datamodel=Risk`) in
 `<prefix>-risk-YYYY.MM.DD` indices, which ordinary searches leave out.
@@ -488,7 +537,7 @@ Resolving or closing a finding asks for a disposition, so the false positive rat
 of each detection stays honest. **Resolve** on selected findings opens the edit
 dialog with the status set; pick the disposition there. Closing a case with its
 findings asks for one disposition for them all. Playbooks set their own. To turn the check off, set `detections.require_disposition: false`
-(Settings > Detections).
+(Settings > Server > Detections).
 
 ### The findings queue
 
@@ -524,7 +573,7 @@ from when that run raised it, not from the end of its slot, so catch-up findings
 late the moment they appear.
 They start at 15 minutes and 4 hours for critical, 1 hour and 24 hours for high, 4 hours
 and 3 days for medium, and 24 hours and 7 days for low; informational findings have none.
-Change them under **Settings > Detections** (`detections.sla.critical_respond`,
+Change them under **Settings > Server > Detections** (`detections.sla.critical_respond`,
 `detections.sla.critical_resolve` and so on; `0` means no target).
 
 The queue shows when each open finding is next due (**Due 12m**, amber within the hour)
@@ -786,7 +835,7 @@ with Splunk's Web field names:
 The sourcetype is `nginx:access` or `apache:access`. A line that is not a request
 (an error Apache wrote to the wrong file) stays in Other.
 
-Query strings can carry tokens and passwords. **Settings > General > Query strings in web
+Query strings can carry tokens and passwords. **Settings > Server > General > Query strings in web
 addresses** (`ingest.url_query`) can hide their values or remove them as events are stored,
 in the fields and the raw line alike; rules that look at query values then see less (see
 [Query strings in web addresses](network-sensor.md#query-strings-in-web-addresses)).
@@ -1870,3 +1919,12 @@ nothing is lost. When other changes keep getting in first, `PATCH /api/findings/
 and the case changes answer 409 with "Someone else changed this ... at the same moment.
 Try again."; nothing was changed. In `POST /api/findings/bulk` such a finding is listed
 under `failed` and the others are still updated.
+
+`PATCH /api/findings/{id}` and `PATCH /api/cases/{id}` take an optional `expect` object:
+the values the change was based on, by field, such as
+`{"severity": "critical", "expect": {"severity": "medium"}}`. When one of those fields
+has changed since, nothing is saved and the answer is 412 with `"code": "stale"`, the
+`field`, and who changed it (`by`) and when (`at`). The web pages send only the fields you
+changed, with `expect`, so saving a page opened earlier never undoes a teammate's change.
+When a case's description or resolution is edited, the case history keeps the text it
+replaced (`previous`), and the case page shows it under the edit.

@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Signalith: open-source SIEM for Windows and Linux</title>
 <meta name="description" content="Signalith is a free, open-source SIEM that is easy to set up, easy to query and ready for AI. Search every event, ask questions in plain English, detect threats with ATT&amp;CK-mapped rules and triage findings together, on your own servers.">
-<meta name="theme-color" content="#070A12">
+<meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://signalith.io/">
 <link rel="canonical" href="https://signalith.io/">
@@ -41,8 +44,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "codeRepository": "https://github.com/jrsamsanchez/Signalith",
-      "programmingLanguage": "Go",
+      "softwareVersion": "0.4.2",
       "keywords": "SIEM, open source SIEM, security monitoring, log management, threat detection, Sigma rules, MITRE ATT&CK, OpenSearch, Fluent Bit, risk-based alerting, AI",
       "featureList": ["Pipe-style search language and plain-English questions", "More than 3,900 tested SigmaHQ and Splunk Security Content detection rules", "Findings queue, risk-based alerting and investigation cases", "Threat intel feeds and vulnerability scanning", "Investigate with AI and a read-only MCP server for AI tools", "HTTPS, encryption, roles, single sign-on and audit logging by default"],
       "sameAs": ["https://github.com/jrsamsanchez/Signalith"],
@@ -53,6 +55,15 @@
         "name": "Samuel Sanchez Jr.",
         "sameAs": ["https://www.linkedin.com/in/samuel-sanchez-ab2ab3124", "https://github.com/jrsamsanchez"]
       }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://signalith.io/#source",
+      "name": "Signalith source code",
+      "codeRepository": "https://github.com/jrsamsanchez/Signalith",
+      "programmingLanguage": "Go",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "targetProduct": { "@id": "https://signalith.io/#software" }
     }
   ]
 }
@@ -130,7 +141,7 @@
       <button class="icon-btn nav__menu" type="button" data-menu aria-expanded="false" aria-controls="mobile-nav" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
     </div>
   </div>
-  <nav class="nav__mobile" id="mobile-nav" aria-label="Main" hidden>
+  <nav class="nav__mobile" id="mobile-nav" aria-label="Menu" hidden>
     <a href="https://demo.signalith.io">Demo</a>
     <a href="#features">Features</a>
     <a href="#query">Queries</a>
@@ -159,8 +170,9 @@
       </div>
       <ul class="hero__facts">
         <li>Windows, Linux, Docker and Kubernetes</li>
-        <li>One server or several</li>
+        <li>One server or several (preview)</li>
         <li>HTTPS by default</li>
+        <li><a href="#built">Written with Claude Code</a></li>
       </ul>
     </div>
 
@@ -233,7 +245,7 @@
       <p class="section__lede">A short tour with sample data: the setup guide, the Signalith Agent install line, the posture dashboard, the findings queue, an attack storyline, a search, an investigation case and a response action. Or click around yourself in the <a href="https://demo.signalith.io">live demo</a>, no sign-up needed.</p>
     </div>
     <figure class="frame demo" data-demo>
-      <video class="demo__video" controls preload="none" playsinline poster="assets/video/demo-poster.webp" width="1280" height="720" aria-label="Signalith demo tour">
+      <video class="demo__video" controls preload="none" playsinline poster="assets/video/demo-poster.webp" width="1280" height="720" aria-label="Signalith demo tour" aria-describedby="demo-transcript">
         <source src="assets/video/signalith-demo-tour.mp4" type="video/mp4">
         <a href="assets/video/signalith-demo-tour.mp4">Download the demo tour (MP4)</a>
       </video>
@@ -242,6 +254,25 @@
         <span class="demo__label">Watch the tour <span class="demo__len">3:02</span></span>
       </button>
     </figure>
+    <details class="transcript" id="demo-transcript">
+      <summary>Read the tour as text</summary>
+      <p>The tour has music and no voice. These are its captions, in order:</p>
+      <ol>
+        <li><b>Sign in.</b> Signalith runs on Windows, Linux, Docker or Kubernetes, with HTTPS from the first start.</li>
+        <li><b>Set up.</b> A short setup guide takes a new install from running to watching. Each step checks itself off.</li>
+        <li><b>Collect.</b> One line per computer installs the Signalith Agent on Linux, Windows or macOS. It runs Fluent Bit and osquery for you. On Windows it can add Sysmon from Microsoft too. After that, what each computer collects is set from Signalith.</li>
+        <li><b>Monitor.</b> The security posture dashboard: open findings, triage speed, risk and data health at a glance.</li>
+        <li><b>Triage.</b> The findings queue: every detection hit in one place, most urgent first.</li>
+        <li><b>Open a finding.</b> Each finding says what happened, how to triage it, and which ATT&amp;CK technique it maps to.</li>
+        <li><b>Evidence.</b> Evidence shows the exact query and the event that fired it: mimikatz dumping credentials from PowerShell.</li>
+        <li><b>Storyline.</b> The attack storyline puts every finding and risk event about this intrusion in one story, in ATT&amp;CK order. A lane per tactic shows how the attack moved, next to the users, hosts and processes that tie it together.</li>
+        <li><b>Ask.</b> Search with a pipe-based language, or ask in plain English and Signalith writes the query, offline.</li>
+        <li><b>Investigate.</b> Investigations group related findings into a case, with a timeline, notes and the people and hosts involved. Notes land on the case timeline, so the next analyst sees what was checked and why.</li>
+        <li><b>Respond.</b> Take action from the case. Targets come from its entities; disruptive actions need a reason. A confirm step says exactly what will happen, and nothing runs until you say yes. The result and output are saved in the audit log and on the case timeline.</li>
+        <li><b>Detect.</b> More than 3,900 tested SigmaHQ and Splunk Security Content rules, plus built-in detections, ready to turn on.</li>
+        <li><b>Coverage.</b> See which ATT&amp;CK techniques you cover, and which turned-off detections would fill the gaps.</li>
+      </ol>
+    </details>
   </div>
 </section>
 
@@ -262,7 +293,8 @@
       <article class="card" data-clip="detections">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-crosshair"/></svg></span>
         <h3>Thousands of detections, tested</h3>
-        <p>2,641 SigmaHQ and 1,337 Splunk Security Content rules, each with test events that prove it fires and mapped to ATT&amp;CK, next to 60 built-in detections. Describe a new detection in plain English and backtest it on the past 7, 30 or 90 days before you turn it on.</p>
+        <!-- Rule counts match the latest release (internal/detect/packs/*/REPORT.md at its tag), not main. -->
+        <p>2,641 SigmaHQ and 1,335 Splunk Security Content rules, each with test events that prove it fires and mapped to ATT&amp;CK, next to 60 built-in detections. Describe a new detection in plain English and backtest it on the past 7, 30 or 90 days before you turn it on.</p>
       </article>
       <article class="card" data-clip="findings">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg></span>
@@ -291,13 +323,13 @@
       </article>
       <article class="card" data-clip="servers">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg></span>
-        <h3>One server or several</h3>
-        <p>Add a server from the Servers page with one line for Linux, Windows or Docker, or run them on Kubernetes with the Helm chart. Servers share users, settings and detections, take over each other&rsquo;s jobs, can split the detections between them, upgrade one at a time and can be drained and removed. Put them behind a load balancer and the real sender of every connection is kept.</p>
+        <h3>One server or several <span class="tag">Preview</span></h3>
+        <p>Add a server from the Servers page with one line for Linux, Windows or Docker, or run them on Kubernetes with the Helm chart. Servers share users, settings and detections, take over each other&rsquo;s jobs, can split the detections between them, upgrade one at a time and can be drained and removed. Put them behind a load balancer and the real sender of every connection is kept. A preview until 1.0.</p>
       </article>
       <article class="card" data-clip="agent">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg></span>
         <h3>The Signalith Agent</h3>
-        <p>One line installs it on Linux, Windows or macOS. It sets up Fluent Bit and osquery from their publishers, and Sysmon on Windows if you choose, then asks Signalith what to collect, so nobody edits a configuration file. Choose what they collect on the Endpoints page.</p>
+        <p>One line installs it on Linux, Windows or macOS. It sets up Fluent Bit and osquery from their publishers (osquery alone on a Mac), and Sysmon on Windows if you choose, then asks Signalith what to collect, so nobody edits a configuration file. Choose what they collect on the Endpoints page.</p>
       </article>
       <article class="card" data-clip="network">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-network"/></svg></span>
@@ -360,6 +392,7 @@
         <p>Serve several teams or customers from one install, each with its own events, findings, detections, dashboards and users. Add tenants on one Settings page and switch between them with the tenant picker, while a tenant&rsquo;s own users see only their data.</p>
       </article>
     </div>
+    <p class="grid__note">SPL and Splunk are trademarks or registered trademarks of Splunk LLC, a Cisco company. Signalith is not affiliated with or endorsed by Splunk; they are named only to describe its search syntax and the rules it can run.</p>
   </div>
 </section>
 
@@ -377,7 +410,7 @@
         <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span>Bring your own model, or keep it all on site with Ollama.</span></li>
       </ul>
     </div>
-    <div class="demo" aria-label="Example: a question turned into a query">
+    <div class="demo" role="figure" aria-label="Example: a question turned into a query">
       <div class="demo__ask"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg><span data-typed>top 10 users with failed logins today</span><span class="caret" aria-hidden="true"></span></div>
       <pre class="demo__code"><code><span class="k">datamodel</span>=<span class="v">Authentication</span> <span class="k">action</span>=<span class="v">failure</span> <span class="k">earliest</span>=<span class="v">@d</span>
 <span class="p">|</span> <span class="c">top</span> <span class="k">limit</span>=<span class="v">10</span> user</code></pre>
@@ -480,14 +513,14 @@
 
       <div class="start__panel" role="tabpanel" id="sp-docker" aria-labelledby="s-docker">
         <ol class="steps">
-          <li><p>Install <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> (Windows or Mac) or Docker Engine (Linux), then get the code:</p>
-<div class="code"><pre><code>git clone https://github.com/jrsamsanchez/signalith
-cd signalith</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+          <li><p>Install <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> (Windows or Mac) or Docker Engine with Compose 2.20 or newer (Linux), and <a href="https://git-scm.com/downloads">Git</a>, then get the code:</p>
+<div class="code"><pre><code>git clone https://github.com/jrsamsanchez/Signalith.git
+cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the commands that get the code"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
           <li><p>Start OpenSearch and the newest release of Signalith. The first start makes the passwords and certificates, so it takes a minute or two.</p>
-<div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml up -d</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+<div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml up -d</code></pre><button class="copy" type="button" aria-label="Copy the start command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
           <li><p>Show the admin password:</p>
-<div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
-          <li><p>Open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. A short setup guide takes it from there, or go to <b>Add data</b> and choose <b>Load sample data</b> to see it in action.</p></li>
+<div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Docker password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+          <li><p>Open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning. A short setup guide takes it from there, or go to <b>Add data</b> and choose <b>Load sample data</b> to see it in action.</p></li>
         </ol>
       </div>
 
@@ -498,24 +531,24 @@ cd signalith</code></pre><button class="copy" type="button" aria-label="Copy"><s
 sudo curl -fsSL -o /etc/apt/keyrings/signalith.asc https://signalith.io/apt/signalith.asc
 gpg --show-keys --with-fingerprint /etc/apt/keyrings/signalith.asc
 echo "deb [signed-by=/etc/apt/keyrings/signalith.asc] https://signalith.io/apt stable main" | sudo tee /etc/apt/sources.list.d/signalith.list
-sudo apt update &amp;&amp; sudo apt install signalith</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+sudo apt update &amp;&amp; sudo apt install signalith</code></pre><button class="copy" type="button" aria-label="Copy the apt commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p>The <code>gpg</code> line must print the fingerprint in <a href="docs/install-packages/#the-release-keys-fingerprint">The release key&rsquo;s fingerprint</a>; go on only if it does.</p></li>
           <li><p>Or on Red Hat, Rocky, Alma or Fedora (<code>dnf</code> asks you to accept the Signalith key the first time; accept it only if the fingerprint it shows is that same one). Either way Signalith starts as a systemd service:</p>
 <div class="code"><pre><code>sudo curl -fsSL -o /etc/yum.repos.d/signalith.repo https://signalith.io/rpm/signalith.repo
-sudo dnf install signalith</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+sudo dnf install signalith</code></pre><button class="copy" type="button" aria-label="Copy the dnf commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
           <li><p>Set up OpenSearch (where Signalith keeps its events) on the same server with one command, or <a href="docs/install-packages/#opensearch-on-linux">use an OpenSearch you run yourself</a> (2.17 or newer, 3.x included):</p>
-<div class="code"><pre><code>sudo signalith opensearch install</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
-          <li><p>Show the admin password, then open <code>https://&lt;server&gt;:9000</code> and sign in as <code>signalithadmin</code>.</p>
-<div class="code"><pre><code>sudo signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+<div class="code"><pre><code>sudo signalith opensearch install</code></pre><button class="copy" type="button" aria-label="Copy the OpenSearch install command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+          <li><p>Show the admin password, then open <code>https://&lt;server&gt;:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning.</p>
+<div class="code"><pre><code>sudo signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Linux password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
         </ol>
       </div>
 
       <div class="start__panel" role="tabpanel" id="sp-windows" aria-labelledby="s-windows" hidden>
         <ol class="steps">
-          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith-0.4.2-x64.msi">signalith-0.4.2-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest">latest release</a>). There is nothing to install first.</p></li>
+          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith-0.4.2-x64.msi">signalith-0.4.2-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest">latest release</a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
           <li><p>Double-click it and follow the steps. It downloads and sets up OpenSearch 3.9 on this computer, then installs and starts the <b>Signalith</b> and <b>SignalithOpenSearch</b> services, each under its own account. The first install downloads about 1 GB.</p></li>
-          <li><p>In PowerShell as Administrator, show the admin password, then open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>.</p>
-<div class="code"><pre><code>signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
+          <li><p>Open a new PowerShell as Administrator and show the admin password, then open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning.</p>
+<div class="code"><pre><code>signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Windows password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
         </ol>
       </div>
       <p class="start__more"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>Full instructions, upgrades, checking a download and every setting are in the <a href="docs/getting-started/">documentation</a>. To add a second server later, see <a href="docs/multi-server/">Adding servers</a>, and for Kubernetes, the <a href="docs/kubernetes/">Helm chart</a>.</p>
@@ -538,7 +571,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg></span>
-        <div><h3>Easier to keep running</h3><p>OpenSearch shard limits checked before they bite, and syslog that keeps events through an OpenSearch restart.</p></div>
+        <div><h3>Easier to keep running</h3><p>A wipe-and-restore backup test for Docker, Linux and Windows, upgrade tests from every recent release, and a written promise of what keeps working after 1.0.</p></div>
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg></span>
@@ -546,7 +579,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg></span>
-        <div><h3>Version 1.0</h3><p>An outside security review, and then 1.0.</p></div>
+        <div><h3>Version 1.0</h3><p>When every line of the <a href="docs/roadmap/#next">1.0 checklist</a> is ticked: an outside security review, a signed Windows installer, a second reviewer, first findings within 30 minutes for new users, and two on-time releases in a row.</p></div>
       </article>
     </div>
   </div>
@@ -617,7 +650,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
       <a href="docs/code-signing/">Code signing policy</a>
     </nav>
-    <p class="foot__legal">Signalith is an independent project. It is not affiliated with, endorsed by or sponsored by Splunk or Cisco, and contains no Splunk software code (its optional Splunk Security Content pack ships rules from Splunk’s Apache 2.0 security_content project). Splunk, Splunk Enterprise Security and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company, in the United States and other countries; they are named here only to describe the rules Signalith can run and its search syntax. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Music in the demos: an original track made for Signalith, CC0. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data.</p>
+    <p class="foot__legal">Signalith is an independent project. It is not affiliated with, endorsed by or sponsored by Splunk or Cisco, and contains no Splunk software code (its optional Splunk Security Content pack ships rules from Splunk’s Apache 2.0 security_content project). Splunk, Splunk Enterprise Security and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company, in the United States and other countries; they are named here only to describe the rules Signalith can run and its search syntax. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Music in the demos: an original track made for Signalith, CC0. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data; browsers that send Do Not Track or Global Privacy Control are not counted (see <a href="docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 

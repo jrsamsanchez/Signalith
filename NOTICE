@@ -76,11 +76,13 @@ Security Guide is licensed under the BSD 3-Clause License:
   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The list of common passwords that new passwords are checked against
-(internal/users/common-passwords.txt) is taken from SecLists
-(https://github.com/danielmiessler/SecLists), file
+(internal/users/common-passwords.txt.gz) is taken from SecLists
+(https://github.com/danielmiessler/SecLists), files
+Passwords/Common-Credentials/xato-net-10-million-passwords-100000.txt and
 Passwords/Common-Credentials/10k-most-common.txt, Copyright (c) 2018 Daniel
-Miessler, licensed under the MIT License. Signalith keeps only the entries of
-8 or more characters, in lower case.
+Miessler, licensed under the MIT License. Signalith keeps the entries in lower
+case, less those its check finds through another entry, and compresses them
+(.github/scripts/common-passwords.py).
 
 The Docker image (deploy/docker/Dockerfile) installs Nmap from Debian's
 package repository, for the network scans of the Vulnerabilities page. Nmap is

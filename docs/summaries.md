@@ -78,7 +78,7 @@ removed, and days restored from the archive.
 
 ## Seeing how far they reach
 
-**Settings > Search** shows a **Summaries now** table under the search
+**Settings > Server > Search** shows a **Summaries now** table under the search
 settings, for admins. One line counts the data models in each state; open it
 for the table. It opens by itself when a model is behind or failing. For each
 data model it lists the days its summaries

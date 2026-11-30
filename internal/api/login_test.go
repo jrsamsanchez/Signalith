@@ -137,10 +137,12 @@ func TestSignInFlow(t *testing.T) {
 		t.Errorf("health after logout = %d", resp.StatusCode)
 	}
 
-	// Keep me signed in sets a persistent cookie.
+	// Keep me signed in does not keep an admin signed in through idle
+	// periods: the cookie lasts as long as the browser, and the session
+	// ends after the idle timeout.
 	resp = send(t, "POST", ts.URL+"/api/login", `{"username":"admin","password":"s3cret-pass","remember":true}`, nil)
-	if c := sessionFrom(t, resp); c.MaxAge < 86400 {
-		t.Errorf("remembered cookie max-age = %d", c.MaxAge)
+	if c := sessionFrom(t, resp); c.MaxAge != 0 {
+		t.Errorf("admin's cookie max-age = %d, want a session cookie", c.MaxAge)
 	}
 }
 

@@ -78,7 +78,7 @@ func TestVerifyBadMACs(t *testing.T) {
 		"no colon":     "m1:" + k.ID(),
 		"not base64":   "m1:" + k.ID() + ":!!!",
 		"another form": "x1:abc",
-		"other text":   good[:len(good)-2] + "AA",
+		"other text":   flipChar(good, len(good)-6),
 	} {
 		c := *e
 		c.MAC = m
@@ -250,4 +250,15 @@ func TestOpenFromNodeShortBlob(t *testing.T) {
 	if _, err := nk.OpenFromNode("n_a", "k", short); !errors.Is(err, ErrNotForNode) {
 		t.Errorf("a short blob = %v", err)
 	}
+}
+
+// flipChar changes one character of a base64 MAC to a different one, so
+// the result never decodes to the same bytes (a fixed suffix such as "AA"
+// matched about one random MAC in a thousand).
+func flipChar(s string, i int) string {
+	c := byte('A')
+	if s[i] == 'A' {
+		c = 'B'
+	}
+	return s[:i] + string(c) + s[i+1:]
 }

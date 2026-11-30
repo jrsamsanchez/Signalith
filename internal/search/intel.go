@@ -6,6 +6,7 @@ package search
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -103,17 +104,17 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 		fields = DefaultIntelFields
 	}
 	values := map[string][]string{}
+	var folded map[string][]string // domains and emails, for case-insensitive clauses
 	for _, class := range allClasses {
-		vs := e.Intel.Values(class)
-		if class == "hash" {
-			// Hashes are often logged in upper case.
-			up := make([]string, len(vs))
-			for i, v := range vs {
-				up[i] = strings.ToUpper(v)
+		vs := slices.Clone(e.Intel.Values(class))
+		slices.Sort(vs)
+		values[class] = intelVariants(class, vs)
+		if class == intel.TypeDomain || class == intel.TypeEmail {
+			if folded == nil {
+				folded = map[string][]string{}
 			}
-			vs = append(vs, up...)
+			folded[class] = vs
 		}
-		values[class] = vs
 	}
 	nets := e.Intel.Networks()
 	var should []any
@@ -148,10 +149,85 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 			}
 		}
 	}
+	// Keywords match exactly, and terms has no case-insensitive form, so
+	// a domain or email written in mixed case (Evil.Example, DNS 0x20)
+	// needs a term clause of its own per field. They go in while the
+	// query stays under OpenSearch's clause limit; past it, only the
+	// lower and upper case forms above match (DET3-03).
+	for _, class := range []string{intel.TypeDomain, intel.TypeEmail} {
+		for _, v := range folded[class] {
+			for _, f := range fields {
+				if !slices.Contains(intelClasses(f), class) || (f == "url" && class == intel.TypeDomain) {
+					continue
+				}
+				if clauses >= maxIntelClauses {
+					break
+				}
+				clauses++
+				should = append(should, map[string]any{"term": map[string]any{f: map[string]any{"value": strings.ToLower(v), "case_insensitive": true}}})
+			}
+		}
+	}
 	if len(should) == 0 {
 		return noMatch, nil
 	}
 	return map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}, nil
+}
+
+// maxIntelClauses caps all the clauses a threatmatch filter adds, under
+// OpenSearch's default limit of 1024 with room for the rest of a search.
+const maxIntelClauses = 950
+
+// intelVariants adds the other ways an event may write each indicator
+// value of class, since keyword fields match exactly: hashes and domains
+// in upper case, domains with a trailing dot (an FQDN), IPv6 addresses
+// in upper case and written out in full, URLs with an upper-case host.
+func intelVariants(class string, vs []string) []string {
+	out := slices.Clone(vs)
+	add := func(v string) {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	for _, v := range vs {
+		switch class {
+		case "hash", intel.TypeEmail:
+			add(strings.ToLower(v))
+			add(strings.ToUpper(v))
+		case intel.TypeDomain:
+			for _, d := range []string{strings.ToLower(v), strings.ToUpper(v)} {
+				add(d)
+				add(d + ".")
+			}
+		case intel.TypeIP:
+			a, err := netip.ParseAddr(v)
+			if err != nil || !a.Is6() {
+				continue
+			}
+			short, long := a.String(), a.StringExpanded()
+			add(short)
+			add(strings.ToUpper(short))
+			add(long)
+			add(strings.ToUpper(long))
+		case intel.TypeURL:
+			scheme, rest, ok := strings.Cut(v, "://")
+			if !ok {
+				continue
+			}
+			host, path, slash := strings.Cut(rest, "/")
+			if slash {
+				path = "/" + path
+			}
+			add(scheme + "://" + strings.ToLower(host) + path)
+			add(scheme + "://" + strings.ToUpper(host) + path)
+		}
+	}
+	seen := make(map[string]bool, len(out))
+	return slices.DeleteFunc(out, func(v string) bool {
+		dup := seen[v]
+		seen[v] = true
+		return dup
+	})
 }
 
 // stringValues returns the string values of a row cell.

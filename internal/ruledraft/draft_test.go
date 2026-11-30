@@ -32,7 +32,9 @@ func TestOfflineDraftsAWholeRule(t *testing.T) {
 	if d.Query != want {
 		t.Errorf("query %q, want %q", d.Query, want)
 	}
-	if d.Lookback != "5m" || d.Schedule != "5m" || d.Severity != "medium" || d.Enabled {
+	// Five minutes and the time since the last run, so a burst across two
+	// runs still counts whole (DET3-06).
+	if d.Lookback != "10m" || d.Schedule != "5m" || d.Severity != "medium" || d.Enabled {
 		t.Errorf("lookback %s schedule %s severity %s enabled %v", d.Lookback, d.Schedule, d.Severity, d.Enabled)
 	}
 	if len(d.MITRE) != 1 || d.MITRE[0] != "T1110" {
@@ -226,4 +228,29 @@ func FuzzOffline(f *testing.F) {
 			t.Fatalf("%q: draft does not validate: %v", desc, err)
 		}
 	})
+}
+
+// A drafted rule's lookback always overlaps its schedule (DET3-06).
+func TestDraftedWindowsOverlap(t *testing.T) {
+	for _, c := range []struct{ said, lookback, schedule string }{
+		{"in 1 minute", "2m", "1m"},
+		{"in 2 minutes", "4m", "2m"},
+		{"in 5 minutes", "10m", "5m"},
+		{"in 10 minutes", "10m", "5m"},
+		{"in an hour", "1h", "15m"},
+	} {
+		dr, err := Offline("more than 5 failed logins from one source "+c.said, nil, builtins(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := dr.Detection; d.Lookback != c.lookback || d.Schedule != c.schedule {
+			t.Errorf("%s: lookback %s schedule %s, want %s %s", c.said, d.Lookback, d.Schedule, c.lookback, c.schedule)
+		}
+	}
+	if lb, ok := overlapping("5m", "5m"); !ok || lb != "10m" {
+		t.Errorf("overlapping 5m/5m = %s %v", lb, ok)
+	}
+	if _, ok := overlapping("15m", "5m"); ok {
+		t.Error("15m/5m already overlaps")
+	}
 }

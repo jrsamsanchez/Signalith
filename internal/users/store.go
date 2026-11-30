@@ -82,10 +82,17 @@ type User struct {
 	// was last asked about them: not found there (deleted, or disabled in
 	// Active Directory), disabled or expired there, or in no mapped group.
 	// It clears when they next sign in successfully.
-	Refused    string     `json:"refused,omitempty"`
-	Created    time.Time  `json:"created"`
-	Updated    time.Time  `json:"updated"`
-	LastSignIn *time.Time `json:"last_sign_in,omitempty"`
+	Refused string    `json:"refused,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	// TempSignInSet is when an admin last gave the user a temporary
+	// password (MustChangePassword), which expires counting from then.
+	// Other changes to the user leave it as it is. It is zero for a
+	// user with no temporary password, and for one whose temporary
+	// password an older version set: that expires counting from Updated,
+	// as it did then.
+	TempSignInSet time.Time  `json:"temp_sign_in_set,omitzero"`
+	LastSignIn    *time.Time `json:"last_sign_in,omitempty"`
 	// SessionEpoch moves on whenever the user's sessions must end on
 	// every server: a new password, disabled, refused by the directory.
 	// Sessions record the epoch they were made in.
@@ -693,7 +700,7 @@ func (s *Store) Create(ctx context.Context, in NewUser) (User, error) {
 	defer release()
 	now := s.now()
 	r, err := s.b.Create(ctx, Actor(ctx), Record{User: User{Username: name, Name: in.Name, Email: in.Email, Role: in.Role, Source: SourceLocal, Tenant: in.Tenant,
-		MustChangePassword: in.MustChangePassword, Created: now, Updated: now}, Hash: hash, Epoch: 1})
+		MustChangePassword: in.MustChangePassword, TempSignInSet: tempSignInSet(in.MustChangePassword, now), Created: now, Updated: now}, Hash: hash, Epoch: 1})
 	if errors.Is(err, ErrExists) {
 		return User{}, fieldError("username", ErrExists)
 	}
@@ -849,6 +856,25 @@ func (s *Store) DeleteIf(ctx context.Context, name, etag string) (User, error) {
 	return gone, nil
 }
 
+// tempSignInSet is User.TempSignInSet for a password set at now: now for
+// a temporary one, else zero.
+func tempSignInSet(mustChange bool, now time.Time) time.Time {
+	if mustChange {
+		return now
+	}
+	return time.Time{}
+}
+
+// TempSignInSince returns when the user's temporary password was set, the
+// time its expiry counts from: TempSignInSet, or Updated for a user whose
+// temporary password an older version set.
+func (u User) TempSignInSince() time.Time {
+	if !u.TempSignInSet.IsZero() {
+		return u.TempSignInSet
+	}
+	return u.Updated
+}
+
 // SetPassword gives a local user a new password. mustChange makes it a
 // temporary one the user replaces at their next sign-in. Their sessions
 // end everywhere.
@@ -882,6 +908,7 @@ func (s *Store) SetPasswordIf(ctx context.Context, name, etag, password string, 
 		}
 		r.MustChangePassword = mustChange
 		r.Updated = s.now()
+		r.TempSignInSet = tempSignInSet(mustChange, r.Updated)
 		r.Hash = hash
 		r.Epoch++
 		return nil

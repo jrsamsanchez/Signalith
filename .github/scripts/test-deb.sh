@@ -70,6 +70,21 @@ sudo apt-get install -y "$new"
 up
 signin "$password"
 
+echo "== Once the first password is changed, initial-password no longer shows it"
+# The new password goes through stdin, never argv.
+newpw="ci-$(head -c 18 /dev/urandom | base64 | tr -d '/+=')"
+printf '%s\n' "$newpw" | sudo signalith passwd
+sudo systemctl restart signalith
+up
+if sudo signalith initial-password > "$tmp/initial.txt" 2> "$tmp/initial-err.txt"; then
+  echo "initial-password still showed the first password after it was changed"; exit 1
+fi
+grep -q "no longer works" "$tmp/initial-err.txt"
+if [ -s "$tmp/initial.txt" ]; then echo "initial-password printed something after the change"; exit 1; fi
+if signin "$password"; then echo "the first password still signs in"; exit 1; fi
+signin "$newpw"
+password=$newpw
+
 echo "== signalith opensearch install sets up OpenSearch, and Signalith uses it"
 # The pinned SHA-512 is the one OpenSearch publishes for the release.
 status=$(sudo signalith opensearch status); echo "$status"

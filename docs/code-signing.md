@@ -6,9 +6,9 @@ what the project built from its public source.
 | Download | Signed with |
 | --- | --- |
 | Windows installer (`.msi`) and `signalith-windows-amd64.exe` | Not yet Authenticode-signed (below) |
-| Linux packages (`.deb`, `.rpm`) and the apt and dnf repositories | The Signalith release GPG key, once it is set up |
+| Linux packages (`.deb`, `.rpm`) and the apt and dnf repositories | The Signalith release GPG key (since October 2026) |
 | Container images on GHCR | Sigstore, with build provenance |
-| Every release file (through `SHA256SUMS`) | Sigstore and GitHub build provenance (and GPG, once set up) |
+| Every release file (through `SHA256SUMS`) | Sigstore, GPG (`SHA256SUMS.asc`) and GitHub build provenance |
 
 [Check a download](install-packages.md#check-a-download) shows how to verify each one.
 
