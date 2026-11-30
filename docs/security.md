@@ -819,6 +819,10 @@ server:
   the sign-in cookie is sent over HTTPS only.
 - With HTTPS on, browsers that reach Signalith by name are told to use HTTPS only
   (HSTS).
+- The web UI and API, the agent port and syslog over TLS accept TLS 1.2 or newer. From
+  the release after 0.4.2, TLS 1.2 is offered only with forward secret, authenticated
+  encryption (ECDHE with AES-GCM or ChaCha20-Poly1305), not the older CBC and SHA-1
+  suites.
 - Every page has a strict Content Security Policy and can't be shown inside another
   site.
 - Guessing passwords is slowed: after 10 wrong tries for one account from one address in
