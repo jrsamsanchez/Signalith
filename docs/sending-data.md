@@ -344,10 +344,14 @@ for OpenSearch and keeps reading from devices. Events kept in the spool keep whe
 arrived (`signalith_received`) and their `dropped_fields`.
 
 A spooled event that OpenSearch refuses for now while it takes the others never holds
-back the newer batches: they are written after it. When it has been refused in 20
-replays while OpenSearch took other events, it is taken out of the spool, logged and
-counted as `spool_gave_up` (and in `write_failed`); while OpenSearch takes nothing, as
-during an outage or with a full disk, replays do not count, however long that lasts.
+back the newer batches: they are written after it. When it has been refused, for a
+reason about the event (such as the shard limit for its day's new index), in 20 replays
+while OpenSearch took other events, the first at least a day before, it is taken out of
+the spool, logged and counted as `spool_gave_up` (and in `write_failed`). Refusals
+because of OpenSearch's load (too busy, a 5xx error, a full disk or another block on the
+whole cluster) never count, nor do replays while OpenSearch takes nothing, as during an
+outage, however long that lasts, so a sender flooding OpenSearch cannot make the spool
+give up on other devices' events.
 The spool survives a restart: a server that starts with batches in it writes them once
 OpenSearch is ready. Each event gets its own document ID before its first write and keeps
 it in the spool, so a batch written again is stored once, even one OpenSearch stored but

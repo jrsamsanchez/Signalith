@@ -68,6 +68,29 @@ func TestWriteBlocked(t *testing.T) {
 	}
 }
 
+// TestBusy: refusals because of OpenSearch's load are told apart from
+// temporary refusals about the event, such as the shard limit.
+func TestBusy(t *testing.T) {
+	for _, c := range []struct {
+		e    store.BulkItemError
+		busy bool
+	}{
+		{store.BulkItemError{Status: 429, Type: "es_rejected_execution_exception"}, true},
+		{store.BulkItemError{Status: 429, Type: "circuit_breaking_exception"}, true},
+		{store.BulkItemError{Status: 503, Type: "unavailable_shards_exception"}, true},
+		{store.BulkItemError{Status: 504, Type: "timeout_exception"}, true},
+		{store.BulkItemError{Status: 500, Type: "some_exception"}, true},
+		{floodStage, true},
+		{store.BulkItemError{Status: 403, Type: "cluster_block_exception", Reason: "index [x] blocked by: [FORBIDDEN/12/index read-only / allow delete (api)];"}, true},
+		{indexWriteBlock, false},
+		{store.BulkItemError{Status: 400, Type: "validation_exception", Reason: "this action would add [2] total shards, but this cluster currently has [1000]/[1000] maximum shards open;"}, false},
+	} {
+		if got := Busy(c.e); got != c.busy {
+			t.Errorf("Busy(%s %s) = %v", c.e.Type, c.e.Reason, got)
+		}
+	}
+}
+
 // TestWriteBlockedDayIsRefiled: an event for a day whose index takes no
 // more writes (compacted, or in cold storage) is stored under the time it
 // arrived, with its own time in device_time, not refused for now forever

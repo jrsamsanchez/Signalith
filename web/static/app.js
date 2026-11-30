@@ -5121,7 +5121,7 @@ function healthSyslogSpool(sl) {
   const where = can('admin') ? ['Its size is ', el('button', { type: 'button', class: 'link-btn', onclick: () => openSetting('syslog.spool_mb') }, 'Spool size (MB)'), ' on the Settings page, under Syslog.']
     : ['Its size is Spool size (MB) on the Settings page, under Syslog.'];
   const gaveUp = sl.spool_gave_up
-    ? ` ${events(sl.spool_gave_up)} ${sl.spool_gave_up === 1 ? 'was' : 'were'} taken out of the spool, not stored, after OpenSearch kept refusing ${sl.spool_gave_up === 1 ? 'it' : 'them'} for now while it took others; the server log says why.`
+    ? ` ${events(sl.spool_gave_up)} ${sl.spool_gave_up === 1 ? 'was' : 'were'} taken out of the spool, not stored, after OpenSearch kept refusing ${sl.spool_gave_up === 1 ? 'it' : 'them'} for a day, for a reason about the event, while it took others; the server log says why.`
     : '';
   if (sl.spool_dropped || sl.spool_gave_up || pct > 50) {
     let head = `The syslog spool is ${pct}% full.`;

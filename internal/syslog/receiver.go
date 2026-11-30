@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -280,10 +281,10 @@ type Stats struct {
 	SpoolBytes    int64 `json:"spool_bytes"`
 	SpoolMaxBytes int64 `json:"spool_max_bytes"`
 	// SpoolGaveUp counts messages taken out of the spool, and not
-	// stored, because OpenSearch refused them for now in
-	// maxReplayTries replays while it took other messages: something
-	// about the message, not a busy or full OpenSearch. They are also
-	// counted in WriteFailed.
+	// stored, because OpenSearch refused them for now, for a reason
+	// about the message (not a busy or full OpenSearch), in
+	// maxReplayTries replays while it took other messages, the first at
+	// least minGiveUpAge before. They are also counted in WriteFailed.
 	SpoolGaveUp int64 `json:"spool_gave_up,omitempty"`
 	// SpoolSkipped counts the files in the spool's folder at start that
 	// were not batches it could read, and were left alone.
@@ -1147,12 +1148,19 @@ func (r *Receiver) replay(ctx context.Context) {
 	}
 }
 
-// maxReplayTries is how many replays may refuse a spooled event for now
-// while OpenSearch takes other events before the spool gives up on it:
-// such a refusal is about the event, not a busy or full OpenSearch, and
-// it must not stay in the spool forever. Replays while OpenSearch takes
-// nothing do not count, so an outage, however long, loses nothing.
-const maxReplayTries = 20
+// maxReplayTries and minGiveUpAge bound how long the spool keeps an event
+// OpenSearch refuses for now for a reason about the event (such as the
+// shard limit for its day's new index) while it takes other events: it
+// gives up on it once maxReplayTries replays were refused so and the
+// first of them is minGiveUpAge old, so it does not stay in the spool
+// forever. Refusals because of OpenSearch's load (ingest.Busy: too
+// busy, a full disk) never count, nor do replays while OpenSearch takes
+// nothing, so neither an outage nor a sender flooding OpenSearch makes
+// the spool give up on anything.
+const (
+	maxReplayTries = 20
+	minGiveUpAge   = 24 * time.Hour
+)
 
 // replayMisses is how many batches in a row a replay tries that
 // OpenSearch refuses entirely, while it has taken nothing, before it
@@ -1160,13 +1168,21 @@ const maxReplayTries = 20
 // whole spool would only rewrite it.
 const replayMisses = 2
 
+// heldBatch is a batch a replay left as it was, before OpenSearch took
+// anything in the pass, and the positions of its events whose refusal
+// was about the event (not ingest.Busy).
+type heldBatch struct {
+	f  spoolFile
+	at []int
+}
+
 // replayAll writes the spooled batches, oldest first, and reports
 // whether the spool is empty after; false when OpenSearch refused a
 // write as a whole, or some events in it for now. A batch whose events
 // are refused for now does not hold back the newer ones: they are
 // written after it, and while OpenSearch takes other events (in this
-// pass, or new batches since the last pass), each refusal counts as a
-// try (see maxReplayTries).
+// pass, or new batches since the last pass), each refusal about the
+// event counts as a try (see maxReplayTries).
 func (r *Receiver) replayAll(ctx context.Context) bool {
 	before := r.storedSeen
 	defer func() { r.storedSeen = r.stored.Load() }()
@@ -1174,7 +1190,7 @@ func (r *Receiver) replayAll(ctx context.Context) bool {
 	credit := func() bool { return progress || r.stored.Load() != before }
 	var after uint64
 	misses := 0
-	var held []spoolFile
+	var held []heldBatch
 	for {
 		f, ok := r.spool.nextAfter(after)
 		if !ok {
@@ -1193,8 +1209,8 @@ func (r *Receiver) replayAll(ctx context.Context) bool {
 		if out.left == 0 {
 			continue
 		}
-		if !out.counted {
-			held = append(held, f)
+		if len(out.held) > 0 {
+			held = append(held, heldBatch{f: f, at: out.held})
 		}
 		if out.stored == 0 && !credit() {
 			if misses++; misses >= replayMisses {
@@ -1204,26 +1220,27 @@ func (r *Receiver) replayAll(ctx context.Context) bool {
 	}
 	if credit() {
 		// Batches refused before OpenSearch took anything in this pass.
-		for _, f := range held {
-			r.countTry(f)
+		for _, h := range held {
+			r.countTry(h)
 		}
 	}
 	return r.spool.empty()
 }
 
 // replayResult is what replayOne did with a batch: how many events it
-// stored, how many stay in the spool, whether those count a try, and
-// whether OpenSearch refused the write as a whole.
+// stored, how many stay in the spool, the positions of those whose try
+// was not counted but would be with credit (held), and whether
+// OpenSearch refused the write as a whole.
 type replayResult struct {
 	stored, left int
-	counted      bool
+	held         []int
 	refused      bool
 }
 
 // replayOne writes one spooled batch. Events OpenSearch refused for now
 // stay in the spool; when credit (OpenSearch takes other events) or the
-// write stored some, each counts a try, and those out of tries are taken
-// out, counted and logged.
+// write stored some, each refused for a reason about the event counts a
+// try, and those out of tries are taken out, counted and logged.
 func (r *Receiver) replayOne(ctx context.Context, f spoolFile, credit bool) replayResult {
 	events, tries, bad, err := r.spool.readTries(f)
 	if err != nil {
@@ -1253,73 +1270,105 @@ func (r *Receiver) replayOne(ctx context.Context, f spoolFile, credit bool) repl
 	}
 	rest := pick(events, res.TemporaryAt)
 	restTries := pickTries(tries, res.TemporaryAt)
+	// Which of rest were refused for a reason about the event.
+	about := make([]bool, len(rest))
+	var aboutAt []int
+	for i, p := range res.TemporaryAt {
+		if !slices.Contains(res.BusyAt, p) {
+			about[i] = true
+			aboutAt = append(aboutAt, p)
+		}
+	}
 	failed := res.Rejected - len(rest)
 	if failed > 0 {
 		r.writeFailed.Add(int64(failed))
 		r.warn("rejected", "OpenSearch rejected some syslog events", "rejected", failed, "first", firstReason(res, false))
 	}
 	stored := len(events) - len(rest) - failed
-	counted := credit || stored > 0
-	if len(rest) > 0 && !counted && failed == 0 && bad == 0 {
+	counted := (credit || stored > 0) && len(aboutAt) > 0
+	if len(rest) > 0 && !counted && stored == 0 && failed == 0 && bad == 0 {
 		// Nothing changed: the batch stays as it is.
 		r.spool.release()
-		return replayResult{left: len(rest)}
+		out := replayResult{left: len(rest)}
+		if !credit && stored == 0 {
+			out.held = aboutAt
+		}
+		return out
 	}
 	gaveUp := 0
 	if counted {
-		rest, restTries, gaveUp = r.tryOnce(rest, restTries, firstReason(res, true))
+		rest, restTries, gaveUp = r.tryOnce(rest, restTries, about, firstReason(res, true))
 	}
 	if err := r.spool.doneTries(f, stored, rest, restTries, gaveUp); err != nil {
 		r.writeFailed.Add(int64(len(rest)))
 		r.warn("spool-write", "could not write syslog events to the spool on disk", "events", len(rest), "err", err)
-		return replayResult{stored: stored, counted: true}
+		return replayResult{stored: stored}
 	}
 	if len(rest) > 0 {
 		r.warn("replay", "OpenSearch refused some syslog events from the spool for now; the spool will try again", "events", len(rest), "first", firstReason(res, true))
 	}
-	return replayResult{stored: stored, left: len(rest), counted: counted}
+	out := replayResult{stored: stored, left: len(rest)}
+	if !counted && !credit && stored == 0 {
+		out.held = aboutAt
+	}
+	return out
 }
 
-// tryOnce counts a try for each event OpenSearch refused for now, and
-// returns those with tries left, their tries, and how many it gave up on
-// (counted in write_failed, and logged with why).
-func (r *Receiver) tryOnce(events []ingest.Event, tries []int, why string) ([]ingest.Event, []int, int) {
+// tryOnce counts a try for each event whose count is true, and returns
+// the events with tries left, their tries, and how many it gave up on
+// (counted in write_failed, and logged with why): those refused in
+// maxReplayTries counted tries, the first minGiveUpAge ago or more.
+func (r *Receiver) tryOnce(events []ingest.Event, tries []replayTry, count []bool, why string) ([]ingest.Event, []replayTry, int) {
+	now := r.now()
 	var keep []ingest.Event
-	var keepTries []int
+	var keepTries []replayTry
 	gaveUp := 0
 	for i, ev := range events {
-		n := 1
+		var t replayTry
 		if i < len(tries) {
-			n += tries[i]
+			t = tries[i].sane(now)
 		}
-		if n >= maxReplayTries {
-			gaveUp++
-			continue
+		if i < len(count) && count[i] {
+			if t.n == 0 {
+				t.first = now
+			}
+			t.n++
+			if t.n >= maxReplayTries && now.Sub(t.first) >= minGiveUpAge {
+				gaveUp++
+				continue
+			}
 		}
 		keep = append(keep, ev)
-		keepTries = append(keepTries, n)
+		keepTries = append(keepTries, t)
 	}
 	if gaveUp > 0 {
 		r.writeFailed.Add(int64(gaveUp))
-		r.warn("spool-gave-up", "OpenSearch kept refusing some syslog events from the spool while it took others; they were taken out of the spool and not stored",
-			"events", gaveUp, "tries", maxReplayTries, "first", why)
+		r.warn("spool-gave-up", "OpenSearch kept refusing some syslog events from the spool, for a reason about each event, while it took others; they were taken out of the spool and not stored",
+			"events", gaveUp, "tries", maxReplayTries, "since", minGiveUpAge.String(), "first", why)
 	}
 	return keep, keepTries, gaveUp
 }
 
-// countTry counts a try for each event of a spooled batch that a replay
-// left as it was, once OpenSearch took other events in the same pass.
-func (r *Receiver) countTry(f spoolFile) {
-	f, ok := r.spool.take(f)
+// countTry counts a try for the events of a held batch whose refusal was
+// about the event, once OpenSearch took other events in the same pass.
+func (r *Receiver) countTry(h heldBatch) {
+	f, ok := r.spool.take(h.f)
 	if !ok {
 		return
 	}
 	events, tries, _, err := r.spool.readTries(f)
-	if err != nil || len(events) == 0 {
+	if err != nil || len(events) == 0 || f.size != h.f.size {
+		// Gone, or written again since: its positions no longer hold.
 		r.spool.release()
 		return
 	}
-	rest, restTries, gaveUp := r.tryOnce(events, tries, "")
+	count := make([]bool, len(events))
+	for _, p := range h.at {
+		if p >= 0 && p < len(count) {
+			count[p] = true
+		}
+	}
+	rest, restTries, gaveUp := r.tryOnce(events, tries, count, "")
 	if err := r.spool.doneTries(f, 0, rest, restTries, gaveUp); err != nil {
 		r.writeFailed.Add(int64(len(rest)))
 		r.warn("spool-write", "could not write syslog events to the spool on disk", "events", len(rest), "err", err)
@@ -1327,14 +1376,14 @@ func (r *Receiver) countTry(f spoolFile) {
 }
 
 // pickTries returns the tries at the positions given.
-func pickTries(tries []int, at []int) []int {
-	out := make([]int, 0, len(at))
+func pickTries(tries []replayTry, at []int) []replayTry {
+	out := make([]replayTry, 0, len(at))
 	for _, i := range at {
-		n := 0
+		var t replayTry
 		if i >= 0 && i < len(tries) {
-			n = tries[i]
+			t = tries[i]
 		}
-		out = append(out, n)
+		out = append(out, t)
 	}
 	return out
 }

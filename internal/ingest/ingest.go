@@ -266,6 +266,9 @@ type Result struct {
 	// rejected for now (all of them, unlike Errors), so a sender that
 	// keeps events, such as syslog's spool, can send just those again.
 	TemporaryAt []int `json:"-"`
+	// BusyAt are those of TemporaryAt refused because OpenSearch was too
+	// busy or its disk full (see Busy), not because of the event.
+	BusyAt []int `json:"-"`
 	// Retimed and FieldsDropped are as in Stats, for this call.
 	Retimed       int `json:"retimed,omitempty"`
 	FieldsDropped int `json:"fields_dropped,omitempty"`
@@ -508,6 +511,9 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			res.Temporary++
 			if e.Pos >= 0 && e.Pos < res.Received && !slices.Contains(res.TemporaryAt, e.Pos) {
 				res.TemporaryAt = append(res.TemporaryAt, e.Pos)
+				if Busy(e) {
+					res.BusyAt = append(res.BusyAt, e.Pos)
+				}
 			}
 		}
 		if shardLimit(e) {
@@ -731,6 +737,28 @@ func Temporary(e store.BulkItemError) bool {
 	case "cluster_block_exception", "es_rejected_execution_exception", "circuit_breaking_exception",
 		"unavailable_shards_exception", "process_cluster_event_timeout_exception", "timeout_exception":
 		return true
+	}
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500
+}
+
+// Busy reports whether OpenSearch refused an event for now because of
+// its load rather than the event: too busy (429,
+// es_rejected_execution_exception, circuit_breaking_exception), shards
+// unavailable or slow, a failure on its side (5xx), or the flood-stage
+// block of a full disk (read_only_allow_delete, block 12) or another
+// block on the whole cluster (a block on the event's index alone is
+// WriteBlocked, not temporary). Such a
+// refusal says nothing about the event, so a sender keeping events must
+// not give up on it however often it happens. A refusal that is
+// temporary but not Busy, such as the shard limit for a new day's
+// index, is about the event.
+func Busy(e store.BulkItemError) bool {
+	switch e.Type {
+	case "es_rejected_execution_exception", "circuit_breaking_exception", "unavailable_shards_exception",
+		"process_cluster_event_timeout_exception", "timeout_exception":
+		return true
+	case "cluster_block_exception":
+		return !WriteBlocked(e)
 	}
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500
 }
