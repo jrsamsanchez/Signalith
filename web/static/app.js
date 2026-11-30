@@ -222,6 +222,9 @@ async function apiRaw(path, opts) {
   const send = () => {
     const headers = new Headers(opts.headers || {});
     if (configSeen.id) headers.set('X-Signalith-Config-Min', configSeen.id + '.' + configSeen.seq);
+    // The tenant this page shows: the server refuses the request if the
+    // session has moved to another since (a switch in another tab).
+    if (pageTenant) headers.set('X-Signalith-Tenant', pageTenant);
     return fetch(path.replace(/^\//, ''), { ...opts, headers });
   };
   let resp = await send();
@@ -262,6 +265,7 @@ async function api(path, body, method, extraHeaders) {
     else if (typeof toast === 'function') toast(data.error, null, { tone: 'danger', title: 'Your role can’t do that' });
   }
   if ((resp.status === 409 || resp.status === 503) && data.code === 'tenant_unavailable') tenantUnavailable(resp.status, data.error);
+  if (resp.status === 409 && data.code === 'tenant_changed') tenantMoved(data.active);
   // The server could not check the session just now (it restarted while
   // OpenSearch was slow): the session still stands, so the page stays.
   if (resp.status === 503 && data.code === 'session_unchecked') sessionUnchecked(data.error);
@@ -287,6 +291,33 @@ function sessionUnchecked(text) {
   sessionNoted = true;
   setTimeout(() => { sessionNoted = false; }, 30000);
   if (typeof toast === 'function') toast(sentence(text || 'Signalith can’t check your sign-in right now.'), null, { tone: 'danger', title: 'Try again in a few seconds' });
+}
+
+// pageTenant is the tenant this page was loaded for (from api/me), sent
+// with every request. A switch in another tab moves the whole session,
+// so this tab must not go on reading and writing the new tenant's data
+// under the old one's name (WF3-02): the server refuses such requests,
+// and a switch tells the other tabs at once.
+let pageTenant = '';
+let tenantMovedShown = false;
+const tenantChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('signalith-tenant') : null;
+if (tenantChannel) tenantChannel.onmessage = (ev) => { if (ev.data && ev.data.active && pageTenant && ev.data.active !== pageTenant) tenantMoved(ev.data.active); };
+// tenantMoved asks for a reload, which shows the tenant the session works
+// in now; until then nothing on the page is sent.
+function tenantMoved(active) {
+  if (tenantMovedShown || reloading || typeof modalDialog !== 'function') return;
+  tenantMovedShown = true;
+  const d = modalDialog('tenant-moved');
+  d.onclick = null; // only Reload closes it
+  d.addEventListener('cancel', (ev) => ev.preventDefault());
+  const go = el('button', { type: 'button', class: 'btn btn--primary', onclick: () => { reloading = true; location.reload(); } }, icon('refresh-cw'), 'Reload this page');
+  const where = active && active !== 'default' ? `tenant ${active}` : 'the default tenant';
+  fill(d, el('div', { class: 'modal__head' }, el('div', {},
+    el('h2', { class: 'modal__title', id: 'tenant-moved-title' }, 'You switched tenants in another tab'),
+    el('p', { class: 'modal__desc' }, `You now work in ${where}, but this page still shows ${pageTenant === 'default' ? 'the default tenant' : 'tenant ' + pageTenant}. Reload it to see the tenant you work in, so nothing is read or saved in the wrong one.`))),
+  el('div', { class: 'modal__foot' }, go));
+  if (!d.open) d.showModal();
+  go.focus();
 }
 
 // tenantUnavailable tells that the tenant the session works in can't be
@@ -403,6 +434,7 @@ const meReady = fetchMe(5).then((m) => {
   if (m.must_setup_mfa) { toSignIn(false, true); return m; }
   freshStorage = claimUserStorage(m.username || m.user || '');
   me = m;
+  pageTenant = m.active_tenant || '';
   setRole(m.role);
   setScope(m);
   showUser(m);

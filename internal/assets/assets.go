@@ -456,6 +456,75 @@ func (l *lookup) asset(v string) (*Asset, bool) {
 	return nil, false
 }
 
+// assetByName finds the asset that lists v itself as a host name or
+// address: unlike asset, an address inside a listed range does not count,
+// since a range is many hosts.
+func (l *lookup) assetByName(v string) (*Asset, bool) {
+	if l == nil {
+		return nil, false
+	}
+	if addr, err := netip.ParseAddr(v); err == nil {
+		if i, ok := l.byIP[addr.Unmap()]; ok {
+			return &l.assets[i], true
+		}
+		return nil, false
+	}
+	return l.asset(v)
+}
+
+// RiskKey returns the name risk to value is filed under when the asset or
+// identity list ties value to other names of the same person or host, as
+// Splunk ES's asset and identity correlation does, from the user's lists
+// and the sample data's rows (never the hosts Signalith found itself): an
+// identity's first
+// identity, an asset's first host name (or first address). aliases are all
+// the names the list gives it. ok is false for a value no list names, and
+// for objType other.
+func (s *Store) RiskKey(objType, value string) (key string, aliases []string, ok bool) {
+	value = strings.TrimSpace(value)
+	if s == nil || value == "" {
+		return "", nil, false
+	}
+	switch objType {
+	case "user":
+		id, found := s.Identity(value)
+		if !found || len(id.Identity) == 0 {
+			return "", nil, false
+		}
+		for _, n := range id.Identity {
+			if n = strings.TrimSpace(n); n != "" {
+				aliases = append(aliases, n)
+			}
+		}
+		if len(aliases) == 0 {
+			return "", nil, false
+		}
+		return aliases[0], aliases, true
+	case "system":
+		own, overlay := s.lookups()
+		a, found := own.assetByName(value)
+		if !found {
+			a, found = overlay.assetByName(value)
+		}
+		// Only the admin's list and the sample data's rows: a host
+		// Signalith found itself reports its own names, which are not
+		// trusted to rename another host's risk.
+		if !found {
+			return "", nil, false
+		}
+		for _, n := range append(slices.Clone(a.Host), a.IP...) {
+			if n = strings.TrimSpace(n); n != "" {
+				aliases = append(aliases, n)
+			}
+		}
+		if len(aliases) == 0 {
+			return "", nil, false
+		}
+		return aliases[0], aliases, true
+	}
+	return "", nil, false
+}
+
 // lookups returns the user's lists and the overlay, for lock-free reads.
 func (s *Store) lookups() (own, overlay *lookup) {
 	s.mu.RLock()

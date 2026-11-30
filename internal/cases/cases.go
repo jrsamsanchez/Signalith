@@ -55,7 +55,44 @@ const (
 	MaxEventBytes = 64 << 10
 	MaxFindings   = 500
 	MaxTextLen    = 20000
+	// MaxBytes caps a whole case document. The case is one document,
+	// rewritten on every change, so a much larger one makes every change
+	// slow and can trip OpenSearch's memory limits (WF3-06). A change that
+	// would make a case larger than this is refused; one that shrinks it
+	// is always allowed.
+	MaxBytes = 5 << 20
 )
+
+// ErrTooBig refuses a change that would grow a case past MaxBytes.
+var ErrTooBig = errors.New("this investigation is at its size limit (5 MB). Remove pinned events or long notes you no longer need, or open a follow-up case and link it in a note")
+
+// Size is the case's size as stored, in bytes.
+func (c *Case) Size() int {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
+// GuardSize wraps a Modify change so it is refused with ErrTooBig when it
+// would grow the case past MaxBytes.
+func GuardSize(change func(c *Case) (bool, error)) func(c *Case) (bool, error) {
+	return func(c *Case) (bool, error) {
+		before := -1
+		if len(c.Entries) > 0 || len(c.History) > 0 {
+			before = c.Size()
+		}
+		changed, err := change(c)
+		if err != nil || !changed {
+			return changed, err
+		}
+		if after := c.Size(); after > MaxBytes && (before < 0 || after > before) {
+			return false, ErrTooBig
+		}
+		return changed, nil
+	}
+}
 
 // Case is one investigation.
 type Case struct {

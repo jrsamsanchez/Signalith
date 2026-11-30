@@ -49,6 +49,9 @@ type route struct {
 	// are the same for every tenant (the web UI's files), and answered
 	// by the server that gets them.
 	Platform, Managed, Shared bool
+	// SwitchesTenant is the route that moves a session to another tenant:
+	// a page loaded for the old tenant may call it (see tenantChanged).
+	SwitchesTenant bool
 }
 
 // router registers API routes with the role each needs. It is the one
@@ -230,6 +233,9 @@ func (s *Server) allow(rt route, next http.Handler) http.Handler {
 		}
 		if p.lostTenant != "" && !rt.Anytime {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": p.lostTenant, "code": "tenant_unavailable"})
+			return
+		}
+		if !rt.Anytime && !rt.SwitchesTenant && s.tenantChanged(w, r, p) {
 			return
 		}
 		if !rt.Platform && !rt.Anytime && !rt.Shared && !s.servesTenant(p.Active) {
