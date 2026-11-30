@@ -48,7 +48,7 @@ func TestRestoreGapIsNamed(t *testing.T) {
 	if err := s2.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, restoredFile)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, RestoredFile)); !os.IsNotExist(err) {
 		t.Errorf("the note is still there: %v", err)
 	}
 	r, err := Verify(context.Background(), c, testPrefix, VerifyQuery{}, testKeys)

@@ -692,8 +692,11 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 	fmt.Fprintf(out, "Restored %d files.\n", written)
 	// The audit records written between an OpenSearch snapshot and this
 	// backup are named as lost to the restore, not removed (STO3-04).
-	if err := audit.MarkRestored(filepath.Join(c.StateDir(), auditSpoolDir)); err != nil {
+	spool := filepath.Join(c.StateDir(), auditSpoolDir)
+	if err := audit.MarkRestored(spool); err != nil {
 		fmt.Fprintln(out, "Could not note the restore in the audit spool folder:", err)
+	} else {
+		giveToOwnerOf(filepath.Join(spool, audit.RestoredFile), spool)
 	}
 	if len(readOnly) > 0 {
 		// The Docker quick start mounts signalith.yaml and the setup

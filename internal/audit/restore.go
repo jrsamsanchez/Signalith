@@ -25,9 +25,9 @@ import (
 // someone who can write to the server's state folder can ask for that,
 // and the audit.lost record says it, for an audit alert to report.
 
-// restoredFile notes, in the spool folder, the chain head a restore put
+// RestoredFile notes, in the spool folder, the chain head a restore put
 // back.
-const restoredFile = "restored.json"
+const RestoredFile = "restored.json"
 
 // reasonRestored is the reason of the audit.lost record of a restore.
 const reasonRestored = "a backup was restored: they were written after the OpenSearch snapshot and before the backup"
@@ -54,14 +54,14 @@ func MarkRestored(dir string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, restoredFile), data, 0o600)
+	return os.WriteFile(filepath.Join(dir, RestoredFile), data, 0o600)
 }
 
 // NoteRestore names, in a signed audit.lost record, the records of the
 // chain a restore put back (MarkRestored) that the audit indices lack,
 // and forgets the note. It does nothing when there is no note.
 func (s *Sink) NoteRestore(ctx context.Context, c Searcher) error {
-	path := filepath.Join(s.dir, restoredFile)
+	path := filepath.Join(s.dir, RestoredFile)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
