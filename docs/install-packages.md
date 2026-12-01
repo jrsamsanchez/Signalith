@@ -251,6 +251,10 @@ from the start with `install.ps1 -SyslogUdp 0.0.0.0:514 -SyslogTcp 0.0.0.0:514`.
 
 #### Firewall rules and public networks
 
+!!! note "Arriving with the next release"
+    Limiting the firewall rules to domain and private networks is on `main` and comes with
+    the release after 0.4.2.
+
 The firewall rules (web UI, agents and syslog) apply on **domain and private** networks
 only. On a network Windows calls public, such as a cafe's or hotel's Wi-Fi, other
 computers can't reach the sign-in page or the agent and syslog ports. `https://localhost:9000`
