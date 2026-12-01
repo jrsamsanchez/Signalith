@@ -24,8 +24,11 @@ Ideas and requests are welcome as
 **The next release**
 :   Finished and waiting for the next release: temporary passwords that stop working after
     24 hours, `signalith passwd -reset-mfa` for a built-in admin who lost their
-    two-step sign-in, and quiet data models stored by month so a single OpenSearch node
-    stays under its shard limit.
+    two-step sign-in, quiet data models stored by month so a single OpenSearch node
+    stays under its shard limit, detections that still catch events arriving late, risk
+    for one person or host shown under one name, a size cap on cases, saves that no
+    longer undo a teammate's change, and Windows firewall rules limited to domain and
+    private networks.
 
 **Correct answers**
 :   Fixes for the remaining findings of an internal review, and searches checked against
