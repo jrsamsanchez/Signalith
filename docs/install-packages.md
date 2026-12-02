@@ -237,12 +237,22 @@ the web UI, agent and syslog ports. Its output is in `C:\Windows\Temp\signalith-
 The service account may change what is in `C:\ProgramData\Signalith`, but not
 `signalith.yaml`, which it only reads (settings saved on the Settings page go to a file of
 their own). Each install, upgrade and repair gives the account the data folders and
-certificate files that `signalith.yaml` and the Settings page name, except any in the
-Windows folder, in Program Files or the folder of `signalith.exe`, in ProgramData outside
-`C:\ProgramData\Signalith`, a user's profile or `AppData` folder, or a drive's root. Those are
-skipped with a warning in the log, since a service someone took over could otherwise be
-given Windows' own files. Keep an archive folder or certificates elsewhere in a folder of
-their own, such as `D:\SignalithArchive`. Access an earlier version gave is left as it is.
+certificate files that `signalith.yaml` and the Settings page name, but only when they are
+in the config folder or in a folder set in the service's environment in the registry
+(`SIGNALITH_ARCHIVE_DIR`, `SIGNALITH_SETTINGS_FILE` and the like, which only administrators
+can change), and never in the Windows folder, Program Files, the folder of `signalith.exe`
+or a drive's root. Links and junctions are followed first, and a certificate file with a
+second name (a hard link) is not given. Anything else is skipped with a warning in the log
+that gives the command to run, since a service someone took over could change the Settings
+page's file and be given Windows' own files or another program's. For an archive on another
+disk, either set `SIGNALITH_ARCHIVE_DIR` for the service or give the folder once yourself:
+
+```powershell
+icacls D:\SignalithArchive /grant "NT SERVICE\Signalith:(OI)(CI)M"
+```
+
+A certificate kept outside the config folder needs `/grant "NT SERVICE\Signalith:RX"` on the
+file. Access an earlier version gave is left as it is.
 
 A new install takes syslog over TLS on port 6514 only, and opens only that syslog port.
 Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so it is off; turn it
