@@ -217,8 +217,8 @@ func TestLateSpansAreCapped(t *testing.T) {
 
 func TestCounts(t *testing.T) {
 	for q, want := range map[string]bool{
-		"user=a":                                       false,
-		"user=a | table user":                          false,
+		"user=a":              false,
+		"user=a | table user": false,
 		"user=a | stats count by host | where count>3": true,
 		"user=a | eventstats count by host":            true,
 		"user=a | timechart span=1m count":             true,
