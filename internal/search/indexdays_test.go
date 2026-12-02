@@ -229,3 +229,26 @@ func TestIndexFieldMatchesMonthDays(t *testing.T) {
 		}
 	}
 }
+
+// Several day patterns are named with OR, and each reaches its month
+// stored as one index; a comma list is refused with a message, never run
+// as a pattern that matches nothing (STO3-02).
+func TestSeveralDayPatterns(t *testing.T) {
+	month := time.Now().UTC().AddDate(0, -1, 0).Format("2006.01")
+	a, b := "signalith-authentication-"+month, "signalith-network_traffic-"+month
+	e := &Engine{}
+	plan, err := e.Compile(mustParse(t, `index=`+a+`.01 OR index=`+b+`.02`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := asJSON(plan.Body)
+	for _, want := range []string{`"` + a + `"`, `"` + b + `"`, `"` + a + `.01"`, `"` + b + `.02"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the search does not name %s: %s", want, body)
+		}
+	}
+	_, err = query.Parse(`index="` + a + `.01,` + b + `.02" | stats count`)
+	if err == nil || !strings.Contains(err.Error(), "lists several indices") {
+		t.Errorf("a comma list: %v", err)
+	}
+}
