@@ -75,7 +75,8 @@ addons:
 managedNodeGroups:
   - name: nodes
     instanceType: $NODE_TYPE
-    desiredCapacity: 3
+    desiredCapacity: 5
+    maxSize: 5
     privateNetworking: true
     volumeEncrypted: true
     disableIMDSv1: true
