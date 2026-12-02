@@ -114,10 +114,18 @@ endpoint() { aws opensearch describe-domain --domain-name sig-test --query 'Doma
 # os_call METHOD PATH [BODY]: a call to the domain as its master user, from
 # a pod in the cluster (the domain has no public address).
 os_call() {
-  kubectl -n default run "os-$RANDOM" --rm -i --restart=Never --quiet --image=curlimages/curl:8.15.0 \
-    --env="P=$(cat "$DIR/master-password")" --command -- sh -c \
-    "curl -sS -u \"admin:\$P\" -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+-d '$3'}"
+  # The master password reaches the pod as a Secret file, never in its
+  # spec or on a command line outside it.
+  if ! kubectl -n default get pod os-client >/dev/null 2>&1; then
+    kubectl -n default create secret generic os-master --from-file=p="$DIR/master-password" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    kubectl -n default run os-client --restart=Never --image=curlimages/curl:8.15.0 --overrides='{"spec":{"containers":[{"name":"os-client","image":"curlimages/curl:8.15.0","command":["sleep","3600"],"volumeMounts":[{"name":"m","mountPath":"/m","readOnly":true}]}],"volumes":[{"name":"m","secret":{"secretName":"os-master","defaultMode":256}}]}}' >/dev/null
+    kubectl -n default wait pod/os-client --for=condition=Ready --timeout=120s >/dev/null
+  fi
+  printf '%s' "${3:-}" | kubectl -n default exec -i os-client -- sh -c \
+    "curl -sS -u \"admin:\$(cat /m/p)\" -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+--data-binary @-}"
+  echo
 }
+os_done() { kubectl -n default delete pod/os-client secret/os-master --ignore-not-found >/dev/null; }
 
 # A least-privilege user for Signalith, as internal/ospki/security/roles.yml
 # defines signalith_server, kept in Secrets Manager.
@@ -128,6 +136,7 @@ aos_user() {
     os_call PUT /_plugins/_security/api/roles/signalith_server '{"cluster_permissions":["cluster_monitor","cluster_composite_ops","indices:data/read/scroll*","indices:admin/index_template/*"],"index_permissions":[{"index_patterns":["signalith*"],"allowed_actions":["crud","create_index","manage"]}]}'
     os_call PUT /_plugins/_security/api/internalusers/signalith "{\"password\":\"$pw\"}"
     os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
+    os_done
     ca=$(for n in 1 2 3 4; do curl -fsSL "https://www.amazontrust.com/repository/AmazonRootCA$n.pem"; done)
     python3 -c 'import json,sys; print(json.dumps({"username":"signalith","password":sys.argv[1],"ca":sys.argv[2]}))' "$pw" "$ca" >"$DIR/os-secret.json"
     aws secretsmanager create-secret --name signalith/opensearch --secret-string "file://$DIR/os-secret.json" --tags Key=purpose,Value=signalith-test >/dev/null
@@ -306,8 +315,12 @@ down() {
   eksctl utils write-kubeconfig --cluster $NAME >/dev/null 2>&1 && {
     helm uninstall sig -n signalith 2>/dev/null || true
     helm uninstall aos -n sig-aos 2>/dev/null || true
-    kubectl delete pvc --all -n signalith --wait=false 2>/dev/null || true
-    kubectl delete pvc --all -n sig-aos --wait=false 2>/dev/null || true
+    # Delete the volumes while the EBS driver still runs, and wait for
+    # them, so no EBS volume outlives the cluster.
+    kubectl delete pvc --all -n signalith --timeout=5m 2>/dev/null || true
+    kubectl delete pvc --all -n sig-aos --timeout=5m 2>/dev/null || true
+    until [ -z "$(kubectl get pv -o name 2>/dev/null)" ]; do sleep 10; done
+    os_done 2>/dev/null || true
   }
   aws events remove-targets --rule signalith-test-guardduty --ids logs >/dev/null 2>&1 || true
   aws events delete-rule --name signalith-test-guardduty 2>/dev/null || true
@@ -323,6 +336,9 @@ down() {
   eksctl delete iamserviceaccount --cluster $NAME --namespace sig-aos --name signalith-secrets >/dev/null 2>&1 || true
   aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
   eksctl delete cluster --name $NAME --wait || true
+  # Volumes the cluster tagged as its own, should any be left.
+  for v in $(aws ec2 describe-volumes --filters Name=tag:KubernetesCluster,Values=$NAME Name=status,Values=available --query 'Volumes[].VolumeId' --output text); do aws ec2 delete-volume --volume-id "$v"; done
+  rm -f "$DIR/master-password" "$DIR/curl-admin"
   cost
 }
 
