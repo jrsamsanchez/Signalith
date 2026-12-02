@@ -202,11 +202,15 @@ func TestSpoolReplaysAfterRestart(t *testing.T) {
 		t.Fatalf("after stop: %+v", s)
 	}
 
+	// The replay starts as soon as OpenSearch is ready: hold it until the
+	// count is read, or a fast first batch makes it 1100.
 	fo := &flaky{}
-	r2, _ := startSpooled(t, dir, fo, Config{})
+	ready := make(chan struct{})
+	r2, _ := startSpooled(t, dir, fo, Config{Ready: ready})
 	if s := r2.Stats(); s.SpoolEvents != 1200 {
 		t.Errorf("found %d events in the spool", s.SpoolEvents)
 	}
+	close(ready)
 	waitFor(t, "all written", func() bool { return len(fo.stored()) == 1200 })
 	waitFor(t, "the spool empty", func() bool { return r2.Stats().SpoolEvents == 0 })
 	if s := r2.Stats(); s.Replayed != 1200 || s.WriteFailed != 0 {
