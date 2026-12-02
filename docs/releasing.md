@@ -113,11 +113,13 @@ rebuilds from the five newest releases after every **Release** run
 the secret is set, the website has no repositories. The **Package repositories** workflow then
 installs the latest release from them on four Linux distributions, after every website
 publish and weekly, so a broken publish or an expiring key shows up there.
-The apt repository's `Release` file carries a `Valid-Until` 30 days ahead, so an old
+The apt repository's `Release` file carries a `Valid-Until` 14 days ahead, so an old
 signed copy cannot hold servers on an old release. The **Website** workflow also runs
-every Monday to renew it: if it fails for 30 days, `apt update` refuses the repository
+every Monday to renew it: if it fails for 14 days, `apt update` refuses the repository
 until a run succeeds, so a failed **Website** run (it opens a CI alert issue) needs fixing
-within that time.
+within that time. The **Package repositories** workflow fails once fewer than 6 days are
+left. dnf has no such bound: the `.repo` file makes it fetch the repository again every
+6 hours, and the same check fails when the dnf repository is more than 8 days old.
 
 To make the key (with Docker, on any computer), in an empty folder:
 
