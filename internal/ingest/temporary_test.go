@@ -73,6 +73,7 @@ func TestTemporaryError(t *testing.T) {
 		{&store.Error{Status: http.StatusServiceUnavailable}, true},
 		{&store.Error{Status: http.StatusForbidden, Body: `{"error":{"type":"cluster_block_exception","reason":"blocked"}}`}, true},
 		{fmt.Errorf("bulk: %w", &store.Error{Status: http.StatusBadGateway}), true},
+		{&store.Error{Status: http.StatusRequestEntityTooLarge}, true},
 		{&store.Error{Status: http.StatusBadRequest, Body: "bad request"}, false},
 		{&store.Error{Status: http.StatusUnauthorized}, false},
 	} {

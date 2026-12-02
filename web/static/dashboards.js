@@ -665,8 +665,8 @@
   async function loadSeverities() {
     if (dash.sevsAt && Date.now() - dash.sevsAt < 5 * 60e3) return;
     try {
-      const res = await api('api/detections');
-      dash.sevs = Object.fromEntries((res.detections || []).map((d) => [d.id, d.severity]));
+      const res = await api('api/detections?fields=severity');
+      dash.sevs = res.severities || {};
       dash.sevsAt = Date.now();
     } catch (_) { /* the severity glyphs are optional */ }
   }

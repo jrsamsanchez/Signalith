@@ -5,7 +5,10 @@ package ingest
 
 import (
 	"context"
+	"net/netip"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Fields that record where an event came from. Signalith sets them on
@@ -108,29 +111,44 @@ const HostMismatch = " (host mismatch)"
 
 type enrolledKey struct{}
 
+// Enrolled tells whether a computer has a key of its own, for
+// HostMismatch. Both take a cleaned, lower-case name (see NormalizeHost).
+type Enrolled struct {
+	// Exact reports whether a computer of exactly this name has a key.
+	Exact func(host string) bool
+	// Short reports whether a computer with a longer name, whose short
+	// name (up to its first dot) is host, has a key: dc01 for the key of
+	// dc01.corp.example. It may be nil.
+	Short func(host string) bool
+}
+
 // WithEnrolled returns ctx with how to tell whether a computer has a key
-// of its own, for HostMismatch on events sent with a token.
-func WithEnrolled(ctx context.Context, enrolled func(host string) bool) context.Context {
-	return context.WithValue(ctx, enrolledKey{}, enrolled)
+// of its own, for HostMismatch.
+func WithEnrolled(ctx context.Context, e Enrolled) context.Context {
+	return context.WithValue(ctx, enrolledKey{}, e)
 }
 
-// enrolledFrom returns what WithEnrolled put in ctx, or nil.
-func enrolledFrom(ctx context.Context) func(string) bool {
-	f, _ := ctx.Value(enrolledKey{}).(func(string) bool)
-	return f
+// enrolledFrom returns what WithEnrolled put in ctx, or nil parts.
+func enrolledFrom(ctx context.Context) Enrolled {
+	e, _ := ctx.Value(enrolledKey{}).(Enrolled)
+	return e
 }
 
-// cachedEnrolled is enrolled with each name's answer kept, for the events
-// of one write, which mostly name the same few hosts. nil stays nil.
-func cachedEnrolled(enrolled func(string) bool) func(string) bool {
-	if enrolled == nil {
+// cachedEnrolled is e with each name's answer kept, for the events of one
+// write, which mostly name the same few hosts. nil parts stay nil.
+func cachedEnrolled(e Enrolled) Enrolled {
+	return Enrolled{Exact: cachedLookup(e.Exact), Short: cachedLookup(e.Short)}
+}
+
+func cachedLookup(f func(string) bool) func(string) bool {
+	if f == nil {
 		return nil
 	}
 	seen := map[string]bool{}
 	return func(host string) bool {
 		v, ok := seen[host]
 		if !ok {
-			v = enrolled(host)
+			v = f(host)
 			if len(seen) < 1000 {
 				seen[host] = v
 			}
@@ -139,32 +157,141 @@ func cachedEnrolled(enrolled func(string) bool) func(string) bool {
 	}
 }
 
+func (e Enrolled) exact(h string) bool { return h != "" && e.Exact != nil && e.Exact(h) }
+func (e Enrolled) short(h string) bool { return h != "" && e.Short != nil && e.Short(h) }
+
+// claims reports whether the name h, sent with a token rather than a
+// key, names a computer that has a key: by its exact name, by its short
+// name (dc01 for dc01.corp.example), or as a longer name of a computer
+// enrolled by its short name (dc01.corp.example for dc01).
+func (e Enrolled) claims(h string) bool {
+	return e.exact(h) || e.exact(shortHost(h)) || e.short(h)
+}
+
+// hostFields are the fields that name the computer an event is about, as
+// the data models and detections read them: host, dvc, and a Windows
+// event's Computer. dest and dest_host (hostlessFields) name it too when
+// an event has no host; with a host they are where a connection went.
+var (
+	hostFields     = []string{"host", "dvc", "computer", "Computer"}
+	hostlessFields = []string{"dest", "dest_host"}
+)
+
+// eventHosts returns the names an event gives for its computer (see
+// hostFields), as sent. Addresses are left out: a key names a computer,
+// not an address.
+func eventHosts(f map[string]any) []string {
+	var out []string
+	add := func(k string) {
+		v, _ := f[k].(string)
+		v = strings.TrimSpace(v)
+		if v == "" {
+			return
+		}
+		if _, err := netip.ParseAddr(strings.Trim(v, "[]")); err == nil {
+			return
+		}
+		out = append(out, v)
+	}
+	for _, k := range hostFields {
+		add(k)
+	}
+	if h, _ := f["host"].(string); strings.TrimSpace(h) == "" {
+		for _, k := range hostlessFields {
+			add(k)
+		}
+	}
+	return out
+}
+
+// NormalizeHost is a host name as a computer's key names it: lower case,
+// without spaces around it, a trailing dot (dc01.corp.example.) or a
+// port (web-01:22). hidden is true when s holds a control, format (such
+// as a zero-width space) or space character, which are dropped: such a
+// name looks like another in most views.
+func NormalizeHost(s string) (host string, hidden bool) {
+	s = strings.TrimSpace(s)
+	if strings.IndexFunc(s, hiddenRune) >= 0 || !utf8.ValidString(s) {
+		hidden = true
+		s = strings.Map(func(r rune) rune {
+			if hiddenRune(r) {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	s = strings.ToLower(s)
+	if i := strings.LastIndexByte(s, ':'); i > 0 && strings.Count(s, ":") == 1 && isDigits(s[i+1:]) {
+		s = s[:i]
+	}
+	return strings.TrimRight(s, "."), hidden
+}
+
+func hiddenRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.IsSpace(r) || r == utf8.RuneError
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // stampHost names, in TokenField, the computer whose key sent an event,
 // and marks an event whose host is not the computer that sent it (see
-// HostMismatch). enrolled may be nil. It runs after stamp.
-func (o Origin) stampHost(f map[string]any, enrolled func(string) bool) {
+// HostMismatch). It reads every field that names the event's computer
+// (see eventHosts); a name with hidden characters (see NormalizeHost) is
+// always marked. It runs after stamp.
+func (o Origin) stampHost(f map[string]any, enrolled Enrolled) {
 	if o.TokenName == "" {
 		return
 	}
-	host, _ := f["host"].(string)
-	host = strings.ToLower(strings.TrimSpace(host))
-	switch {
-	case o.Host != "":
-		v := o.TokenName + " @ " + o.Host
-		if host != "" && !sameHost(host, strings.ToLower(o.Host)) {
-			v += HostMismatch
+	own, _ := NormalizeHost(o.Host)
+	mismatch := false
+	for _, raw := range eventHosts(f) {
+		h, hidden := NormalizeHost(raw)
+		switch {
+		case hidden:
+			mismatch = true
+		case own != "":
+			mismatch = !sameHost(h, own, enrolled)
+		default:
+			mismatch = enrolled.claims(h)
 		}
+		if mismatch {
+			break
+		}
+	}
+	v := o.TokenName
+	if own != "" {
+		v += " @ " + o.Host
+	}
+	if mismatch {
+		v += HostMismatch
+	}
+	if own != "" || mismatch {
 		f[TokenField] = v
-	case host != "" && enrolled != nil && (enrolled(host) || enrolled(shortHost(host))):
-		f[TokenField] = o.TokenName + HostMismatch
 	}
 }
 
-// sameHost reports whether two lower-case host names are the same
-// computer: equal, or one is the other's short name (web-01 and
-// web-01.corp.example).
-func sameHost(a, b string) bool {
-	return a == b || shortHost(a) == b || a == shortHost(b)
+// sameHost reports whether the cleaned name h is the computer own: equal,
+// its short name (web-01 for the key of web-01.corp.example), or a longer
+// name of it (web-01.corp.example for the key of web-01). A shorter or
+// longer name that another computer has a key for is not the same.
+func sameHost(h, own string, enrolled Enrolled) bool {
+	switch {
+	case h == own:
+		return true
+	case h == shortHost(own), shortHost(h) == own:
+		return !enrolled.exact(h)
+	}
+	return false
 }
 
 // shortHost is a host name up to its first dot.

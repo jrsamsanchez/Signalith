@@ -510,7 +510,34 @@ func checkSyslog(f *Facts) *Check {
 		portText = "ports " + joinAnd(ports)
 	}
 	localLine := "Syslog over " + joinAnd(local) + " is accepted only from this computer."
+	// The listeners other computers can reach, TLS included: TLS asks a
+	// sender for no certificate, so it limits who sends no more than
+	// plain syslog does.
+	reach, reachPorts := plain, ports
+	if s.TLS != "" {
+		if host, port := listenHost(s.TLS); host == "" || !isLoopback(host) {
+			reach = append(slices.Clone(plain), "TLS")
+			if port != "" && !slices.Contains(ports, port) {
+				reachPorts = append(slices.Clone(ports), port)
+			}
+		}
+	}
+	var everyone []string
+	for _, p := range s.AllowList() {
+		if p.Bits() == 0 {
+			everyone = append(everyone, prefixText(p))
+		}
+	}
 	switch {
+	case len(reach) > 0 && len(everyone) > 0:
+		anyPort := "port " + joinAnd(reachPorts)
+		if len(reachPorts) > 1 {
+			anyPort = "ports " + joinAnd(reachPorts)
+		}
+		c = &Check{State: Attention, Line: "Syslog is accepted from anywhere: Allowed senders holds " + joinAnd(everyone) +
+			", so anyone who can reach " + anyPort + " could send fake events.", Fix: &Fix{
+			Steps:   []string{"Replace it with the addresses or ranges of the devices that send syslog, such as 10.0.0.0/8."},
+			Setting: "syslog.allow", Docs: doc(docSecSyslog)}}
 	case len(plain) == 0 && len(local) == 0:
 		c = &Check{State: Good, Line: "Syslog arrives only over TLS, so it's encrypted."}
 	case len(plain) == 0 && s.TLS != "":
@@ -530,8 +557,10 @@ func checkSyslog(f *Facts) *Check {
 			Steps: []string{"Allow only the devices that send syslog to reach " + portText + " in this computer's firewall."},
 			Docs:  doc(docSecSyslog)}}
 	default:
-		c = &Check{State: Attention, Line: "Syslog over " + joinAnd(plain) + " is accepted from any computer that can reach " + portText +
-			", so anyone could send fake events.", Fix: &Fix{
+		// With Allowed senders empty, only private, loopback and
+		// link-local addresses are taken (SH-20).
+		c = &Check{State: Attention, Line: "Syslog over " + joinAnd(plain) + " is accepted from any computer on a private network that can reach " + portText +
+			", so any of them could send fake events.", Fix: &Fix{
 			Steps:   []string{"List the addresses or ranges of the devices that send syslog, such as 10.0.0.0/8."},
 			Setting: "syslog.allow", Docs: doc(docSecSyslog)}}
 	}

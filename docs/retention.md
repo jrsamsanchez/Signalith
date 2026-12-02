@@ -65,8 +65,8 @@ disk guard leave audit records alone.
 | --- | --- |
 | **Keep** (`keep_days`) | Days a category stays searchable. `0` keeps it forever. A day is deleted once it is more than `keep_days` days old, so `90` keeps today and the 90 days before it |
 | **Size cap** (`max_size_gb`) | Largest the category may be, in GB (1 GB = 2^30 bytes) of disk, replicas included. Over the cap, its oldest days are deleted until it fits. `0` means no cap |
-| **Compact after** (`compact_after_days`) | Days after which a day is made read-only and force-merged to one segment. `0` never compacts. Must be less than `keep_days` |
-| **Move to cold storage after** (`cold_after_days`) | Days after which a day moves to the cold storage repository, such as an S3 bucket, and leaves OpenSearch's disks, still searchable. `0` never moves it. Must be less than `keep_days`. See [Cold storage](cold-storage.md) |
+| **Compact after** (`compact_after_days`) | Days after which a day is made read-only and force-merged to one segment. `0` never compacts. Must be less than `keep_days`. Events dated further back are filed under the time they arrived (see below) |
+| **Move to cold storage after** (`cold_after_days`) | Days after which a day moves to the cold storage repository, such as an S3 bucket, and leaves OpenSearch's disks, still searchable. `0` never moves it. Must be less than `keep_days`. Events dated further back are filed under the time they arrived (see below). See [Cold storage](cold-storage.md) |
 | **Archive before deleting** (`archive`) | Write each day to a compressed file before deleting it, so it can be restored later |
 
 A category without its own policy uses the **default policy**. Until you save a
@@ -77,10 +77,14 @@ limit that the page cannot change, set `retention.default` in signalith.yaml.
 
 **Compaction** makes old days smaller and cheaper to search: fewer segments,
 deleted documents purged, and less memory for OpenSearch. Today and yesterday are
-never compacted. A compacted day is read-only. If an agent sends events for that
-day later, OpenSearch refuses them and they are lost; the server logs "some events
-were rejected". So set **Compact after** above the longest time your agents can be
-offline. For laptops that may be away for a week, use 14 or more.
+never compacted. A compacted day is read-only, as is a day in cold storage. An
+event dated further back than **Compact after** or **Move to cold storage after**
+(the shortest of any category) is filed under the time it arrived, with its own time
+in `device_time`: `ingest.max_event_age` is held below them, rather than the policy
+being refused, and an event OpenSearch still refuses because its day's index takes no
+more writes is filed the same way. Nothing is lost, but such events are not on their
+own day. So set **Compact after** above the longest time your agents can be offline.
+For laptops that may be away for a week, use 14 or more.
 
 **Size caps** are checked after `keep_days`. They never delete today's data or a
 restored day, and restored days do not count toward the cap, so restoring days for

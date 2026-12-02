@@ -134,7 +134,7 @@ tenant (`404` for a tenant that does not exist or is turned off). Only a browser
 can switch, as an analyst or admin: API tokens and HTTP Basic sign-ins work in the default
 tenant. Both routes are for provider users only.
 
-A request with an `X-Signalith-Tenant` header naming another tenant than the one the
+From the release after 0.4.2, a request with an `X-Signalith-Tenant` header naming another tenant than the one the
 session works in is refused with `409`, code `tenant_changed`, and `active` naming the
 tenant the session works in. The web app sends the header with every request, naming the
 tenant the page was loaded for, so a tab left open after a switch in another tab cannot

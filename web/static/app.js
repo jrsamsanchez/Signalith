@@ -238,19 +238,20 @@ async function apiRaw(path, opts) {
   return resp;
 }
 
-async function api(path, body, method, extraHeaders) {
+async function api(path, body, method, extraHeaders, signal) {
   const headers = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (document.hidden || Date.now() - lastInput > backgroundAfter) headers['X-Signalith-Background'] = '1';
   const opts = body === undefined ? { method: method || 'GET', headers } : {
     method: method || 'POST', headers, body: JSON.stringify(body),
   };
+  if (signal) opts.signal = signal;
   const resp = await apiRaw(path, opts);
   const data = await resp.json().catch(() => ({}));
   // A sensitive change asks for the password or code again (users.js);
   // once given, the request is sent once more.
   if (resp.status === 403 && data.code === 'recheck_required' && typeof window.confirmIdentity === 'function' && !(extraHeaders && extraHeaders['X-Signalith-Rechecked'])) {
-    if (await window.confirmIdentity(data)) return api(path, body, method, { ...(extraHeaders || {}), 'X-Signalith-Rechecked': '1' });
+    if (await window.confirmIdentity(data)) return api(path, body, method, { ...(extraHeaders || {}), 'X-Signalith-Rechecked': '1' }, signal);
     data.error = 'Nothing was changed: the change needs your password or code.';
   }
   if (resp.status === 401) toSignIn();
@@ -1877,22 +1878,33 @@ function syncTimePicker() {
 // writeLookups, so an outputlookup in the query writes its table when the
 // user runs it, not again when a time change, sort, filter or drilldown
 // re-runs it, nor when the Ask box runs a query it wrote.
+// searchAbort stops the search that runs: Stop, Esc in the query box, or
+// a new search. The server stops working on it too, as the request ends.
+let searchAbort = null;
 async function runSearch(opts) {
   const query = queryBox.value.trim() || '*';
   const writeLookups = !!(opts && opts.writeLookups);
   const earliest = timeEarliest();
   const seq = ++searchSeq;
+  if (searchAbort) searchAbort.abort();
+  const abort = searchAbort = new AbortController();
   $('query-error').classList.add('hidden');
   hideExplanation();
   hideCellMenu();
   $('starter').classList.add('hidden');
   showResultsLoading();
   try {
-    const res = await api('api/search', writeLookups ? { query, earliest, time_zone: viewerZone(), write_lookups: true } : { query, earliest, time_zone: viewerZone() });
+    const res = await api('api/search', writeLookups ? { query, earliest, time_zone: viewerZone(), write_lookups: true } : { query, earliest, time_zone: viewerZone() }, undefined, undefined, abort.signal);
     if (seq !== searchSeq) return;
     lastSearch = { query, earliest, res, events: res.kind === 'events' ? res : null, eventsQuery: res.kind === 'events' ? null : eventsPart(query) };
     lastSearch.tab = res.kind === 'timechart' && (res.rows || []).length ? 'viz' : res.kind === 'events' ? 'events' : 'stats';
-    renderResult();
+    setSearching(false);
+    try {
+      renderResult();
+    } catch (e) {
+      // Never leave the loading skeleton up: say what went wrong.
+      showResultsError(new Error('The results came back but could not be shown (' + e.message + '). Narrow the search, or add | head to choose how many.'));
+    }
     // The histogram is a second, smaller search; run it once the query is
     // known to be valid and to match something.
     if (res.matched || (res.rows || []).length) loadHistogram(seq, query, earliest);
@@ -1901,7 +1913,9 @@ async function runSearch(opts) {
     if (seq !== searchSeq) return;
     lastSearch = null;
     hideHistogram();
-    if (typeof e.pos === 'number') {
+    if (e.name === 'AbortError') {
+      showResultsStopped();
+    } else if (typeof e.pos === 'number') {
       showQueryError(e);
       $('results-card').classList.add('hidden');
     } else {
@@ -1909,11 +1923,22 @@ async function runSearch(opts) {
     }
   } finally {
     if (seq === searchSeq) setSearching(false);
+    if (searchAbort === abort) searchAbort = null;
   }
 }
 $('run').addEventListener('click', () => runSearch({ writeLookups: true }));
+function stopSearch() {
+  if (searchAbort) searchAbort.abort();
+}
+$('stop').addEventListener('click', stopSearch);
+queryBox.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && searchAbort) {
+    ev.preventDefault();
+    stopSearch();
+  }
+});
 
-// A search as a link: #search?q=…&earliest=-24h opens it and runs it.
+// A search as a link: #search?q=…&earliest=-24h fills in the search.
 // Opening one only reads: lookups the query writes are not written.
 function searchLink(query, e) {
   const p = new URLSearchParams({ q: query || '*' });
@@ -1949,11 +1974,39 @@ $('time').addEventListener('change', () => {
   runSearch();
 });
 
+// While a search runs, Stop takes Search's place and the status line
+// counts the seconds, from the second one on.
+let searchTimer = 0;
 function setSearching(on) {
+  const hadFocus = document.activeElement === $('stop') || document.activeElement === $('run');
   $('run').disabled = on;
+  $('run').classList.toggle('hidden', on);
+  $('stop').classList.toggle('hidden', !on);
+  if (hadFocus) (on ? $('stop') : $('run')).focus();
   if (on) $('results-card').setAttribute('aria-busy', 'true');
   else $('results-card').removeAttribute('aria-busy');
   if (on) $('histogram').classList.add('is-loading');
+  clearInterval(searchTimer);
+  searchTimer = 0;
+  if (on) {
+    const start = Date.now();
+    searchTimer = setInterval(() => {
+      const secs = Math.round((Date.now() - start) / 1000);
+      const st = $('status').querySelector('.searching');
+      if (st && secs >= 2) st.textContent = `Searching… ${secs} s`;
+    }, 1000);
+  }
+}
+
+function showResultsStopped() {
+  $('result-tabs').replaceChildren();
+  $('status').replaceChildren();
+  $('results-card').querySelector('.results-head').classList.add('hidden');
+  $('histogram').classList.add('hidden');
+  $('chart').classList.add('hidden');
+  $('results').classList.remove('hidden');
+  $('results').replaceChildren(stateBox({ iconName: 'circle-x', title: 'Search stopped', text: 'Nothing was kept from it. Narrow the search or the time range, then search again.',
+    action: el('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: () => runSearch() }, icon('play'), 'Search again') }));
 }
 
 // skeletonTable keeps the card's shape while a search runs.
@@ -1969,7 +2022,7 @@ function showResultsLoading() {
   const card = $('results-card');
   card.classList.remove('hidden');
   card.querySelector('.results-head').classList.remove('hidden');
-  $('status').replaceChildren(el('span', {}, 'Searching…'));
+  $('status').replaceChildren(el('span', { class: 'searching' }, 'Searching…'));
   $('chart').classList.add('hidden');
   releaseCharts($('chart'));
   $('results').classList.remove('hidden');
@@ -2299,7 +2352,7 @@ function renderEvents(box, res, opts) {
   }
   // Which events are open, kept while the same results are shown again.
   const open = res.openEvents || (res.openEvents = new Set());
-  const body = rows.map((r, ri) => {
+  const row = (r, ri) => {
     const d = new Date(r._time);
     const time = el('td', { class: 'time' });
     if (r._time != null) {
@@ -2339,14 +2392,53 @@ function renderEvents(box, res, opts) {
     btn.addEventListener('click', () => toggle());
     if (open.has(ri)) toggle(true);
     return [tr, detail];
-  });
+  };
+  const tbody = el('tbody');
   const kids = [el('div', { class: 'table-wrap' }, el('table', { class: 'table table--compact res-events' },
-    el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'ev-tog' }, el('span', { class: 'sr-only' }, 'Fields')), timeHead, el('th', { scope: 'col' }, 'Event'))), el('tbody', {}, ...body.flat())))];
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'ev-tog' }, el('span', { class: 'sr-only' }, 'Fields')), timeHead, el('th', { scope: 'col' }, 'Event'))), tbody))];
   const matched = opts.matched || res.matched || 0;
-  if (matched > rows.length) {
-    kids.push(el('div', { class: 'table-foot' }, `Showing the first ${rows.length.toLocaleString()} of ${matched.toLocaleString()} matching events. Narrow the search, or add | head to choose how many.`));
-  }
+  const foot = el('div', { class: 'table-foot' });
+  kids.push(foot);
+  pagedRows(res, rows, tbody, foot, row, (done) => {
+    const n = (x) => x.toLocaleString();
+    if (matched > rows.length) {
+      return (done < rows.length ? `Showing ${n(done)} of the first ${n(rows.length)}` : `Showing the first ${n(rows.length)}`) +
+        ` of ${n(matched)} matching events. Narrow the search, or add | head to choose how many.`;
+    }
+    return done < rows.length ? `Showing ${n(done)} of ${n(rows.length)} events.` : '';
+  }, 'events');
   box.replaceChildren(...kids);
+}
+
+// pagedRows fills a results table a page at a time, so a big result
+// doesn't hold the tab up while every row is drawn: the first page, then a
+// "Show more" button for the next. How far it got is kept on the result, so
+// switching tabs shows the same rows again. Rows are appended one by one:
+// a spread of thousands of
+// rows into one call overflows the stack. note(done) is the footer's text.
+const RESULT_PAGE = 200;
+function pagedRows(res, rows, tbody, foot, make, note, what) {
+  const key = 'shown_' + what;
+  res[key] = Math.min(rows.length, Math.max(res[key] || 0, RESULT_PAGE));
+  let done = 0;
+  const fill = () => {
+    const frag = document.createDocumentFragment();
+    for (; done < res[key]; done++) {
+      const made = make(rows[done], done);
+      for (const n of [].concat(made)) frag.append(n);
+    }
+    tbody.append(frag);
+    const left = rows.length - done;
+    const text = note(done);
+    const parts = text ? [el('span', {}, text)] : [];
+    if (left > 0) {
+      parts.push(el('button', { type: 'button', class: 'link-btn table-foot__more', onclick: () => { res[key] = Math.min(rows.length, done + RESULT_PAGE * 5); fill(); } },
+        `Show ${Math.min(left, RESULT_PAGE * 5).toLocaleString()} more`));
+    }
+    foot.replaceChildren(...parts);
+    foot.classList.toggle('hidden', !parts.length);
+  };
+  fill();
 }
 
 function renderTable(box, res, opts) {
@@ -2380,7 +2472,7 @@ function renderTable(box, res, opts) {
     return th;
   });
   const drill = res.drill && opts.kind !== 'events' ? res.drill : null;
-  const body = rows.map((r, ri) => el('tr', {}, ...cols.map((c) => {
+  const row = (r, ri) => el('tr', {}, ...cols.map((c) => {
     const v = r[c];
     const td = el('td', { 'data-label': c });
     if (numCols.has(c)) td.className = 'num';
@@ -2403,10 +2495,13 @@ function renderTable(box, res, opts) {
       td.append(showText(text));
     }
     return td;
-  })));
+  }));
+  const tbody = el('tbody');
   const table = el('table', { class: 'table' + (cols.length > 3 ? ' res-stack' : '') },
-    el('thead', {}, el('tr', {}, ...head)), el('tbody', {}, ...body));
-  box.replaceChildren(el('div', { class: 'table-wrap' }, table));
+    el('thead', {}, el('tr', {}, ...head)), tbody);
+  const foot = el('div', { class: 'table-foot' });
+  box.replaceChildren(el('div', { class: 'table-wrap' }, table), foot);
+  pagedRows(res, rows, tbody, foot, row, (done) => (done < rows.length ? `Showing ${done.toLocaleString()} of ${rows.length.toLocaleString()} rows.` : ''), 'rows');
 }
 
 function sortBy(col) {
@@ -4686,7 +4781,7 @@ function syslogRejectedSince(sl) {
   const base = (syslogState.base && syslogState.base.rejected) || {};
   const now = sl.rejected_by || {};
   const why = [
-    ['not_allowed', 'the sender isn’t in syslog.allow' + (sl.last_not_allowed ? ` (latest ${sl.last_not_allowed})` : '')], ['too_large', 'the message was over 64 KB'],
+    ['not_allowed', ((sl.allow || []).length ? 'the sender isn’t in syslog.allow' : 'the sender is on a public address, and syslog.allow is empty') + (sl.last_not_allowed ? ` (latest ${sl.last_not_allowed})` : '')], ['too_large', 'the message was over 64 KB'],
     ['bad_framing', 'the TCP stream was not syslog'], ['too_many_connections', 'too many connections were open'],
     ['too_many_from_sender', 'that sender had too many connections open'],
   ].map(([k, text]) => [(now[k] || 0) - (base[k] || 0), text]).filter(([n]) => n > 0);
@@ -4968,6 +5063,7 @@ function healthPageRender(h) {
   else if (status === 'red') alerts.push(healthPageAlert('danger', 'circle-alert', 'OpenSearch is red.', 'Some data cannot be searched or stored until it recovers.'));
   if (failed) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(failed)} ${failed === 1 ? 'event' : 'events'} could not be stored.`, 'Counted since the server started. OpenSearch rejected them or did not answer.'));
   if (sl.dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.dropped)} syslog ${sl.dropped === 1 ? 'message was' : 'messages were'} dropped.`, 'Counted since the server started. They arrived faster than OpenSearch could store them.'));
+  if (sl.udp_kernel_dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.udp_kernel_dropped)} syslog UDP ${sl.udp_kernel_dropped === 1 ? 'message was' : 'messages were'} lost before Signalith could read ${sl.udp_kernel_dropped === 1 ? 'it' : 'them'}.`, 'The operating system dropped them because they came faster than the server reads UDP. Send at high rates over TCP or TLS, which slow the sender down instead of losing messages.'));
   // The servers' red problems, as on every page.
   for (const b of h.cluster_banners || []) {
     alerts.push(healthPageAlert('danger', 'circle-alert', b, can('admin')
@@ -5174,7 +5270,7 @@ function healthSyslogCard(sl) {
     return el('li', { class: 'hp-sl-l' }, dot, el('b', {}, syslogProto[p]), el('span', { class: 'mono' }, l.address),
       l.port && String(l.port) !== port ? el('span', { class: 'hp-sl-l__pub' }, 'devices send to ' + l.port) : null);
   }), el('li', { class: 'hp-sl-l hp-sl-allow' }, icon('shield', 'icon--sm'),
-    el('span', {}, (sl.allow || []).length ? 'Accepts only ' + sl.allow.join(', ') : 'Accepts any sender')));
+    el('span', {}, (sl.allow || []).length ? 'Accepts only ' + sl.allow.join(', ') : 'Accepts private, loopback and link-local addresses only')));
 
   const stat = (label, n, tone, tip) => {
     const attrs = { class: 'hp-sl-stat' };
@@ -5237,7 +5333,7 @@ function healthSyslogRejected(sl) {
   const tcp = (n) => `TCP ${n === 1 ? 'connection' : 'connections'}`;
   // [count, what, more]: one reason reads as a sentence, several as a list with counts.
   const why = [
-    rb.not_allowed && [rb.not_allowed, 'from senders that are not allowed', [...(sl.last_not_allowed ? [' (latest ', el('span', { class: 'mono' }, sl.last_not_allowed), ')'] : []),
+    rb.not_allowed && [rb.not_allowed, (sl.allow || []).length ? 'from senders that are not allowed' : 'from senders on public addresses (with no Allowed senders listed, only private, loopback and link-local addresses are accepted)', [...(sl.last_not_allowed ? [' (latest ', el('span', { class: 'mono' }, sl.last_not_allowed), ')'] : []),
       '. To accept one, ', ...syslogAllowWhere()]],
     rb.too_large && [rb.too_large, 'over 64 KB, the most a message may be', ['.']],
     rb.bad_framing && [rb.bad_framing, `from ${tcp(rb.bad_framing)} that did not send syslog`, ['.']],
@@ -5253,11 +5349,12 @@ function healthSyslogRejected(sl) {
 }
 // healthSyslogSpool says what the spool on disk did while OpenSearch
 // refused syslog events for now: a warning when it dropped events because
-// it was full or is more than half full, a note while it holds events,
-// and null otherwise.
+// it was full, gave up on events OpenSearch kept refusing while it took
+// others, or is more than half full, a note while it holds events, and
+// null otherwise.
 function healthSyslogSpool(sl) {
   const max = sl.spool_max_bytes || 0;
-  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped)) return null;
+  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped || sl.spool_gave_up)) return null;
   const size = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(b ? 1 : 0, Math.round(b / 1048576)).toLocaleString() + ' MB');
   const events = (n) => `${healthPageNum(n)} ${n === 1 ? 'event' : 'events'}`;
   const pct = Math.round((100 * (sl.spool_bytes || 0)) / max);
@@ -5265,13 +5362,16 @@ function healthSyslogSpool(sl) {
   const counts = `Since the server started, ${events(sl.spooled || 0)} went to the spool and ${events(sl.replayed || 0)} were written from it.`;
   const where = can('admin') ? ['Its size is ', el('button', { type: 'button', class: 'link-btn', onclick: () => openSetting('syslog.spool_mb') }, 'Spool size (MB)'), ' on the Settings page, under Syslog.']
     : ['Its size is Spool size (MB) on the Settings page, under Syslog.'];
-  if (sl.spool_dropped || pct > 50) {
-    const head = sl.spool_dropped
-      ? `${events(sl.spool_dropped)} ${sl.spool_dropped === 1 ? 'was' : 'were'} dropped because the syslog spool was full.`
-      : `The syslog spool is ${pct}% full.`;
+  const gaveUp = sl.spool_gave_up
+    ? ` ${events(sl.spool_gave_up)} ${sl.spool_gave_up === 1 ? 'was' : 'were'} taken out of the spool, not stored, after OpenSearch kept refusing ${sl.spool_gave_up === 1 ? 'it' : 'them'} for a day, for a reason about the event, while it took others; the server log says why.`
+    : '';
+  if (sl.spool_dropped || sl.spool_gave_up || pct > 50) {
+    let head = `The syslog spool is ${pct}% full.`;
+    if (sl.spool_dropped) head = `${events(sl.spool_dropped)} ${sl.spool_dropped === 1 ? 'was' : 'were'} dropped because the syslog spool was full.`;
+    else if (sl.spool_gave_up) head = `${events(sl.spool_gave_up)} from the syslog spool ${sl.spool_gave_up === 1 ? 'was' : 'were'} not stored.`;
     return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'warning' }, icon('triangle-alert'), el('div', {},
       el('b', {}, head),
-      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped. ', holds, ' ', counts, ' ', ...where)));
+      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped.', gaveUp, ' ', holds, ' ', counts, ' ', ...where)));
   }
   if (!sl.spool_events) return null;
   return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'info' }, icon('info'), el('div', {},
