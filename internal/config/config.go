@@ -135,6 +135,9 @@ type Config struct {
 	// publicURLDerived is true when server.public_url was empty and
 	// Validate worked it out from the listen address.
 	publicURLDerived bool
+	// fromFile is set on a config read from signalith.yaml: there an
+	// empty auth.mfa_required means admins (see MFARequiredMode).
+	fromFile bool
 	// quickStart is true in the Docker quick start's container, and
 	// dockerUpgrade is whether it was upgraded from a version whose agents
 	// send the example ingest token (see OldToken), nil until decided.
@@ -891,7 +894,8 @@ type Auth struct {
 	SCIM SCIM `yaml:"scim,omitempty"`
 	// MFARequired says who must use two-step sign-in (a code from an
 	// authenticator app after the password): off, admins or everyone.
-	// See MFARequiredMode.
+	// Left empty in signalith.yaml it means admins; only off turns it
+	// off. See MFARequiredMode.
 	MFARequired string `yaml:"mfa_required,omitempty"`
 	// Notice is the sign-in notice, set on the Sign-in notice tab of
 	// Settings.
@@ -905,12 +909,41 @@ func (c *Config) KeepSignedInOn() bool {
 }
 
 // MFARequiredMode returns auth.mfa_required: off, admins or everyone.
+// In a config read from signalith.yaml, empty (as in files written before
+// it was a setting, or by hand) is admins: only an explicit off turns it
+// off (SH-05). An admin who has not set two-step sign-in up still signs
+// in with the password, and is asked to set it up before anything else.
+// A Config made in code (tests) keeps empty as off.
 func (c *Config) MFARequiredMode() string {
 	switch m := strings.ToLower(strings.TrimSpace(c.Auth.MFARequired)); m {
 	case "admins", "everyone":
 		return m
+	case "":
+		if c.fromFile {
+			return "admins"
+		}
 	}
 	return "off"
+}
+
+// SSOMFAUnchecked names the single sign-on settings to turn on so that
+// admins who sign in that way can: while two-step sign-in is required of
+// admins or everyone, Signalith gives the admin role at a single sign-on
+// only when it checks the provider's second factor (auth.oidc.require_mfa,
+// auth.saml.mfa_context). Empty when single sign-on is off, checked, or
+// two-step sign-in is not required (SH-16 follow-up).
+func (c *Config) SSOMFAUnchecked() []string {
+	if c.MFARequiredMode() == "off" {
+		return nil
+	}
+	var out []string
+	if c.OIDCOn() && !c.OIDCSettings().RequireMFA {
+		out = append(out, "Check two-step sign-in (OpenID Connect)")
+	}
+	if c.SAMLOn() && strings.TrimSpace(c.Auth.SAML.MFAContext) == "" {
+		out = append(out, "Two-step sign-in context (SAML)")
+	}
+	return out
 }
 
 // UsersFile returns the absolute path of the users file.
@@ -2215,6 +2248,7 @@ func readFileEnv(path string, state bool) (*Config, error) {
 		return nil, err
 	}
 	c.path = path
+	c.fromFile = true
 	c.layers = &layers{file: map[string]bool{}, env: map[string]string{}, page: map[string]*PageEntry{}, refused: map[string]*PageEntry{}}
 	var top map[string]any
 	if yaml.Unmarshal(data, &top) == nil {
@@ -3058,7 +3092,7 @@ func (c *Config) Validate() error {
 	switch strings.ToLower(strings.TrimSpace(c.Auth.MFARequired)) {
 	case "", "off", "admins", "everyone":
 	default:
-		p = append(p, fmt.Sprintf("auth.mfa_required %q must be off, admins or everyone (empty: off)", c.Auth.MFARequired))
+		p = append(p, fmt.Sprintf("auth.mfa_required %q must be off, admins or everyone (empty: admins)", c.Auth.MFARequired))
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Ingest.URLQuery)) {
 	case "", "keep", "redact", "drop":
@@ -3431,6 +3465,7 @@ const header = `# Signalith configuration.
 # auth.keep_signed_in  false hides "Keep me signed in": every session then signs
 #                    out after session_timeout without use (admins' always do)
 # auth.mfa_required     who must use two-step sign-in: off, admins or everyone
+#                    (default admins; only off turns it off)
 # auth.users_file    where Users page accounts are kept (default users.json in lookups.dir)
 # auth.ldap          optional LDAP / Active Directory sign-in; usually set up on the Users
 #                    page instead (see docs/users.md)

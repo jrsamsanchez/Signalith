@@ -83,7 +83,7 @@ func TestApplyLiveSendsASecretOnlyWhereItWasSaved(t *testing.T) {
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\nassistant:\n  provider: openai\n  url: http://127.0.0.1:18723/v1\n  model: llama3.1\n"), 0o600)
+	os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\nassistant:\n  provider: openai\n  url: http://127.0.0.1:18723/v1\n  model: llama3.1\n"), 0o600)
 	os.MkdirAll(filepath.Join(dir, "lookups"), 0o750)
 	os.WriteFile(filepath.Join(dir, "lookups", "settings.yaml"), []byte("settings:\n  assistant.url:\n    value: http://127.0.0.1:18724/v1\n"), 0o600)
 	cfg, err := config.LoadWithoutPage(path, "the web address was taken", []string{"server.listen"})

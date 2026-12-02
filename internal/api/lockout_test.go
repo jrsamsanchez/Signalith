@@ -493,7 +493,7 @@ func TestKnownAddressCannotTurnTheBrowserIntoAStranger(t *testing.T) {
 // with a new salt; it ends when the password changes.
 func TestBuiltinAdminCookieFromAnEnvironmentPassword(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
-	if err := os.WriteFile(path, []byte("auth:\n  admin_user: admin\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_user: admin\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	load := func(pw string) *config.Config {

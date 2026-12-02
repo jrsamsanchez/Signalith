@@ -43,7 +43,7 @@ func TestServiceAccessCoversTheSettingsPage(t *testing.T) {
 	path := filepath.Join(dir, "signalith.yaml")
 	// Single-quoted, so Windows paths are taken as they are.
 	body := "server:\n  tls_cert: '" + yamlCert + "'\n  tls_key: '" + yamlKey + "'\n" +
-		"opensearch:\n  url: https://127.0.0.1:9200\nauth:\n  admin_password_hash: " + h + "\n"
+		"opensearch:\n  url: https://127.0.0.1:9200\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h + "\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

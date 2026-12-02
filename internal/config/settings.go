@@ -252,9 +252,10 @@ var Registry = []Setting{
 	{Key: "auth.mfa_required", Scope: ScopeCluster, Section: "general", Label: "Require two-step sign-in", Type: TypeChoice,
 		Help: "Who must enter a code from an authenticator app after their password. Everyone can turn it on for themselves from the account menu either way. " +
 			"Someone who has not set it up is asked to right after they sign in. Signing in with a password over the API (HTTP Basic) stops working for them: use an API token instead. " +
-			"Single sign-on users get it from their identity provider instead.",
+			"Single sign-on users get it from their identity provider instead: an admin who signs in with single sign-on must show one there (Check two-step sign-in on the Single sign-on tab), or cannot sign in as an admin. " +
+			"Lowering it is written to the audit log, and sent to the admins by the audit alert Two-step sign-in of admins changes, once that is on (Notifications).",
 		Choices:    []Choice{{"off", "Not required"}, {"admins", "Admins"}, {"everyone", "Everyone"}},
-		EmptyMeans: "Not required"},
+		EmptyMeans: "Admins"},
 	{Key: "cluster.name", Scope: ScopeCluster, Section: "general", Label: "Cluster name", Type: TypeText, SharedOnly: true,
 		Help:        "The name of the servers that share this OpenSearch, shown at the top of the Servers page. Every server shows the same name.",
 		Placeholder: "SOC", EmptyMeans: "the name the first server gave it"},
@@ -621,7 +622,7 @@ var Registry = []Setting{
 	{Key: "auth.oidc.require_mfa", Scope: ScopeCluster, Section: "sso", Label: "Check two-step sign-in", Type: TypeBool,
 		Help: "When Require two-step sign-in is Everyone, lets in only people whose ID token shows a second factor: its amr claim names mfa, or two or more ways of signing in. With Admins, it checks admins only. " +
 			"Turn it on once the provider asks Signalith's users for a second factor and sends amr (Microsoft Entra ID and Okta do; Keycloak with its AMR mapper; Google does not). " +
-			"Off, the provider alone decides. Upgrade every server first."},
+			"Off, the provider alone decides for everyone but admins: while Require two-step sign-in is Admins or Everyone, people the groups make admins cannot sign in until this is on. Upgrade every server first."},
 	{Key: "auth.saml.enabled", Scope: ScopeCluster, Section: "sso", Label: "SAML single sign-on", Type: TypeBool,
 		Help: "Shows a sign-in button for the SAML identity provider on the sign-in page. Works alongside OpenID Connect, local users, directory sign-in and the built-in admin."},
 	{Key: "auth.saml.provider", Scope: ScopeCluster, Section: "sso", Label: "Identity provider", Type: TypeChoice,
@@ -656,7 +657,7 @@ var Registry = []Setting{
 	{Key: "auth.saml.mfa_context", Scope: ScopeCluster, Section: "sso", Label: "Two-step sign-in context", Type: TypeText,
 		Help: "When Require two-step sign-in is Everyone or Admins, asks the provider for this authentication context and lets in only people whose assertion names it (with Admins, only admins must) " +
 			"(its AuthnContextClassRef, or Microsoft's authnmethodsreferences attribute). AD FS: http://schemas.microsoft.com/claims/multipleauthn. " +
-			"Empty, the provider alone decides. Upgrade every server first.",
+			"Empty, the provider alone decides for everyone but admins: while Require two-step sign-in is Admins or Everyone, people the groups make admins cannot sign in until it is set. Upgrade every server first.",
 		Placeholder: "http://schemas.microsoft.com/claims/multipleauthn", EmptyMeans: "none asked for"},
 	{Key: "auth.scim.enabled", Scope: ScopeCluster, Section: "sso", Label: "Provisioning (SCIM)", Type: TypeBool,
 		Help: "Lets the identity provider add, update, disable and remove single sign-on users before they sign in, over SCIM 2.0. Roles still come from groups at each sign-in."},

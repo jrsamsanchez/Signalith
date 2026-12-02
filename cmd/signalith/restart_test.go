@@ -166,7 +166,7 @@ func startRunnerWith(t *testing.T, o runOptions) *running {
 		// The same server again, with its files as they are.
 		addr = prev.Server.Listen
 	} else {
-		body := "server:\n  listen: " + addr + "\n" + o.server + "opensearch:\n  url: " + fos.URL + "\nauth:\n  admin_password_hash: " + h +
+		body := "server:\n  listen: " + addr + "\n" + o.server + "opensearch:\n  url: " + fos.URL + "\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h +
 			"\ningest:\n  tokens: [tok-0123456789abcdef]\ndetections:\n  scheduler: " + strconv.FormatBool(o.scheduler) + "\n" + o.extra
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -590,7 +590,7 @@ func TestSettingsCommand(t *testing.T) {
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	if err := os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  admin_password_hash: "+h+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "lookups", "settings.yaml")
@@ -671,7 +671,7 @@ func TestSettingsCommandWithTheServiceLayout(t *testing.T) {
 	h, _ := config.HashPassword("s3cret-pass")
 	os.MkdirAll(filepath.Join(dir, "etc"), 0o750)
 	path := filepath.Join(dir, "etc", "signalith.yaml")
-	os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	svc := filepath.Join(dir, "var", "lookups", "settings.yaml")
 	saved := serviceSettingsFile
 	serviceSettingsFile = svc

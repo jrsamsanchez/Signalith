@@ -28,7 +28,7 @@ func sampleConfig(t *testing.T, url string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "signalith.yaml")
-	body := "opensearch:\n  url: " + url + "\nauth:\n  admin_password_hash: " + h + "\nlookups:\n  dir: " + filepath.ToSlash(filepath.Join(dir, "lookups")) +
+	body := "opensearch:\n  url: " + url + "\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h + "\nlookups:\n  dir: " + filepath.ToSlash(filepath.Join(dir, "lookups")) +
 		"\ndetections:\n  dir: " + filepath.ToSlash(filepath.Join(dir, "detections")) + "\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

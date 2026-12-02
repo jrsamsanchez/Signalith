@@ -225,7 +225,7 @@ func TestValidateReportsUnreadablePageSecret(t *testing.T) {
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	other := secrets.NewKeyring(t.TempDir())
 	sealed, err := other.Seal("settings.opensearch.password", "lost-pw")
 	if err != nil {
@@ -263,7 +263,7 @@ func TestSettingsCommandsReadTheUnit(t *testing.T) {
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "etc", "signalith.yaml")
 	os.MkdirAll(filepath.Dir(path), 0o750)
-	os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("opensearch:\n  url: "+fos.URL+"\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	svcLookups := filepath.Join(dir, "var", "lookups")
 	svcFile := filepath.Join(svcLookups, "settings.yaml")
 	page := &config.PageSettings{}
@@ -490,7 +490,7 @@ func TestStartupCheckKeepsAnUnreadablePagePassword(t *testing.T) {
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("opensearch:\n  url: "+old.URL+"\n  username: signalith\nauth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("opensearch:\n  url: "+old.URL+"\n  username: signalith\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	sealed, err := secrets.NewKeyring(t.TempDir()).Seal("settings.opensearch.password", "page-pw")
 	if err != nil {
 		t.Fatal(err)
@@ -522,7 +522,7 @@ func TestBlameLeavesOutUnreadablePageSecrets(t *testing.T) {
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("opensearch:\n  url: https://os.example:9200\n  password: file-pw\nauth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("opensearch:\n  url: https://os.example:9200\n  password: file-pw\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	sealed, _ := secrets.NewKeyring(t.TempDir()).Seal("settings.opensearch.password", "page-pw")
 	file := filepath.Join(dir, "lookups", "settings.yaml")
 	os.MkdirAll(filepath.Dir(file), 0o750)
@@ -548,7 +548,7 @@ func TestBlameSharedValues(t *testing.T) {
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("syslog:\n  udp: 0.0.0.0:5514\nauth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("syslog:\n  udp: 0.0.0.0:5514\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	raw := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 	layer := func(maxEvents int) *config.Shared {
 		return &config.Shared{Self: "siem-a", Server: map[string]*config.PageEntry{}, Cluster: map[string]config.SharedValue{

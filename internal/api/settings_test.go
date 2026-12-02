@@ -87,7 +87,7 @@ func newSettingsServer(t *testing.T, extra string, change func(*Server)) (*httpt
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	body := "auth:\n  admin_password_hash: " + h + "\ningest:\n  tokens: [tok-0123456789abcdef]\n" + extra
+	body := "auth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h + "\ningest:\n  tokens: [tok-0123456789abcdef]\n" + extra
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -726,7 +726,7 @@ func TestPublicURLWarning(t *testing.T) {
 		dir := t.TempDir()
 		h, _ := config.HashPassword("s3cret-pass")
 		path := filepath.Join(dir, "signalith.yaml")
-		if err := os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\n"+yamlText), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"+yamlText), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		c, err := config.Load(path)
@@ -772,7 +772,7 @@ func TestBrokenSettingsFileOnThePage(t *testing.T) {
 	os.WriteFile(file, []byte("settings: [not, a, map]\n"), 0o600)
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatalf("a broken settings file stopped the start: %v", err)

@@ -88,7 +88,9 @@ func addJoinServer(h *clusterHarness, o joinOS, name string, withOS bool) *testS
 	if err := os.MkdirAll(filepath.Join(s.dir, "lookups"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := fmt.Sprintf("server:\n  listen: 127.0.0.1:%d\ncluster:\n  node_name: %s\n", s.port, name)
+	// Signed in to as the built-in admin over HTTP Basic, which two-step
+	// sign-in (required of admins when left out) refuses.
+	cfg := fmt.Sprintf("server:\n  listen: 127.0.0.1:%d\ncluster:\n  node_name: %s\nauth:\n  mfa_required: \"off\"\n", s.port, name)
 	if withOS {
 		cfg += fmt.Sprintf("opensearch:\n  url: %q\n  index_prefix: %s\n", o.url, h.prefix)
 		for _, f := range []struct{ key, v string }{{"ca_file", o.caFile}, {"cert_file", o.certFile}, {"key_file", o.keyFile},

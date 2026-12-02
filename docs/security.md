@@ -575,19 +575,25 @@ less on the **Settings** page.
 
 ### Two-step sign-in
 
-**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; `admins` on an
-install made or upgraded with the Docker quick start or the Helm chart, or made with the
-packages or Windows, from the release after 0.4.2; otherwise `off` unless changed):
+**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; from the release after
+0.4.2, `admins` unless set to `off`, also when left out of `signalith.yaml`):
 whether people who sign in with a password must also use a passkey or a code from
 an authenticator app (see [Two-step sign-in](users.md#two-step-sign-in)). Single sign-on
-users get their second step from their identity provider.
+users get their second step from their identity provider; with single sign-on on, it
+also looks at whether Signalith checks it there (**Check two-step sign-in**,
+**Two-step sign-in context**).
 
 - Good: `admins` or `everyone`.
 - Needs attention: `off`, so an admin's password alone signs in.
+- Needs attention: `admins` or `everyone` with single sign-on on but the provider's
+  second factor not checked, so admins who use single sign-on cannot sign in as admins
+  (see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 **To fix:** set **Require two-step sign-in** to `admins` or `everyone` on the
 **Settings** page. Set it up for your own account first (user menu, **Two-step
-sign-in**), so you are not asked to in the middle of something.
+sign-in**), so you are not asked to in the middle of something. With single sign-on,
+have the provider ask for a second factor, then turn its check on, on the **Single
+sign-on** tab.
 
 ### Agent tokens
 

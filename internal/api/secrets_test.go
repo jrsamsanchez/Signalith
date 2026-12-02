@@ -22,7 +22,7 @@ func TestHealthWarnsAboutSecrets(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "signalith.yaml")
 	h, _ := config.HashPassword("s3cret-pass")
-	if err := os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\nopensearch:\n  password: plain-os-pw\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\nopensearch:\n  password: plain-os-pw\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// directory.json written with another master key.
@@ -71,7 +71,7 @@ func TestUnreadablePageSecretIsReported(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "signalith.yaml")
 	h, _ := config.HashPassword("s3cret-pass")
-	if err := os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\nopensearch:\n  url: https://os.example:9200\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\nopensearch:\n  url: https://os.example:9200\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	other := secrets.NewKeyring(t.TempDir())

@@ -492,9 +492,10 @@ authenticator app on your phone, or both. Any app that makes 6-digit codes
 works: Microsoft Authenticator, Google Authenticator, 1Password, Bitwarden, Authy and
 others. It works for local users, the built-in admin and directory users. Users who
 sign in with single sign-on get their second step from their identity provider, and
-Signalith does not ask again, so require it there: **Require two-step sign-in** does
-not reach them by itself. With it set to `everyone`, Signalith can also check that the
-provider asked for a second step: see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider).
+Signalith does not ask again, so require it there. While **Require two-step sign-in**
+is `admins` or `everyone`, a single sign-on user whose groups make them an admin gets in
+only when Signalith checks that the provider asked for a second step: see
+[Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider).
 
 **Turn it on.** Open the user menu (your name, top right) and choose **Two-step
 sign-in**. Add a passkey (see [Passkeys](#passkeys)), or under **Authenticator app**
@@ -539,12 +540,26 @@ built-in admin can also be reset by another admin, or (from the release after 0.
 
 **Require it.** On the **Settings** page, **Require two-step sign-in**
 (`auth.mfa_required`) is `off`, `admins` (every admin) or `everyone`. From the
-release after 0.4.2, `signalith init` (the Linux packages and Windows), the Docker quick
-start and the Helm chart set `admins`. A package or Windows install made before keeps
-the value its `signalith.yaml` has (`off` unless you changed it); the Docker quick start
-and the Helm chart take `admins` when upgraded, so set `off` there to keep the old
-behavior. Someone it applies to who has not set it up is taken
-straight to setting it up after their password, and can do nothing else until they have.
+release after 0.4.2 it is `admins` unless set: left out of `signalith.yaml` (as in
+installs made before, and in files written by hand) or left empty, it means `admins`.
+Only `off` turns it off: to keep the old behavior after an upgrade, set
+`auth.mfa_required: "off"` in `signalith.yaml`, `server.config.auth.mfa_required: "off"`
+in the Helm chart's values, or **Not required** on the Settings page. Someone it applies
+to who has not set it up still signs in with their password, is taken straight to
+setting it up, and can do nothing else until they have. This holds for the built-in
+admin too, also after `signalith passwd` or `signalith passwd -reset-mfa`. While a
+server cannot write the users it shares with its cluster (OpenSearch down or refusing
+writes), nobody can set it up there, so admins who sign in then (with the break-glass
+password of `signalith passwd -local`, for one) are not held to it. API tokens made
+before keep working: they only read.
+
+Lowering it on the Settings page is written to the audit log
+(`two-step sign-in requirement lowered`, with the old and new value), and so is every
+admin who sets up two-step sign-in, adds a passkey, or has theirs turned off or reset.
+Turn on the audit alert **Two-step sign-in of admins changes or is required less** on
+the [Notifications](notifications.md#audit-alerts) page so the other admins hear of it:
+someone who stole an admin's password and set up their own app shows there.
+The Security page keeps flagging `off`.
 
 Two things to keep in mind when you require it:
 
@@ -557,8 +572,10 @@ Two things to keep in mind when you require it:
   The reset leaves the account's sessions running.
 - **It covers local and directory users and the built-in admin, not single sign-on
   users.** Those sign in at the identity provider, which decides whether a second
-  factor is asked for: require it there. Signalith can also check what the provider
-  says it asked for (see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
+  factor is asked for: require it there. Signalith cannot ask them for a code of its
+  own, so a single sign-on user whose groups make them an admin is let in only when
+  Signalith checks what the provider says it asked for (see
+  [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 Wrong codes count toward the failed sign-in limits like wrong passwords, so someone
 who knows your password still cannot guess the code. Scripts cannot use HTTP Basic auth
