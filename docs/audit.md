@@ -126,7 +126,8 @@ since:
 - When OpenSearch refuses a line for good, the server keeps it in `audit-spool/refused.ndjson`
   (up to 10 MB), already chained and signed, writes an `audit.refused` line and tries the kept
   lines again every minute. Before each try it takes any ingest pipeline off the audit index:
-  Signalith never sets one there, and one that fails makes OpenSearch refuse every line. The
+  Signalith never sets one there, and one that fails makes OpenSearch refuse every line; taking
+  one off is logged as an `audit.tamper` line. The
   **Audit records lost or settings tampered with** alert goes out for `audit.refused` even
   while OpenSearch refuses everything.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,

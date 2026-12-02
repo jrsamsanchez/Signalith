@@ -260,7 +260,7 @@ func (a AuditIndex) AuditRecords(ctx context.Context, m audit.Match, limit int) 
 }
 
 // WithRefusals reads the audit records from src, and also the
-// audit.refused records this server's tap kept: OpenSearch may refuse
+// audit.refused and audit.tamper records this server's tap kept: OpenSearch may refuse
 // those as well, and an alert about them must not depend on it (SH-03).
 type WithRefusals struct {
 	Src AuditSource
@@ -275,7 +275,7 @@ func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int
 	}
 	mine, _, _ := w.Tap.AuditRecords(ctx, m, limit)
 	for _, r := range mine {
-		if r.Event.Action == audit.ActionRefused {
+		if r.Event.Action == audit.ActionRefused || r.Event.Action == audit.ActionTamper {
 			list = append(list, r)
 		}
 	}

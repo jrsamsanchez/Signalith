@@ -119,12 +119,20 @@ func drainAuditInbox(spool string, log *slog.Logger) {
 	sort.Strings(names)
 	for _, n := range names[:min(len(names), maxInboxFiles)] {
 		p := filepath.Join(dir, n)
-		data, err := os.ReadFile(p)
+		// Only plain files of a line's size are read: never a link, or a
+		// file too large to be a line.
+		st, err := os.Lstat(p)
 		if err != nil {
 			continue
 		}
+		var data []byte
+		if st.Mode().IsRegular() && st.Size() <= maxInboxLine {
+			if data, err = os.ReadFile(p); err != nil {
+				continue
+			}
+		}
 		var l inboxLine
-		if len(data) > maxInboxLine || json.Unmarshal(data, &l) != nil || l.Message == "" {
+		if data == nil || len(data) > maxInboxLine || json.Unmarshal(data, &l) != nil || l.Message == "" {
 			log.Warn("an audit line left by a command could not be read; it was set aside", "file", n)
 			_ = os.Rename(p, p+".bad")
 			continue
