@@ -81,11 +81,11 @@ func TestOversizedSignInsAreRefusedFirst(t *testing.T) {
 	}
 	// Eighty refusals counted toward nothing: the right password still
 	// works from here.
-	if r := signInWith(t, cl, base, attempt{user: "vera", pass: "the-v-password"}); r.code != http.StatusOK {
+	if r := signInWith(t, cl, base, attempt{user: "vera", pass: "the-v-password-long"}); r.code != http.StatusOK {
 		t.Errorf("vera after the oversized tries: %d %v", r.code, r.body)
 	}
 	// A body past maxLoginBody is not read.
-	big := `{"username":"vera","password":"the-v-password","x":"` + strings.Repeat("x", maxLoginBody) + `"}`
+	big := `{"username":"vera","password":"the-v-password-long","x":"` + strings.Repeat("x", maxLoginBody) + `"}`
 	resp, err = cl.Post(base+"/api/login", "application/json", strings.NewReader(big))
 	if err != nil {
 		t.Fatal(err)

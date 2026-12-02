@@ -25,11 +25,11 @@ func TestClusterUpgrade(t *testing.T) {
 				Blockers: []upgradecheck.Note{}, Warnings: []upgradecheck.Note{}, LevelVersions: map[string]string{"9": "1.6.0"}}, nil
 		}
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if code, _ := doAs(t, ts, "vera", "role-password", "GET", "/api/cluster/upgrade", ""); code != http.StatusForbidden {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "GET", "/api/cluster/upgrade", ""); code != http.StatusForbidden {
 		t.Errorf("viewer: %d", code)
 	}
 	code, out := do(t, ts, "GET", "/api/cluster/upgrade", "", true)

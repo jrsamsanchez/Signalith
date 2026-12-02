@@ -83,6 +83,9 @@ type Config struct {
 	// publicAdminPassword is set when SIGNALITH_ADMIN_PASSWORD is the
 	// example from an older docker-compose.yml.
 	publicAdminPassword bool
+	// shortAdminPassword is set when SIGNALITH_ADMIN_PASSWORD is shorter
+	// than users.MinPasswordLength, which earlier versions allowed.
+	shortAdminPassword bool
 	// envAdminVersion stands for the password in SIGNALITH_ADMIN_PASSWORD
 	// (see AdminPasswordVersion), and envAdminHash is the hash made from
 	// it for this process.
@@ -871,7 +874,7 @@ type Auth struct {
 	TempSignInMaxAge string `yaml:"temp_password_max_age,omitempty"`
 	// KeepSignedIn offers "Keep me signed in" on the sign-in page, which
 	// keeps a session through idle periods (still ending it at
-	// SessionMaxAge). It never keeps an admin's session. Unset means on
+	// SessionMaxAge). It never keeps an admin's session. Unset means off
 	// (see KeepSignedInOn).
 	KeepSignedIn *bool `yaml:"keep_signed_in,omitempty"`
 	// UsersFile holds the users added on the Users page. Default
@@ -899,9 +902,13 @@ type Auth struct {
 }
 
 // KeepSignedInOn reports whether a sign-in may ask to be kept through
-// idle periods (auth.keep_signed_in, true unless set false).
+// idle periods (auth.keep_signed_in, off unless set true). It is off by
+// default since 0.4.3: NIST SP 800-63B-4 and OWASP ASVS 5.0 (V7.3) ask
+// for a new sign-in after an hour without use at AAL2, which a password
+// with two-step sign-in reaches, so the longer idle time is an admin's
+// choice.
 func (c *Config) KeepSignedInOn() bool {
-	return c.Auth.KeepSignedIn == nil || *c.Auth.KeepSignedIn
+	return c.Auth.KeepSignedIn != nil && *c.Auth.KeepSignedIn
 }
 
 // MFARequiredMode returns auth.mfa_required: off, admins or everyone.
@@ -2528,6 +2535,7 @@ func (c *Config) applyEnv() error {
 		c.Auth.AdminPasswordHash = h
 		c.envAdminHash, c.envAdminVersion = h, envPasswordVersion(v[0])
 		c.publicAdminPassword = v[0] == publicAdminPassword
+		c.shortAdminPassword = len([]rune(users.NormalizePassword(v[0]))) < users.MinPasswordLength
 		c.fromEnv("auth.admin_password_hash", from)
 	}
 	if v := os.Getenv("SIGNALITH_USERS_FILE"); v != "" {
@@ -3118,6 +3126,10 @@ func (c *Config) Warnings() []string {
 			"Remove SIGNALITH_ADMIN_PASSWORD (the Docker quick start now makes a password; from the Signalith folder: "+
 			"docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password), or set a new one with signalith passwd.")
 	}
+	if c.shortAdminPassword && !c.PublicAdminPassword() && c.adminHashFile == "" {
+		w = append(w, fmt.Sprintf("SIGNALITH_ADMIN_PASSWORD is shorter than %d characters, the least a new password may have since NIST SP 800-63B-4. "+
+			"It still works; set a longer one in SIGNALITH_ADMIN_PASSWORD, or with signalith passwd.", users.MinPasswordLength))
+	}
 	for _, t := range c.Ingest.Tokens {
 		if IsPublicIngestToken(t) {
 			w = append(w, "ingest.tokens includes "+t+", the example token in an older docker-compose.yml, which anyone can look up and use to send events. "+
@@ -3428,8 +3440,9 @@ const header = `# Signalith configuration.
 #                    signed in (default 24h; 1h to 30d)
 # auth.temp_password_max_age  how long a temporary password from an admin works
 #                    before it must be changed (default 24h; 1h to 30d)
-# auth.keep_signed_in  false hides "Keep me signed in": every session then signs
-#                    out after session_timeout without use (admins' always do)
+# auth.keep_signed_in  true offers "Keep me signed in", which keeps users who are
+#                    not admins signed in while idle, up to session_max_age
+#                    (default false: every session signs out after session_timeout)
 # auth.mfa_required     who must use two-step sign-in: off, admins or everyone
 # auth.users_file    where Users page accounts are kept (default users.json in lookups.dir)
 # auth.ldap          optional LDAP / Active Directory sign-in; usually set up on the Users

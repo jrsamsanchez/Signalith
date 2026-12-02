@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jrsamsanchez/signalith/internal/users"
 )
 
 // TestSecretFiles checks the _FILE form of each secret variable, which
@@ -154,13 +156,26 @@ func TestPublicExampleSecretsWarn(t *testing.T) {
 	if w := strings.Join(c.Warnings(), "\n"); strings.Contains(w, "change-me-please") {
 		t.Errorf("warnings after the change:\n%s", w)
 	}
-	t.Setenv("SIGNALITH_ADMIN_PASSWORD", "something-else")
+	t.Setenv("SIGNALITH_ADMIN_PASSWORD", "something else entirely")
 	t.Setenv("SIGNALITH_INGEST_TOKEN", "")
 	os.Remove(filepath.Join(dir, "admin-password-hash"))
 	// The token written into the file in plain text is warned about for
 	// that alone.
 	if c, err := Load(path); err != nil || len(c.Warnings()) != 1 || !strings.Contains(c.Warnings()[0], "stored as plain text (ingest.tokens[0])") {
 		t.Errorf("warnings %v %v", c.Warnings(), err)
+	}
+	// A password shorter than new ones may be, which an older version
+	// accepted, still works, with a warning (SH-14).
+	t.Setenv("SIGNALITH_ADMIN_PASSWORD", "short-pw-ok")
+	c, err = Load(path)
+	if err != nil {
+		t.Fatalf("a short SIGNALITH_ADMIN_PASSWORD no longer loads: %v", err)
+	}
+	if !users.ComparePassword(c.Auth.AdminPasswordHash, "short-pw-ok") {
+		t.Error("a short SIGNALITH_ADMIN_PASSWORD no longer signs in")
+	}
+	if w := strings.Join(c.Warnings(), "\n"); !strings.Contains(w, "SIGNALITH_ADMIN_PASSWORD is shorter than 15 characters") {
+		t.Errorf("warnings:\n%s", w)
 	}
 }
 

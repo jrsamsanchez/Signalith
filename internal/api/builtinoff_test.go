@@ -18,10 +18,10 @@ import (
 // sign in by any means, and an admin turns it on again.
 func TestTurningOffTheBuiltinAdmin(t *testing.T) {
 	ts, s := newUsersServer(t, func(s *Server) {
-		s.Users.Create(context.Background(), users.NewUser{Username: "ann", Role: users.Admin, Password: "a-password-one"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "ann", Role: users.Admin, Password: "a-password-one-long"})
 	})
 	ann := func(method, path, body string) (int, map[string]any) {
-		return doAs(t, ts, "ann", "a-password-one", method, path, body)
+		return doAs(t, ts, "ann", "a-password-one-long", method, path, body)
 	}
 	builtinRow := func() map[string]any {
 		_, body := ann("GET", "/api/users", "")

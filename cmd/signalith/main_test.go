@@ -59,7 +59,7 @@ func captureStdout(t *testing.T, f func()) string {
 func TestPasswdKeepsEnvironmentSecretsOutOfTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
 	captureStdout(t, func() {
-		if err := initWithPassword("first-password", "-c", path); err != nil {
+		if err := initWithPassword("first-password-chosen", "-c", path); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -257,7 +257,7 @@ func TestInitAgentPortFollowsListen(t *testing.T) {
 	for listen, want := range map[string]string{"127.0.0.1:9000": "127.0.0.1:7779", "0.0.0.0:9000": "0.0.0.0:7779"} {
 		path := filepath.Join(t.TempDir(), "signalith.yaml")
 		captureStdout(t, func() {
-			if err := initWithPassword("first-password", "-c", path, "-listen", listen); err != nil {
+			if err := initWithPassword("first-password-chosen", "-c", path, "-listen", listen); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -286,7 +286,7 @@ func TestInitNamesBuiltinAdminSignalithadmin(t *testing.T) {
 	t.Setenv("SIGNALITH_PUBLIC_URL", "")
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
 	out := captureStdout(t, func() {
-		if err := initWithPassword("first-password", "-c", path); err != nil {
+		if err := initWithPassword("first-password-chosen", "-c", path); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -300,7 +300,7 @@ func TestInitNamesBuiltinAdminSignalithadmin(t *testing.T) {
 	if c.Auth.AdminUser != config.DefaultAdminUser || config.DefaultAdminUser != "signalithadmin" {
 		t.Errorf("auth.admin_user %q, want signalithadmin", c.Auth.AdminUser)
 	}
-	if !c.CheckPassword("signalithadmin", "first-password") || c.CheckPassword("admin", "first-password") {
+	if !c.CheckPassword("signalithadmin", "first-password-chosen") || c.CheckPassword("admin", "first-password-chosen") {
 		t.Error("the first password should sign in as signalithadmin only")
 	}
 	// A new install requires two-step sign-in of admins (SH-05).
@@ -323,7 +323,7 @@ func TestInitTurnsOnHTTPS(t *testing.T) {
 	t.Setenv("SIGNALITH_PUBLIC_URL", "")
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
 	out := captureStdout(t, func() {
-		if err := initWithPassword("first-password", "-c", path, "-listen", "0.0.0.0:8080"); err != nil {
+		if err := initWithPassword("first-password-chosen", "-c", path, "-listen", "0.0.0.0:8080"); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -349,7 +349,7 @@ func TestInitTurnsOnHTTPS(t *testing.T) {
 	// -syslog-tls "" leaves it off.
 	path2 := filepath.Join(t.TempDir(), "signalith.yaml")
 	captureStdout(t, func() {
-		if err := initWithPassword("first-password", "-c", path2, "-syslog-tls="); err != nil {
+		if err := initWithPassword("first-password-chosen", "-c", path2, "-syslog-tls="); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -102,7 +102,7 @@ func newSettingsServer(t *testing.T, extra string, change func(*Server)) (*httpt
 		s.Engine.Opt.DefaultEarliest, s.Engine.Opt.MaxEvents = cfg.Search.DefaultEarliest, cfg.Search.MaxEvents
 		s.Log = slog.New(slog.NewTextHandler(logs, nil))
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password-long"})
 		srv = s
 		if change != nil {
 			change(s)
@@ -132,7 +132,7 @@ func TestSettingsRoutesAreAdminOnly(t *testing.T) {
 		{"POST", "/api/settings/test/assistant"}, {"POST", "/api/settings/test/m365"}, {"POST", "/api/settings/test/okta"}, {"POST", "/api/settings/assistant/models"}, {"POST", "/api/settings/restart"}, {"POST", "/api/settings/restart/confirm"},
 		{"GET", "/api/settings/export"},
 	} {
-		if code, out := doAs(t, ts, "andy", "role-password", rt.method, rt.path, "{}"); code != 403 || out["code"] != "forbidden" {
+		if code, out := doAs(t, ts, "andy", "role-password-long", rt.method, rt.path, "{}"); code != 403 || out["code"] != "forbidden" {
 			t.Errorf("analyst %s %s: %d %v", rt.method, rt.path, code, out)
 		}
 		if code, _ := do(t, ts, rt.method, rt.path, "{}", false); code != 401 {

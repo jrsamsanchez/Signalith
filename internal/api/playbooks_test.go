@@ -46,7 +46,7 @@ func TestPlaybooksFlow(t *testing.T) {
 		s.Log = slog.New(slog.NewTextHandler(&logs, nil))
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst, "bea": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -70,10 +70,10 @@ func TestPlaybooksFlow(t *testing.T) {
 		"trigger":{"detections":["brute-force"],"min_urgency":"high"},
 		"steps":[{"kind":"notify","channel":"soc"},{"kind":"action","action":"block","target":"src"},
 		         {"kind":"open_case","title":"Brute force from {src}"}]}]}`
-	if code, _ := doAs(t, ts, "andy", "role-password", "PUT", "/api/playbooks", save); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "PUT", "/api/playbooks", save); code != 403 {
 		t.Errorf("analyst PUT = %d", code)
 	}
-	if code, _ := doAs(t, ts, "andy", "role-password", "GET", "/api/playbooks", ""); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "GET", "/api/playbooks", ""); code != 403 {
 		t.Errorf("analyst GET = %d", code)
 	}
 	code, body := do(t, ts, "PUT", "/api/playbooks", save, true)
@@ -106,10 +106,10 @@ func TestPlaybooksFlow(t *testing.T) {
 	}
 
 	// Analysts see what waits; viewers do not.
-	if code, _ := doAs(t, ts, "vera", "role-password", "GET", "/api/playbooks/runs?status=waiting_approval", ""); code != 403 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "GET", "/api/playbooks/runs?status=waiting_approval", ""); code != 403 {
 		t.Errorf("viewer runs = %d", code)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "GET", "/api/playbooks/runs?status=waiting_approval", "")
+	code, body = doAs(t, ts, "andy", "role-password-long", "GET", "/api/playbooks/runs?status=waiting_approval", "")
 	if code != 200 || body["waiting"] != float64(2) || len(body["runs"].([]any)) != 2 {
 		t.Fatalf("runs = %d %v", code, body)
 	}
@@ -117,14 +117,14 @@ func TestPlaybooksFlow(t *testing.T) {
 	if !strings.HasPrefix(what, "Send POST to 127.0.0.1:") || !strings.HasSuffix(what, " for 203.0.113.7.") {
 		t.Errorf("what %q", what)
 	}
-	if code, _ := doAs(t, ts, "andy", "role-password", "GET", "/api/playbooks/runs?status=nope", ""); code != 400 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "GET", "/api/playbooks/runs?status=nope", ""); code != 400 {
 		t.Errorf("bad status = %d", code)
 	}
-	if code, _ := doAs(t, ts, "vera", "role-password", "POST", "/api/playbooks/runs/x/approve", ""); code != 403 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "POST", "/api/playbooks/runs/x/approve", ""); code != 403 {
 		t.Errorf("viewer approve = %d", code)
 	}
 	id1, id2 := playbooks.RunID("F-1", "bf"), playbooks.RunID("F-2", "bf")
-	if code, body := doAs(t, ts, "andy", "role-password", "POST", "/api/playbooks/runs/"+id1+"/approve", `{"note":"confirmed with the user"}`); code != 200 || body["status"] != "approved" {
+	if code, body := doAs(t, ts, "andy", "role-password-long", "POST", "/api/playbooks/runs/"+id1+"/approve", `{"note":"confirmed with the user"}`); code != 200 || body["status"] != "approved" {
 		t.Fatalf("approve = %d %v", code, body)
 	}
 	// The decision's audit line has an action and the address it came
@@ -136,14 +136,14 @@ func TestPlaybooksFlow(t *testing.T) {
 	if l := auditLine(t, logs.String(), `msg="playbook.change: playbooks changed"`); !strings.Contains(l, "client=127.0.0.1") {
 		t.Errorf("playbooks audit line: %s", l)
 	}
-	code, body = doAs(t, ts, "bea", "role-password", "POST", "/api/playbooks/runs/"+id1+"/approve", "")
+	code, body = doAs(t, ts, "bea", "role-password-long", "POST", "/api/playbooks/runs/"+id1+"/approve", "")
 	if code != 409 || body["error"] != "It was already approved by andy." || body["code"] != "decided" {
 		t.Errorf("second approve = %d %v", code, body)
 	}
-	if code, body := doAs(t, ts, "bea", "role-password", "POST", "/api/playbooks/runs/"+id2+"/reject", `{"note":"pentest"}`); code != 200 || body["status"] != "rejected" {
+	if code, body := doAs(t, ts, "bea", "role-password-long", "POST", "/api/playbooks/runs/"+id2+"/reject", `{"note":"pentest"}`); code != 200 || body["status"] != "rejected" {
 		t.Fatalf("reject = %d %v", code, body)
 	}
-	if code, _ := doAs(t, ts, "bea", "role-password", "POST", "/api/playbooks/runs/nope/approve", ""); code != 404 {
+	if code, _ := doAs(t, ts, "bea", "role-password-long", "POST", "/api/playbooks/runs/nope/approve", ""); code != 404 {
 		t.Errorf("missing run = %d", code)
 	}
 

@@ -57,7 +57,7 @@ func get(t *testing.T, ts *httptest.Server, path string) (*http.Response, string
 func TestSecurityRoutesAreAdminOnly(t *testing.T) {
 	ts, _, _ := newSecurityServer(t, nil)
 	for _, rt := range []struct{ method, path string }{{"GET", "/api/security"}, {"POST", "/api/security/ca"}} {
-		if code, out := doAs(t, ts, "andy", "role-password", rt.method, rt.path, `{"action":"prepare"}`); code != 403 || out["code"] != "forbidden" {
+		if code, out := doAs(t, ts, "andy", "role-password-long", rt.method, rt.path, `{"action":"prepare"}`); code != 403 || out["code"] != "forbidden" {
 			t.Errorf("analyst %s %s: %d %v", rt.method, rt.path, code, out)
 		}
 		if code, _ := do(t, ts, rt.method, rt.path, `{"action":"prepare"}`, false); code != 401 {
@@ -65,7 +65,7 @@ func TestSecurityRoutesAreAdminOnly(t *testing.T) {
 		}
 	}
 	// Non-admins learn nothing of it from api/health either.
-	if _, out := doAs(t, ts, "andy", "role-password", "GET", "/api/health", ""); out["security"] != nil {
+	if _, out := doAs(t, ts, "andy", "role-password-long", "GET", "/api/health", ""); out["security"] != nil {
 		t.Errorf("analyst health: %v", out["security"])
 	}
 }

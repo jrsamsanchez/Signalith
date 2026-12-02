@@ -19,8 +19,17 @@ func boolp(b bool) *bool { return &b }
 
 func TestSmallAccessors(t *testing.T) {
 	c := Default()
-	if !c.ArchiveEncryption() || !c.KeepSignedInOn() || !c.Detections.RequireDispositionOn() {
-		t.Error("the defaults: archives encrypted, keep signed in and dispositions required")
+	if !c.ArchiveEncryption() || !c.Detections.RequireDispositionOn() {
+		t.Error("the defaults: archives encrypted and dispositions required")
+	}
+	// Keep me signed in is offered only when turned on (SH-15), and the
+	// Settings page shows the value in effect.
+	if c.KeepSignedInOn() || c.Value("auth.keep_signed_in") != false {
+		t.Error("keep signed in is on by default")
+	}
+	c.Auth.KeepSignedIn = boolp(true)
+	if !c.KeepSignedInOn() || c.Value("auth.keep_signed_in") != true {
+		t.Error("keep signed in turned on stays off")
 	}
 	c.Retention.EncryptArchives, c.Auth.KeepSignedIn, c.Detections.RequireDisposition = boolp(false), boolp(false), boolp(false)
 	if c.ArchiveEncryption() || c.KeepSignedInOn() || c.Detections.RequireDispositionOn() {

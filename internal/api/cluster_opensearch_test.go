@@ -61,11 +61,11 @@ func TestClusterOpenSearchCard(t *testing.T) {
 		s.Backend = store.New(store.Config{URL: fake.URL})
 		s.Config.OpenSearch.Replicas = "0"
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "ana", Role: users.Analyst, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "ana", Role: users.Analyst, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if code, _ := doAs(t, ts, "ana", "role-password", "GET", "/api/cluster/opensearch", ""); code != http.StatusForbidden {
+	if code, _ := doAs(t, ts, "ana", "role-password-long", "GET", "/api/cluster/opensearch", ""); code != http.StatusForbidden {
 		t.Errorf("analyst: %d", code)
 	}
 	code, out := do(t, ts, "GET", "/api/cluster/opensearch", "", true)

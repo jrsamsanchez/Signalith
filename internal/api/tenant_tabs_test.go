@@ -46,9 +46,9 @@ func TestStaleTabIsRefusedAfterASwitch(t *testing.T) {
 		reg.Add("acme", "Acme", "test", time.Now())
 		s.Tenants = reg
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
 	})
-	_, _, cookie := login(t, ts, "pat", "role-password")
+	_, _, cookie := login(t, ts, "pat", "role-password-long")
 	if code, _ := callTenant(t, ts, "GET", "/api/cases", "", tenants.Default, cookie); code != 200 {
 		t.Fatalf("same tenant = %d", code)
 	}

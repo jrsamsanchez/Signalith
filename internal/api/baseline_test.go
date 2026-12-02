@@ -31,9 +31,9 @@ func TestSessionMaxAgeIsLive(t *testing.T) {
 func TestWeakNewPasswordsAreRefused(t *testing.T) {
 	ts, _ := newUsersServer(t, nil)
 	for body, want := range map[string]string{
-		`{"username":"dana","role":"viewer","password":"password1"}`:     "is a commonly used one",
-		`{"username":"dana","role":"viewer","password":"dana-is-here"}`:  "contains the username",
-		`{"username":"dana","role":"viewer","password":"Signalith2026"}`: "signalith",
+		`{"username":"dana","role":"viewer","password":"password123456789"}`:  "is a commonly used one",
+		`{"username":"dana","role":"viewer","password":"dana-is-here-today"}`: "contains the username",
+		`{"username":"dana","role":"viewer","password":"Signalith2026!!!!"}`:  "signalith",
 	} {
 		code, out := doAs(t, ts, "admin", "s3cret-pass", "POST", "/api/users", body)
 		if msg, _ := out["error"].(string); code != 400 || !strings.Contains(msg, want) || out["field"] != "password" {
@@ -44,7 +44,7 @@ func TestWeakNewPasswordsAreRefused(t *testing.T) {
 	if code != 201 && code != 200 {
 		t.Fatalf("add: %d %v", code, out)
 	}
-	code, out = doAs(t, ts, "dana", "a-fine-pass-here", "POST", "/api/me/password", `{"current_password":"a-fine-pass-here","new_password":"12345678"}`)
+	code, out = doAs(t, ts, "dana", "a-fine-pass-here", "POST", "/api/me/password", `{"current_password":"a-fine-pass-here","new_password":"abcdefghijklmnop"}`)
 	if msg, _ := out["error"].(string); code != 400 || out["field"] != "new_password" || !strings.Contains(msg, "choose another") {
 		t.Errorf("own change: %d %v", code, out)
 	}

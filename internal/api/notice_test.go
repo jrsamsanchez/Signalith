@@ -107,7 +107,7 @@ func TestSignInNotice(t *testing.T) {
 	if code != 200 || view["text"] != strings.ReplaceAll(text, "\r\n", "\n") || view["agree"] != true || view["on"] != true || view["editable"] != true {
 		t.Errorf("notice view = %d %v", code, view)
 	}
-	if code, _ := doAs(t, ts, "andy", "role-password", "GET", "/api/auth/notice", ""); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "GET", "/api/auth/notice", ""); code != 403 {
 		t.Errorf("analyst notice view = %d", code)
 	}
 

@@ -45,7 +45,7 @@ func newSensorServer(t *testing.T) (*httptest.Server, *Server) {
 		s.Install = &ClusterInstall{}
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -134,7 +134,7 @@ func TestSensorInstallLine(t *testing.T) {
 
 	// Admins only: the line is the start of a new agent.
 	for _, u := range []string{"vera", "andy"} {
-		if code, _, _ := call(t, ts, "GET", "/api/sensor/install?server=https://siem.example.com", "", u, "role-password", nil); code != http.StatusForbidden {
+		if code, _, _ := call(t, ts, "GET", "/api/sensor/install?server=https://siem.example.com", "", u, "role-password-long", nil); code != http.StatusForbidden {
 			t.Errorf("%s: %d", u, code)
 		}
 	}
@@ -274,7 +274,7 @@ func TestSensorStatusOnEndpointsAndHealth(t *testing.T) {
 	for _, u := range []string{"admin", "vera"} {
 		pass := adminPass
 		if u != "admin" {
-			pass = "role-password"
+			pass = "role-password-long"
 		}
 		_, h, raw := call(t, ts, "GET", "/api/health", "", u, pass, nil)
 		got, _ := h["sensors"].(map[string]any)

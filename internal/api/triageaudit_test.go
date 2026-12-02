@@ -193,7 +193,7 @@ func withUsers(t *testing.T, names ...string) func(*Server) {
 	return func(s *Server) {
 		s.Users = users.NewMemory()
 		for _, name := range names {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: users.Analyst, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: users.Analyst, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}

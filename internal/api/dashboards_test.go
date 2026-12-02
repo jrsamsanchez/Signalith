@@ -246,16 +246,16 @@ func TestBuiltinMalwareDashboardAPI(t *testing.T) {
 // needs the analyst role, which is checked before the built-in refusal.
 func TestBuiltinDashboardRoles(t *testing.T) {
 	ts, _ := newRoleServer(t)
-	if code, out := doAs(t, ts, "vera", "role-password", "GET", "/api/dashboards/malware", ""); code != 200 || out["builtin"] != true {
+	if code, out := doAs(t, ts, "vera", "role-password-long", "GET", "/api/dashboards/malware", ""); code != 200 || out["builtin"] != true {
 		t.Errorf("viewer get = %d %v", code, out)
 	}
-	if code, _ := doAs(t, ts, "vera", "role-password", "POST", "/api/dashboards/malware/run", ""); code != 200 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "POST", "/api/dashboards/malware/run", ""); code != 200 {
 		t.Errorf("viewer run = %d", code)
 	}
-	if code, _ := doAs(t, ts, "vera", "role-password", "DELETE", "/api/dashboards/malware", ""); code != 403 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "DELETE", "/api/dashboards/malware", ""); code != 403 {
 		t.Errorf("viewer delete = %d", code)
 	}
-	if code, _ := doAs(t, ts, "andy", "role-password", "DELETE", "/api/dashboards/malware", ""); code != 400 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "DELETE", "/api/dashboards/malware", ""); code != 400 {
 		t.Errorf("analyst delete = %d", code)
 	}
 }

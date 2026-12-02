@@ -35,7 +35,7 @@ func bigResultSearch(t *testing.T) string {
 // limit it hit, for a viewer and for a demo visitor.
 func TestLargeSearchResultIsRefused(t *testing.T) {
 	ts, _ := newSensorServer(t)
-	code, out, raw := call(t, ts, "POST", "/api/search", bigResultSearch(t), "vera", "role-password", nil)
+	code, out, raw := call(t, ts, "POST", "/api/search", bigResultSearch(t), "vera", "role-password-long", nil)
 	if code != http.StatusBadRequest {
 		t.Fatalf("search = %d %.200s, want 400", code, raw)
 	}
@@ -91,12 +91,12 @@ func TestSearchesAreRateLimited(t *testing.T) {
 	ts, _ := newSensorServer(t)
 	body := `{"query":"| makeresults","earliest":"-1h"}`
 	for i := range searchBurst {
-		if code, _, raw := call(t, ts, "POST", "/api/search", body, "vera", "role-password", nil); code != http.StatusOK {
+		if code, _, raw := call(t, ts, "POST", "/api/search", body, "vera", "role-password-long", nil); code != http.StatusOK {
 			t.Fatalf("search %d = %d %.200s", i+1, code, raw)
 		}
 	}
 	req, _ := http.NewRequest("POST", ts.URL+"/api/search", strings.NewReader(body))
-	req.SetBasicAuth("vera", "role-password")
+	req.SetBasicAuth("vera", "role-password-long")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestSearchesAreRateLimited(t *testing.T) {
 		t.Errorf("search %d = %d %v (Retry-After %q), want 429", searchBurst+1, resp.StatusCode, out, resp.Header.Get("Retry-After"))
 	}
 	// Routes that run no search are not counted.
-	if code, _, raw := call(t, ts, "POST", "/api/explain", body, "vera", "role-password", nil); code != http.StatusOK {
+	if code, _, raw := call(t, ts, "POST", "/api/explain", body, "vera", "role-password-long", nil); code != http.StatusOK {
 		t.Errorf("explain = %d %.200s", code, raw)
 	}
 }

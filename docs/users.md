@@ -287,7 +287,7 @@ Users page.
 A new password, chosen on the Users page, at **Change password**, with
 `signalith passwd` or `SIGNALITH_NEW_PASSWORD` for `signalith init`, must be:
 
-- at least 8 and at most 256 characters, in any script (a password longer than the 72
+- at least 15 and at most 256 characters, in any script (a password longer than the 72
   bytes bcrypt reads is reduced to a keyed SHA-256 of all of it first, so nothing is
   cut off; a server older than this one in the same cluster cannot check such a
   password);
@@ -308,12 +308,14 @@ characters, all match the same password, and the rules above check that form. A
 password set before this keeps working as it was typed then.
 
 These follow NIST SP 800-63B: there are no rules about mixing upper case, digits or
-symbols. The minimum is 8 characters for every account. SP 800-63B-4 asks for 15 when a
-password is the only way an account signs in, and 8 with a second factor, so use
-[two-step sign-in](#two-step-sign-in), or a longer passphrase, for any account
-without it. Passwords set before these rules are not checked
-again; they keep working until they are changed. Temporary passwords Signalith makes
-up always pass.
+symbols. The minimum is 15 characters for every account, what SP 800-63B-4 asks for
+when a password is the only way an account signs in (analysts and viewers, unless
+[two-step sign-in](#two-step-sign-in) is required of them); a passphrase of a few
+words is the easy way to get there. Passwords set before these rules (versions before
+0.4.3 asked for 8 characters) are not checked again: sign-in never checks the length,
+and they keep working until they are changed. A `SIGNALITH_ADMIN_PASSWORD` shorter than
+15 characters also keeps working, with a warning on the Health page. Temporary
+passwords Signalith makes up always pass.
 
 ## Signing in
 
@@ -438,18 +440,20 @@ settings.
 
 The web UI keeps you signed in with a session cookie. Sessions end after
 `auth.session_timeout` without activity (**Sign out after** on the Settings page, 1
-hour by default) unless you tick **Keep me signed in** (not for admins, see below), and always after
+hour by default), and always after
 `auth.session_max_age` from sign-in (**Sign in again after**, 24 hours by default,
-from 1 hour to 30 days), with **Keep me signed in** too. The defaults are the NIST SP
-800-63B limits for AAL2, and the Security page flags longer ones. From the release
-after 0.4.2, **Keep me signed in** keeps only users who are not admins signed in while
-idle: an admin's session always ends after **Sign out after** without use, since a
-browser left signed in as an admin can change every setting and user. Sessions an admin
-kept signed in before the upgrade still end at **Sign in again after**. An admin can take
-**Keep me signed in** away with **Offer Keep me signed in** (`auth.keep_signed_in`,
-on by default) on the Settings page: the box is then hidden, every new session ends
-after **Sign out after** without use, and sessions kept signed in before stay so until
-they end. Sessions also end
+from 1 hour to 30 days). The defaults are the NIST SP 800-63B limits for AAL2, and the
+Security page flags longer ones.
+
+An admin can offer **Keep me signed in** on the sign-in page with **Offer Keep me signed
+in** (`auth.keep_signed_in`) on the Settings page. It is off by default from 0.4.3 (on
+before, also for installs upgraded from then that never set it): NIST SP 800-63B-4 and
+OWASP ASVS 5.0 ask for a new sign-in after an hour without use for an account protected
+by more than a password. Someone who ticks the box is not signed out for being idle, but
+still is after **Sign in again after**. It never applies to admins: an admin's session
+always ends after **Sign out after** without use, since a browser left signed in as an
+admin can change every setting and user. Sessions kept signed in before the setting was
+turned off (or before an upgrade turned it off) stay so until **Sign in again after**. Sessions also end
 when you sign out, when your password is changed, or when an
 admin disables, deletes or resets your account, or signs you out everywhere. Servers that share the users file end
 them too, within a second or so. Servers that share their users in OpenSearch keep the

@@ -20,7 +20,7 @@ func TestInitSyslogTLSOnlyByDefault(t *testing.T) {
 	t.Setenv("SIGNALITH_PUBLIC_URL", "")
 	t.Setenv("SIGNALITH_SYSLOG_UDP", "")
 	t.Setenv("SIGNALITH_SYSLOG_TCP", "")
-	t.Setenv("SIGNALITH_NEW_PASSWORD", "first-password")
+	t.Setenv("SIGNALITH_NEW_PASSWORD", "first-password-chosen")
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
 	out := captureStdout(t, func() {
 		if err := cmdInit([]string{"-c", path}); err != nil {

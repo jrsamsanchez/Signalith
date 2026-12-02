@@ -59,7 +59,7 @@ func TestHealthClusterTotals(t *testing.T) {
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Cluster = statusCluster{st}
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -88,7 +88,7 @@ func TestHealthClusterTotals(t *testing.T) {
 	}
 
 	// Viewers see the totals, not each server.
-	_, vout := doAs(t, ts, "vera", "role-password", "GET", "/api/health?scope=cluster", "")
+	_, vout := doAs(t, ts, "vera", "role-password-long", "GET", "/api/health?scope=cluster", "")
 	vch := vout["cluster"].(map[string]any)
 	if vch["servers"] != nil || vch["totals"].(map[string]any)["servers"] != float64(2) {
 		t.Errorf("viewer cluster block %v", vch)
