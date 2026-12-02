@@ -22,18 +22,21 @@ fpr() {
   gpg --batch --with-colons --show-keys "$1" 2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }'
 }
 
-# expiry fails when key file $1 (in $tmp) has expired, and warns when it
-# expires within 30 days, so a publisher's lapsed key shows up here first
-# rather than as a refused repository in sensor-install.
+# expiry warns when key file $1 (in $tmp) has expired or expires within
+# 30 days, so a publisher's lapsing key shows up here before it turns into
+# a refused repository in sensor-install.
 expiry() {
   [ -n "${1:-}" ] || return 0
   exp=$(gpg --batch --with-colons --show-keys "$tmp/$1" 2>/dev/null | awk -F: '$1 == "pub" { print $7; exit }')
   case "$exp" in '' | *[!0-9]*) echo "  ✓ no expiry date"; return 0 ;; esac
   now=$(date +%s)
   when=$(date -u -d "@$exp" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "$exp")
+  # Expiry only warns: sensor-install already fails on an expired key, and
+  # failing here too would skip this job's other sensor tests until the
+  # publisher renews it.
   if [ "$exp" -le "$now" ]; then
-    echo "  ✗ expired on $when: the publisher has not renewed it"
-    failed=1
+    echo "  ! expired on $when: the publisher has not renewed it"
+    echo "::warning::$name signing key expired on $when; sensor installs from that repository fail until the publisher renews it"
   elif [ "$exp" -le $((now + 30 * 86400)) ]; then
     echo "  ! expires on $when (within 30 days)"
     echo "::warning::$name signing key expires on $when"
@@ -54,7 +57,7 @@ check() {
     failed=1
   elif printf '%s\n' "$got" | grep -qx "$want"; then
     echo "  ✓ matches"
-    expiry "$4"
+    expiry "${4:-}"
   else
     echo "  ✗ does not match: the publisher changed its key"
     failed=1
