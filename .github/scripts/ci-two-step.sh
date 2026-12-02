@@ -16,12 +16,22 @@ post() {
   printf '%s' "$2" | curl -s -o "$out" -w '%{http_code}' -b "$COOKIES" -c "$COOKIES" --cacert "$SIGNALITH_CA" \
     -H 'Content-Type: application/json' -d @- "$SIGNALITH$1"
 }
-status=$(post /api/me/mfa/setup '{}')
+# setup posts /api/me/mfa/setup, waiting while the server answers 503:
+# just after it starts it may still be moving its users into the cluster.
+setup() {
+  for _ in $(seq 1 30); do
+    s=$(post /api/me/mfa/setup '{}')
+    [ "$s" = 503 ] || break
+    sleep 2
+  done
+  printf '%s' "$s"
+}
+status=$(setup)
 if [ "$status" = 403 ] && jq -e '.code == "recheck_required"' "$out" > /dev/null; then
   # Setting it up asks for the password again, unless it was just entered.
   status=$(post /api/me/recheck "$(jq -n '{password: env.PASSWORD}')")
   [ "$status" = 200 ] || { echo "recheck: $status $(cat "$out")"; exit 1; }
-  status=$(post /api/me/mfa/setup '{}')
+  status=$(setup)
 fi
 [ "$status" = 200 ] || { echo "setup: $status $(cat "$out")"; exit 1; }
 setup=$(cat "$out")
