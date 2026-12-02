@@ -109,6 +109,41 @@ retry() {
   return 1
 }
 
+# The full fingerprint of each repository signing key the lab adds. A key
+# downloaded from its publisher is used only when it is this one.
+# OpenSearch 3.x (publickeys/opensearch-release.pgp) and 2.x
+# (publickeys/opensearch.pgp), as OpenSearch's install documentation gives
+# them.
+KEY_FPR_OPENSEARCH3=A8B2D9E04CD51FEF6AA2DB53BA81D99981191457
+KEY_FPR_OPENSEARCH2=C5B7498965EFD1C2924BA9D539D319879310D3FC
+# Fluent Bit (packages.fluentbit.io/fluentbit.key), as deploy/agent/install.sh
+# pins it.
+KEY_FPR_FLUENTBIT=C3C0A28534B9293EAF51FABD9F9DDC083888C1CD
+
+# pinned_key downloads the signing key at $1, checks that it holds one key,
+# whose fingerprint is $2, and writes only that key to $3 for apt's
+# signed-by (armoured when $3 ends in .asc).
+pinned_key() {
+  local url=$1 want=$2 out=$3 tmp got
+  local -a armor=()
+  case $out in *.asc) armor=(--armor) ;; esac
+  tmp=$(mktemp -d)
+  if ! curl -fsSL --proto '=https' -o "$tmp/key" "$url"; then
+    rm -rf "$tmp"
+    fail "could not download the signing key $url"
+  fi
+  got=$(GNUPGHOME=$tmp gpg --batch --show-keys --with-colons "$tmp/key" 2>/dev/null |
+    awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }' || true)
+  if [ "$got" != "$want" ]; then
+    rm -rf "$tmp"
+    fail "the signing key at $url is not the pinned one ($want), so its repository was not added (got: ${got:-no key})"
+  fi
+  GNUPGHOME=$tmp gpg --batch --quiet --import "$tmp/key" 2>/dev/null
+  GNUPGHOME=$tmp gpg --batch --export "${armor[@]}" "$want" >"$tmp/out"
+  install -D -m 644 "$tmp/out" "$out"
+  rm -rf "$tmp"
+}
+
 # The built-in admin must replace the first password Signalith made before
 # anything else, so the lab gives it a new random one, kept for root in
 # $LAB/admin-password (lab-e2e reads it too).
@@ -226,9 +261,18 @@ cluster.initial_cluster_manager_nodes: [${managers%, }]"
   else
     discovery="discovery.type: single-node"
   fi
+  # The repository's key is checked here, against its pin, and handed to
+  # each node. OpenSearch 3 packages are signed with a newer release key
+  # than 2's.
+  if [ "${OPENSEARCH_VERSION%%.*}" = 2 ]; then
+    pinned_key https://artifacts.opensearch.org/publickeys/opensearch.pgp "$KEY_FPR_OPENSEARCH2" "$LAB/keys/opensearch-keyring"
+  else
+    pinned_key https://artifacts.opensearch.org/publickeys/opensearch-release.pgp "$KEY_FPR_OPENSEARCH3" "$LAB/keys/opensearch-keyring"
+  fi
   for n in "${nodes[@]}"; do
     say "  $n"
     tar -C "$LAB/pki/$n/opensearch" -cz . | on "$n" 'rm -rf /root/opensearch-pki && mkdir -p /root/opensearch-pki && tar -C /root/opensearch-pki -xz'
+    on "$n" 'cat >/usr/share/keyrings/opensearch-keyring && chmod 644 /usr/share/keyrings/opensearch-keyring' <"$LAB/keys/opensearch-keyring"
     script "$n" NAME="$n" IP="$(ip_of "$n")" VERSION="$OPENSEARCH_VERSION" DISCOVERY="$discovery" <<'EOF'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -241,10 +285,7 @@ if [ -n "$vol" ] && ! mountpoint -q /var/lib/opensearch; then
 fi
 if ! dpkg -s opensearch >/dev/null 2>&1; then
   series="${VERSION%%.*}.x"
-  # OpenSearch 3 packages are signed with a newer release key than 2's.
-  key=opensearch-release.pgp
-  [ "$series" != 2.x ] || key=opensearch.pgp
-  curl -fsSL "https://artifacts.opensearch.org/publickeys/$key" | gpg --dearmor --batch --yes -o /usr/share/keyrings/opensearch-keyring
+  # /usr/share/keyrings/opensearch-keyring: checked and sent by lab-setup.
   echo "deb [signed-by=/usr/share/keyrings/opensearch-keyring] https://artifacts.opensearch.org/releases/bundle/opensearch/$series/apt stable main" >"/etc/apt/sources.list.d/opensearch-$series.list"
   apt-get update -q
   # No demo security settings: the lab's own are put in place below. The
@@ -479,8 +520,10 @@ endpoints() {
   local token cfg
   token=$(sg tokens create -purpose linux "Lab Linux endpoints $(date +%m%d-%H%M%S)")
   cfg=$(api "/api/agents/config?os=linux&server=$SIEM_URL")
+  pinned_key https://packages.fluentbit.io/fluentbit.key "$KEY_FPR_FLUENTBIT" "$LAB/keys/fluentbit-keyring.gpg"
   for m in $(names linux); do
     say "  $m"
+    on "$m" 'cat >/usr/share/keyrings/fluentbit-keyring.gpg && chmod 644 /usr/share/keyrings/fluentbit-keyring.gpg' <"$LAB/keys/fluentbit-keyring.gpg"
     jq -r .config <<<"$cfg" | sed "s/$(jq -r .token_placeholder <<<"$cfg")/$token/g" |
       on "$m" 'mkdir -p /etc/fluent-bit && cat >/root/fluent-bit.conf'
     jq -r .ca <<<"$cfg" | on "$m" 'cat >/root/signalith-ca.pem'
@@ -488,7 +531,7 @@ endpoints() {
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 . /etc/os-release
-curl -fsSL https://packages.fluentbit.io/fluentbit.key | gpg --dearmor --batch --yes -o /usr/share/keyrings/fluentbit-keyring.gpg
+# /usr/share/keyrings/fluentbit-keyring.gpg: checked and sent by lab-setup.
 echo "deb [signed-by=/usr/share/keyrings/fluentbit-keyring.gpg] https://packages.fluentbit.io/ubuntu/$VERSION_CODENAME $VERSION_CODENAME main" >/etc/apt/sources.list.d/fluent-bit.list
 apt-get update -q >/dev/null
 apt-get install -y -q fluent-bit auditd >/dev/null

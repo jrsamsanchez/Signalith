@@ -451,4 +451,8 @@ Useful places:
   delete it. It holds the lab's own SSH key and the machines' setup; keep it on your
   computer, and never commit it (`.gitignore` leaves it out).
 - **The lab's SSH key** is made for each lab and lets signalith-1 reach the other
-  machines. It is gone with the lab.
+  machines. It is gone with the lab. It reaches signalith-1 in its user data, which
+  Hetzner's metadata service hands to anything on the machine that asks, so each machine
+  blocks that service (169.254.169.254) for every account but root during boot, and for
+  root too once its first setup is done. Anyone with your Hetzner token can still read the
+  user data in the Hetzner API, as they can every machine.

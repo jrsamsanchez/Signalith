@@ -73,6 +73,41 @@ retry() {
   return 1
 }
 
+# The full fingerprint of each repository signing key this lab adds. A key
+# downloaded from its publisher is used only when it is this one.
+# Signalith's release key, as in SECURITY.md and docs/install-packages.md.
+KEY_FPR_SIGNALITH=58F0AF4F674A5391431C1D5F580CB7679DAF957A
+# OpenSearch 3.x (publickeys/opensearch-release.pgp), as OpenSearch's
+# install documentation (Debian, RPM) gives it.
+KEY_FPR_OPENSEARCH=A8B2D9E04CD51FEF6AA2DB53BA81D99981191457
+# Caddy's Cloudsmith repository (gpg.key): the "Caddy Web Server" key, whose
+# subkey ABA1F9B8875A6661 signs the repository.
+KEY_FPR_CADDY=65760C51EDEA2017CEA2CA15155B6D79CA56EA34
+
+# pinned_key downloads the signing key at $1, checks that it holds one key,
+# whose fingerprint is $2, and writes only that key to $3 for apt's
+# signed-by (armoured when $3 ends in .asc).
+pinned_key() {
+  local url=$1 want=$2 out=$3 tmp got
+  local -a armor=()
+  case $out in *.asc) armor=(--armor) ;; esac
+  tmp=$(mktemp -d)
+  if ! curl -fsSL --proto '=https' -o "$tmp/key" "$url"; then
+    rm -rf "$tmp"
+    fail "could not download the signing key $url"
+  fi
+  got=$(GNUPGHOME=$tmp gpg --batch --show-keys --with-colons "$tmp/key" 2>/dev/null |
+    awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }' || true)
+  if [ "$got" != "$want" ]; then
+    rm -rf "$tmp"
+    fail "the signing key at $url is not the pinned one ($want), so its repository was not added (got: ${got:-no key})"
+  fi
+  GNUPGHOME=$tmp gpg --batch --quiet --import "$tmp/key" 2>/dev/null
+  GNUPGHOME=$tmp gpg --batch --export "${armor[@]}" "$want" >"$tmp/out"
+  install -D -m 644 "$tmp/out" "$out"
+  rm -rf "$tmp"
+}
+
 # sg runs signalith as the account its service runs as, with the
 # service's folders.
 sg() {
@@ -98,9 +133,7 @@ volume() {
 # ---- 2. Signalith ----
 
 signalith_package() {
-  install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL -o /etc/apt/keyrings/signalith.asc https://signalith.io/apt/signalith.asc
-  chmod 644 /etc/apt/keyrings/signalith.asc
+  pinned_key https://signalith.io/apt/signalith.asc "$KEY_FPR_SIGNALITH" /etc/apt/keyrings/signalith.asc
   echo "deb [signed-by=/etc/apt/keyrings/signalith.asc] https://signalith.io/apt stable main" >/etc/apt/sources.list.d/signalith.list
   apt-get update -q
   apt-get install -y -q signalith
@@ -113,8 +146,7 @@ opensearch_setup() {
   # Made once: a run again keeps the CA that OpenSearch already trusts.
   [ -d "$LAB/pki" ] || signalith opensearch-certs -out "$LAB/pki" -node localhost -san localhost -san 127.0.0.1 >/dev/null
   local series="${OPENSEARCH_VERSION%%.*}.x"
-  curl -fsSL https://artifacts.opensearch.org/publickeys/opensearch-release.pgp | gpg --dearmor --batch --yes -o /usr/share/keyrings/opensearch-keyring
-  chmod 644 /usr/share/keyrings/opensearch-keyring
+  pinned_key https://artifacts.opensearch.org/publickeys/opensearch-release.pgp "$KEY_FPR_OPENSEARCH" /usr/share/keyrings/opensearch-keyring
   echo "deb [signed-by=/usr/share/keyrings/opensearch-keyring] https://artifacts.opensearch.org/releases/bundle/opensearch/$series/apt stable main" >"/etc/apt/sources.list.d/opensearch-$series.list"
   apt-get update -q
   if ! dpkg -s opensearch >/dev/null 2>&1; then
@@ -232,8 +264,7 @@ EOF
 # ---- 5. Caddy ----
 
 caddy_setup() {
-  curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key | gpg --dearmor --batch --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-  chmod 644 /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  pinned_key https://dl.cloudsmith.io/public/caddy/stable/gpg.key "$KEY_FPR_CADDY" /usr/share/keyrings/caddy-stable-archive-keyring.gpg
   echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" >/etc/apt/sources.list.d/caddy-stable.list
   apt-get update -q
   apt-get install -y -q caddy
