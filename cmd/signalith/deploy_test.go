@@ -403,6 +403,10 @@ func TestDockerConfigLoads(t *testing.T) {
 	if c.OpenSearch.URL != "https://opensearch:9200" || c.OpenSearch.Username != "" || c.Syslog.TLS != "0.0.0.0:6514" {
 		t.Errorf("opensearch %s user %q syslog.tls %q", c.OpenSearch.URL, c.OpenSearch.Username, c.Syslog.TLS)
 	}
+	// Admins use two-step sign-in (SH-05).
+	if c.MFARequiredMode() != "admins" {
+		t.Errorf("auth.mfa_required %q, want admins", c.MFARequiredMode())
+	}
 	if w := c.Warnings(); len(w) != 0 {
 		t.Errorf("warnings: %v", w)
 	}
@@ -609,6 +613,9 @@ func dockerUpgrade(t *testing.T, path string, setup time.Time) {
 	slices.Reverse(c.Ingest.Tokens)
 	h, _ := config.HashPassword("an admin password")
 	c.Auth.AdminPasswordHash = h
+	// This asks with a password over HTTP Basic, which two-step sign-in
+	// for admins refuses.
+	c.Auth.MFARequired = "off"
 	req, _ := http.NewRequest("GET", d.web.URL+"/api/agents/config?os=windows", nil)
 	req.SetBasicAuth(c.Auth.AdminUser, "an admin password")
 	resp, err := d.web.Client().Do(req)
