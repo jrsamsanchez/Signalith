@@ -8,21 +8,45 @@
 # the check fails, the demo keeps running the image it has and this script
 # exits with an error, which `systemctl status signalith-demo-update` shows.
 #
+# The new commit of main is checked first too: the demo moves to it only
+# when GitHub signed it (main changes only through pull requests merged on
+# GitHub, which signs each one with its web-flow key), so the compose files
+# the demo runs come from main and nowhere else.
+#
 # The daily signalith-demo-update timer (deploy/demo/cloud-init.yaml) runs
 # it from /opt/Signalith. It needs cosign (cloud-init installs a pinned copy
-# as /usr/local/bin/cosign).
+# as /usr/local/bin/cosign) and gpg.
 set -eu
 
 repo=ghcr.io/jrsamsanchez/signalith
 identity=https://github.com/jrsamsanchez/Signalith/.github/workflows/image-main.yml@refs/heads/main
 issuer=https://token.actions.githubusercontent.com
 compose="docker compose -f deploy/docker/docker-compose.yml -f deploy/demo/docker-compose.demo.yml"
+# GitHub's commit signing key (https://github.com/web-flow.gpg), kept in a
+# keyring of its own. The check below needs its fingerprint to end in this.
+webflow_key=B5690EEEBB952194
+gnupghome=/var/lib/signalith-demo/gnupg
 
 # Everything runs from a function, so the shell has read the whole script
-# before "git pull" can replace this file.
+# before the merge below can replace this file.
 main() {
   cd "$(dirname "$0")/../.."
-  git pull --ff-only
+  if [ ! -s "$gnupghome/pubring.kbx" ]; then
+    mkdir -p "$gnupghome" && chmod 700 "$gnupghome"
+    curl -fsSL https://github.com/web-flow.gpg | GNUPGHOME=$gnupghome gpg --batch --quiet --import
+  fi
+  git fetch --quiet origin main
+  sig=$(GNUPGHOME=$gnupghome git log -1 --format='%G?:%GF' FETCH_HEAD)
+  case "$sig" in
+    # G or U: a good signature (U only says the key is not marked trusted,
+    # which a keyring holding nothing but this key does not need).
+    [GU]:*"$webflow_key") ;;
+    *)
+      echo "The newest commit of main ($(git rev-parse --short FETCH_HEAD)) is not signed by GitHub ($sig); the demo was not changed." >&2
+      exit 1
+      ;;
+  esac
+  git merge --quiet --ff-only FETCH_HEAD
 
   docker pull --quiet "$repo:main" >/dev/null
   digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:main" |
@@ -40,8 +64,8 @@ main() {
 
   # Compose reads SIGNALITH_VERSION for the image tag; "main@sha256:..." pins
   # the digest just checked, and takes precedence over deploy/docker/.env.
-export SIGNALITH_VERSION="main@$digest"
-$compose up -d
-echo "The demo runs $repo@$digest."
+  export SIGNALITH_VERSION="main@$digest"
+  $compose up -d
+  echo "The demo runs $repo@$digest."
 }
 main "$@"

@@ -153,10 +153,11 @@ On a new Ubuntu 24.04 cloud server, `deploy/demo/cloud-init.yaml` does all of
 this for you: change `demo.example.com` in it to the demo's name and paste it
 into the provider's "Cloud config" or "user data" box when creating the
 server. It installs Docker, starts the demo and updates it to the newest build
-of `main` every day at 08:00 UTC. Each update runs `deploy/demo/update.sh`: it checks
-the image's Sigstore signature against this project's main-branch image workflow with
-`cosign verify`, then runs that image by its digest; an image that fails the check is
-not run, and the demo keeps the one it has. Give the server an SSH key, and open port 443
+of `main` every day at 08:00 UTC. Each update runs `deploy/demo/update.sh`. It moves
+to the newest commit of `main` only when GitHub signed that commit, so the compose files
+come from `main` and nowhere else. It then checks the image's Sigstore signature against
+this project's main-branch image workflow with `cosign verify`, and runs that image by its
+digest. When either check fails, nothing changes and the demo keeps what it has. Give the server an SSH key, and open port 443
 to everyone and port 22 only to your own address.
 
 To sign in as the admin from your own address, set
