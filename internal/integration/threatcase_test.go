@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -17,7 +18,8 @@ import (
 )
 
 // threatmatch finds indicators however an event writes them: any letter
-// case, a trailing dot, IPv6 written out, an upper-case URL host (DET3-03).
+// case, a trailing dot, IPv6 written out, an upper-case URL host (DET3-03),
+// in a feed of thousands.
 func TestThreatMatchIgnoresCaseAndForm(t *testing.T) {
 	cl, eng, prefix := setup(t)
 	ctx := context.Background()
@@ -67,6 +69,11 @@ func TestThreatMatchIgnoresCaseAndForm(t *testing.T) {
 			t.Fatal(err)
 		}
 		inds = append(inds, intel.Indicator{Type: typ, Value: v, Source: intel.ManualSource, Weight: 1})
+	}
+	// A feed of thousands of domains: the mixed-case forms share regexp
+	// clauses, and the one that matters sorts after the rest.
+	for i := range 5000 {
+		inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: fmt.Sprintf("aaa-%d.example", i), Source: intel.ManualSource, Weight: 1})
 	}
 	if err := store.Add(ctx, inds); err != nil {
 		t.Fatal(err)

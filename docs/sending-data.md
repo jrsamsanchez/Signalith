@@ -208,8 +208,11 @@ Within that window the sender's time is the event's time, so a sender can date a
 days back or up to an hour ahead. When that time is more than 30 seconds (5 minutes before the release after 0.4.2) from
 when the event arrived, the arrival is stored with it in `signalith_received` (as Splunk's
 `_indextime`), so `signalith_received=*` finds events whose time came from the sender
-and differs from when Signalith got them. Detections use it to look at events that
-arrive after their time has passed (see [Detections](detections.md#events-that-arrive-late)).
+and differs from when Signalith got them. When an event is written more than 30 seconds
+from its time, `signalith_stored` says when it was written; it differs from
+`signalith_received` for a syslog event kept in the spool. Detections use it to look at
+events that are written after their time has passed (see
+[Detections](detections.md#events-that-arrive-late)).
 
 A syslog line with no time zone, such as `Oct 11 09:15:02` in an RFC 3164 auth.log, could
 be in any zone, and reading it as the server's would file the event hours off. Such an
@@ -397,7 +400,8 @@ spooled batches again, oldest first, as soon as OpenSearch takes writes, trying 
 a second and then waiting longer each time, up to a minute. While OpenSearch refuses whole
 writes (it is down, say), new batches go straight to the spool, so the receiver never waits
 for OpenSearch and keeps reading from devices. Events kept in the spool keep when they
-arrived (`signalith_received`) and their `dropped_fields`.
+arrived (`signalith_received`) and their `dropped_fields`, and say when they were written
+(`signalith_stored`), so the detections still look at them.
 
 A spooled event that OpenSearch refuses for now while it takes the others never holds
 back the newer batches: they are written after it. When it has been refused, for a

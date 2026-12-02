@@ -502,6 +502,39 @@ func TestSpoolKeepsArrivalAndDroppedFields(t *testing.T) {
 	}
 }
 
+// TestSpooledEventSaysWhenItWasStored: an event that came in on time and
+// was kept in the spool while OpenSearch refused writes keeps its arrival
+// as its time, and says when it was written, which the detections look
+// for events that came late by (signalith_stored), so the runs after the
+// spool's replay look at it.
+func TestSpooledEventSaysWhenItWasStored(t *testing.T) {
+	arrived := time.Now().Add(-20 * time.Minute).UTC()
+	ev := ingest.Event{Time: arrived, Arrived: arrived, Model: "Other", Fields: map[string]any{"message": "held"}}
+	dir := t.TempDir()
+	sp, err := openSpool(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.add([]ingest.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	fo := &flaky{}
+	startSpooled(t, dir, fo, Config{})
+	waitFor(t, "the spooled event", func() bool { return len(fo.stored()) == 1 })
+	fo.mu.Lock()
+	doc := fo.docs[0].Doc
+	fo.mu.Unlock()
+	if doc["@timestamp"] != arrived.Format(time.RFC3339Nano) || doc[ingest.ReceivedField] != nil {
+		t.Errorf("time %v, received %v: want the arrival and no received mark", doc["@timestamp"], doc[ingest.ReceivedField])
+	}
+	s, _ := doc[ingest.StoredField].(string)
+	stored, err := time.Parse(ingest.StoredFormat, s)
+	if err != nil || stored.Before(before.Truncate(time.Millisecond)) || stored.After(time.Now()) {
+		t.Errorf("stored %q (%v), want the replay's time", s, err)
+	}
+}
+
 // TestWriteBlockedDayDoesNotStopSyslog: a late event for a day whose index
 // takes no more writes is stored under its arrival, and syslog goes on;
 // nothing goes to the spool (ING3-02).

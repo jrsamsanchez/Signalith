@@ -46,6 +46,11 @@ type Event struct {
 	// against now (see TimeUsable), but Received, and the time an event
 	// without a usable time of its own is filed under, are the arrival.
 	Arrived time.Time
+	// Stored is when the event is written, set when that is more than
+	// receivedMark from its time; stored as StoredField, which the
+	// detections look for events that came late by. It differs from
+	// Received for a syslog event kept in the spool.
+	Stored time.Time
 	// DroppedFields counts the fields an earlier write already left out
 	// of the event (a spooled event); dropped_fields adds them to those
 	// this write leaves out.
@@ -508,6 +513,10 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		if d := ev.Time.Sub(arrivedAt); d > receivedMark || d < -receivedMark {
 			ev.Received = arrivedAt
 		}
+		ev.Stored = time.Time{}
+		if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark {
+			ev.Stored = recv
+		}
 		if !ev.DeviceTime.IsZero() {
 			res.Retimed++
 		}
@@ -828,7 +837,7 @@ func (p *Pipeline) refileBlocked(errs []store.BulkItemError, events []Event, doc
 		// moment (with monthly indices it is this month's, blocked before
 		// a last check), so a refusal there is one for now (see write). A
 		// spooled event keeps its arrival in Received.
-		ev.Time, ev.Received = recv, time.Time{}
+		ev.Time, ev.Received, ev.Stored = recv, time.Time{}, time.Time{}
 		if a := ev.Arrived; !a.IsZero() && recv.Sub(a) > receivedMark {
 			ev.Received = a
 		}
@@ -1039,6 +1048,9 @@ func (e Event) Document() map[string]any {
 	}
 	if !e.Received.IsZero() {
 		doc[ReceivedField] = e.Received.UTC().Format(time.RFC3339Nano)
+	}
+	if !e.Stored.IsZero() {
+		doc[StoredField] = FormatStored(e.Stored)
 	}
 	return doc
 }

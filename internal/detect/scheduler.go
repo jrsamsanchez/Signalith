@@ -1077,8 +1077,8 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 	// keep the detection's own query for their drilldown.
 	own := q.Search
 	ScopeSample(q, s.SampleMark)
-	lists := s.lists()
 	var late lateEvents
+	scoped := q.Search
 	if spec.arrived > 0 {
 		late, err = s.lateSince(ctx, q, spec.slot, spec.arrived, earliest)
 		if err != nil {
@@ -1086,7 +1086,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 			return nil, &searchError{Err: err}
 		}
 		late.scope(q, spec.slot, earliest)
-		if late.n > 0 {
+		if late.n > 0 && len(late.spans) == 0 {
 			earliest = late.oldest
 		}
 	}
@@ -1101,6 +1101,45 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		// events, so its counts may be low. Say so on the rule.
 		out.Sampled, out.SampledOf = res.Sampled, res.Matched
 	}
+	if err := s.raise(ctx, d, spec, q, res.Rows, spec.slot, earliest, latest, out); err != nil {
+		return nil, err
+	}
+	// A counting rule's late events, each span of them on its own, raise
+	// findings keyed by the span's end, as the run of a slot ending there
+	// would have (see lateSpans).
+	for _, sp := range late.spans {
+		if out.Capped {
+			break
+		}
+		lq := late.spanQuery(q, scoped, sp)
+		lres, err := s.Engine.Execute(ctx, lq)
+		if err != nil {
+			return nil, &searchError{Err: err}
+		}
+		out.Results += len(lres.Rows)
+		if lres.Sampled > 0 {
+			out.Sampled, out.SampledOf = out.Sampled+lres.Sampled, out.SampledOf+lres.Matched
+		}
+		key := sp.to
+		if spec.slot.IsZero() {
+			key = time.Time{}
+		}
+		if err := s.raise(ctx, d, spec, q, lres.Rows, key, sp.from, sp.to, out); err != nil {
+			return nil, err
+		}
+		if sp.from.Before(out.Earliest) {
+			out.Earliest = sp.from
+		}
+	}
+	return out, nil
+}
+
+// raise turns one search's rows into findings and risk events, added to
+// out: those of the run's window, or of a span of late events, whose
+// findings slot keys (see run).
+func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *query.Query, rows []search.Row, slot, earliest, latest time.Time, out *RunResult) error {
+	lists := s.lists()
+	var err error
 	s.mu.Lock()
 	maxF := s.MaxFindingsPerRun
 	s.mu.Unlock()
@@ -1108,9 +1147,9 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		maxF = 100
 	}
 	window := throttleWindow(d)
-	slotted := !spec.slot.IsZero()
+	slotted := !slot.IsZero()
 	seen := map[string]bool{}
-	for _, row := range res.Rows {
+	for _, row := range rows {
 		if d.Suppressing(row, spec.at) != nil {
 			out.Suppressed++
 			continue
@@ -1133,13 +1172,13 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 			break
 		}
 		if !s.allowed(ctx) {
-			return nil, ErrNotAllowed
+			return ErrNotAllowed
 		}
 		fid := ""
 		if !riskOnly {
 			fid = NewID(spec.raised)
 			if slotted {
-				fid = SlotFindingID(d.ID, key, spec.slot)
+				fid = SlotFindingID(d.ID, key, slot)
 			}
 		}
 		if window > 0 {
@@ -1162,11 +1201,11 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 					fb = exists
 				}
 				var proceed bool
-				proceed, err = s.claim(ctx, d, key, spec.slot, spec.at, window, fid, fb)
+				proceed, err = s.claim(ctx, d, key, slot, spec.at, window, fid, fb)
 				held = !proceed
 			}
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if held {
 				out.Throttled++
@@ -1174,7 +1213,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 			}
 		}
 		if !s.allowed(ctx) {
-			return nil, ErrNotAllowed
+			return ErrNotAllowed
 		}
 		if d.Risk != nil && s.Risk != nil {
 			evs := RiskEvents(d, row, key, lists, spec.at)
@@ -1183,18 +1222,18 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 					evs[i].Sample = s.SampleMark
 				}
 				if slotted {
-					evs[i].ID = RiskEventID(d.ID, key, spec.slot, evs[i].ObjectType, evs[i].Object)
+					evs[i].ID = RiskEventID(d.ID, key, slot, evs[i].ObjectType, evs[i].Object)
 				}
 			}
 			if err := s.Risk.Write(ctx, evs); err != nil {
-				return nil, err
+				return err
 			}
 			out.Risk += len(evs)
 		}
 		if riskOnly {
 			continue
 		}
-		f := NewFinding(d, q, row, key, earliest, latest, spec.slot, spec.raised)
+		f := NewFinding(d, q, row, key, earliest, latest, slot, spec.raised)
 		f.ID = fid
 		f.Sample = s.SampleMark
 		f.Context = EntityContext(lists, f.Entities)
@@ -1213,11 +1252,11 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 			err = s.Findings.Create(ctx, f)
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		out.Findings = append(out.Findings, f)
 	}
-	return out, nil
+	return nil
 }
 
 // throttleWindow is how long a finding or risk event of d holds its

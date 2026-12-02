@@ -6,6 +6,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func TestThreatMatchCompilesToTermsFilters(t *testing.T) {
 		`{"terms":{"src":["203.0.113.9"]}}`,
 		`{"prefix":{"src":{"value":"198.51.100."}}}`,
 		`{"terms":{"dest":["evil.example","evil.example.","EVIL.EXAMPLE","EVIL.EXAMPLE."]}}`,
-		`{"term":{"dest":{"case_insensitive":true,"value":"evil.example"}}}`,
+		`{"regexp":{"dest":{"case_insensitive":true,"value":"evil\\.example"}}}`,
 		`{"terms":{"process_sha256":["` + strings.Repeat("c", 64) + `","` + strings.Repeat("C", 64) + `"]}}`,
 	} {
 		if !strings.Contains(body, want) {
@@ -182,8 +183,8 @@ func TestThreatMatchVariantsAndCase(t *testing.T) {
 	}
 	body := asJSON(p.Body)
 	for _, want := range []string{
-		`{"term":{"query":{"case_insensitive":true,"value":"evil-audit.example"}}}`,
-		`{"term":{"sender":{"case_insensitive":true,"value":"bad@evil-audit.example"}}}`,
+		`{"regexp":{"query":{"case_insensitive":true,"value":"evil-audit\\.example"}}}`,
+		`{"regexp":{"sender":{"case_insensitive":true,"value":"bad\\@evil-audit\\.example"}}}`,
 		`"evil-audit.example."`, `"EVIL-AUDIT.EXAMPLE."`,
 		`"2001:db8::bad"`, `"2001:DB8::BAD"`, `"2001:0db8:0000:0000:0000:0000:0000:0bad"`, `"2001:0DB8:0000:0000:0000:0000:0000:0BAD"`,
 		`"http://EVIL-AUDIT.EXAMPLE/payload"`,
@@ -213,7 +214,53 @@ func TestThreatMatchCaseClausesAreCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := asJSON(p.Body)
-	if n := strings.Count(body, `{"term":`) + strings.Count(body, `{"terms":`); n > maxIntelClauses {
+	if n := strings.Count(body, `{"term":`) + strings.Count(body, `{"terms":`) + strings.Count(body, `{"regexp":`); n > maxIntelClauses {
 		t.Errorf("%d clauses, over %d", n, maxIntelClauses)
+	}
+}
+
+// Mixed case matches for every value of a large feed: the values share
+// regexp clauses, each up to OpenSearch's regexp length (review of
+// DET3-03).
+func TestThreatMatchMixedCaseCoversLargeFeeds(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	var inds []intel.Indicator
+	for i := range 20000 {
+		inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: fmt.Sprintf("host-%d.evil.example", i), Source: "big"})
+	}
+	inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: "a+b.(x).example", Source: "big"})
+	if err := s.Add(context.Background(), inds); err != nil {
+		t.Fatal(err)
+	}
+	filter, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(asJSON(filter), `{"regexp":`); n == 0 || n > maxIntelClauses {
+		t.Fatalf("%d regexp clauses", n)
+	}
+	for doc, want := range map[string]bool{
+		"Host-19999.Evil.Example": true,
+		"hOST-0.eVIL.eXAMPLE":     true,
+		"A+B.(X).Example":         true,
+		"host-20000.evil.example": false,
+		"host-1x.evil.example":    false,
+		"ab.(x).example":          false,
+	} {
+		// The terms clauses hold the lower and upper case forms; the
+		// regexp clauses the rest.
+		ok := strings.ToLower(doc) == doc && slices.Contains(intelVariants(intel.TypeDomain, []string{doc}), doc) && strings.Contains(asJSON(filter), `"`+doc+`"`)
+		for _, c := range filter["bool"].(map[string]any)["should"].([]any) {
+			if m := c.(map[string]any); m["regexp"] != nil {
+				hit, err := evalDSL(m, map[string]any{"query": doc})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ok = ok || hit
+			}
+		}
+		if ok != want {
+			t.Errorf("%s: matched %v", doc, ok)
+		}
 	}
 }
