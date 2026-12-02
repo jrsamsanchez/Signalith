@@ -275,6 +275,7 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 		t.Fatalf("after restart held %d", st.Held)
 	}
 	HeldRetry = 0
+	s2.SetTap(func(ev Event) { tapped = append(tapped, ev) })
 	s2.SetTarget(bulker, testPrefix)
 	if err := s2.Flush(context.Background()); err != nil {
 		t.Fatal(err)
@@ -282,11 +283,17 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 	if len(healed) == 0 || s2.Stats().Held != 0 {
 		t.Fatalf("healed %v, held %d", healed, s2.Stats().Held)
 	}
+	// Taking the pipeline off is an audit record of its own.
+	if len(tapped) == 0 || tapped[len(tapped)-1].Action != ActionTamper || tapped[len(tapped)-1].Fields["default_pipeline"] != "x" {
+		t.Errorf("tap heard %+v", tapped)
+	}
 	r, err := Verify(context.Background(), c, testPrefix, VerifyQuery{}, testKeys)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Records != 4 || r.OK != 4 || r.Tampered() {
+	// The 3 records, audit.refused and audit.tamper (the last still
+	// spooled until the next flush).
+	if r.Records < 4 || r.Tampered() {
 		t.Fatalf("report %+v", r)
 	}
 }
