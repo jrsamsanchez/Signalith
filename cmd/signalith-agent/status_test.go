@@ -84,11 +84,12 @@ func TestStatusPrints(t *testing.T) {
 		{
 			name: "components and health",
 			st: agentproto.Status{Version: "1", Revision: "r7", Components: []agentproto.Component{
-				{Name: "fluentbit", Version: "3.1", State: agentproto.StateRunning, Since: "s1", Restarts: 2},
+				{Name: "fluentbit", Version: "3.1", State: agentproto.StateRunning, Since: "s1", Restarts: 2, BufferBytes: 3 << 20, BufferLimit: 64 << 20, Dropped: 4},
 				{Name: "osquery", State: agentproto.StateFailed, Since: "s2", Error: "exited 1"},
 			}},
 			health: "config=ok\nfluentbit=ok\n",
 			want: []string{"configuration: r7", "fluentbit (3.1): running since s1, 2 restarts",
+				"  buffer: 3 MB waiting to be sent, at most 64 MB kept", "  lost events it could not buffer 4 times",
 				"osquery (version unknown): failed since s2, 0 restarts", "  exited 1", "health:\nconfig=ok\nfluentbit=ok\n"},
 		},
 	}

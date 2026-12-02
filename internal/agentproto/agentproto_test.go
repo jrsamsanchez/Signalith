@@ -17,7 +17,7 @@ func TestClean(t *testing.T) {
 		Version: "0.4.0", OS: "linux", Arch: "amd64", System: "Debian GNU/Linux 12 (bookworm)",
 		Revision: "0123456789abcdef0123456789abcdef", Started: "2026-10-18T01:45:40Z", ConfigError: "bad\x00\x1b[31m " + long,
 		Components: []Component{
-			{Name: "fluentbit", Version: "4.0.3", State: StateRunning, Restarts: -3, Error: "line 1\nline 2"},
+			{Name: "fluentbit", Version: "4.0.3", State: StateRunning, Restarts: -3, Error: "line 1\nline 2", BufferBytes: 5 << 20, BufferLimit: -1, Dropped: 2},
 			{Name: "<script>", State: StateRunning},
 			{Name: "osquery", State: "exploded"},
 		},
@@ -32,7 +32,8 @@ func TestClean(t *testing.T) {
 	if len(out.ConfigError) > MaxTextLen || !utf8.ValidString(out.ConfigError) || strings.ContainsAny(out.ConfigError, "\x00\x1b") {
 		t.Errorf("config error: %d bytes %q...", len(out.ConfigError), out.ConfigError[:20])
 	}
-	if len(out.Components) != MaxComponents || out.Components[0].Restarts != 0 || out.Components[0].Error != "line 1\nline 2" {
+	if len(out.Components) != MaxComponents || out.Components[0].Restarts != 0 || out.Components[0].Error != "line 1\nline 2" ||
+		out.Components[0].BufferBytes != 5<<20 || out.Components[0].BufferLimit != 0 || out.Components[0].Dropped != 2 {
 		t.Errorf("components: %+v", out.Components)
 	}
 	for _, c := range out.Components {

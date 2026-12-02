@@ -264,8 +264,14 @@ When Signalith cannot be reached, the agent keeps running the configuration it h
 Fluent Bit keeps events in its buffer until Signalith is back. It tries again after a
 random wait of 5 seconds up to a minute, so the buffer starts to drain within about a
 minute of Signalith coming back. The buffer holds at most
-1 GB on disk (4 GB on a network sensor); past that, the oldest events are dropped rather
-than filling the computer's disk.
+1 GB on disk, and at most a quarter of the space free on the disk it is on (at least
+64 MB), which the agent measures each time it starts and each time it gets a new
+configuration; past that, the oldest events are dropped. On a computer with little free
+space this keeps the buffer from filling the disk, so a long outage there loses the
+oldest events sooner. The [Endpoints page](endpoints.md) shows a warning when a
+computer's buffer is nearly full or Fluent Bit said it lost events, and at startup the
+agent removes the empty chunk files a full disk left behind. (A network sensor's Fluent
+Bit, which the sensor install script sets up, holds up to 4 GB.)
 
 When Signalith refuses the computer's token three times in a row (it was revoked, or the
 server no longer knows it), the agent stops Fluent Bit and osquery instead of having them

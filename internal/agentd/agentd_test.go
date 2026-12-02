@@ -51,6 +51,8 @@ func TestMain(m *testing.M) {
 	}
 	upAfter, quickExit, firstBackoff, maxBackoff = 100*time.Millisecond, time.Second, 20*time.Millisecond, 100*time.Millisecond
 	stopWait, missingWait, reportDelay, retry = 2*time.Second, 50*time.Millisecond, 10*time.Millisecond, 50*time.Millisecond
+	// A roomy disk, so buffer limits don't depend on the test machine's.
+	diskFree = func(string) (int64, error) { return 1 << 40, nil }
 	os.Exit(m.Run())
 }
 

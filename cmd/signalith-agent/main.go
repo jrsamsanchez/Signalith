@@ -176,6 +176,12 @@ func status(paths agentd.Paths, w io.Writer) error {
 		if c.Error != "" {
 			fmt.Fprintf(w, "  %s\n", c.Error)
 		}
+		if c.BufferLimit > 0 {
+			fmt.Fprintf(w, "  buffer: %d MB waiting to be sent, at most %d MB kept\n", c.BufferBytes>>20, c.BufferLimit>>20)
+		}
+		if c.Dropped > 0 {
+			fmt.Fprintf(w, "  lost events it could not buffer %d times since the agent started (a full disk or buffer)\n", c.Dropped)
+		}
 	}
 	if h, err := os.ReadFile(paths.HealthFile()); err == nil {
 		fmt.Fprintf(w, "health:\n%s", h)
