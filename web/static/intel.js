@@ -492,10 +492,10 @@ function feedDetails(f, cat) {
   add('If downloads stop', `Indicators stay ${tiDur(f.max_age)}`);
   add('Weight', `${tiWeight(f.weight)} (multiplies the risk a match adds)`);
   if (st.last_success) {
-    add('Last download', [el('span', { title: fmtTime(st.last_success) }, ago(st.last_success)),
+    add('Last download', [el('span', { title: timeTitle(st.last_success) }, ago(st.last_success)),
       ` · ${tiPlural(st.count || 0, 'indicator')}, ${(st.added || 0).toLocaleString()} new, ${(st.removed || 0).toLocaleString()} gone`]);
   }
-  if (st.last_attempt && st.last_attempt !== st.last_success) add('Last try', el('span', { title: fmtTime(st.last_attempt) }, ago(st.last_attempt)));
+  if (st.last_attempt && st.last_attempt !== st.last_success) add('Last try', el('span', { title: timeTitle(st.last_attempt) }, ago(st.last_attempt)));
   if ((f.headers || []).length) add('API key', f.headers.map((h) => h.name).join(', ') + ' (saved, hidden)');
   if (f.username) add('Sign-in', f.username + (f.password && f.password.set ? ', password saved' : ''));
   if (cat) {
@@ -1447,7 +1447,7 @@ function showIndicator(id) {
     riIconBtn('x', 'Close details', closeIndicator));
   const title = el('h2', { class: 'inspector__title mono ti-value', tabindex: '-1' }, ind.value);
   const meta = el('div', { class: 'inspector__meta' }, el('span', {}, tiSourceLabel(ind.source)), el('span', { class: 'dotsep' }),
-    el('span', {}, `Weight ${tiWeight(ind.weight)}`), el('span', { class: 'dotsep' }), el('span', { title: fmtTime(ind.last_seen) }, 'seen ' + ago(ind.last_seen)));
+    el('span', {}, `Weight ${tiWeight(ind.weight)}`), el('span', { class: 'dotsep' }), el('span', { title: timeTitle(ind.last_seen) }, 'seen ' + ago(ind.last_seen)));
   const kv = [];
   const add = (k, v) => { if (v) kv.push(el('dt', {}, k), el('dd', {}, v)); };
   add('Type', TI_TYPE_LABEL[ind.type] || ind.type);

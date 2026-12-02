@@ -371,6 +371,15 @@ func filterQuery(flt Filter) map[string]any {
 	if !flt.Since.IsZero() {
 		fs = append(fs, map[string]any{"range": map[string]any{"created": map[string]any{"gte": flt.Since.UTC().Format(time.RFC3339Nano)}}})
 	}
+	if !flt.RaisedSince.IsZero() {
+		// Raised is the later of created and raised_at, so it is at or
+		// after a time when either is.
+		ts := flt.RaisedSince.UTC().Format(time.RFC3339Nano)
+		fs = append(fs, map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{
+			map[string]any{"range": map[string]any{"created": map[string]any{"gte": ts}}},
+			map[string]any{"range": map[string]any{"raised_at": map[string]any{"gte": ts}}},
+		}}})
+	}
 	if !flt.UpdatedSince.IsZero() {
 		fs = append(fs, map[string]any{"range": map[string]any{"updated": map[string]any{"gte": flt.UpdatedSince.UTC().Format(time.RFC3339Nano)}}})
 	}

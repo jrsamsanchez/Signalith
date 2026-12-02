@@ -27,6 +27,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/httpserver"
 	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/proxyproto"
+	"github.com/jrsamsanchez/signalith/internal/tlsauto"
 )
 
 // Defaults for the limits in Config.
@@ -366,13 +367,15 @@ func New(cfg Config, sink Sink, log *slog.Logger) *Receiver {
 func (r *Receiver) Start(ctx context.Context) error {
 	switch {
 	case r.cfg.TLS != "" && r.cfg.GetCertificate != nil:
-		r.tlsConf = &tls.Config{GetCertificate: r.cfg.GetCertificate, MinVersion: tls.VersionTLS12}
+		r.tlsConf = tlsauto.ServerConfig()
+		r.tlsConf.GetCertificate = r.cfg.GetCertificate
 	case r.cfg.TLS != "":
 		cert, err := tls.LoadX509KeyPair(r.cfg.CertFile, r.cfg.KeyFile)
 		if err != nil {
 			return fmt.Errorf("syslog.tls: cannot load the certificate in server.tls_cert and server.tls_key: %w", err)
 		}
-		r.tlsConf = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		r.tlsConf = tlsauto.ServerConfig()
+		r.tlsConf.Certificates = []tls.Certificate{cert}
 	}
 	if r.tlsConf != nil {
 		// No session tickets: syslog senders do not resume sessions, and

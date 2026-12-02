@@ -9,10 +9,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +25,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/lookuptables"
 	"github.com/jrsamsanchez/signalith/internal/query"
+	"github.com/jrsamsanchez/signalith/internal/search"
 	"github.com/jrsamsanchez/signalith/internal/sigmacheck"
 	"github.com/jrsamsanchez/signalith/internal/splcheck"
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -68,6 +71,9 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 		// later is set for a Splunk rule whose later stages run after
 		// its filter: its whole query runs for each event's host.
 		later bool
+		// whole are the hosts of a threshold rule's counted cases, whose
+		// whole query (the count and its limit) runs for each host.
+		whole []string
 	}
 	var rules []ruleCases
 	records := map[string][]map[string]any{}
@@ -106,6 +112,8 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 				t.Fatalf("%s is in the manifest but not loaded", r.ID)
 			}
 			later := false
+			var threshold *splcheck.Threshold
+			var filter query.Expr
 			if name == "splunk" {
 				src, err := os.ReadFile(filepath.Join(dir, "rules", r.File))
 				if err != nil {
@@ -116,6 +124,10 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 					t.Fatalf("%s: %v", r.ID, err)
 				}
 				later = rule.Post != ""
+				threshold = rule.Threshold
+				if pq, err := query.Parse(d.Query); err == nil {
+					filter = pq.Search
+				}
 			}
 			raw, err := os.ReadFile(filepath.Join(dir, "tests", strings.TrimSuffix(r.File, ".yml")+".json"))
 			if err != nil {
@@ -163,6 +175,35 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 					tag, rec := th.Record(host, at.Add(time.Duration(th.Later)*time.Second))
 					records[tag] = append(records[tag], rec)
 				}
+				// A threshold rule's case happens as often as its count
+				// needs, with each distinct-count field different each
+				// time, on one host; and once fewer, on another, which
+				// must not be found (DET3-07).
+				if threshold != nil && c.Expect && !later && c.Repeat <= 1 && len(c.With) == 0 && len(c.Baseline) == 0 && len(c.Then) == 0 {
+					// Only a case whose event has every field the count
+					// groups by and reads can be counted, in Splunk too.
+					if n := thresholdNeeds(threshold); n > 0 && countable(c, threshold, host, at) {
+						for _, k := range []struct {
+							suffix string
+							n      int
+							hit    bool
+						}{{"-count", n, true}, {"-under", n - 1, false}} {
+							if k.n <= 0 {
+								continue
+							}
+							h := host + k.suffix
+							evs := thresholdEvents(c, threshold, filter, h, at, k.n)
+							if evs == nil {
+								continue
+							}
+							rc.whole = append(rc.whole, h)
+							if k.hit {
+								rc.positives[h] = true
+							}
+							osqueryEvents = append(osqueryEvents, evs...)
+						}
+					}
+				}
 				// A Linux program start, as auditd records it too.
 				// (Not for a case with events a join reads, which are
 				// Sysmon's.)
@@ -200,6 +241,19 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d rules, %d test events", len(rules), total)
+	counted := 0
+	for _, rc := range rules {
+		if len(rc.whole) > 0 {
+			counted++
+		}
+	}
+	t.Logf("%d threshold rules run whole on counted cases", counted)
+	// Every threshold rule of the pack has a case that can be counted;
+	// fewer means the cases stopped being made, which must not pass
+	// unnoticed.
+	if counted < 50 {
+		t.Errorf("only %d threshold rules ran whole", counted)
+	}
 
 	failed := 0
 	for _, rc := range rules {
@@ -233,6 +287,34 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 				failed++
 			}
 			continue
+		}
+		if len(rc.whole) > 0 {
+			var wrong []string
+			for _, h := range rc.whole {
+				q, err := query.Parse(rc.det.Query)
+				if err != nil {
+					t.Fatal(err)
+				}
+				q.Search = &query.And{Children: []query.Expr{q.Search, &query.Compare{Field: packCaseField, Op: "=", Value: h}}}
+				q.Earliest = "-1h"
+				res, err := eng.Execute(ctx, q)
+				for wait := 2 * time.Second; tooBusy(err) && wait <= 8*time.Second; wait *= 2 {
+					time.Sleep(wait)
+					res, err = eng.Execute(ctx, q)
+				}
+				if err != nil {
+					wrong = append(wrong, fmt.Sprintf("%s (%v)", h, err))
+					continue
+				}
+				if got := len(res.Rows) > 0; got != rc.positives[h] {
+					wrong = append(wrong, fmt.Sprintf("%s (want %v)", h, rc.positives[h]))
+				}
+			}
+			if len(wrong) > 0 {
+				sort.Strings(wrong)
+				t.Errorf("%s: the count disagrees on %s\nquery: %s", rc.det.ID, strings.Join(wrong, ", "), rc.det.Query)
+				failed++
+			}
 		}
 		q, err := query.Parse(rc.det.Query)
 		if err != nil {
@@ -282,6 +364,128 @@ func TestPackRulesAgainstOpenSearch(t *testing.T) {
 			t.Fatal("too many failures")
 		}
 	}
+}
+
+// thresholdNeeds is how many times an event must happen for a threshold
+// rule to find its group: the most any of its limits needs. Zero when a
+// limit is not a lower bound or needs more than a test makes.
+func thresholdNeeds(t *splcheck.Threshold) int {
+	n := 0
+	for _, l := range t.Limits {
+		need := l.Value
+		switch l.Op {
+		case ">":
+			need++
+		case ">=":
+		default:
+			return 0
+		}
+		n = max(n, need)
+	}
+	if n > 500 {
+		return 0
+	}
+	return max(n, 1)
+}
+
+// countable says whether a case's event, as stored, has every field a
+// threshold's count groups by and reads.
+func countable(c sigmacheck.Case, t *splcheck.Threshold, host string, at time.Time) bool {
+	ev := c.Stored(host, at)
+	for _, f := range t.Fields() {
+		if f == "host" {
+			continue
+		}
+		if v, ok := ev.Fields[f]; !ok || fmt.Sprint(v) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// thresholdEvents are n copies of a case's event, as the parser stores
+// it, marked with the test host h in packCaseField and a second apart
+// from at, with each field a distinct count reads different each time
+// and still matched by the rule's filter. Nil when no n such values are
+// found.
+func thresholdEvents(c sigmacheck.Case, t *splcheck.Threshold, filter query.Expr, h string, at time.Time, n int) []ingest.Event {
+	out := make([]ingest.Event, 0, n)
+	used := map[string]map[string]bool{}
+	for k := range n {
+		ev := c.Stored(h, at.Add(time.Duration(k)*time.Second))
+		ev.Fields = maps.Clone(ev.Fields)
+		ev.Fields[packCaseField] = h
+		for _, a := range t.Aggs {
+			if a.Func != "dc" {
+				continue
+			}
+			if used[a.Field] == nil {
+				used[a.Field] = map[string]bool{}
+			}
+			orig := fmt.Sprint(ev.Fields[a.Field])
+			found := false
+			for _, v := range variants(orig, k, filter, a.Field) {
+				if used[a.Field][v] {
+					continue
+				}
+				ev.Fields[a.Field] = v
+				if ok, err := search.MatchDoc(filter, ev.Fields); err == nil && ok {
+					used[a.Field][v], found = true, true
+					break
+				}
+			}
+			if !found {
+				return nil
+			}
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+// packCaseField marks the events of one threshold case, which the rule's
+// search is limited to (its host may be a field the count varies).
+const packCaseField = "pack_case"
+
+// variants are values to try for the k-th copy of a field whose distinct
+// values a rule counts: the value itself first, then numbered forms of
+// it, then the values the filter names for the field.
+func variants(v string, k int, filter query.Expr, field string) []string {
+	out := []string{v}
+	if num, err := strconv.Atoi(v); err == nil {
+		out = append(out, strconv.Itoa(num+k))
+	}
+	if i := strings.LastIndex(v, "."); i > 0 {
+		out = append(out, fmt.Sprintf("%s%d%s", v[:i], k, v[i:]))
+	}
+	out = append(out, fmt.Sprintf("%s%d", v, k), fmt.Sprintf("%d%s", k, v))
+	var walk func(query.Expr)
+	walk = func(e query.Expr) {
+		switch e := e.(type) {
+		case *query.And:
+			for _, c := range e.Children {
+				walk(c)
+			}
+		case *query.Or:
+			for _, c := range e.Children {
+				walk(c)
+			}
+		case *query.In:
+			if e.Field == field {
+				for _, w := range e.Values {
+					if !strings.ContainsAny(w, "*?") {
+						out = append(out, w)
+					}
+				}
+			}
+		case *query.Compare:
+			if e.Field == field && e.Op == "=" && !strings.ContainsAny(e.Value, "*?") {
+				out = append(out, e.Value)
+			}
+		}
+	}
+	walk(filter)
+	return out
 }
 
 // tooBusy says whether OpenSearch refused a search for lack of memory (a

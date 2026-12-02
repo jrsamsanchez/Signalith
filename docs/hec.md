@@ -5,14 +5,15 @@ libraries, the OpenTelemetry Collector's `splunk_hec` exporter, Fluent Bit's `sp
 output, Vector, cloud services and appliances. Signalith answers HEC's requests, so those
 tools can send to Signalith by changing only the address and the token.
 
-Signalith is not affiliated with or endorsed by Splunk. Splunk and HTTP Event Collector
-are Splunk Inc.'s names, used here only to say which senders work.
+Signalith is not affiliated with or endorsed by Splunk. Splunk is a trademark or registered
+trademark of Splunk LLC, a Cisco company, in the United States and other countries; HTTP
+Event Collector is its name too. Both are used here only to say which senders work.
 
 ## Turn it on
 
 The HEC intake is off until an admin turns it on:
 
-1. Open **Settings > General** and turn on **Splunk HEC senders**, then **Save**. It
+1. Open **Settings > Server**, find the **General** card, and turn on **Splunk HEC senders**, then **Save**. It
    applies at once, on every server.
 2. Open **Add data**, make an [agent token](agent-tokens.md) for the senders (any
    purpose; a token per group of senders makes them easy to tell apart and revoke), and

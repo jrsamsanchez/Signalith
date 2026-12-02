@@ -222,7 +222,7 @@ sensor's token keeps working until you revoke it. The line starts with a space, 
 it out of bash's history on Ubuntu and Debian (they set `HISTCONTROL=ignoreboth`); on Rocky,
 Alma Linux and other shells, clear the history after running it (`history -c`, or remove the
 line from `~/.bash_history`). If someone else may have seen it, revoke the token
-(**Settings > Agent tokens**) and make a new line.
+(**Add data > Agent tokens**) and make a new line.
 
 The first download skips the certificate check
 (the new machine does not trust Signalith's certificate authority yet); the SHA-256 checks
@@ -432,7 +432,7 @@ It stops and removes the units, puts the capture port back as it was, removes th
 wrote (putting back any it replaced), the packages and repositories it added, and the `zeek`,
 `suricata` and `signalith-sensor` accounts; packages that were there before stay, and their
 own `suricata` or `fluent-bit` service starts again if it ran before. The logs stay unless you
-add `--purge`. Then revoke the sensor's token on Signalith: **Settings > Agent tokens**.
+add `--purge`. Then revoke the sensor's token on Signalith: **Add data > Agent tokens**.
 
 ### Docker
 
@@ -948,7 +948,7 @@ Air-gapped networks can load rules from a file: `suricata-update --local /path/t
   They are removed from `_raw` too. Better still, keep them off on the sensor: in
   `suricata.yaml` leave `payload`, `packet` and `http-body` set to `no` (the default).
 - **Query strings in web addresses.** The part of a web address after the `?` can carry
-  tokens, session IDs and even passwords (`/reset?key=...`). **Settings > General > Query
+  tokens, session IDs and even passwords (`/reset?key=...`). **Settings > Server > General > Query
   strings in web addresses** (`ingest.url_query`) decides what Signalith stores of them as
   events arrive: **Keep them** (the default), **Hide values** (`redact`: the parameter names
   stay, each value becomes `REDACTED`, as in `/login?user=REDACTED&token=REDACTED`) or

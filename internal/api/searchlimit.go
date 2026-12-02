@@ -29,8 +29,8 @@ import (
 // page's result is written one row at a time (writeSearchResult).
 
 // searchRunRoutes are the routes that run a search the user wrote, or a
-// detection's search on demand. Adding an entry to a case can save a
-// search's result with it (SH-08).
+// detection's search on demand. Adding a search to a case takes its turn
+// in the handler instead (searchTurn), so notes are not held to it.
 var searchRunRoutes = []string{
 	"POST /api/search",
 	"POST /api/panels/run",
@@ -40,7 +40,6 @@ var searchRunRoutes = []string{
 	"POST /api/detections/test",
 	"POST /api/detections/backtest",
 	"POST /api/detections/{id}/run",
-	"POST /api/cases/{id}/entries",
 }
 
 const (
@@ -191,22 +190,8 @@ func (s *Server) searchGate(mux *http.ServeMux) http.Handler {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		key := s.searchUser(r, p)
-		lim := s.searchLimits()
-		if wait := lim.take(key, time.Now()); wait > 0 {
-			secs := int(math.Ceil(wait.Seconds()))
-			w.Header().Set("Retry-After", fmt.Sprint(secs))
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{
-				"error": fmt.Sprintf("You are running searches faster than this server allows; wait %d seconds, then try again.", secs),
-				"code":  "search_rate"})
-			return
-		}
-		release, err := lim.turn(r, key, p.Source == sourceDemo)
-		if err != nil {
-			if r.Context().Err() != nil {
-				return
-			}
-			writeSearchError(w, err)
+		release, ok := s.searchTurn(w, r)
+		if !ok {
 			return
 		}
 		// The turn is held until the response is written, and the
@@ -214,6 +199,34 @@ func (s *Server) searchGate(mux *http.ServeMux) http.Handler {
 		defer release()
 		mux.ServeHTTP(&deadlineWriter{ResponseWriter: w, d: searchWriteTimeout}, r)
 	})
+}
+
+// searchTurn holds a signed-in user's search to the rate and in-flight
+// limits above. It answers the request itself and reports false when the
+// search may not run; otherwise the caller must call release once done.
+func (s *Server) searchTurn(w http.ResponseWriter, r *http.Request) (release func(), ok bool) {
+	p := principalOf(r)
+	if p == nil {
+		return func() {}, true
+	}
+	key := s.searchUser(r, p)
+	lim := s.searchLimits()
+	if wait := lim.take(key, time.Now()); wait > 0 {
+		secs := int(math.Ceil(wait.Seconds()))
+		w.Header().Set("Retry-After", fmt.Sprint(secs))
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": fmt.Sprintf("You are running searches faster than this server allows; wait %d seconds, then try again.", secs),
+			"code":  "search_rate"})
+		return nil, false
+	}
+	release, err := lim.turn(r, key, p.Source == sourceDemo)
+	if err != nil {
+		if r.Context().Err() == nil {
+			writeSearchError(w, err)
+		}
+		return nil, false
+	}
+	return release, true
 }
 
 // deadlineWriter sets a write deadline of d from when the response starts.

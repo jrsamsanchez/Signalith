@@ -871,7 +871,8 @@ type Auth struct {
 	TempSignInMaxAge string `yaml:"temp_password_max_age,omitempty"`
 	// KeepSignedIn offers "Keep me signed in" on the sign-in page, which
 	// keeps a session through idle periods (still ending it at
-	// SessionMaxAge). Unset means on (see KeepSignedInOn).
+	// SessionMaxAge). It never keeps an admin's session. Unset means on
+	// (see KeepSignedInOn).
 	KeepSignedIn *bool `yaml:"keep_signed_in,omitempty"`
 	// UsersFile holds the users added on the Users page. Default
 	// users.json in lookups.dir; directory.json (directory sign-in
@@ -3425,7 +3426,7 @@ const header = `# Signalith configuration.
 # auth.temp_password_max_age  how long a temporary password from an admin works
 #                    before it must be changed (default 24h; 1h to 30d)
 # auth.keep_signed_in  false hides "Keep me signed in": every session then signs
-#                    out after session_timeout without use
+#                    out after session_timeout without use (admins' always do)
 # auth.mfa_required     who must use two-step sign-in: off, admins or everyone
 # auth.users_file    where Users page accounts are kept (default users.json in lookups.dir)
 # auth.ldap          optional LDAP / Active Directory sign-in; usually set up on the Users
