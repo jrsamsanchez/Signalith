@@ -99,8 +99,9 @@ func TestWriterWritesTheRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 6 records and the audit.refused record.
-	if r.Records != 7 || r.OK != 7 || r.Dropped != 0 || r.Tampered() {
+	// 6 records, the audit.refused record and the audit.tamper record for
+	// the pipeline taken off.
+	if r.Records != 8 || r.OK != 8 || r.Dropped != 0 || r.Tampered() {
 		t.Fatalf("report %+v", r)
 	}
 }
