@@ -38,6 +38,11 @@ var (
 		msg: "Enter the code from your authenticator app."}
 	errWrongCode = &signInError{status: http.StatusUnauthorized, code: "mfa_wrong",
 		msg: "That code isn't right, or was used already. Wait for a new code in your authenticator app, or use a recovery code."}
+	// errCodesLocked refuses a code from the app after
+	// users.MaxCodeFailures wrong codes in a row. It is answered only
+	// after the right password.
+	errCodesLocked = &signInError{status: http.StatusForbidden, code: "mfa_locked",
+		msg: "Too many wrong codes were entered for this account, so codes from your authenticator app no longer work. Use a recovery code or a passkey instead, or ask an admin to reset your two-step sign-in."}
 	errMFABasic = &signInError{status: http.StatusForbidden, code: "mfa_basic",
 		msg: "This account uses two-step sign-in, so it cannot sign in with a password over the API (HTTP Basic). Use an API token, or sign in on the web page."}
 	errMFAUnavailable = &signInError{status: http.StatusServiceUnavailable, code: "mfa_unavailable", retryAfter: 30 * time.Second,
@@ -119,7 +124,14 @@ func (s *Server) secondStep(r *http.Request, ctx context.Context, p *principal, 
 	}
 	res, err := store.UseMFACode(ctx, p.Username, code)
 	switch {
+	case errors.Is(err, users.ErrCodesLocked):
+		p.codeFailures = res.Failures
+		return "codes from the authenticator app are refused after too many wrong codes in a row", errCodesLocked
 	case errors.Is(err, users.ErrWrongCode):
+		p.codeFailures = res.Failures
+		if res.Failures >= users.MaxCodeFailures {
+			return fmt.Sprintf("wrong two-step code, %d in a row: codes from the authenticator app are now refused", res.Failures), errWrongCode
+		}
 		return "wrong two-step code", errWrongCode
 	case err != nil:
 		return "the two-step code could not be checked: " + err.Error(), errMFAUnavailable
@@ -417,9 +429,14 @@ func (s *Server) checkOwnCode(w http.ResponseWriter, r *http.Request, p *princip
 	switch {
 	case errors.Is(err, users.ErrWrongCode):
 		f := attempt.Fail()
+		locked := res.Failures >= users.MaxCodeFailures
 		s.Log.Warn("two-step code refused", append(append([]any{"audit", true, "user", p.Username}, from.logAttrs()...),
-			"locked_out", f.LockedOut())...)
+			"locked_out", f.LockedOut() || locked, "codes_locked", locked)...)
 		s.noteFailure(from, f)
+		if errors.Is(err, users.ErrCodesLocked) {
+			s.writeMFAError(w, err)
+			return false
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "mfa_wrong", "field": "code",
 			"error": "That code isn't right, or was used already. Wait for a new code in your authenticator app, or use a recovery code."})
 		return false
@@ -472,6 +489,8 @@ func (s *Server) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 // writeMFAError answers a failed change of two-step sign-in.
 func (s *Server) writeMFAError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, users.ErrCodesLocked):
+		writeJSON(w, http.StatusForbidden, map[string]any{"code": "mfa_locked", "field": "code", "error": errCodesLocked.msg})
 	case errors.Is(err, users.ErrWrongCode):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "mfa_wrong", "field": "code", "error": "That code isn't right. Check the app shows Signalith, and try the next code."})
 	case errors.Is(err, users.ErrNoSetup):
@@ -497,7 +516,7 @@ func (s *Server) renewSession(w http.ResponseWriter, r *http.Request, p *princip
 			if err != nil {
 				s.Log.Warn("no new session could be started; sign in again", "user", p.Username, "err", err)
 			} else {
-				s.setSessionCookie(w, r, token, p.remember && s.conf().KeepSignedInOn())
+				s.setSessionCookie(w, r, token, s.keepSignedIn(np, p.remember))
 				s.sessions().Delete(r.Context(), p.token)
 				keep = token
 			}

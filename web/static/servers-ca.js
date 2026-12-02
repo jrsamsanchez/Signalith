@@ -18,8 +18,7 @@
   // follows the suggestion, which may change as the counts come in.
   const S = { rep: null, at: 0, busy: false, seq: 0, ticker: null, failed: null, choice: '', touched: false, asking: null };
   const SCOPE = { standard: 'standard', strict: 'strict', unconstrained: 'older, unlimited' };
-  const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
-  const dayText = (t) => new Date(t).toLocaleDateString('en-GB', DAY);
+  const dayText = (t) => fmtDay(t);
   const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
   // short is the first eight bytes of a fingerprint; the whole one is
   // its tooltip.
@@ -165,7 +164,7 @@
           el('p', { class: 'ca-text' }, 'The certificate authorities servers used before the cluster’s. They never sign again. Agents whose configuration trusts only one of them are marked “Needs a new configuration” on the ', el('a', { href: '#endpoints', 'data-page': 'endpoints' }, 'Endpoints page'), '.'),
           el('ul', { class: 'ca-list', role: 'list' }, ...retired.map((r) => el('li', {}, fpEl(r.ca_sha256),
             el('span', { class: 'ca-muted' }, `${r.server ? r.server + '’s, ' : ''}retired ${dayText(r.retired_at)}`)))))) : null,
-      rotation(rep),
+      ...rotation(rep),
     ];
   }
 

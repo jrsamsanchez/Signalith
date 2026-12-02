@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -160,13 +161,18 @@ func (w *SensorWatch) Check(ctx context.Context) error {
 		return nil
 	}
 	ctx = ingest.WithOrigin(ctx, ingest.Origin{Intake: ingest.IntakeSignalith})
-	if _, err := w.Events.IngestEvents(ctx, evs); err != nil {
+	res, err := w.Events.IngestEvents(ctx, evs)
+	if err != nil {
 		return err
 	}
+	// An event OpenSearch refused for now (a full disk, a full write
+	// queue) is not marked written, so the next round writes it again.
 	for i, k := range keys {
-		w.written[k] = marks[i]
+		if res == nil || !slices.Contains(res.TemporaryAt, i) {
+			w.written[k] = marks[i]
+		}
 	}
-	return nil
+	return res.RefusedForNow()
 }
 
 // silentEvent is the event for sensor a, silent since its last batch.

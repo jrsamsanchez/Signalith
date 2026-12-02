@@ -281,7 +281,7 @@ func (s *summaryUse) clause() map[string]any {
 // timeFilter is the search's time range as absolute times, the ones the
 // summary ranges were cut to.
 func (s *summaryUse) timeFilter() map[string]any {
-	r := map[string]any{"format": "epoch_millis", "lte": s.latest.UnixMilli()}
+	r := map[string]any{"format": "epoch_millis", "lt": s.latest.UnixMilli()}
 	if !s.earliest.IsZero() {
 		r["gte"] = s.earliest.UnixMilli()
 	}

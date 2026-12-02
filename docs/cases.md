@@ -38,7 +38,11 @@ Each pinned event, search snapshot and attached file records a **SHA-256** of it
 added, shown under it. If the stored copy is ever changed outside Signalith, the case
 says so in red, so the evidence can be trusted in a report.
 
-A case holds at most 1,000 timeline entries and 500 findings.
+A case holds at most 1,000 timeline entries and 500 findings, and at most 5 MB of notes,
+pinned events, searches and history in all (attached files are stored apart and do not
+count). From the release after 0.4.2, a change that would take a case past 5 MB is refused with a message saying so;
+removing entries always works. When OpenSearch is too busy to save a change, the page says
+so and the change can be tried again a few seconds later.
 
 ## Attaching files
 

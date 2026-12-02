@@ -255,6 +255,48 @@ func TestBootstrapCertificatesWork(t *testing.T) {
 	}
 }
 
+// TestInitialPasswordUsesTheServiceStateFolder follows the .deb and .rpm
+// packages: the first password is kept next to the config file, while
+// the service keeps its state in another folder, which its unit gives it.
+// signalith initial-password run by hand finds that folder, so once the
+// first password was changed it says so instead of printing it.
+func TestInitialPasswordUsesTheServiceStateFolder(t *testing.T) {
+	for _, k := range []string{"SIGNALITH_STATE_DIR", "SIGNALITH_LOOKUPS_DIR", "SIGNALITH_ADMIN_PASSWORD", "SIGNALITH_ADMIN_PASSWORD_FILE", "STATE_DIRECTORY"} {
+		t.Setenv(k, "")
+	}
+	root := t.TempDir()
+	etc, state := filepath.Join(root, "etc"), filepath.Join(root, "var-lib")
+	os.MkdirAll(etc, 0o700)
+	os.MkdirAll(state, 0o700)
+	path := filepath.Join(etc, "signalith.yaml")
+	os.WriteFile(path, []byte("lookups:\n  dir: lookups\n"), 0o600)
+	os.WriteFile(filepath.Join(etc, initialPasswordFile), []byte("the first password\n"), 0o600)
+	saved := readServiceSettings
+	t.Cleanup(func() { readServiceSettings = saved })
+	readServiceSettings = func() *serviceSettings {
+		return &serviceSettings{where: "the test unit", args: []string{"serve", "-c", path},
+			env: map[string]string{"SIGNALITH_STATE_DIR": state}}
+	}
+
+	run := func() (string, error) {
+		// Each run is a new command: it takes the service's settings
+		// itself.
+		os.Setenv("SIGNALITH_STATE_DIR", "")
+		return capture(t, func() error { return cmdInitialPassword([]string{"-c", path}) })
+	}
+	if out, err := run(); err != nil || out != "the first password\n" {
+		t.Fatalf("before the change: %q, %v", out, err)
+	}
+	// The server notes the change in its own state folder only.
+	if err := config.NoteFirstPasswordChanged(state, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run()
+	if err == nil || !strings.Contains(err.Error(), "no longer works") || strings.Contains(out, "the first password") {
+		t.Errorf("after the change: %q, %v", out, err)
+	}
+}
+
 // TestInitialPassword follows the Docker quick start: the first password
 // works and is shown until the admin sets a new one with passwd.
 func TestInitialPassword(t *testing.T) {

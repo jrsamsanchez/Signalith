@@ -18,7 +18,7 @@ func TestDraftDetectionOffline(t *testing.T) {
 	}
 	dr := body["draft"].(map[string]any)
 	d := dr["detection"].(map[string]any)
-	if dr["source"] != "rules" || d["enabled"] != false || d["lookback"] != "5m" || d["severity"] != "medium" {
+	if dr["source"] != "rules" || d["enabled"] != false || d["lookback"] != "10m" || d["schedule"] != "5m" || d["severity"] != "medium" {
 		t.Errorf("draft: %v", dr)
 	}
 	if q := d["query"].(string); !strings.Contains(q, "action=failure") || !strings.Contains(q, "by src") || !strings.Contains(q, "count>10") {

@@ -390,9 +390,11 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Read from the signed ID token only, before userinfo adds claims.
-	if c.MFARequiredMode() == "everyone" && set.RequireMFA && !claims.MFA() {
-		s.ssoFail(w, r, "mfa", claims.String(set.UsernameClaim), "the ID token does not show a second factor (amr: "+
-			oidcText(strings.Join(claims.Strings("amr"), " "))+"); have the identity provider ask Signalith's users for one, or turn Check two-step sign-in off")
+	// With everyone required it is refused now; with admins, once the
+	// role is known (finishSSO).
+	mfa := oidcMFA{shown: claims.MFA(), amr: strings.Join(claims.Strings("amr"), " ")}
+	if set.RequireMFA && !mfa.shown && c.MFARequiredMode() == "everyone" {
+		s.ssoFail(w, r, "mfa", claims.String(set.UsernameClaim), mfa.refusal())
 		return
 	}
 	note := ""
@@ -409,7 +411,32 @@ func (s *Server) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.finishSSO(w, r, set, claims, st.Next, note, st.Agreed)
+	s.finishSSO(w, r, set, claims, mfa, st.Next, note, st.Agreed)
+}
+
+// oidcMFA is what the signed ID token says of a second factor.
+type oidcMFA struct {
+	shown bool
+	amr   string
+}
+
+func (m oidcMFA) refusal() string {
+	return "the ID token does not show a second factor (amr: " + oidcText(m.amr) +
+		"); have the identity provider ask Signalith's users for one, or turn Check two-step sign-in off"
+}
+
+// ssoNeedsMFA reports whether auth.mfa_required asks a single sign-on
+// user with role for a second factor at the provider: everyone, or
+// admins when the role (mapped from the provider's groups at this
+// sign-in) is admin (SH-16).
+func ssoNeedsMFA(c *config.Config, role users.Role) bool {
+	switch c.MFARequiredMode() {
+	case "everyone":
+		return true
+	case "admins":
+		return role == users.Admin
+	}
+	return false
 }
 
 // oidcText is text from the provider, or from whoever called the
@@ -504,13 +531,17 @@ func ssoIdentityOf(set config.OIDCSettings, claims oidc.Claims) (ssoIdentity, st
 
 // finishSSO signs in the person the checked claims describe, and sends the
 // browser on to next.
-func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, set config.OIDCSettings, claims oidc.Claims, next, note string, agreed bool) {
+func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, set config.OIDCSettings, claims oidc.Claims, mfa oidcMFA, next, note string, agreed bool) {
 	id, code, reason := ssoIdentityOf(set, claims)
 	if code != "" {
 		if note != "" {
 			reason += "; " + note
 		}
 		s.ssoFail(w, r, code, claims.String(set.UsernameClaim), reason)
+		return
+	}
+	if set.RequireMFA && !mfa.shown && ssoNeedsMFA(s.conf(), id.user.Role) {
+		s.ssoFail(w, r, "mfa", id.user.Username, mfa.refusal())
 		return
 	}
 	s.signInSSO(w, r, id.user, set.NewUsers(), next, append([]any{"issuer", set.Issuer, "groups_matched", strings.Join(id.matched, ",")},

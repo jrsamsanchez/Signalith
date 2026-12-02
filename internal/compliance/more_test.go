@@ -84,6 +84,14 @@ func TestCapabilityWording(t *testing.T) {
 		{"retention-limit", base(func(s *Snapshot) {
 			s.Retention = &Retention{KeepDays: 90, OldestRead: true, Oldest: now.Add(-400 * 24 * time.Hour)}
 		}), Partial, "are still stored."},
+		// A month stored as one index counts its age from its last day:
+		// its first events may be older than keep without being overdue.
+		{"retention-limit", base(func(s *Snapshot) {
+			s.Retention = &Retention{KeepDays: 90, OldestRead: true, Oldest: now.Add(-100 * 24 * time.Hour), AgeFrom: now.Add(-89 * 24 * time.Hour)}
+		}), Met, "are still stored as allowed: quiet data models are stored by month"},
+		{"retention-limit", base(func(s *Snapshot) {
+			s.Retention = &Retention{KeepDays: 90, OldestRead: true, Oldest: now.Add(-130 * 24 * time.Hour), AgeFrom: now.Add(-100 * 24 * time.Hour)}
+		}), Partial, "(130 days ago) are still stored."},
 		{"retention-limit", base(func(s *Snapshot) { s.Retention = &Retention{KeepDays: 180} }), Partial, "could not be read."},
 		{"retention-limit", base(func(s *Snapshot) { s.Retention = &Retention{KeepDays: 180, Archive: true} }), Partial, "archive files are kept until you delete them"},
 		{"retention-limit", base(func(s *Snapshot) { s.Retention = &Retention{KeepDays: 90, Longer: []string{"Endpoint (kept forever)"}} }), Partial, "kept longer: Endpoint (kept forever)."},

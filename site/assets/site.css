@@ -29,7 +29,9 @@
   --brand-cyan: light-dark(#0AA6C8, #3DD6F0);
   --code-bg: #0B0F1A;
   --shadow-sm: 0 1px 2px rgba(15, 19, 36, .06);
-  --shadow-lg: light-dark(0 24px 60px -24px rgba(15, 19, 36, .28), 0 30px 80px -30px rgba(0, 0, 0, .8));
+  /* light-dark() takes colours only, so the shadow's colour is its own token. */
+  --shadow-lg-color: light-dark(rgba(15, 19, 36, .28), rgba(0, 0, 0, .8));
+  --shadow-lg: 0 28px 70px -26px var(--shadow-lg-color);
 
   --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-full: 999px;
   --wrap: 1180px;
@@ -131,6 +133,8 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .88em;
 .hero__facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 28px; padding: 0; list-style: none; font-size: 14px; color: #8890A8; }
 .hero__facts li { display: inline-flex; align-items: center; gap: 8px; }
 .hero__facts li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #5457E6; }
+.hero__facts a { color: inherit; text-decoration: underline; text-decoration-color: rgba(136, 144, 168, .5); text-underline-offset: 3px; }
+.hero__facts a:hover { color: #E8EBF4; }
 
 /* the monolith above a floor of event noise; one bar is the signal */
 .stage { position: relative; height: 540px; --mark-y: 40%; }
@@ -168,7 +172,7 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .88em;
 .tour { margin-top: 56px; }
 .tour__tabs { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-bottom: 22px; }
 .tour__tabs button, .start__tabs button {
-  height: 36px; padding: 0 14px; border: 0; border-radius: var(--r-full); cursor: pointer;
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-full); cursor: pointer;
   font: 500 14px/1 var(--font-sans); color: var(--text-2); background: transparent;
   transition: color .15s, background .15s;
 }
@@ -185,6 +189,11 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .88em;
 
 /* Demo video ------------------------------------------------------------- */
 .demo { max-width: 1040px; margin: 0 auto; }
+.transcript { max-width: 1040px; margin: 16px auto 0; font-size: 15px; color: var(--text-2); }
+.transcript summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 500; color: var(--accent); }
+.transcript p { margin: 4px 0 8px; }
+.transcript ol { display: grid; gap: 6px; margin: 0; padding-left: 22px; }
+.transcript b { color: var(--text); }
 .demo__video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #070A12; }
 .demo__play { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; width: 100%; padding: 0; border: 0; color: #fff; cursor: pointer; background: radial-gradient(60% 60% at 50% 50%, rgba(7, 10, 18, .35), rgba(7, 10, 18, .7)); transition: background .25s; }
 .demo__play[hidden] { display: none; }
@@ -222,6 +231,8 @@ h2 { margin-top: 12px; font-size: clamp(30px, 4vw, 44px); font-weight: 650; line
 .card__icon .icon { width: 20px; height: 20px; }
 .card h3 { margin-top: 18px; font-size: 17.5px; font-weight: 600; letter-spacing: -0.02em; }
 .card p { margin-top: 8px; font-size: 15px; color: var(--text-2); }
+.tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: var(--r-full); font-size: 12px; font-weight: 600; letter-spacing: 0; vertical-align: 2px; color: var(--accent); background: var(--accent-soft); }
+.grid__note { max-width: 760px; margin: 28px auto 0; font-size: 13px; line-height: 1.55; text-align: center; color: var(--text-3); }
 
 /* Feature tiles that turn over to a short demo clip (built by site.js). */
 .card--clip { position: relative; padding: 0; background: none; box-shadow: none; perspective: 1400px; }
@@ -318,9 +329,9 @@ h2 { margin-top: 12px; font-size: clamp(30px, 4vw, 44px); font-weight: 650; line
 .steps p b { color: var(--text); font-weight: 600; }
 .code { position: relative; margin-top: 10px; border-radius: var(--r-md); background: var(--code-bg); box-shadow: inset 0 0 0 1px rgba(148, 163, 209, .12); }
 .code pre code { overflow-wrap: normal; }
-.code pre { margin: 0; padding: 14px 52px 14px 16px; overflow-x: auto; font: 400 13.5px/1.7 var(--font-mono); color: #E8EBF4; }
+.code pre { margin: 0; padding: 14px 56px 14px 16px; overflow-x: auto; font: 400 13.5px/1.7 var(--font-mono); color: #E8EBF4; }
 .code pre code { padding: 0; background: none; color: inherit; font-size: inherit; }
-.copy { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); color: #8890A8; background: rgba(148, 163, 209, .08); cursor: pointer; }
+.copy { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--r-sm); color: #8890A8; background: rgba(148, 163, 209, .08); cursor: pointer; }
 .copy:hover { color: #E8EBF4; background: rgba(148, 163, 209, .16); }
 .copy .icon { width: 15px; height: 15px; }
 .copy.is-done { color: #6EE7B7; }

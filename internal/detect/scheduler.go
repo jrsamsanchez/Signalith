@@ -86,6 +86,13 @@ type Scheduler struct {
 	// before each finding or risk event it writes, so a server that lost
 	// that role stops at once.
 	Allowed func() bool
+	// Settle is how long after a slot ends its run starts, so events
+	// sent near the end of the window are stored and searchable first
+	// (DET3-04): an agent sends every few seconds and OpenSearch makes
+	// new events searchable within seconds. With it, each run also takes
+	// the events that arrived late (see late.go). Zero runs at once and
+	// takes only the window (tests); the server uses DefaultSettle.
+	Settle time.Duration
 	// CatchUp is how far back missed slots are run (detections.catch_up):
 	// zero means DefaultCatchUp, and a negative value runs only the
 	// current slot. SetCatchUp changes it.
@@ -157,6 +164,20 @@ type runFlags struct{ running, queued bool }
 const (
 	MinRunTimeout = time.Minute
 	MaxRunTimeout = 5 * time.Minute
+)
+
+// Late events (see lateSince).
+const (
+	// DefaultSettle is the Settle the server runs with: well past an
+	// agent's flush (5s) and OpenSearch's refresh (5s), and past the
+	// arrival time after which events are marked late (ingest's
+	// receivedMark, 30s), so an event not marked late is in time for
+	// every window it falls in.
+	DefaultSettle = time.Minute
+	// LateHorizon is how long after it happened an event that arrives
+	// late is still looked at by the detections. Later ones are stored
+	// and searchable but raise nothing.
+	LateHorizon = 24 * time.Hour
 )
 
 // Catch-up limits.
@@ -296,6 +317,10 @@ type RunState struct {
 	LastLate time.Time `json:"last_late,omitzero"`
 	// LateNode is the server that ran that late run.
 	LateNode string `json:"late_node,omitempty"`
+	// LastLateEvents is how many events that arrived after their time
+	// the last run looked at, LateEvents how many all runs have.
+	LastLateEvents int64 `json:"last_late_events,omitempty"`
+	LateEvents     int64 `json:"late_events,omitempty"`
 	// Skipped is the latest stretch of missed slots older than
 	// detections.catch_up, which were not run.
 	Skipped *Skipped `json:"skipped,omitempty"`
@@ -324,6 +349,9 @@ type RunResult struct {
 	// Duplicates counts findings the slot had already raised, in an
 	// earlier run of the same slot.
 	Duplicates int `json:"duplicates"`
+	// LateEvents is how many events that arrived after their time the
+	// run looked at, beyond its own window (see lateSince).
+	LateEvents int64 `json:"late_events,omitempty"`
 	// Suppressed counts the results an exception matched.
 	Suppressed int  `json:"suppressed,omitempty"`
 	Capped     bool `json:"capped,omitempty"`
@@ -655,7 +683,7 @@ func (s *Scheduler) plan(ctx context.Context, d *Detection, now time.Time, limit
 		}
 		return batch{}, false
 	}
-	cur := SlotAt(d.ID, S, now)
+	cur := SlotAt(d.ID, S, now.Add(-s.Settle))
 	recorded, rerr := ParseDuration(e.doc.Schedule)
 	if !ok || !e.doc.Enabled || !e.doc.GoneSince.IsZero() || rerr != nil || slotLength(recorded) != S {
 		e.doc.Enabled, e.doc.Schedule, e.doc.GoneSince = true, d.Schedule, time.Time{}
@@ -736,7 +764,13 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 	// fallbackWindow, or the rule's own throttle window when that is
 	// longer.
 	fallback := !e.doc.Created.IsZero() && start.Sub(e.doc.Created) < max(fallbackWindow, throttleWindow(d))
-	res, err := s.run(rctx, d, runSpec{at: slot, slot: slot, raised: start, fallback: fallback})
+	spec := runSpec{at: slot, slot: slot, raised: start, fallback: fallback}
+	if s.Settle > 0 {
+		// Late events are only told apart from those in time when runs
+		// wait for the settle (see DefaultSettle).
+		spec.arrived = sched
+	}
+	res, err := s.run(rctx, d, spec)
 	timedOut := err != nil && errors.Is(rctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
 	cancel()
 	if ctx.Err() != nil || errors.Is(err, ErrNotAllowed) {
@@ -759,6 +793,10 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 	case "":
 		advance = true
 		st.LastResults, st.LastFindings, st.LastRisk = res.Results, len(res.Findings), res.Risk
+		st.LastLateEvents = res.LateEvents
+		if res.LateEvents > 0 {
+			st.LateEvents += res.LateEvents
+		}
 		st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = res.Throttled, res.Duplicates, res.Suppressed, res.Capped
 		st.Sampled, st.SampledOf = res.Sampled, res.SampledOf
 		if res.Sampled > 0 {
@@ -781,9 +819,11 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 	}
 	if advance {
 		st.LastSlot, st.NextSlot = slot, NextSlot(d.ID, sched, slot)
-		lag := cstart.Sub(slot)
+		// Lag runs from when the slot was due: its end and the settle.
+		due := slot.Add(s.Settle)
+		lag := cstart.Sub(due)
 		st.LagMS = lag.Milliseconds()
-		if cstart.Sub(later(slot, s.takenAt(d.ID))) > sched {
+		if cstart.Sub(later(due, s.takenAt(d.ID))) > sched {
 			st.LateRuns++
 			st.LastLate, st.LateNode = start.UTC(), s.NodeID
 			if !catchup {
@@ -1022,6 +1062,10 @@ type runSpec struct {
 	// throttles were documents need it: a run writes a risk event only
 	// after its group's throttle document, which the next slot reads.
 	fallback bool
+	// arrived, for a scheduled run, is the slot length: the run also
+	// looks at the events that arrived late during the slot (see
+	// lateSince).
+	arrived time.Duration
 }
 
 func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunResult, error) {
@@ -1034,12 +1078,24 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 	own := q.Search
 	ScopeSample(q, s.SampleMark)
 	lists := s.lists()
+	var late lateEvents
+	if spec.arrived > 0 {
+		late, err = s.lateSince(ctx, q, spec.slot, spec.arrived, earliest)
+		if err != nil {
+			q.Search = own
+			return nil, &searchError{Err: err}
+		}
+		late.scope(q, spec.slot, earliest)
+		if late.n > 0 {
+			earliest = late.oldest
+		}
+	}
 	res, err := s.Engine.Execute(ctx, q)
-	q.Search = own
+	q.Search, q.Earliest = own, earliest.UTC().Format(time.RFC3339)
 	if err != nil {
 		return nil, &searchError{Err: err}
 	}
-	out := &RunResult{Results: len(res.Rows), Earliest: earliest, Latest: latest, Findings: []*findings.Finding{}}
+	out := &RunResult{Results: len(res.Rows), Earliest: earliest, Latest: latest, Findings: []*findings.Finding{}, LateEvents: late.n}
 	if res.Sampled > 0 {
 		// SL-01: a rule like eval ... | stats counted only the newest
 		// events, so its counts may be low. Say so on the rule.

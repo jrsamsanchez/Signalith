@@ -199,9 +199,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeSignInError(w, err)
 		return
 	}
-	// auth.keep_signed_in off: the box is hidden, and a request that
-	// ticks it anyway gets a session that ends when idle.
-	req.Remember = req.Remember && s.conf().KeepSignedInOn()
+	// auth.keep_signed_in off, or an admin: the session ends when idle
+	// whatever the box says (see keepSignedIn).
+	req.Remember = s.keepSignedIn(p, req.Remember)
 	token, err := s.startSession(r, p, req.Remember)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, err)
@@ -221,11 +221,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, me)
 }
 
+// keepSignedIn reports whether a session of p that asked to be kept
+// signed in (Keep me signed in) is kept through idle periods: only while
+// auth.keep_signed_in is on, and never for an admin, whose session always
+// ends after auth.session_timeout without use. An admin's browser left
+// signed in can change every setting and user, so it is held to the idle
+// timeout NIST SP 800-63B sets for AAL2; other users keep the choice.
+func (s *Server) keepSignedIn(p *principal, remember bool) bool {
+	return remember && s.conf().KeepSignedInOn() && p != nil && !p.Role.AtLeast(users.Admin)
+}
+
 // startSession starts a session for p, signing in from r: with shared
 // users, in the user's session epoch as it is now, so a password changed
 // or an account disabled since ends it.
 func (s *Server) startSession(r *http.Request, p *principal, remember bool) (string, error) {
-	remember = remember && s.conf().KeepSignedInOn()
+	remember = s.keepSignedIn(p, remember)
 	n := auth.NewSession{User: p.Username, Remember: remember, Method: p.Source, Epoch: p.epoch}
 	if a := s.client(r).Addr; a.IsValid() {
 		n.Client = a.String()

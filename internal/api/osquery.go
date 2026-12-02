@@ -318,7 +318,15 @@ func (s *Server) handleOsqueryLog(w http.ResponseWriter, r *http.Request) {
 		who, _ := s.tokens().Lookup(n.TokenID)
 		ctx := ingest.WithOrigin(r.Context(), ingest.Origin{Intake: ingest.IntakeOsquery, TokenID: who.ID,
 			TokenName: who.Name, Sender: clientaddr.Parse(r.RemoteAddr).String()})
-		if _, err := s.Pipeline.IngestEvents(ctx, b.Events); err != nil {
+		res, err := s.Pipeline.IngestEvents(ctx, b.Events)
+		if err == nil {
+			// Events OpenSearch refused for now (a full disk, a full write
+			// queue) are not stored: 503 makes osquery send them again, and
+			// the ones stored count as duplicates then (ParseResults gives
+			// each a document ID).
+			err = res.RefusedForNow()
+		}
+		if err != nil {
 			s.Log.Error("osquery results could not be stored", "host", n.Hostname, "err", err)
 			// osquery keeps the results and sends them again.
 			w.Header().Set("Retry-After", "5")

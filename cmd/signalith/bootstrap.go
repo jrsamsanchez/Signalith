@@ -635,6 +635,11 @@ func cmdInitialPassword(args []string) error {
 	if *note {
 		return noteFirstPassword(*path)
 	}
+	// The service's state folder, where the server notes that the first
+	// password was changed (/var/lib/signalith for the Linux packages, not
+	// the config folder). Nothing is said about it: what this prints is
+	// the password alone, for scripts.
+	useServiceEnv(*path, io.Discard)
 	return printInitialPassword(os.Stdout, *path)
 }
 

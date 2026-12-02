@@ -133,6 +133,10 @@ type snapshot struct {
 	// hosts are the host keys by hostDocKey, keys the same by key ID.
 	hosts map[string]*hostDoc
 	keys  map[string]*hostDoc
+	// shorts are the short names (up to the first dot) of the hosts
+	// whose names have a dot, made on first use (see EnrolledShort).
+	shortsOnce sync.Once
+	shorts     map[string]bool
 }
 
 func (s *snapshot) clone() *snapshot {

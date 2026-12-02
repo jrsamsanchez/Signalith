@@ -27,9 +27,9 @@ write_files:
       [Service]
       Type=oneshot
       WorkingDirectory=/opt/Signalith
-      ExecStart=/usr/bin/git pull --ff-only
-      ExecStart=/usr/bin/docker compose -f deploy/docker/docker-compose.yml -f deploy/demo/docker-compose.demo.yml pull
-      ExecStart=/usr/bin/docker compose -f deploy/docker/docker-compose.yml -f deploy/demo/docker-compose.demo.yml up -d
+      # Pulls the newest build of main, checks its Sigstore signature and
+      # runs it by digest; see deploy/demo/update.sh.
+      ExecStart=/bin/sh /opt/Signalith/deploy/demo/update.sh
   - path: /etc/systemd/system/signalith-demo-update.timer
     content: |
       [Unit]
@@ -47,7 +47,10 @@ runcmd:
   - apt-get update
   - apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
   - git clone https://github.com/jrsamsanchez/Signalith.git /opt/Signalith
+  # cosign checks the image's signature before the demo runs it (pinned
+  # release, checked against its published SHA-256).
+  - sh -c 'arch=$(dpkg --print-architecture); case "$arch" in amd64) sum=424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa ;; arm64) sum=ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2 ;; *) exit 1 ;; esac; curl -fsSLo /tmp/cosign "https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-$arch" && echo "$sum  /tmp/cosign" | sha256sum -c - && install -m 0755 /tmp/cosign /usr/local/bin/cosign && rm /tmp/cosign'
   - echo 'SIGNALITH_DEMO_HOST=demo.example.com' > /opt/Signalith/deploy/docker/.env
-  - cd /opt/Signalith && docker compose -f deploy/docker/docker-compose.yml -f deploy/demo/docker-compose.demo.yml up -d
+  - sh /opt/Signalith/deploy/demo/update.sh
   - systemctl daemon-reload
   - systemctl enable --now signalith-demo-update.timer
