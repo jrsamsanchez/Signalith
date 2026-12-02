@@ -82,6 +82,10 @@ func typedName(ev audit.Event) bool { return slices.Contains(failedSignIns, ev.M
 // in place of the name itself.
 const UnknownName = "(not a known account)"
 
+// MFALowered is the audit record of a settings save that lowers who must
+// use two-step sign-in (auth.mfa_required).
+const MFALowered = "two-step sign-in requirement lowered"
+
 // addressPaused starts the record logged when sign-ins from one address
 // are paused after too many wrong passwords.
 const addressPaused = "sign-ins from this address are paused"
@@ -112,6 +116,19 @@ var AuditAlerts = []AuditAlert{
 		prefixes:    []string{addressPaused},
 		check: func(ev audit.Event) bool {
 			return strings.HasPrefix(ev.Message, addressPaused) || field(ev, "locked_out") == "true"
+		},
+	},
+	{
+		// NIST SP 800-63B rev 4 asks that binding a new authenticator be
+		// made known: a password thief who sets up two-step sign-in on an
+		// admin account shows here (SH-05 follow-up).
+		ID: "admin_mfa_change", Name: "Two-step sign-in of admins changes or is required less", Urgency: "high",
+		Description: "An admin sets up two-step sign-in or adds a passkey, an admin's two-step sign-in is turned off or reset, or Require two-step sign-in is lowered.",
+		messages: []string{
+			MFALowered, "two-step sign-in turned on", "passkey added", "two-step sign-in turned off", "authenticator app turned off", "two-step sign-in reset",
+		},
+		check: func(ev audit.Event) bool {
+			return ev.Message == MFALowered || field(ev, "role") == "admin" || field(ev, "source") == "builtin"
 		},
 	},
 	{

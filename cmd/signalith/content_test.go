@@ -25,7 +25,7 @@ func contentConfig(t *testing.T) (path, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := "auth:\n  admin_password_hash: " + h + "\ndetections:\n  dir: " + filepath.ToSlash(filepath.Join(d, "detections")) + "\n"
+	body := "auth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h + "\ndetections:\n  dir: " + filepath.ToSlash(filepath.Join(d, "detections")) + "\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

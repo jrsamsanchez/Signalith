@@ -110,13 +110,13 @@ func TestClusterServersLifecycle(t *testing.T) {
 		s.Cluster = cl
 		s.ClusterServers = lf
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "ana", Role: users.Analyst, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "ana", Role: users.Analyst, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
 	for _, r := range [][2]string{{"GET", "/api/cluster/lifecycle"}, {"POST", "/api/cluster/servers/n_c/drain"},
 		{"DELETE", "/api/cluster/servers/n_c"}, {"POST", "/api/cluster/rotate-key"}} {
-		if code, _ := doAs(t, ts, "ana", "role-password", r[0], r[1], ""); code != http.StatusForbidden {
+		if code, _ := doAs(t, ts, "ana", "role-password-long", r[0], r[1], ""); code != http.StatusForbidden {
 			t.Errorf("analyst %s %s: %d", r[0], r[1], code)
 		}
 	}

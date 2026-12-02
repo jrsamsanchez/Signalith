@@ -19,7 +19,7 @@ import gzip
 import sys
 import unicodedata
 
-MIN_LENGTH = 8  # users.MinPasswordLength
+MIN_LENGTH = 8  # users.minKeptPasswordLength, the minimum when the list was made
 MIN_BASE = 4    # minCommonBase in passwordcheck.go
 FOLD = {'@': 'a', '4': 'a', '0': 'o', '3': 'e', '5': 's', '$': 's', '7': 't', '!': 'i'}
 

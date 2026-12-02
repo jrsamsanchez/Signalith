@@ -112,7 +112,7 @@ func TestSensorTuningRoutes(t *testing.T) {
 	// Admins only.
 	for _, u := range []string{"vera", "andy"} {
 		for _, r := range []struct{ method, path, body string }{{"GET", "/api/sensors", ""}, {"GET", "/api/sensors/tuning", ""}, {"PUT", "/api/sensors/tuning", `{"tuning":{},"version":"0.0"}`}} {
-			if code, _, _ := call(t, ts, r.method, r.path, r.body, u, "role-password", nil); code != http.StatusForbidden {
+			if code, _, _ := call(t, ts, r.method, r.path, r.body, u, "role-password-long", nil); code != http.StatusForbidden {
 				t.Errorf("%s %s %s: %d", u, r.method, r.path, code)
 			}
 		}
@@ -387,7 +387,7 @@ func TestAgentsHideTuningErrorFromAnalysts(t *testing.T) {
 	if code, body := agentSend(t, ts.URL, "/api/ingest", sensor, line, hdr); code != 200 {
 		t.Fatalf("send: %d %s", code, body)
 	}
-	for user, pass := range map[string]string{"andy": "role-password", "admin": adminPass} {
+	for user, pass := range map[string]string{"andy": "role-password-long", "admin": adminPass} {
 		code, _, raw := call(t, ts, "GET", "/api/agents", "", user, pass, nil)
 		if code != 200 || !strings.Contains(raw, `"tuning_result":"failed"`) {
 			t.Fatalf("%s: %d %s", user, code, raw)

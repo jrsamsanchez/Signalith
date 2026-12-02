@@ -171,6 +171,7 @@
     https: ['SAML sign-in needs HTTPS.', 'Open Signalith at its https:// address and try again, or ask a Signalith admin.'],
     replay: ['That sign-in was already used.', 'Start a new sign-in from this page.'],
     mfa: ['Signalith needs you to sign in with two steps at your identity provider.', 'Your identity provider didn’t say you used a second factor. Try again, or ask a Signalith admin.'],
+    mfa_check: ['Signalith can’t let you in as an admin yet.', 'Admins must use two steps to sign in, and Signalith doesn’t yet check that your identity provider asked you for a second factor. Ask a Signalith admin to turn on the two-step sign-in check under Settings, Single sign-on.'],
     domain: ['Your email address isn’t in a domain that can use Signalith.', 'Sign in with your work account, or ask a Signalith admin.'],
     role: ['Your account can’t use Signalith yet.', 'It isn’t in a group that Signalith lets in. Ask a Signalith admin to add you to one.'],
     new: ['You haven’t used Signalith before, and new users aren’t added.', 'Ask a Signalith admin to let you in.'],
@@ -837,7 +838,7 @@
     if (cSubmit.disabled) return;
     const current = temporary || cCurrent.value;
     if (!current) { changeError('Enter your temporary password.', '', cCurrent); return; }
-    if (cNew.value.length < 8) { changeError('Use at least 8 characters.', '', cNew); return; }
+    if (cNew.value.length < 15) { changeError('Use at least 15 characters.', '', cNew); return; }
     if (cNew.value !== cAgain.value) { changeError('The two new passwords don’t match.', 'Type the same password in both boxes.', cAgain); return; }
     if (cNew.value === current) { changeError('Choose a password that is different from the temporary one.', '', cNew); return; }
     cSubmit.disabled = true;

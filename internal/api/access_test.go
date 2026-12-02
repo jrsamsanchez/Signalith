@@ -210,7 +210,7 @@ func TestUsersDocListsEveryRoute(t *testing.T) {
 }
 
 // newRoleServer starts a server with a viewer (vera) and an analyst
-// (andy), both with the password "role-password".
+// (andy), both with the password "role-password-long".
 func newRoleServer(t *testing.T) (*httptest.Server, *Server) {
 	t.Helper()
 	var srv *Server
@@ -218,7 +218,7 @@ func newRoleServer(t *testing.T) (*httptest.Server, *Server) {
 		srv = s
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -243,7 +243,7 @@ func TestRolesAreEnforced(t *testing.T) {
 			method, path, _ := strings.Cut(rt.Pattern, " ")
 			path = wildcard.ReplaceAllString(path, "x")
 			req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader("{}"))
-			req.SetBasicAuth(who.user, "role-password")
+			req.SetBasicAuth(who.user, "role-password-long")
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				t.Fatal(err)
@@ -257,7 +257,7 @@ func TestRolesAreEnforced(t *testing.T) {
 		}
 	}
 	// The 403 says what is needed in plain words.
-	code, body := doAs(t, ts, "vera", "role-password", "POST", "/api/cases", `{"title":"x"}`)
+	code, body := doAs(t, ts, "vera", "role-password-long", "POST", "/api/cases", `{"title":"x"}`)
 	if code != 403 || body["error"] != "This needs the Analyst role, and your role is Viewer. Ask an admin if you need access." || body["required"] != "analyst" {
 		t.Errorf("viewer post = %d %v", code, body)
 	}
@@ -268,7 +268,7 @@ func TestUnclassifiedRoutesAreAdminOnly(t *testing.T) {
 	h, _ := config.HashPassword("s3cret-pass")
 	cfg.Auth.AdminPasswordHash = h
 	s := &Server{Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Users: users.NewMemory()}
-	s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password"})
+	s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password-long"})
 	rt := &router{s: s, mux: http.NewServeMux()}
 	rt.HandleFunc("POST /api/new-thing", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	if len(rt.routes) != 1 || !rt.routes[0].Unclassified || rt.routes[0].Role != users.Admin {
@@ -276,7 +276,7 @@ func TestUnclassifiedRoutesAreAdminOnly(t *testing.T) {
 	}
 	ts := httptest.NewServer(s.requireUser(rt.mux))
 	defer ts.Close()
-	if code, _ := doAs(t, ts, "andy", "role-password", "POST", "/api/new-thing", ""); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "POST", "/api/new-thing", ""); code != 403 {
 		t.Errorf("analyst on unclassified route = %d", code)
 	}
 	if code, _ := doAs(t, ts, "admin", "s3cret-pass", "POST", "/api/new-thing", ""); code != http.StatusTeapot {
@@ -288,7 +288,7 @@ func TestUnclassifiedRoutesAreAdminOnly(t *testing.T) {
 // file paths, addresses and setup advice only reach admins.
 func TestHealthDetailsAreForAdmins(t *testing.T) {
 	ts, _ := newRoleServer(t)
-	code, body := doAs(t, ts, "vera", "role-password", "GET", "/api/health", "")
+	code, body := doAs(t, ts, "vera", "role-password-long", "GET", "/api/health", "")
 	if code != 200 {
 		t.Fatalf("viewer health = %d", code)
 	}

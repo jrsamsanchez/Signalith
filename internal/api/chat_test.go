@@ -44,7 +44,7 @@ func chatServer(t *testing.T) (*httptest.Server, *Server, *chatops.Memory, chan 
 		s.Config.Server.PublicURL = "https://siem.example.com"
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst, "bea": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -109,17 +109,17 @@ func TestChatLinkAndApprove(t *testing.T) {
 
 	// The page shows which account a link is for, then links it to the
 	// signed-in user.
-	code, body := doAs(t, ts, "andy", "role-password", "POST", "/api/chat/link/check", tok)
+	code, body := doAs(t, ts, "andy", "role-password-long", "POST", "/api/chat/link/check", tok)
 	if code != 200 || body["account"] != "Slack user andy.s in acme" {
 		t.Fatalf("check = %d %v", code, body)
 	}
-	if code, body = doAs(t, ts, "andy", "role-password", "POST", "/api/chat/link", tok); code != 200 || body["username"] != "andy" {
+	if code, body = doAs(t, ts, "andy", "role-password-long", "POST", "/api/chat/link", tok); code != 200 || body["username"] != "andy" {
 		t.Fatalf("link = %d %v", code, body)
 	}
-	if code, _ = doAs(t, ts, "bea", "role-password", "POST", "/api/chat/link", tok); code != 410 {
+	if code, _ = doAs(t, ts, "bea", "role-password-long", "POST", "/api/chat/link", tok); code != 410 {
 		t.Errorf("second use = %d", code)
 	}
-	if code, _ = doAs(t, ts, "andy", "role-password", "POST", "/api/chat/link", `{"token":"short"}`); code != 400 {
+	if code, _ = doAs(t, ts, "andy", "role-password-long", "POST", "/api/chat/link", `{"token":"short"}`); code != 400 {
 		t.Errorf("bad token = %d", code)
 	}
 
@@ -151,27 +151,27 @@ func TestChatLinkAndApprove(t *testing.T) {
 	}
 
 	// Users see their own links only, and remove only their own.
-	code, body = doAs(t, ts, "bea", "role-password", "GET", "/api/chat/accounts", "")
+	code, body = doAs(t, ts, "bea", "role-password-long", "GET", "/api/chat/accounts", "")
 	if code != 200 || len(body["accounts"].([]any)) != 0 {
 		t.Errorf("bea accounts = %d %v", code, body)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "GET", "/api/chat/accounts", "")
+	code, body = doAs(t, ts, "andy", "role-password-long", "GET", "/api/chat/accounts", "")
 	list := body["accounts"].([]any)
 	if code != 200 || len(list) != 1 {
 		t.Fatalf("andy accounts = %d %v", code, body)
 	}
 	id := list[0].(map[string]any)["id"].(string)
-	if code, _ = doAs(t, ts, "bea", "role-password", "DELETE", "/api/chat/accounts/"+id, ""); code != 404 {
+	if code, _ = doAs(t, ts, "bea", "role-password-long", "DELETE", "/api/chat/accounts/"+id, ""); code != 404 {
 		t.Errorf("bea removes andy's = %d", code)
 	}
 	// Admins see every link.
-	if code, _ = doAs(t, ts, "andy", "role-password", "GET", "/api/chat/links", ""); code != 403 {
+	if code, _ = doAs(t, ts, "andy", "role-password-long", "GET", "/api/chat/links", ""); code != 403 {
 		t.Errorf("analyst all links = %d", code)
 	}
 	if code, body = do(t, ts, "GET", "/api/chat/links", "", true); code != 200 || len(body["links"].([]any)) != 1 {
 		t.Errorf("admin links = %d %v", code, body)
 	}
-	if code, _ = doAs(t, ts, "andy", "role-password", "DELETE", "/api/chat/accounts/"+id, ""); code != 200 {
+	if code, _ = doAs(t, ts, "andy", "role-password-long", "DELETE", "/api/chat/accounts/"+id, ""); code != 200 {
 		t.Errorf("andy removes own = %d", code)
 	}
 	if len(store.LinksOf()) != 0 {
@@ -182,7 +182,7 @@ func TestChatLinkAndApprove(t *testing.T) {
 func TestChatLinkEndsWithSessions(t *testing.T) {
 	ts, srv, store, answers, respURL := chatServer(t)
 	tok := `{"token":"` + strings.Repeat("ab", 32) + `"}`
-	if code, _ := doAs(t, ts, "andy", "role-password", "POST", "/api/chat/link", tok); code != 200 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "POST", "/api/chat/link", tok); code != 200 {
 		t.Fatalf("link = %d", code)
 	}
 	// A password reset ends andy's sessions, and the link with them.
@@ -221,7 +221,7 @@ func TestTeamsMove(t *testing.T) {
 		t.Fatalf("view = %d %v", code, ch)
 	}
 	// Analysts cannot move it; a stale move ID is refused.
-	if code, _ = doAs(t, ts, "andy", "role-password", "POST", "/api/notify/channels/teams/teams-move", `{"move_id":"19:new"}`); code != 403 {
+	if code, _ = doAs(t, ts, "andy", "role-password-long", "POST", "/api/notify/channels/teams/teams-move", `{"move_id":"19:new"}`); code != 403 {
 		t.Errorf("analyst move = %d", code)
 	}
 	if code, _ = do(t, ts, "POST", "/api/notify/channels/teams/teams-move", `{"move_id":"19:other"}`, true); code != 409 {
@@ -247,7 +247,7 @@ func TestTeamsMove(t *testing.T) {
 
 func TestChatCodeAndTeamsApp(t *testing.T) {
 	ts, _, store, _, _ := chatServer(t)
-	code, body := doAs(t, ts, "vera", "role-password", "POST", "/api/chat/code", "")
+	code, body := doAs(t, ts, "vera", "role-password-long", "POST", "/api/chat/code", "")
 	if code != 200 || len(body["code"].(string)) != 11 {
 		t.Fatalf("code = %d %v", code, body)
 	}
@@ -256,12 +256,12 @@ func TestChatCodeAndTeamsApp(t *testing.T) {
 		t.Fatalf("token = %+v %v", tk, err)
 	}
 	// A Teams code is not a link for the page.
-	if code, _ = doAs(t, ts, "vera", "role-password", "POST", "/api/chat/link/check", `{"token":"`+strings.Repeat("cd", 32)+`"}`); code != 410 {
+	if code, _ = doAs(t, ts, "vera", "role-password-long", "POST", "/api/chat/link/check", `{"token":"`+strings.Repeat("cd", 32)+`"}`); code != 410 {
 		t.Errorf("unknown token = %d", code)
 	}
 
 	// The Teams app download is for admins.
-	if code, _ = doAs(t, ts, "andy", "role-password", "GET", "/api/notify/channels/teams/teams-app", ""); code != 403 {
+	if code, _ = doAs(t, ts, "andy", "role-password-long", "GET", "/api/notify/channels/teams/teams-app", ""); code != 403 {
 		t.Errorf("analyst download = %d", code)
 	}
 	req, _ := http.NewRequest("GET", ts.URL+"/api/notify/channels/teams/teams-app", nil)

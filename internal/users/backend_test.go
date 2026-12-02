@@ -99,7 +99,7 @@ func TestChangesIfUnchanged(t *testing.T) {
 		if _, err := s.DeleteIf(ctx, "jlee", old); !errors.Is(err, ErrStale) {
 			t.Errorf("stale delete: %v", err)
 		}
-		if u, _ := s.Get("jlee"); u.Name != name || !s.CheckPassword("jlee", "temporary-pass") {
+		if u, _ := s.Get("jlee"); u.Name != name || !s.CheckPassword("jlee", "temporary-passphrase") {
 			t.Errorf("a stale change was written: %+v", u)
 		}
 		if _, err := s.SetPasswordIf(ctx, "jlee", s.ETag("jlee"), "another-password", false); err != nil || !s.CheckPassword("jlee", "another-password") {

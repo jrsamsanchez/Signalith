@@ -1371,13 +1371,25 @@ func TestSessions(t *testing.T) {
 
 func TestMFACheck(t *testing.T) {
 	runCases(t, "accounts.mfa", []checkCase{
-		{name: "off", set: func(f *Facts) { f.Config.Auth.MFARequired = "" }, state: Attention, line: "Admins can sign in with a password alone.",
+		{name: "off", set: func(f *Facts) { f.Config.Auth.MFARequired = "off" }, state: Attention, line: "Admins can sign in with a password alone.",
 			fix: func(t *testing.T, c *Check) {
 				if c.Fix.Setting != "auth.mfa_required" || c.Fix.Docs.Anchor != "two-step-sign-in" {
 					t.Errorf("%+v", c.Fix)
 				}
 			}},
 		{name: "admins", set: func(f *Facts) { f.Config.Auth.MFARequired = "admins" }, state: Good, line: "Admins who sign in with a password also enter a code from an authenticator app."},
+		// Left out of signalith.yaml, it is admins (SH-05 follow-up).
+		{name: "empty", set: func(f *Facts) { f.Config.Auth.MFARequired = "" }, state: Good, line: "Admins who sign in with a password also enter a code from an authenticator app."},
+		{name: "sso without the provider's check", set: func(f *Facts) { f.Config.Auth.OIDC.Enabled = true }, state: Attention,
+			line: "Admins who use single sign-on cannot sign in as admins: Signalith does not check their second factor at the identity provider.",
+			fix: func(t *testing.T, c *Check) {
+				if !strings.Contains(strings.Join(c.Fix.Steps, " "), "Check two-step sign-in (OpenID Connect)") {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "sso with the provider's check", set: func(f *Facts) { f.Config.Auth.OIDC.Enabled, f.Config.Auth.OIDC.RequireMFA = true, true }, state: Good,
+			line: "Admins who sign in with a password also enter a code from an authenticator app."},
+		{name: "sso, off", set: func(f *Facts) { f.Config.Auth.OIDC.Enabled, f.Config.Auth.MFARequired = true, "off" }, state: Attention, line: "Admins can sign in with a password alone."},
 		{name: "everyone", set: func(f *Facts) { f.Config.Auth.MFARequired = "everyone" }, state: Good, line: "Everyone who signs in with a password also enters a code from an authenticator app."},
 	})
 }

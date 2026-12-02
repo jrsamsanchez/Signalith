@@ -247,8 +247,12 @@ the drive: full control for SYSTEM, Administrators and the server's account, nob
 else. To set it up by hand for a folder you create yourself:
 
 ```powershell
-icacls D:\SignalithArchive /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F"
+icacls D:\SignalithArchive /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "NT SERVICE\Signalith:(OI)(CI)M"
 ```
+
+The installer gives the service account a folder outside `C:\ProgramData\Signalith` only
+when it is set in the service's environment (`SIGNALITH_ARCHIVE_DIR`), not when only
+`retention.archive_dir` names it; see [What the Windows installer does](install-packages.md#what-the-windows-installer-does).
 
 Each archive records the ID (UUID) of the exact index it came from. If late events
 recreate a day after it was archived and deleted, the new index has a new UUID, so

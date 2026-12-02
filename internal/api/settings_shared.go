@@ -691,6 +691,9 @@ func (s *Server) handlePutSharedSettings(w http.ResponseWriter, r *http.Request,
 		if p.note != "" {
 			notes = append(notes, p.note)
 		}
+		if p.res.Config != nil && p.scope == config.ScopeCluster {
+			s.auditMFALowered(r, saved.Config, p.res.Config)
+		}
 		s.audit(r, "settings saved", "scope", string(p.scope), "server", sv.Name, "changes", describeChanges(&p.res.EditResult),
 			"reset", strings.Join(p.edit.Reset, ","), "cleared", strings.Join(p.edit.Clear, ","), "retried", strings.Join(p.edit.Retry, ","),
 			"reset_all", p.edit.ResetAll)

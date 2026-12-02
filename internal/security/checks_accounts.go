@@ -218,6 +218,19 @@ func checkAPITokens(f *Facts) *Check {
 
 // checkMFA: accounts.mfa.
 func checkMFA(f *Facts) *Check {
+	if unchecked := f.Config.SSOMFAUnchecked(); len(unchecked) > 0 {
+		setting := "auth.oidc.require_mfa"
+		if !strings.Contains(unchecked[0], "OpenID") {
+			setting = "auth.saml.mfa_context"
+		}
+		return &Check{State: Attention, Line: "Admins who use single sign-on cannot sign in as admins: Signalith does not check their second factor at the identity provider.",
+			Details: []string{"Two-step sign-in is required of admins, and Signalith cannot ask single sign-on users for a code of its own, so it gives the admin role at a single sign-on only when it checks the provider's. " +
+				"Local admins and the built-in admin are not affected."},
+			Fix: &Fix{Steps: []string{
+				"Have the identity provider ask Signalith's users for a second factor.",
+				"On Settings > Single sign-on, turn on " + strings.Join(unchecked, " and ") + ".",
+			}, Setting: setting, Docs: docLabeled(docUsersMFA, "Two-step sign-in")}}
+	}
 	switch f.Config.MFARequiredMode() {
 	case "everyone":
 		return &Check{State: Good, Line: "Everyone who signs in with a password also enters a code from an authenticator app."}

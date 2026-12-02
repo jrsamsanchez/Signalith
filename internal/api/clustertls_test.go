@@ -109,7 +109,7 @@ func newClusterTLSServer(t *testing.T, ct ClusterTLS, a, b *tlsauto.Manager) (*h
 			s.ClusterTLS = ct
 		}
 		s.Users = users.NewMemory()
-		for _, u := range []users.NewUser{{Username: "vera", Role: users.Viewer, Password: "role-password"}, {Username: "ana", Role: users.Analyst, Password: "role-password"}} {
+		for _, u := range []users.NewUser{{Username: "vera", Role: users.Viewer, Password: "role-password-long"}, {Username: "ana", Role: users.Analyst, Password: "role-password-long"}} {
 			if _, err := s.Users.Create(context.Background(), u); err != nil {
 				t.Fatal(err)
 			}
@@ -123,13 +123,13 @@ func TestClusterTLSIsForAdmins(t *testing.T) {
 	a, b := newCertManager(t), newCertManager(t)
 	ts, _ := newClusterTLSServer(t, &fakeClusterTLS{}, a, b)
 	for _, user := range []string{"vera", "ana"} {
-		if code, _ := doAs(t, ts, user, "role-password", "GET", "/api/cluster/tls", ""); code != http.StatusForbidden {
+		if code, _ := doAs(t, ts, user, "role-password-long", "GET", "/api/cluster/tls", ""); code != http.StatusForbidden {
 			t.Errorf("%s GET: %d", user, code)
 		}
-		if code, _ := doAs(t, ts, user, "role-password", "POST", "/api/cluster/tls/choose", `{"ca_sha256":"`+a.Fingerprint()+`"}`); code != http.StatusForbidden {
+		if code, _ := doAs(t, ts, user, "role-password-long", "POST", "/api/cluster/tls/choose", `{"ca_sha256":"`+a.Fingerprint()+`"}`); code != http.StatusForbidden {
 			t.Errorf("%s POST: %d", user, code)
 		}
-		if code, _ := doAs(t, ts, user, "role-password", "POST", "/api/cluster/tls/rotate-ca", `{"step":"prepare"}`); code != http.StatusForbidden {
+		if code, _ := doAs(t, ts, user, "role-password-long", "POST", "/api/cluster/tls/rotate-ca", `{"step":"prepare"}`); code != http.StatusForbidden {
 			t.Errorf("%s rotate-ca: %d", user, code)
 		}
 	}

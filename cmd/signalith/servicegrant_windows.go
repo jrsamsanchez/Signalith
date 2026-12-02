@@ -14,8 +14,11 @@ import (
 )
 
 // windowsGrantLimits are the grantLimits of this computer, for the
-// program exe and the config folder configDir.
-func windowsGrantLimits(exe, configDir string) grantLimits {
+// program exe, the config folder configDir and the folders admin set in
+// the service's environment. Each folder is taken as what it really is,
+// after links, junctions and short (8.3) names, as the paths it is
+// compared with are.
+func windowsGrantLimits(exe, configDir string, admin []string) grantLimits {
 	known := func(id *windows.KNOWNFOLDERID, env string) string {
 		if p, err := windows.KnownFolderPath(id, 0); err == nil && p != "" {
 			return p
@@ -23,28 +26,52 @@ func windowsGrantLimits(exe, configDir string) grantLimits {
 		return os.Getenv(env)
 	}
 	l := grantLimits{
-		windows:     known(windows.FOLDERID_Windows, "SystemRoot"),
-		programData: known(windows.FOLDERID_ProgramData, "ProgramData"),
-		users:       known(windows.FOLDERID_UserProfiles, ""),
-		program:     filepath.Dir(exe),
-		config:      configDir,
-	}
-	if l.users == "" && os.Getenv("SystemDrive") != "" {
-		l.users = os.Getenv("SystemDrive") + `\Users`
+		windows: realPath(known(windows.FOLDERID_Windows, "SystemRoot")),
+		program: realPath(filepath.Dir(exe)),
 	}
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
-		l.program = filepath.Dir(real)
+		l.program = realPath(filepath.Dir(real))
 	}
 	for _, p := range []string{known(windows.FOLDERID_ProgramFiles, "ProgramFiles"), known(windows.FOLDERID_ProgramFilesX86, "ProgramFiles(x86)"), os.Getenv("ProgramW6432")} {
 		if p != "" {
-			l.programs = append(l.programs, p)
+			l.programs = append(l.programs, realPath(p))
 		}
 	}
-	l.own = []string{configDir}
-	if l.programData != "" {
-		l.own = append(l.own, filepath.Join(l.programData, "Signalith"))
+	l.own = []string{realPath(configDir)}
+	if data := known(windows.FOLDERID_ProgramData, "ProgramData"); data != "" {
+		l.own = append(l.own, realPath(filepath.Join(data, "Signalith")))
+	}
+	for _, d := range admin {
+		l.admin = append(l.admin, realPath(d))
 	}
 	return l
+}
+
+// realPath is the full path of the folder or file p really is, after
+// links, junctions and short names, or p cleaned when it cannot be
+// opened (it does not exist yet, so nothing in it is given either).
+func realPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return winClean(p)
+	}
+	h, err := windows.CreateFile(u, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return winClean(p)
+	}
+	defer windows.CloseHandle(h)
+	final, err := finalPath(h)
+	if err != nil {
+		return winClean(p)
+	}
+	return winClean(final)
 }
 
 // refusedError is a path the service account is not given access to.
@@ -56,7 +83,9 @@ func (e *refusedError) Error() string { return e.path + ": " + e.why }
 // list, as grantAccess does, unless refuse names a reason against the
 // path it really is: it is opened first, following links and junctions,
 // and the access list is changed through that handle, so a junction put
-// in its place after the check cannot redirect the change.
+// in its place after the check cannot redirect the change. A file with
+// more than one name (a hard link) is refused, since its other name may
+// be anywhere on the disk and shares its access list.
 func grantServiceAccess(path, sid string, rights windows.ACCESS_MASK, inherit bool, refuse func(string) string) error {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -75,6 +104,13 @@ func grantServiceAccess(path, sid string, rights windows.ACCESS_MASK, inherit bo
 	}
 	if why := refuse(final); why != "" {
 		return &refusedError{path: final, why: why}
+	}
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		return err
+	}
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 && fi.NumberOfLinks > 1 {
+		return &refusedError{path: final, why: "it is a file with other names (hard links), which may be anywhere on the disk"}
 	}
 	s, err := windows.StringToSid(sid)
 	if err != nil {

@@ -512,7 +512,7 @@ func TestEncryptStoresAtStartup(t *testing.T) {
 func TestInitWritesEncryptedValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
 	out := captureStdout(t, func() {
-		if err := initWithPassword("first-password", "-c", path); err != nil {
+		if err := initWithPassword("first-password-chosen", "-c", path); err != nil {
 			t.Fatal(err)
 		}
 	})

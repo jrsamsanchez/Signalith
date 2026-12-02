@@ -379,6 +379,10 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		s.ssoFail(w, r, "mfa", oidcText(a.NameID), mfaRefusal)
 		return
 	}
+	if ssoAdminUnchecked(c, u.Role, want != "") {
+		s.ssoFail(w, r, "mfa_check", oidcText(a.NameID), ssoUncheckedRefusal("Two-step sign-in context (auth.saml.mfa_context)"))
+		return
+	}
 	s.signInSSO(w, r, u, set.NewUsers(), st.Next, append([]any{"protocol", "saml", "issuer", idp.EntityID, "groups_matched", strings.Join(matched, ",")},
 		ssoNoticeLog(st.Agreed)...))
 }

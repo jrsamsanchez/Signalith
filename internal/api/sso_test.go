@@ -571,7 +571,13 @@ func TestSSORequiresSecondFactorFromProvider(t *testing.T) {
 		{name: "admins, analyst", mode: "admins", check: true},
 		{name: "admins, admin without", mode: "admins", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}}, want: "mfa"},
 		{name: "admins, admin with", mode: "admins", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}, "amr": []any{"mfa"}}},
-		{name: "admins, check off", mode: "admins", check: false, claims: map[string]any{"groups": []any{"/soc-admins"}}},
+		// Without the provider's check, Signalith cannot know an admin
+		// used a second factor, so it gives no admin role (SH-16
+		// follow-up); others are let in as before.
+		{name: "admins, check off", mode: "admins", check: false, claims: map[string]any{"groups": []any{"/soc-admins"}}, want: "mfa_check"},
+		{name: "everyone, admin, check off", mode: "everyone", check: false, claims: map[string]any{"groups": []any{"/soc-admins"}}, want: "mfa_check"},
+		{name: "admins, analyst, check off", mode: "admins", check: false},
+		{name: "off, check off", mode: "off", check: false, claims: map[string]any{"groups": []any{"/soc-admins"}}},
 		{name: "off", mode: "off", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

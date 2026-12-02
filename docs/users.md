@@ -287,7 +287,7 @@ Users page.
 A new password, chosen on the Users page, at **Change password**, with
 `signalith passwd` or `SIGNALITH_NEW_PASSWORD` for `signalith init`, must be:
 
-- at least 8 and at most 256 characters, in any script (a password longer than the 72
+- at least 15 and at most 256 characters, in any script (a password longer than the 72
   bytes bcrypt reads is reduced to a keyed SHA-256 of all of it first, so nothing is
   cut off; a server older than this one in the same cluster cannot check such a
   password);
@@ -308,12 +308,14 @@ characters, all match the same password, and the rules above check that form. A
 password set before this keeps working as it was typed then.
 
 These follow NIST SP 800-63B: there are no rules about mixing upper case, digits or
-symbols. The minimum is 8 characters for every account. SP 800-63B-4 asks for 15 when a
-password is the only way an account signs in, and 8 with a second factor, so use
-[two-step sign-in](#two-step-sign-in), or a longer passphrase, for any account
-without it. Passwords set before these rules are not checked
-again; they keep working until they are changed. Temporary passwords Signalith makes
-up always pass.
+symbols. The minimum is 15 characters for every account, what SP 800-63B-4 asks for
+when a password is the only way an account signs in (analysts and viewers, unless
+[two-step sign-in](#two-step-sign-in) is required of them); a passphrase of a few
+words is the easy way to get there. Passwords set before these rules (versions before
+0.4.3 asked for 8 characters) are not checked again: sign-in never checks the length,
+and they keep working until they are changed. A `SIGNALITH_ADMIN_PASSWORD` shorter than
+15 characters also keeps working, with a warning on the Health page. Temporary
+passwords Signalith makes up always pass.
 
 ## Signing in
 
@@ -438,18 +440,20 @@ settings.
 
 The web UI keeps you signed in with a session cookie. Sessions end after
 `auth.session_timeout` without activity (**Sign out after** on the Settings page, 1
-hour by default) unless you tick **Keep me signed in** (not for admins, see below), and always after
+hour by default), and always after
 `auth.session_max_age` from sign-in (**Sign in again after**, 24 hours by default,
-from 1 hour to 30 days), with **Keep me signed in** too. The defaults are the NIST SP
-800-63B limits for AAL2, and the Security page flags longer ones. From the release
-after 0.4.2, **Keep me signed in** keeps only users who are not admins signed in while
-idle: an admin's session always ends after **Sign out after** without use, since a
-browser left signed in as an admin can change every setting and user. Sessions an admin
-kept signed in before the upgrade still end at **Sign in again after**. An admin can take
-**Keep me signed in** away with **Offer Keep me signed in** (`auth.keep_signed_in`,
-on by default) on the Settings page: the box is then hidden, every new session ends
-after **Sign out after** without use, and sessions kept signed in before stay so until
-they end. Sessions also end
+from 1 hour to 30 days). The defaults are the NIST SP 800-63B limits for AAL2, and the
+Security page flags longer ones.
+
+An admin can offer **Keep me signed in** on the sign-in page with **Offer Keep me signed
+in** (`auth.keep_signed_in`) on the Settings page. It is off by default from 0.4.3 (on
+before, also for installs upgraded from then that never set it): NIST SP 800-63B-4 and
+OWASP ASVS 5.0 ask for a new sign-in after an hour without use for an account protected
+by more than a password. Someone who ticks the box is not signed out for being idle, but
+still is after **Sign in again after**. It never applies to admins: an admin's session
+always ends after **Sign out after** without use, since a browser left signed in as an
+admin can change every setting and user. Sessions kept signed in before the setting was
+turned off (or before an upgrade turned it off) stay so until **Sign in again after**. Sessions also end
 when you sign out, when your password is changed, or when an
 admin disables, deletes or resets your account, or signs you out everywhere. Servers that share the users file end
 them too, within a second or so. Servers that share their users in OpenSearch keep the
@@ -492,9 +496,10 @@ authenticator app on your phone, or both. Any app that makes 6-digit codes
 works: Microsoft Authenticator, Google Authenticator, 1Password, Bitwarden, Authy and
 others. It works for local users, the built-in admin and directory users. Users who
 sign in with single sign-on get their second step from their identity provider, and
-Signalith does not ask again, so require it there: **Require two-step sign-in** does
-not reach them by itself. With it set to `everyone`, Signalith can also check that the
-provider asked for a second step: see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider).
+Signalith does not ask again, so require it there. While **Require two-step sign-in**
+is `admins` or `everyone`, a single sign-on user whose groups make them an admin gets in
+only when Signalith checks that the provider asked for a second step: see
+[Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider).
 
 **Turn it on.** Open the user menu (your name, top right) and choose **Two-step
 sign-in**. Add a passkey (see [Passkeys](#passkeys)), or under **Authenticator app**
@@ -539,12 +544,26 @@ built-in admin can also be reset by another admin, or (from the release after 0.
 
 **Require it.** On the **Settings** page, **Require two-step sign-in**
 (`auth.mfa_required`) is `off`, `admins` (every admin) or `everyone`. From the
-release after 0.4.2, `signalith init` (the Linux packages and Windows), the Docker quick
-start and the Helm chart set `admins`. A package or Windows install made before keeps
-the value its `signalith.yaml` has (`off` unless you changed it); the Docker quick start
-and the Helm chart take `admins` when upgraded, so set `off` there to keep the old
-behavior. Someone it applies to who has not set it up is taken
-straight to setting it up after their password, and can do nothing else until they have.
+release after 0.4.2 it is `admins` unless set: left out of `signalith.yaml` (as in
+installs made before, and in files written by hand) or left empty, it means `admins`.
+Only `off` turns it off: to keep the old behavior after an upgrade, set
+`auth.mfa_required: "off"` in `signalith.yaml`, `server.config.auth.mfa_required: "off"`
+in the Helm chart's values, or **Not required** on the Settings page. Someone it applies
+to who has not set it up still signs in with their password, is taken straight to
+setting it up, and can do nothing else until they have. This holds for the built-in
+admin too, also after `signalith passwd` or `signalith passwd -reset-mfa`. While a
+server cannot write the users it shares with its cluster (OpenSearch down or refusing
+writes), nobody can set it up there, so admins who sign in then (with the break-glass
+password of `signalith passwd -local`, for one) are not held to it. API tokens made
+before keep working: they only read.
+
+Lowering it on the Settings page is written to the audit log
+(`two-step sign-in requirement lowered`, with the old and new value), and so is every
+admin who sets up two-step sign-in, adds a passkey, or has theirs turned off or reset.
+Turn on the audit alert **Two-step sign-in of admins changes or is required less** on
+the [Notifications](notifications.md#audit-alerts) page so the other admins hear of it:
+someone who stole an admin's password and set up their own app shows there.
+The Security page keeps flagging `off`.
 
 Two things to keep in mind when you require it:
 
@@ -557,8 +576,10 @@ Two things to keep in mind when you require it:
   The reset leaves the account's sessions running.
 - **It covers local and directory users and the built-in admin, not single sign-on
   users.** Those sign in at the identity provider, which decides whether a second
-  factor is asked for: require it there. Signalith can also check what the provider
-  says it asked for (see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
+  factor is asked for: require it there. Signalith cannot ask them for a code of its
+  own, so a single sign-on user whose groups make them an admin is let in only when
+  Signalith checks what the provider says it asked for (see
+  [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 Wrong codes count toward the failed sign-in limits like wrong passwords, so someone
 who knows your password still cannot guess the code. Scripts cannot use HTTP Basic auth

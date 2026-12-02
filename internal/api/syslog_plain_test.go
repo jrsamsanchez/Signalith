@@ -21,7 +21,7 @@ func TestAddDataTurnsOnPlainSyslog(t *testing.T) {
 	body := `{"values":{"syslog.udp":"0.0.0.0:514","syslog.tcp":"0.0.0.0:514"}}`
 
 	// Only admins may.
-	if code, out := doAs(t, ts, "andy", "role-password", "PUT", "/api/settings", body); code != 403 || out["code"] != "forbidden" {
+	if code, out := doAs(t, ts, "andy", "role-password-long", "PUT", "/api/settings", body); code != 403 || out["code"] != "forbidden" {
 		t.Fatalf("analyst: %d %v", code, out)
 	}
 	_, view, _ := call(t, ts, "GET", "/api/settings", "", "admin", "s3cret-pass", nil)

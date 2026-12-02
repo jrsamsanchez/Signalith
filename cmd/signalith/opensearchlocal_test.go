@@ -449,7 +449,7 @@ func TestAdoptOpenSearch(t *testing.T) {
 	path := filepath.Join(d, "signalith", "signalith.yaml")
 	os.MkdirAll(filepath.Dir(path), 0o700)
 	captureStdout(t, func() {
-		if err := initWithPassword("first-password", "-c", path, "-opensearch", "http://127.0.0.1:9200"); err != nil {
+		if err := initWithPassword("first-password-chosen", "-c", path, "-opensearch", "http://127.0.0.1:9200"); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -516,7 +516,7 @@ func TestAdoptOpenSearch(t *testing.T) {
 	if got.URL != st.URL() || got.CAFile != ca || got.CertFile != cert || got.KeyFile != key {
 		t.Fatalf("config after adopting: %+v", got)
 	}
-	if !load().CheckPassword("signalithadmin", "first-password") {
+	if !load().CheckPassword("signalithadmin", "first-password-chosen") {
 		t.Fatal("the rest of the config changed")
 	}
 	// A stopped OpenSearch of the user's can still start on 9200, and the

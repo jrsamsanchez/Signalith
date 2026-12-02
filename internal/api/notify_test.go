@@ -167,7 +167,7 @@ func TestNotifyRoutesAreForAdmins(t *testing.T) {
 	ts, _ := newRoleServer(t)
 	for _, who := range []string{"vera", "andy"} {
 		for _, r := range [][2]string{{"GET", "/api/notify"}, {"PUT", "/api/notify"}, {"POST", "/api/notify/test"}, {"GET", "/api/notify/deliveries"}} {
-			if code, _ := doAs(t, ts, who, "role-password", r[0], r[1], "{}"); code != 403 {
+			if code, _ := doAs(t, ts, who, "role-password-long", r[0], r[1], "{}"); code != 403 {
 				t.Errorf("%s %s %s = %d", who, r[0], r[1], code)
 			}
 		}

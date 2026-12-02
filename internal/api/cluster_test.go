@@ -79,11 +79,11 @@ func TestClusterIsForAdmins(t *testing.T) {
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Cluster = cl
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if code, _ := doAs(t, ts, "vera", "role-password", "GET", "/api/cluster", ""); code != http.StatusForbidden {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "GET", "/api/cluster", ""); code != http.StatusForbidden {
 		t.Errorf("viewer: %d", code)
 	}
 	code, out := do(t, ts, "GET", "/api/cluster", "", true)
@@ -109,12 +109,12 @@ func TestClusterIsForAdmins(t *testing.T) {
 		t.Errorf("admin warnings %v self %v", w, out["self"])
 	}
 	// The banner, for everyone.
-	_, h := doAs(t, ts, "vera", "role-password", "GET", "/api/health", "")
+	_, h := doAs(t, ts, "vera", "role-password-long", "GET", "/api/health", "")
 	if _, ok := h["cluster_banners"]; ok {
 		t.Errorf("a banner while siem-a runs the jobs: %v", h["cluster_banners"])
 	}
 	cl.set(false, "")
-	_, h = doAs(t, ts, "vera", "role-password", "GET", "/api/health", "")
+	_, h = doAs(t, ts, "vera", "role-password-long", "GET", "/api/health", "")
 	if b, _ := h["cluster_banners"].([]any); len(b) != 1 || !strings.HasPrefix(b[0].(string), "No server is running detections") {
 		t.Errorf("banners %v", h["cluster_banners"])
 	}
@@ -188,7 +188,7 @@ func TestOpenSearchRefusalsInHealth(t *testing.T) {
 	ts, fos := newTestServerWith(t, func(s *Server) {
 		s.Cluster = cl
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -225,7 +225,7 @@ func TestOpenSearchRefusalsInHealth(t *testing.T) {
 			if adv, _ := o["advice"].(string); !strings.Contains(adv, c.advice) || c.advice == "" && adv != "" || strings.Contains(adv, "right to") {
 				t.Errorf("advice %q", adv)
 			}
-			_, body = doAs(t, ts, "vera", "role-password", "GET", "/api/health", "")
+			_, body = doAs(t, ts, "vera", "role-password-long", "GET", "/api/health", "")
 			if o := osOf(body); o["status"] != c.status || o["error"] != nil || o["advice"] != nil || c.problem != "" && o["problem"] != c.problem {
 				t.Errorf("viewer: %v", o)
 			}

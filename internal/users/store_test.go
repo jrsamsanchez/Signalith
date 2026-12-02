@@ -16,7 +16,7 @@ import (
 )
 
 func newUser(name string, role Role) NewUser {
-	return NewUser{Username: name, Name: strings.ToUpper(name[:1]) + name[1:], Role: role, Password: "temporary-pass", MustChangePassword: true}
+	return NewUser{Username: name, Name: strings.ToUpper(name[:1]) + name[1:], Role: role, Password: "temporary-passphrase", MustChangePassword: true}
 }
 
 func TestStorePersistsAndIgnoresCase(t *testing.T) {
@@ -26,7 +26,7 @@ func TestStorePersistsAndIgnoresCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.BuiltinAdmin = "admin"
-	u, err := s.Create(context.Background(), NewUser{Username: " JDoe ", Name: "Jane Doe", Email: "jdoe@example.com", Role: Analyst, Password: "first-password", MustChangePassword: true})
+	u, err := s.Create(context.Background(), NewUser{Username: " JDoe ", Name: "Jane Doe", Email: "jdoe@example.com", Role: Analyst, Password: "first-password-chosen", MustChangePassword: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,13 +46,13 @@ func TestStorePersistsAndIgnoresCase(t *testing.T) {
 			t.Errorf("username %q accepted", bad)
 		}
 	}
-	if _, err := s.Create(context.Background(), NewUser{Username: "short", Role: Viewer, Password: "1234567"}); err == nil || !strings.Contains(err.Error(), "at least 8") {
+	if _, err := s.Create(context.Background(), NewUser{Username: "short", Role: Viewer, Password: "fourteen-chars"}); err == nil || !strings.Contains(err.Error(), "at least 15") {
 		t.Errorf("short password: %v", err)
 	}
 	if _, err := s.Create(context.Background(), NewUser{Username: "mail", Role: Viewer, Password: "long-enough", Email: "not an email"}); err == nil {
 		t.Error("bad email accepted")
 	}
-	if !s.CheckPassword("JDOE", "first-password") || s.CheckPassword("jdoe", "wrong-password") || s.CheckPassword("nobody", "first-password") {
+	if !s.CheckPassword("JDOE", "first-password-chosen") || s.CheckPassword("jdoe", "wrong-password") || s.CheckPassword("nobody", "first-password-chosen") {
 		t.Error("password checks")
 	}
 	s.RecordSignIn(context.Background(), "jdoe")
@@ -65,7 +65,7 @@ func TestStorePersistsAndIgnoresCase(t *testing.T) {
 		}
 	}
 	raw, _ := os.ReadFile(path)
-	if strings.Contains(string(raw), "first-password") || !strings.Contains(string(raw), `"password_hash": "$2a$`) {
+	if strings.Contains(string(raw), "first-password-chosen") || !strings.Contains(string(raw), `"password_hash": "$2a$`) {
 		t.Errorf("file = %s", raw)
 	}
 	again, err := Open(path)
@@ -76,7 +76,7 @@ func TestStorePersistsAndIgnoresCase(t *testing.T) {
 	if !ok || got.Name != "Jane Doe" || got.Role != Analyst || got.LastSignIn == nil || again.BuiltinLastSignIn() == nil {
 		t.Errorf("reloaded %+v %v", got, ok)
 	}
-	if !again.CheckPassword("jdoe", "first-password") {
+	if !again.CheckPassword("jdoe", "first-password-chosen") {
 		t.Error("password lost on reload")
 	}
 	// A damaged file is an error, not an empty list that would overwrite it.
@@ -142,7 +142,7 @@ func TestStoreDirectoryUsers(t *testing.T) {
 	if _, err := s.Update(context.Background(), "bob", Change{Role: &admin}); !errors.Is(err, ErrManaged) {
 		t.Errorf("role change on a directory user: %v", err)
 	}
-	if _, err := s.SetPassword(context.Background(), "bob", "new-password", false); !errors.Is(err, ErrManaged) {
+	if _, err := s.SetPassword(context.Background(), "bob", "new-password-chosen", false); !errors.Is(err, ErrManaged) {
 		t.Errorf("password on a directory user: %v", err)
 	}
 	if u, err := s.Update(context.Background(), "bob", Change{Disabled: &off}); err != nil || !u.Disabled {
@@ -202,7 +202,7 @@ func TestHoldRefusesChanges(t *testing.T) {
 	for what, err := range map[string]error{
 		"create":   func() error { _, err := s.Create(ctx, newUser("bob", Viewer)); return err }(),
 		"update":   func() error { _, err := s.Update(ctx, "ann", Change{Role: &role}); return err }(),
-		"password": func() error { _, err := s.SetPassword(ctx, "ann", "another-pass-1", false); return err }(),
+		"password": func() error { _, err := s.SetPassword(ctx, "ann", "another-passphrase-1", false); return err }(),
 		"delete":   func() error { _, err := s.Delete(ctx, "ann"); return err }(),
 	} {
 		if !errors.Is(err, refused) {
