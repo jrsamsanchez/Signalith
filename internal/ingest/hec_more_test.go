@@ -79,7 +79,8 @@ func TestHECRawErrors(t *testing.T) {
 	if _, err := p.IngestHECRaw(context.Background(), []byte("one\ntwo\n"), HECMeta{Host: "h"}); err == nil {
 		t.Error("no error from a failed write")
 	}
-	if s := p.Stats(); s.Received != 2 || s.Failed != 2 {
+	// OpenSearch was busy: refused for now, not failed (ING3-08).
+	if s := p.Stats(); s.Received != 2 || s.Failed != 0 || s.RefusedForNow != 2 {
 		t.Errorf("stats = %+v", s)
 	}
 }

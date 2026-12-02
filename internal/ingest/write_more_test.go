@@ -66,7 +66,21 @@ func TestIngestEventsWriteFails(t *testing.T) {
 	if _, err := p.IngestEvents(context.Background(), []Event{{Time: now}}); err == nil {
 		t.Error("no error from a failed write")
 	}
-	if s := p.Stats(); s.Failed != 1 {
+	// OpenSearch was busy: refused for now, not failed (ING3-08).
+	if s := p.Stats(); s.Failed != 0 || s.RefusedForNow != 1 {
+		t.Errorf("stats = %+v", s)
+	}
+	// A write OpenSearch refuses for good fails.
+	b = &scriptedBulk{answers: []func([]store.IndexedDoc) ([]store.BulkItemError, error){
+		func([]store.IndexedDoc) ([]store.BulkItemError, error) {
+			return nil, &store.Error{Status: http.StatusBadRequest, Body: "bad request"}
+		},
+	}}
+	p = &Pipeline{Store: b, Prefix: "sig", Now: func() time.Time { return now }}
+	if _, err := p.IngestEvents(context.Background(), []Event{{Time: now}}); err == nil {
+		t.Error("no error from a failed write")
+	}
+	if s := p.Stats(); s.Failed != 1 || s.RefusedForNow != 0 {
 		t.Errorf("stats = %+v", s)
 	}
 	fb := &fakeBulk{}
@@ -103,7 +117,8 @@ func TestSetMaxEventAge(t *testing.T) {
 }
 
 // A batch that fails to write in the middle of a body stops the body
-// there; the events not written count as failed.
+// there; the events not written count as refused for now, as the
+// connection failure may pass and the sender is told to send them again.
 func TestIngestBodyBatchFails(t *testing.T) {
 	b := &scriptedBulk{answers: []func([]store.IndexedDoc) ([]store.BulkItemError, error){
 		func([]store.IndexedDoc) ([]store.BulkItemError, error) { return nil, errors.New("connection reset") },
@@ -117,7 +132,7 @@ func TestIngestBodyBatchFails(t *testing.T) {
 	if b.calls != 1 {
 		t.Errorf("%d writes after a failed one", b.calls-1)
 	}
-	if s := p.Stats(); int(s.Received) != n || int(s.Failed) != n {
+	if s := p.Stats(); int(s.Received) != n || s.Failed != 0 || int(s.RefusedForNow) != n {
 		t.Errorf("stats = %+v", s)
 	}
 }
