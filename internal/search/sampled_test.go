@@ -58,3 +58,25 @@ func TestSortLimitAndFunctions(t *testing.T) {
 		}
 	}
 }
+
+// Rows without the sorted field come last in either order, as Splunk's
+// sort treats a missing value as the smallest when descending and the
+// largest when ascending (SRCH3-14).
+func TestSortPutsMissingValuesLast(t *testing.T) {
+	src := `| makeresults count=5 | streamstats count as n | eval v=case(n=2, 7, n=4, 30, n=5, 2)`
+	for q, want := range map[string]string{
+		src + ` | sort -v | table n`:          "[map[n:4] map[n:2] map[n:5] map[n:1] map[n:3]]",
+		src + ` | sort v | table n`:           "[map[n:5] map[n:2] map[n:4] map[n:1] map[n:3]]",
+		src + ` | sort -num(v) | table n`:     "[map[n:4] map[n:2] map[n:5] map[n:1] map[n:3]]",
+		src + ` | sort -v | head 2 | table v`: "[map[v:30] map[v:7]]",
+		src + ` | sort -v, -n | table n`:      "[map[n:4] map[n:2] map[n:5] map[n:3] map[n:1]]",
+	} {
+		res, err := (&Engine{}).Run(context.Background(), q)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if got := fmt.Sprint(res.Rows); got != want {
+			t.Errorf("%s = %s, want %s", q, got, want)
+		}
+	}
+}
