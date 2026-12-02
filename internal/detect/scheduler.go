@@ -1298,6 +1298,14 @@ func GroupKey(d *Detection, row map[string]any) string {
 		for _, f := range d.Throttle.Fields {
 			fmt.Fprintf(h, "\x00%s=%v", f, row[f])
 		}
+	} else if by := statsBy(d.Query); len(by) > 0 && hasAll(row, by) {
+		// A rule that counts by fields: its groups, so the counts of one
+		// ongoing activity that overlapping runs see are one finding,
+		// not one per count (DET3-08).
+		h.Write([]byte("\x00by"))
+		for _, f := range by {
+			fmt.Fprintf(h, "\x00%s=%v", f, row[f])
+		}
 	} else {
 		// Whole row, minus the time so the same activity seen by two
 		// overlapping runs is one finding.
@@ -1305,6 +1313,46 @@ func GroupKey(d *Detection, row map[string]any) string {
 		h.Write(b)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// statsBy is the by-fields of a rule's last stats command, which name its
+// result rows' groups, or nil. Queries are parsed once each.
+func statsBy(q string) []string {
+	if v, ok := statsByCache.Load(q); ok {
+		return v.([]string)
+	}
+	var by []string
+	if pq, err := query.Parse(q); err == nil {
+		for _, c := range pq.Commands {
+			switch c := c.(type) {
+			case *query.Stats:
+				by = slices.Clone(c.By)
+			case *query.Timechart, *query.Chart, *query.Transaction, *query.Geostats:
+				by = nil
+			}
+		}
+	}
+	if statsByCount.Add(1) > 4096 {
+		statsByCache.Clear()
+		statsByCount.Store(0)
+	}
+	statsByCache.Store(q, by)
+	return by
+}
+
+var (
+	statsByCache sync.Map
+	statsByCount atomic.Int64
+)
+
+// hasAll says whether row has a value for every field.
+func hasAll(row map[string]any, fields []string) bool {
+	for _, f := range fields {
+		if row[f] == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // sampleGroupKey gives the sample backfill throttle keys of its own, so

@@ -100,7 +100,9 @@ Rules of thumb:
 - A window includes its start and leaves out its end, as Splunk's `earliest` and
   `latest` do, so an event stamped exactly at the end of one run's window is counted
   by the next run only.
-- Without `throttle.fields`, the whole result row is the throttle key.
+- Without `throttle.fields`, a rule that ends in `stats ... by` fields is throttled by
+  those fields, so one ongoing activity whose count grows run by run is one finding.
+  Any other rule's whole result row is the throttle key.
 - Without `throttle.window`, a rule whose `lookback` is longer than its `schedule`
   holds each row back for `lookback`, so a row that overlapping runs both see raises
   one finding.

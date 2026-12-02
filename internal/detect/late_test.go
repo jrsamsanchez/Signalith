@@ -232,3 +232,28 @@ func TestCounts(t *testing.T) {
 		}
 	}
 }
+
+// A rule that counts by fields, without throttle.fields, groups its
+// findings by those fields, so one ongoing activity is one finding, not
+// one per count overlapping runs see (DET3-08).
+func TestGroupKeyDefaultsToStatsBy(t *testing.T) {
+	d := &Detection{ID: "st-a", Query: "marker=st | stats count by host | where count>0"}
+	k1 := GroupKey(d, map[string]any{"host": "h1", "count": int64(1)})
+	if k2 := GroupKey(d, map[string]any{"host": "h1", "count": int64(4)}); k1 != k2 {
+		t.Error("the same host's counts are different groups")
+	}
+	if GroupKey(d, map[string]any{"host": "h2", "count": int64(1)}) == k1 {
+		t.Error("two hosts are one group")
+	}
+	// A by-field the row no longer has (renamed): the whole row, never
+	// every row in one group.
+	r := &Detection{ID: "st-r", Query: "marker=st | stats count by host | rename host as h"}
+	if GroupKey(r, map[string]any{"h": "h1", "count": int64(1)}) == GroupKey(r, map[string]any{"h": "h2", "count": int64(1)}) {
+		t.Error("rows without the by-field share a group")
+	}
+	// Single events: the whole row, as before.
+	e := &Detection{ID: "st-e", Query: "marker=st"}
+	if GroupKey(e, map[string]any{"host": "h1", "user": "a"}) == GroupKey(e, map[string]any{"host": "h1", "user": "b"}) {
+		t.Error("single events grouped")
+	}
+}
