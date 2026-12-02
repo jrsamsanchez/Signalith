@@ -212,7 +212,7 @@ scanner:
 EOF
 }
 
-install() {
+install_charts() {
   values
   say "Signalith $VER with the chart's own OpenSearch"
   helm upgrade --install sig oci://ghcr.io/jrsamsanchez/charts/signalith --version "$VER" -n signalith --create-namespace \
@@ -225,7 +225,7 @@ install() {
     --wait --timeout 20m || bad "aos release did not become ready"
 }
 
-up() { tools; cluster; opensearch; aos_user; eso; install; say "Made. Next: bash aws.sh test"; }
+up() { tools; cluster; opensearch; aos_user; eso; install_charts; say "Made. Next: bash aws.sh test"; }
 
 test_sig() {
   say "Chart smoke test on EKS"
