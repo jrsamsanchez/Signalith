@@ -14,6 +14,18 @@ signalith_server:
     - "signalith"
     - "signalith-server-*"
 
+# signalith_audit_writer only adds audit records (roles.yml). Each server's
+# own audit certificate gets it (CN=signalith-audit-<name>, issued with its
+# CN=signalith-server-<name> one), and so does the shared CN=signalith,
+# which servers use until the cluster keeps OpenSearch's CA. Once no server
+# signs in as CN=signalith (the Servers page says so), remove "signalith"
+# here and from signalith_server: the audit records then take a login of
+# their own to add, and none to delete.
+signalith_audit_writer:
+  users:
+    - "signalith"
+    - "signalith-audit-*"
+
 # signalith_snapshots (roles.yml, for scheduled snapshots) is not mapped
 # here: it lets Signalith delete snapshots, so it is mapped only once you
 # want them. The Docker quick start maps it with snapshot.sh register (and

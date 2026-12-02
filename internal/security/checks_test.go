@@ -1630,6 +1630,41 @@ func TestOpenSearchCRL(t *testing.T) {
 	})
 }
 
+func TestAuditWriter(t *testing.T) {
+	shared := func(cn, problem string, own bool) func(*Facts) {
+		return func(f *Facts) {
+			f.Runtime = &RuntimeFacts{AuditShared: true, AuditReported: true, AuditCN: cn, AuditProblem: problem, AuditOwn: own}
+		}
+	}
+	runCases(t, "accounts.audit_writer", []checkCase{
+		{name: "records not in OpenSearch", state: ""},
+		{name: "not shared", set: func(f *Facts) { f.Runtime = &RuntimeFacts{AuditReported: true} }, state: ""},
+		{name: "not reported", set: func(f *Facts) { f.Runtime = &RuntimeFacts{AuditShared: true} }, state: ""},
+		{name: "audit certificate", set: shared("signalith-audit-siem-a", "", false), state: Good,
+			line: "This server adds its audit records to OpenSearch as signalith-audit-siem-a, an audit certificate the cluster issued it, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "own certificate", set: shared("siem-audit", "", true), state: Good,
+			line: "This server adds its audit records to OpenSearch as siem-audit, the certificate in opensearch.audit_cert_file, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "own login", set: shared("", "", false), state: Attention,
+			fix: func(t *testing.T, c *Check) {
+				if !strings.HasPrefix(c.Line, "This server writes its audit records to OpenSearch with Signalith's own login, so they are not append-only") ||
+					c.Fix.Setting != "opensearch.audit_cert_file" || c.Fix.Docs.File != "opensearch-security.md" || len(c.Fix.Steps) != 2 ||
+					!strings.Contains(c.Fix.Steps[0], "opensearch-ca import") || len(c.Details) != 0 {
+					t.Errorf("%+v %+v", c, c.Fix)
+				}
+			}},
+		{name: "docker, waiting for the roles", set: func(f *Facts) {
+			shared("", "OpenSearch does not give signalith-audit-siem-a the signalith_audit_writer role yet", false)(f)
+			f.Docker = true
+		}, state: Attention,
+			fix: func(t *testing.T, c *Check) {
+				if len(c.Details) != 1 || !strings.Contains(c.Details[0], "signalith_audit_writer role yet") || len(c.Fix.Steps) != 3 ||
+					!strings.Contains(c.Fix.Steps[0], "roles_mapping.yml") || !strings.Contains(c.Fix.Steps[1], "-export-ca-key") {
+					t.Errorf("%+v %+v", c, c.Fix)
+				}
+			}},
+	})
+}
+
 func TestAccount(t *testing.T) {
 	runCases(t, "host.account", []checkCase{
 		{name: "own account", state: Good, line: "Signalith runs as its own account (signalith), not as root."},

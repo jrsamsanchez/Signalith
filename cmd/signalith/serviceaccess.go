@@ -70,7 +70,8 @@ func serviceAccess(configPath string) serviceFiles {
 	var files []string
 	for _, c := range configs {
 		ca, cert, key := c.OpenSearchTLSFiles()
-		files = append(files, c.Server.TLSCert, c.Server.TLSKey, ca, cert, key)
+		auditCert, auditKey := c.OpenSearchAuditFiles()
+		files = append(files, c.Server.TLSCert, c.Server.TLSKey, ca, cert, key, auditCert, auditKey)
 		if c.Auth.LDAP != nil && c.Auth.LDAP.CACertFile != "" {
 			files = append(files, c.Auth.LDAP.CACertFile)
 		}

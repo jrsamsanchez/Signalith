@@ -134,6 +134,20 @@ func TestNames(t *testing.T) {
 		if _, err := ServerClientName(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+		if _, err := AuditClientName(bad); err == nil {
+			t.Errorf("audit: %q was accepted", bad)
+		}
+	}
+	// The audit certificate's name never matches the patterns that give
+	// signalith_server (roles_mapping.yml): signalith and signalith-server-*.
+	for _, name := range []string{"siem-a", "server-x", "a", strings.Repeat("a", 46)} {
+		cn, err := AuditClientName(name)
+		if err != nil || cn != AuditClientPrefix+name {
+			t.Fatalf("%q: %q %v", name, cn, err)
+		}
+		if cn == ClientName || strings.HasPrefix(cn, ServerClientPrefix) || cn == AdminName {
+			t.Errorf("%s would get signalith_server", cn)
+		}
 	}
 	for _, bad := range []string{"signalith", "signalith-admin", "Signalith-server-x", "signalith-anything"} {
 		if err := CheckNodeName(bad); err == nil {

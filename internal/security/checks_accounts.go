@@ -438,3 +438,39 @@ func checkOpenSearchRole(f *Facts) *Check {
 	}
 	return &Check{State: Good, Line: "Signalith signs in to OpenSearch as " + user + ", an account without admin rights."}
 }
+
+// checkAuditWriter: accounts.audit_writer. The audit records in
+// OpenSearch are append-only for Signalith's own login (roles.yml); they
+// are added with a login of their own, which may add them but not change
+// or delete them (ASVS V7.3.3, AU-9).
+func checkAuditWriter(f *Facts) *Check {
+	rt := f.Runtime
+	if rt == nil || !rt.AuditShared || !rt.AuditReported {
+		return nil
+	}
+	if rt.AuditCN != "" {
+		how := "an audit certificate the cluster issued it"
+		if rt.AuditOwn {
+			how = "the certificate in opensearch.audit_cert_file"
+		}
+		return &Check{State: Good, Line: "This server adds its audit records to OpenSearch as " + rt.AuditCN + ", " + how +
+			", which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."}
+	}
+	c := &Check{State: Attention,
+		Line: "This server writes its audit records to OpenSearch with Signalith's own login, so they are not append-only: whoever holds that login, or a bug that sends requests with it, can overwrite them, and delete them where its role predates roles.yml's signalith_server. Changes show in the audit integrity check, but are not prevented."}
+	if rt.AuditProblem != "" {
+		c.Details = []string{"No audit certificate from the cluster yet: " + rt.AuditProblem}
+	}
+	var steps []string
+	if f.Docker {
+		steps = append(steps, "Hand OpenSearch's certificate authority to the cluster: docker compose -f deploy/docker/docker-compose.yml run --rm setup bootstrap-docker -export-ca-key. Each server then gets an audit certificate, CN=signalith-audit-<name>, within a minute.")
+	} else if !f.Kubernetes {
+		steps = append(steps, "If Signalith made OpenSearch's certificates, hand their certificate authority to the cluster: signalith cluster opensearch-ca import <root-ca-key.pem>. Each server then gets an audit certificate, CN=signalith-audit-<name>, within a minute.")
+	}
+	steps = append(steps, "Otherwise, give Signalith a client certificate whose OpenSearch user has only the signalith_audit_writer role, in opensearch.audit_cert_file and opensearch.audit_key_file.")
+	if rt.AuditProblem != "" {
+		steps = append([]string{"Load OpenSearch's security settings again if the reason above says so (roles.yml and roles_mapping.yml)."}, steps...)
+	}
+	c.Fix = &Fix{Steps: steps, Setting: "opensearch.audit_cert_file", LockedBy: f.SettingEnv["opensearch.audit_cert_file"], Docs: doc(docOSAuditLogin)}
+	return c
+}

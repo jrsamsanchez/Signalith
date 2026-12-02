@@ -105,15 +105,30 @@ an API key, and a feed's password and headers are only said to have changed, nev
   or when it next starts, marked `via=command line`, with who ran the command (`by`, the
   computer's user name) and when (`ran_at`).
 - A line written twice (after a restart, or a retry) is stored once.
+- Lines are added with an OpenSearch login of their own that may add them and nothing else
+  (the `signalith_audit_writer` role): each server's audit certificate,
+  `CN=signalith-audit-<name>`, once the cluster keeps OpenSearch's CA, or
+  `opensearch.audit_cert_file`. Signalith's own login (`signalith_server`) may read them,
+  change the audit indices' settings and delete a whole month for retention, but not write,
+  change or delete a line (see [A login of their own for the audit
+  records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)). A server
+  without an audit login writes them with its own, as before, and the Security page's
+  [Who can change audit records](security.md#who-can-change-audit-records) check says so.
+- When OpenSearch refuses the login a server writes with (401 or 403, such as a server of an
+  earlier version after the security settings that take that right from its own login were
+  loaded), the lines stay in the spool, in order, and are written once it may; they are not
+  dropped or counted as lost.
 - They are kept 400 days by default. Change that, or archive them before they are
   deleted, with the **Audit records** policy on the [Data retention](retention.md)
   page. The current month is never deleted.
 
 ## Tamper evidence
 
-Whoever can write to OpenSearch could change or delete audit lines there. So each server
-chains the lines it writes and signs each one, and a check shows a line changed or removed
-since:
+Whoever can write to OpenSearch could change or delete audit lines there. With the roles in
+`roles.yml`, Signalith's own login can't, and the audit login can only add lines (and, as
+OpenSearch has no permission that only creates, overwrite one by its id); an OpenSearch admin
+still can. So each server also chains the lines it writes and signs each one, and a check
+shows a line changed or removed since:
 
 - Each line has a sequence number in its server's **chain** (`chain`, `seq`), the hash of the
   line before it (`prev`), and an HMAC-SHA256 of all its fields (`mac`) made with a key
