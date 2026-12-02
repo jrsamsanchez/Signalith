@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -80,7 +81,7 @@ func leaveAuditLine(stateDir, by, msg string, args ...any) error {
 	giveToOwnerOf(dir, spool)
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
-	name := filepath.Join(dir, fmt.Sprintf("%020d-%s.json", time.Now().UnixNano(), hex.EncodeToString(b)))
+	name := filepath.Join(dir, fmt.Sprintf("%020d-%s.json", inboxStamp(), hex.EncodeToString(b)))
 	tmp := name + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
@@ -153,6 +154,26 @@ func drainAuditInbox(spool string, log *slog.Logger) {
 		log.Info(l.Message, args...)
 		if err := os.Remove(p); err != nil {
 			log.Warn("could not remove an audit line a command left, after logging it", "file", n, "err", err)
+		}
+	}
+}
+
+// lastInboxStamp is the last stamp inboxStamp gave in this process.
+var lastInboxStamp atomic.Int64
+
+// inboxStamp is the time in nanoseconds that names an inbox file, made
+// larger than the last one when the clock has not moved since: on Windows
+// it moves in steps of about 15ms, and two lines of one command would
+// otherwise be read in the order of their random suffixes.
+func inboxStamp() int64 {
+	for {
+		last := lastInboxStamp.Load()
+		now := time.Now().UnixNano()
+		if now <= last {
+			now = last + 1
+		}
+		if lastInboxStamp.CompareAndSwap(last, now) {
+			return now
 		}
 	}
 }

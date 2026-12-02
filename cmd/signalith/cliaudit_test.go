@@ -45,3 +45,16 @@ func TestCommandAuditLinesReachTheServer(t *testing.T) {
 		}
 	}
 }
+
+// Inbox files of one command sort in the order they were written, even
+// when the clock has not moved between them (Windows: ~15ms steps).
+func TestInboxStampsOnlyGrow(t *testing.T) {
+	last := inboxStamp()
+	for i := 0; i < 10000; i++ {
+		n := inboxStamp()
+		if n <= last {
+			t.Fatalf("stamp %d after %d", n, last)
+		}
+		last = n
+	}
+}
