@@ -98,10 +98,13 @@ type Stats struct {
 // and is bounded, dropping the oldest events (and recording that it did)
 // when full. Its methods are safe for concurrent use.
 type Sink struct {
-	dir      string
-	max      int64
-	segMax   int64
-	client   Bulker
+	dir    string
+	max    int64
+	segMax int64
+	client Bulker
+	// writer, when set, gives the client the records are written with
+	// (see SetWriter); client then only reads and fixes settings.
+	writer   func() Bulker
 	prefix   string
 	every    time.Duration
 	log      *slog.Logger
@@ -333,6 +336,33 @@ func (s *Sink) SetTarget(c Bulker, prefix string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.client, s.prefix = c, prefix
+}
+
+// SetWriter sets the function giving the client the records are written
+// with, asked before each write: an OpenSearch login that may only add
+// audit records (ASVS V7.3.3, AU-9), while the client SetTarget gave
+// keeps reading and fixing the audit indices' settings. When f is nil or
+// returns nil, records are written with that client too.
+func (s *Sink) SetWriter(f func() Bulker) {
+	s.flushing.Lock()
+	defer s.flushing.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writer = f
+}
+
+// bulker returns the client records are written with now: the writer's,
+// else c.
+func (s *Sink) bulker(c Bulker) Bulker {
+	s.mu.Lock()
+	w := s.writer
+	s.mu.Unlock()
+	if w != nil {
+		if b := w(); b != nil {
+			return b
+		}
+	}
+	return c
 }
 
 // SetKeySource sets the function giving the audit key later events are
@@ -785,6 +815,7 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 	s.mu.Lock()
 	client, prefix := s.client, s.prefix
 	s.mu.Unlock()
+	client = s.bulker(client)
 	data, err := os.ReadFile(filepath.Join(s.dir, seg.name))
 	if errors.Is(err, fs.ErrNotExist) {
 		// Dropped by the cap meanwhile.
@@ -869,8 +900,15 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 }
 
 // retryable reports whether OpenSearch refused a document only for now.
+// A refusal of the login (401, 403, security_exception) is one: the
+// records stay in the spool, in order, until a login that may write
+// them does, such as an older server's after the security settings that
+// keep its own login from writing audit records were loaded, once it is
+// upgraded and has its audit certificate. Nothing in the record makes
+// OpenSearch refuse it so.
 func retryable(e store.BulkItemError) bool {
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500 ||
 		e.Type == "cluster_block_exception" || e.Type == "es_rejected_execution_exception" ||
+		e.Status == http.StatusForbidden || e.Status == http.StatusUnauthorized || e.Type == "security_exception" ||
 		e.Status == 0 && e.Type == ""
 }
