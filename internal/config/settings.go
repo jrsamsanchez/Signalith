@@ -565,8 +565,8 @@ var Registry = []Setting{
 	{Key: "assistant.mask_fields", Scope: ScopeCluster, Section: "assistant", Label: "Fields never sent", Type: TypeList,
 		Help: "Fields whose values are replaced with stand-ins such as masked-user-1 wherever they appear, such as user or src. The same value always gets the same stand-in, " +
 			"and the real values are put back into the model's searches and its write-up. Add _raw to leave out the original event text. Wildcards * work, and a field covers its subfields: user also masks user.name. " +
-			"Passwords, tokens, keys and cookies are always masked.",
-		Placeholder: "user, _raw", EmptyMeans: "only passwords, tokens, keys and cookies"},
+			"Passwords, tokens, keys and cookies are always masked, and so is text that looks like a credential, such as password=... or a Bearer token. Enter none to mask only those.",
+		Placeholder: "user, _raw", EmptyMeans: "user names and email addresses: user, src_user, dest_user, parent_user and *email*"},
 	{Key: "assistant.request_timeout", Scope: ScopeCluster, Section: "assistant", Label: "Answer time limit", Type: TypeDuration,
 		Help: "How long one answer from the model may take, for Test and each turn of Investigate with AI. Ask waits at most 90 seconds, then keeps its own query. " +
 			"A local model on a CPU without a GPU can take 5 to 15 minutes for one investigation turn, so give it 15m or more. From 30s to 1h.",

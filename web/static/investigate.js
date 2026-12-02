@@ -37,10 +37,11 @@ function aiTriageChip(f) {
   if (!a || !a.verdict) return null;
   const v = INV_VERDICT[a.verdict] || INV_VERDICT.unsure;
   // A verdict on data that tried to instruct the AI is shown as a warning,
-  // whatever it says: a planted "benign" is what an attacker would want.
-  const warn = a.injection || a.caution;
+  // whatever it says, and so is every "benign": a planted "benign" is what
+  // an attacker would want.
+  const warn = a.injection || a.caution || a.verdict === 'benign';
   const title = `AI first pass (a suggestion, not a decision): ${v.label.toLowerCase()}, ${a.confidence || 'low'} confidence` +
-    (warn ? '. Text in the data looked like instructions to an AI: check it yourself.' : '');
+    (a.injection ? '. Text in the data looked like instructions to an AI: check it yourself.' : warn ? '. Check the evidence yourself before closing it.' : '');
   return el('span', { class: 'badge ai-chip ' + (warn ? 'badge--warning' : v.badge), title },
     icon(warn ? 'triangle-alert' : 'sparkles', 'icon--xs'), 'AI: ' + v.label.toLowerCase() + (warn ? ', check' : ''));
 }
@@ -57,15 +58,18 @@ function findingFirstPass(f) {
       el('p', { class: 'dx-hint' }, `The AI model could not look at this finding (${a.error.replace(/\.$/, '')}). `, when, '.'));
   }
   const v = INV_VERDICT[a.verdict] || INV_VERDICT.unsure;
+  // Every benign verdict carries a caution, notes saved before the server
+  // added one to each included.
+  const caution = a.caution || (a.injection ? 'Text in this finding’s data looked like instructions to an AI, so planted log text may have steered this note.'
+    : a.verdict === 'benign' ? 'This “benign” verdict is the AI model’s own suggestion, made without anyone checking it, and planted log text can steer a model. Check the evidence yourself before closing the finding.' : '');
   return el('section', { class: 'section ai-pass' },
     el('h3', { class: 'section-title' }, 'AI first pass'),
     el('div', { class: 'ai-pass__note', 'data-tone': v.tone },
       el('div', { class: 'ai-pass__head' }, el('span', { class: 'badge ' + v.badge }, icon(v.icon, 'icon--xs'), v.label),
         el('span', { class: 'muted' }, `${a.confidence || 'low'} confidence`)),
       el('p', { class: 'ai-pass__text' }, a.summary || 'The model gave no summary.')),
-    a.caution || a.injection ? el('div', { class: 'alert', 'data-tone': 'warning', role: 'status' }, icon('triangle-alert'),
-      el('div', {}, el('b', {}, 'Check this verdict yourself'),
-        el('p', {}, a.caution || 'Text in this finding’s data looked like instructions to an AI, so planted log text may have steered this note.'))) : null,
+    caution ? el('div', { class: 'alert', 'data-tone': 'warning', role: 'status' }, icon('triangle-alert'),
+      el('div', {}, el('b', {}, 'Check this verdict yourself'), el('p', {}, caution))) : null,
     el('p', { class: 'dx-hint' }, 'A suggestion from ', a.model || 'the AI model', ', ', when, ', made without a person asking. It changed nothing; check it before you act on it.'));
 }
 

@@ -28,6 +28,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/findings"
 	"github.com/jrsamsanchez/signalith/internal/intel"
 	"github.com/jrsamsanchez/signalith/internal/query"
+	"github.com/jrsamsanchez/signalith/internal/redact"
 	"github.com/jrsamsanchez/signalith/internal/respond"
 	"github.com/jrsamsanchez/signalith/internal/search"
 )
@@ -572,7 +573,7 @@ func (r *run) related(ctx context.Context) {
 				ents[k] = r.mask.Value(k, v)
 			}
 		}
-		st.Rows = append(st.Rows, map[string]any{"id": x.ID, "title": x.Title, "severity": x.Severity, "status": x.Status,
+		st.Rows = append(st.Rows, map[string]any{"id": x.ID, "title": redact.Secrets(x.Title), "severity": x.Severity, "status": x.Status,
 			"disposition": x.Disposition, "created": stamp(x.Created), "entities": ents})
 	}
 	r.add(st)
@@ -732,9 +733,9 @@ func (r *run) firstMessage() string {
 func (r *run) findingText() string {
 	f := r.f
 	var b strings.Builder
-	fmt.Fprintf(&b, "Title: %s\n", f.Title)
+	fmt.Fprintf(&b, "Title: %s\n", redact.Secrets(f.Title))
 	if f.Description != "" {
-		fmt.Fprintf(&b, "Description: %s\n", cut(f.Description, 2000))
+		fmt.Fprintf(&b, "Description: %s\n", redact.Secrets(cut(f.Description, 2000)))
 	}
 	fmt.Fprintf(&b, "Detection: %s\nSeverity: %s\n", f.DetectionID, f.Severity)
 	if f.Urgency != "" && f.Urgency != f.Severity {
@@ -779,7 +780,7 @@ func (r *run) findingText() string {
 	if len(r.f.Comments) > 0 {
 		b.WriteString("Analyst notes so far:\n")
 		for _, c := range r.f.Comments {
-			fmt.Fprintf(&b, "- %s\n", cut(c.Text, 500))
+			fmt.Fprintf(&b, "- %s\n", redact.Secrets(cut(c.Text, 500)))
 		}
 	}
 	return b.String()

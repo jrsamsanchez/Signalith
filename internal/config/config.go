@@ -1392,9 +1392,11 @@ type Assistant struct {
 	// searches to the model. Off unless an admin turns it on.
 	Investigate bool `yaml:"investigate,omitempty"`
 	// MaskFields are fields whose values are replaced with stand-ins such
-	// as masked-user-1 before Investigate with AI sends anything, wherever
-	// the value appears; _raw leaves out the original event text.
-	// Wildcards * work.
+	// as masked-user-1 before Investigate with AI and the AI first pass
+	// send anything, wherever the value appears; _raw leaves out the
+	// original event text. Wildcards * work. Unset, DefaultMaskFields are
+	// masked; "none" masks only what is always masked. See
+	// AssistantMaskFields.
 	MaskFields []string `yaml:"mask_fields,omitempty"`
 	// RequestTimeout is how long one answer from the model may take, such
 	// as 3m (the default). A model on a CPU without a GPU may need 15m.
@@ -1419,6 +1421,37 @@ const (
 	DefaultFirstPassDaily   = 50
 	MaxFirstPassDaily       = 2000
 )
+
+// DefaultMaskFields are masked when assistant.mask_fields is unset: the
+// account names and email addresses in events, which are personal data.
+// The model still tells them apart by their stand-ins.
+var DefaultMaskFields = []string{"user", "src_user", "dest_user", "parent_user", "*email*"}
+
+// NoMaskFields, alone in assistant.mask_fields, masks only what is always
+// masked (passwords, tokens, keys and the like).
+const NoMaskFields = "none"
+
+// AssistantMaskFields returns the fields Investigate with AI and the AI
+// first pass mask: assistant.mask_fields, DefaultMaskFields when it is
+// unset, and none beyond those always masked when it is "none".
+func (c *Config) AssistantMaskFields() []string {
+	var out []string
+	set := false
+	for _, f := range c.Assistant.MaskFields {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		set = true
+		if !strings.EqualFold(f, NoMaskFields) {
+			out = append(out, f)
+		}
+	}
+	if !set {
+		return slices.Clone(DefaultMaskFields)
+	}
+	return out
+}
 
 // FirstPassUrgency returns assistant.first_pass_urgency: the least
 // urgency the AI first pass looks at (medium when unset or unknown).

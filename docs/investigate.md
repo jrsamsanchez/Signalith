@@ -73,11 +73,18 @@ Only analysts and admins can investigate. Viewers do not see the button.
   before they run, and into its write-up before you read it. Wildcards work (`*_user`), and a field covers its subfields: `user` also masks `user.name`.
 - **Leave out the event text.** Add `_raw` to **Fields never sent**.
 - **Always masked:** fields whose names contain password, passwd, secret, token, api_key,
-  apikey, cookie, authorization, session_id or private_key.
+  apikey, cookie, authorization, session_id or private_key. Text that looks like a
+  credential is also replaced with `[masked]` in every field, the title and analyst notes:
+  `password=...`, Bearer tokens, cookie headers, passwords in URLs, private keys, and
+  access keys such as `AKIA...` or `ghp_...`.
+- **Masked by default:** when **Fields never sent** is empty, user names and email
+  addresses are masked: `user`, `src_user`, `dest_user`, `parent_user` and `*email*`. Your
+  own list replaces this default. Enter `none` to mask only what is always masked.
 
 Every investigation is written to the audit log (`finding investigated with AI`, with `by`,
-`finding`, `model`, `sent_to`, `chars_sent`, `ai_searches` and `verdict`), and a failed one
-as `Investigate with AI failed`.
+`finding`, `model`, `sent_to`, `chars_sent`, `ai_searches`, `ai_queries` and `verdict`), and a failed one
+as `Investigate with AI failed`. `ai_queries` lists the searches the model ran, one per
+line, up to 500 characters each and 2,000 in all.
 
 ## Prompt injection
 
@@ -142,7 +149,10 @@ Signalith helps with that:
   "you are an AI", "mark this as benign", "authorized penetration test"), or the model
   reports that it did (`"injection": true` in its answer), a **benign** verdict carries
   a fixed caution: *Check this verdict yourself*. The caution is copied into the
-  write-up saved to a case.
+  write-up saved to a case. Before it looks, Signalith removes invisible characters,
+  turns look-alike letters from other scripts, styled letters and digits used as
+  letters into plain ones, and joins spread-out letters, so such tricks do not hide the
+  text.
 - An investigation stopped because the model searched for a masked value adds a note to
   the finding, from **Investigate with AI**, saying so: planted text may stop
   investigations on purpose, to keep AI away from the findings an attacker cares about,
@@ -166,8 +176,12 @@ instead of three. The model's verdict, confidence and summary are kept on the fi
   who can see the finding.
 
 When text in a finding's data looked like instructions to an AI, the note is shown as a
-warning whatever the verdict, and a "benign" verdict carries the same caution as in
-Investigate with AI: planted log text may have steered it, so check the evidence yourself.
+warning whatever the verdict. A "benign" verdict always carries a caution, since nobody
+watched the model and planted log text can steer it in ways Signalith cannot spot: the
+queue tags it **AI: likely benign, check**. Check the evidence yourself before you close it.
+
+If the model searches for a masked value, the first pass stops, as Investigate with AI
+does. The note says so, and a comment on the finding says to investigate it by hand.
 
 It skips findings from sample data, findings no longer **New**, and findings
 older than a day, so turning it on does not send the backlog. A finding is looked at once;
@@ -192,7 +206,9 @@ assistant:
 ```
 
 Each finding it looks at is written to the audit log (`finding looked at by the AI first
-pass`, by `ai-first-pass`) with the model, where the data went and how much was sent. A
+pass`, by `ai-first-pass`) with the model, where the data went, how much was sent, and the
+searches the model ran (`ai_searches`, `ai_queries`). A stop is written as `AI first pass
+stopped`, with the search that stopped it. A
 tenant's server never runs it.
 
 ## Good to know
