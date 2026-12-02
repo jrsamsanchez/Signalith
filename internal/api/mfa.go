@@ -83,10 +83,23 @@ func (s *Server) noteMFA(p *principal) {
 		return
 	}
 	p.MFA = s.userStore().MFAOn(p.Username)
-	// While the shared users cannot be written (OpenSearch down or
-	// refusing writes), setting it up would fail: the built-in admin's
-	// break-glass password, and local admins, get in to fix that first.
-	p.MustSetupMFA = !p.MFA && s.mfaRequired(p) && !s.sharedDegraded()
+	p.MustSetupMFA = !p.MFA && s.mfaRequired(p) && !s.mfaSetupWaived(p)
+}
+
+// mfaSetupWaived reports whether p, who must set up two-step sign-in, may
+// go without it for now: while the shared users cannot be written
+// (OpenSearch down or refusing writes) setting it up would fail, so the
+// built-in admin and local admins whose copy is recent (those
+// degradedRefusal lets in while paused) get in to fix that first. Anyone
+// else must still set it up first.
+func (s *Server) mfaSetupWaived(p *principal) bool {
+	if !s.sharedDegraded() {
+		return false
+	}
+	if s.SharedUsers == nil || s.SharedUsers.MayDegrade == nil {
+		return p.Source == users.SourceBuiltin
+	}
+	return s.SharedUsers.MayDegrade(p.Username, p.Source) == nil
 }
 
 // secondStep checks the second step of a sign-in whose password was
