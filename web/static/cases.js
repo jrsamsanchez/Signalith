@@ -1486,8 +1486,14 @@ function pickCase({ title = '', heading = 'Add to case', only = '' } = {}) {
 // and remove their own, saved together.
 async function editCaseTemplates() {
   const dlg = $('case-templates');
-  let all;
-  try { all = await caseTemplates(true); } catch (e) { toastError('Couldn’t load the templates', e); return; }
+  // etag is the version of the list this editor opened, so a save made
+  // meanwhile by another admin is not undone (412 asks for a reload).
+  let all, etag;
+  try {
+    const r = await api('api/case-templates');
+    all = r.templates || [];
+    etag = r.etag;
+  } catch (e) { toastError('Couldn’t load the templates', e); return; }
   const builtin = all.filter((t) => t.builtin);
   const mine = all.filter((t) => !t.builtin).map((t) => ({ ...t, tasks: [...(t.tasks || [])] }));
   const err = formAlert();
@@ -1536,7 +1542,7 @@ async function editCaseTemplates() {
     });
     const done = busy(save, 'Saving…');
     try {
-      await api('api/case-templates', { templates: body }, 'PUT');
+      await api('api/case-templates', { templates: body }, 'PUT', etag ? { 'If-Match': '"' + etag + '"' } : undefined);
       caseTemplates(true).catch(() => {});
       dlg.close();
       toast('Templates saved.');

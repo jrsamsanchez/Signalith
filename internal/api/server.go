@@ -375,7 +375,10 @@ type Server struct {
 	searchViewsMem       findingviews.Memory
 	exceptionRequestsMem exceptionreqs.Memory
 	caseTemplatesMem     casetemplates.Memory
-	pageCache            pages // index.html and login.html, rendered
+	// caseTemplatesMu makes a template save's version check and write one
+	// step on this server (WF3-08).
+	caseTemplatesMu sync.Mutex
+	pageCache       pages // index.html and login.html, rendered
 
 	// refused is when this server last logged the use of each revoked or
 	// expired API token (tokenRefused).

@@ -81,7 +81,11 @@ in `file` and an optional note in `text`) and `GET /api/cases/{id}/files/{file}`
 description, and adds the tasks most investigations of that kind need, such as
 "Disable the account or end its sessions" for an account compromise. Signalith comes
 with Phishing, Account compromise, Malware on a host, Ransomware, and Insider or data
-loss. Admins add their own with **Templates** on the Investigations page.
+loss. Admins add their own with **Templates** on the Investigations page. If another
+admin saved the templates after you opened them, your save is refused and asks you to
+reload, so neither save undoes the other. (`GET /api/case-templates` returns an `etag`;
+send it back as `If-Match` on `PUT /api/case-templates` to get the same check, which
+answers `412` when the list changed. A save without `If-Match` replaces the list.)
 
 **Tasks** are the case's checklist. Tick one off when it is done; the case records
 who did it and when. Give a task an owner to split the work, add your own with
