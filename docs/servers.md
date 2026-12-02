@@ -1108,6 +1108,14 @@ go back into each server's own files:
    they keep using their own files and never take the jobs over. Servers with
    `SIGNALITH_CLUSTER_KEY_FILE` set to the same key file use it again instead.
 
+Months stored as one index (`<prefix>-<category>-YYYY.MM`, see
+[Months stored as one index](retention.md#months-stored-as-one-index)) stay in
+OpenSearch, but 0.4.2 and earlier neither search nor delete them, so retention never
+removes them; `-retire` lists them. Delete each one yourself once its month is past
+the retention period, for example with
+`curl -u admin --cacert /etc/opensearch/root-ca.pem -X DELETE "https://localhost:9200/<index>"`.
+Upgrading again makes them searchable and managed by retention again.
+
 On Windows, run the commands in an administrator PowerShell with
 `& "$env:ProgramFiles\Signalith\signalith.exe"` in place of `sudo signalith`. In
 Docker, stop the server with `docker compose -f deploy/docker/docker-compose.yml stop signalith`
