@@ -166,6 +166,11 @@ func TestClusterServersLifecycle(t *testing.T) {
 	if code != 200 || out["request_id"] != "rq_1" {
 		t.Fatalf("remove a drained server: %d %v", code, out)
 	}
+	// It still runs: the answer says to stop it, since it still counts
+	// for the cluster's level until it does (STO3-09).
+	if msg, _ := out["still_running"].(string); !strings.Contains(msg, "siem-c still runs: stop it now") || !strings.Contains(msg, "cluster's level") {
+		t.Errorf("drained removal still_running = %v", out["still_running"])
+	}
 	asked, removed := lf.take()
 	if len(removed) != 1 || removed[0] != "n_c" || len(asked) != 1 || asked[0] != clustercfg.RequestRotateKey+" "+shared.TargetLeader {
 		t.Errorf("removed %v, asked %v", removed, asked)
@@ -173,7 +178,7 @@ func TestClusterServersLifecycle(t *testing.T) {
 	// Stopped, without rotating.
 	cl.set(cluster.StateStopped, time.Minute)
 	code, out = do(t, ts, "DELETE", "/api/cluster/servers/n_c?rotate=false", "", true)
-	if code != 200 || out["rotate_skipped"] == nil || out["request_id"] != nil {
+	if code != 200 || out["rotate_skipped"] == nil || out["request_id"] != nil || out["still_running"] != nil {
 		t.Fatalf("remove without rotating: %d %v", code, out)
 	}
 	if asked, _ := lf.take(); len(asked) != 0 {

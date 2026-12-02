@@ -132,7 +132,11 @@ type Deps struct {
 	// Credential gives the new server its OpenSearch credential; nil is
 	// DefaultCredential.
 	Credential CredentialFunc
-	Log        *slog.Logger
+	// Withdrawn is told of a server whose join was taken back (Withdraw),
+	// to revoke what it was issued (its OpenSearch certificate); nil
+	// does nothing.
+	Withdrawn func(ctx context.Context, nodeID string) error
+	Log       *slog.Logger
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }

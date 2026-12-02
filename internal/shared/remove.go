@@ -6,6 +6,7 @@ package shared
 import (
 	"cmp"
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"time"
@@ -58,21 +59,9 @@ func (rt *Runtime) RemoveMember(ctx context.Context, nodeID, name, by string) (R
 			rec.Name, rec.Fingerprint = cmp.Or(m.Name, rec.Name), m.Fingerprint
 			delete(b.Members, nodeID)
 		}
-		if n, err := b.Rotation(); err == nil && n != nil {
-			// A rotation in progress hands it no copy, but it may have
-			// picked up the one it had.
-			if _, had := n.Copies[nodeID]; had {
-				rec.During = n.KID
-			}
-			delete(n.Copies, nodeID)
-			if err := b.setRotation(n); err != nil {
-				return err
-			}
-		}
-		if b.CatchUp != nil {
-			delete(b.CatchUp.Copies, nodeID)
-		}
-		return nil
+		during, err := b.dropCopies(nodeID)
+		rec.During = during
+		return err
 	})
 	if err != nil {
 		return RemovedServer{}, err
@@ -96,6 +85,67 @@ func (rt *Runtime) RemoveMember(ctx context.Context, nodeID, name, by string) (R
 	}
 	rt.log.Info("removed a server from the cluster", "audit", true, "by", by, "server", rec.Name, "node_id", nodeID)
 	return rec, nil
+}
+
+// dropCopies takes the copies of a key rotation, in progress or kept
+// for catching up, away from the server nodeID. during is the id of the
+// key the rotation in progress had made it a copy of, "" for none: it may
+// have picked that up.
+func (b *KeyringBody) dropCopies(nodeID string) (during string, err error) {
+	if n, err := b.Rotation(); err == nil && n != nil {
+		if _, had := n.Copies[nodeID]; had {
+			during = n.KID
+		}
+		delete(n.Copies, nodeID)
+		if err := b.setRotation(n); err != nil {
+			return "", err
+		}
+	}
+	if b.CatchUp != nil {
+		delete(b.CatchUp.Copies, nodeID)
+	}
+	return during, nil
+}
+
+// ErrNotWithdrawn refuses to take a server back out of the keyring for
+// a join that failed: the keyring lists it with another node key, or it
+// did not come in with a join token.
+var ErrNotWithdrawn = errors.New("the keyring lists this server with another node key, or not as joined with a token")
+
+// WithdrawJoin takes the server nodeID, with the node key nodePub
+// (base64, as the keyring keeps it), back out of the keyring when its
+// join with a token was not finished on it (signalith join's checks
+// failed before it wrote anything): only an entry a join added. It is
+// not recorded as removed, since it never ran as a member: it may join
+// again with a new token. found is false when the keyring does not list
+// it (nothing to take back).
+func (rt *Runtime) WithdrawJoin(ctx context.Context, nodeID, nodePub string) (found bool, err error) {
+	if err := rt.Writable(); err != nil {
+		return false, err
+	}
+	errAbsent := errors.New("not listed")
+	_, err = rt.Keyring().Mutate(ctx, "signalith", func(b *KeyringBody) error {
+		m, ok := b.Members[nodeID]
+		switch {
+		case !ok:
+			return errAbsent
+		case m.AddedBy != AddedByJoin || subtle.ConstantTimeCompare([]byte(m.NodePub), []byte(nodePub)) != 1:
+			return ErrNotWithdrawn
+		case len(b.Members) == 1:
+			return ErrLastMember
+		}
+		delete(b.Members, nodeID)
+		_, err := b.dropCopies(nodeID)
+		return err
+	})
+	if errors.Is(err, errAbsent) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	rt.log.Info("took a server back out of the keyring: its join with a token was not finished", "audit", true, "node_id", nodeID)
+	return true, nil
 }
 
 // MarkRotated records that the key rotation to the key kid followed the

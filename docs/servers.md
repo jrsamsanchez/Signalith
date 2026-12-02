@@ -417,7 +417,9 @@ part:
   normally and allowed to run the jobs.
 - **Remove from the cluster** takes a server out for good: off the list of servers and
   out of the keyring, so it gets no new cluster key. Drain it or stop it first; a
-  server that just went offline can be removed after 10 minutes. A server cannot
+  server that just went offline can be removed after 10 minutes. A drained server
+  removed while it still runs counts for the cluster's level until you stop it (it
+  may still write events in its version's format); then it stops counting at once. A server cannot
   remove itself from its own page: use another server's page, or run
   `signalith cluster leave` on it while it is stopped.
 
@@ -1080,7 +1082,8 @@ feature turns on; the Servers page names the servers it still waits for. After t
 raise, a server of an older version refuses to start. From this version on, its
 message names the version to install; an older release says only which level the
 shared settings are at, and that a newer version wrote them. A server you took away for good still counts for 24 hours:
-remove it on the Servers page so it stops counting at once.
+remove it on the Servers page so it stops counting at once (a server removed while it
+still runs counts until it stops).
 
 ### Going back to the previous version
 
