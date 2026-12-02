@@ -243,6 +243,22 @@ func TestPermanentRejectionsAreNotSpooled(t *testing.T) {
 	}
 }
 
+// TestTooLargeIsSpooled: a batch OpenSearch answers 413 (larger than its
+// http.max_content_length) is kept in the spool and written later, not
+// dropped.
+func TestTooLargeIsSpooled(t *testing.T) {
+	dir := t.TempDir()
+	fo := &flaky{down: &store.Error{Status: http.StatusRequestEntityTooLarge}}
+	r, _ := startSpooled(t, dir, fo, Config{BatchSize: 10})
+	handleAll(r, messages("big", 10))
+	waitFor(t, "10 spooled", func() bool { return r.Stats().Spooled == 10 })
+	fo.set(nil, false)
+	waitFor(t, "all written", func() bool { return len(fo.stored()) == 10 })
+	if s := r.Stats(); s.WriteFailed != 0 || s.Dropped != 0 {
+		t.Errorf("after: %+v", s)
+	}
+}
+
 // TestSpoolCap: a full spool drops its oldest batches, counts them, and
 // never holds more than its cap.
 func TestSpoolCap(t *testing.T) {
