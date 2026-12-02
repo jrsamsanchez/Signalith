@@ -76,8 +76,10 @@ configured index prefix and folders, so nothing moves when you upgrade.
   kept per tenant, but only provider users can change or test them, so a tenant's users
   can never make the server reach the provider's own network.
 - **Pages about the server.** Tenant users get `403` (code `provider_only`) from every
-  route about the server itself, whatever their role, and see only whether things work,
-  never how the server runs (see [Roles of every route](users.md#roles-of-every-route)).
+  route about the server itself, whatever their role, and never see how the server runs
+  (see [Roles of every route](users.md#roles-of-every-route)). `GET /api/health` gives
+  them only the version, not the state of the provider's OpenSearch, ingest or other
+  tenants' traffic, and the Health card and page are hidden for them.
 - **Turning a tenant off.** Its users cannot sign in (they are told their organization's
   access is turned off), its agents are refused, its background jobs stop, and its data
   stays.
