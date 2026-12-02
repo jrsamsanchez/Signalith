@@ -235,9 +235,16 @@ func TestSecurityFiles(t *testing.T) {
 	if users := dig(docs["roles_mapping.yml"], "signalith_server", "users").([]any); len(users) != 2 || users[0] != ClientName || users[1] != ServerClientPrefix+"*" {
 		t.Errorf("role mapping: %v", users)
 	}
+	if users := dig(docs["roles_mapping.yml"], "signalith_audit_writer", "users").([]any); len(users) != 2 || users[0] != ClientName || users[1] != AuditClientPrefix+"*" {
+		t.Errorf("audit writer mapping: %v", users)
+	}
 	role := docs["roles.yml"]["signalith_server"].(map[string]any)
-	ip := role["index_permissions"].([]any)[0].(map[string]any)
-	if pats := ip["index_patterns"].([]any); len(pats) != 1 || pats[0] != "signalith*" {
+	ips := role["index_permissions"].([]any)
+	if len(ips) != 2 {
+		t.Fatalf("index permissions %v", ips)
+	}
+	ip := ips[0].(map[string]any)
+	if pats := ip["index_patterns"].([]any); len(pats) != 1 || pats[0] != "/signalith(?!.*_audit-).*/" {
 		t.Errorf("index patterns %v", pats)
 	}
 	if acts := ip["allowed_actions"].([]any); len(acts) != 3 || acts[0] != "crud" || acts[2] != "manage" {
@@ -245,6 +252,67 @@ func TestSecurityFiles(t *testing.T) {
 	}
 	if cl := role["cluster_permissions"].([]any); !slices.Contains(cl, any("cluster_monitor")) || !slices.Contains(cl, any("indices:admin/index_template/*")) {
 		t.Errorf("cluster permissions %v", cl)
+	}
+	// A Java regular expression, which OpenSearch matches whole index
+	// names against: signalith, then anything without _audit-. Only an
+	// OpenSearch can check it (the integration tests do); Go's regexp has
+	// no lookahead.
+	// The audit indices: signalith_server reads them, changes their
+	// settings and deletes whole months, but writes, changes and deletes
+	// no record.
+	audit := ips[1].(map[string]any)
+	if pats := audit["index_patterns"].([]any); len(pats) != 1 || pats[0] != "signalith*_audit-*" {
+		t.Errorf("audit index patterns %v", pats)
+	}
+	noRecordWrites := func(who string, acts []any) {
+		t.Helper()
+		for _, a := range acts {
+			s := a.(string)
+			switch {
+			case s == "crud", s == "write", s == "manage", s == "indices_all", s == "delete", s == "index",
+				strings.HasPrefix(s, "indices:data/write/delete"), strings.HasPrefix(s, "indices:data/write/update"),
+				s == "indices:data/write/*", s == "indices:data/write*", s == "indices:*", s == "*":
+				t.Errorf("%s may %s on the audit indices", who, s)
+			}
+		}
+	}
+	acts := audit["allowed_actions"].([]any)
+	noRecordWrites("signalith_server", acts)
+	for _, need := range []string{"read", "indices:admin/delete", "indices:admin/settings/update", "indices:monitor/*"} {
+		if !slices.Contains(acts, any(need)) {
+			t.Errorf("signalith_server lacks %s on the audit indices", need)
+		}
+	}
+	for _, a := range acts {
+		if strings.HasPrefix(a.(string), "indices:data/write") {
+			t.Errorf("signalith_server may %s on the audit indices", a)
+		}
+	}
+	w := docs["roles.yml"]["signalith_audit_writer"].(map[string]any)
+	if cl := w["cluster_permissions"].([]any); len(cl) != 1 || cl[0] != "indices:data/write/bulk" {
+		t.Errorf("audit writer cluster permissions %v", cl)
+	}
+	wips := w["index_permissions"].([]any)
+	if len(wips) != 1 {
+		t.Fatalf("audit writer index permissions %v", wips)
+	}
+	wip := wips[0].(map[string]any)
+	if pats := wip["index_patterns"].([]any); len(pats) != 1 || pats[0] != "signalith*_audit-*" {
+		t.Errorf("audit writer index patterns %v", pats)
+	}
+	wacts := wip["allowed_actions"].([]any)
+	noRecordWrites("signalith_audit_writer", wacts)
+	for _, a := range wacts {
+		switch s := a.(string); {
+		case strings.HasPrefix(s, "indices:data/read"), s == "read", strings.HasPrefix(s, "indices:admin/settings"),
+			strings.HasPrefix(s, "indices:admin/delete"), s == "indices:admin/mapping/put", strings.HasPrefix(s, "indices:admin/close"):
+			t.Errorf("signalith_audit_writer may %s", s)
+		}
+	}
+	for _, need := range []string{"indices:data/write/index", "indices:data/write/bulk*", "indices:admin/create"} {
+		if !slices.Contains(wacts, any(need)) {
+			t.Errorf("signalith_audit_writer lacks %s", need)
+		}
 	}
 }
 
