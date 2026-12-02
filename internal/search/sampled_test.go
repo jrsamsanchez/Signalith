@@ -80,3 +80,32 @@ func TestSortPutsMissingValuesLast(t *testing.T) {
 		}
 	}
 }
+
+// A head beyond the events a search returns, and a join that wanted more
+// matches for a row than it keeps, mark the result truncated (SRCH3-12).
+func TestCapsMarkTruncated(t *testing.T) {
+	three := `{"hits":{"total":{"value":100000},"hits":[
+		{"_source":{"@timestamp":"2026-10-11T10:00:00Z","user":"a"}},
+		{"_source":{"@timestamp":"2026-10-11T09:00:00Z","user":"a"}},
+		{"_source":{"@timestamp":"2026-10-11T08:00:00Z","user":"b"}}]}}`
+	for src, want := range map[string]bool{`* | head 5`: true, `* | head 3`: false, `* | head 2`: false} {
+		fs := &fakeStore{responses: []string{three}}
+		res, err := (&Engine{Store: fs, Opt: Options{MaxEvents: 3}}).Run(context.Background(), src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if res.Truncated != want {
+			t.Errorf("%s: truncated %v, want %v", src, res.Truncated, want)
+		}
+	}
+	join := `| makeresults count=3 | eval x=1 | join %s x [| makeresults count=200 | eval x=1]`
+	for opt, want := range map[string]bool{"max=0": true, "": false, "max=50": false, "max=100": false} {
+		res, err := (&Engine{}).Run(context.Background(), fmt.Sprintf(join, opt))
+		if err != nil {
+			t.Fatalf("join %s: %v", opt, err)
+		}
+		if res.Truncated != want {
+			t.Errorf("join %s: truncated %v, want %v (%d rows)", opt, res.Truncated, want, len(res.Rows))
+		}
+	}
+}

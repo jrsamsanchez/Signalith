@@ -279,9 +279,12 @@ type Plan struct {
 	SampleLimit int `json:"sample_limit,omitempty"`
 
 	transform query.Command
-	post      []query.Command
-	threat    *query.ThreatMatch
-	sum       *summaryUse
+	// headCapped is set when a leading head asks for more events than a
+	// search returns, so a result with fewer rows than matched is cut.
+	headCapped bool
+	post       []query.Command
+	threat     *query.ThreatMatch
+	sum        *summaryUse
 	// fill is a fillnull of by fields just before stats, run in
 	// OpenSearch as buckets for events that lack those fields.
 	fill *query.Fillnull
@@ -694,6 +697,9 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 		// A head after commands that work row by row, or on the rows
 		// above (accum), needs only that many events.
 		size = min(n, o.MaxEvents)
+		if n > size {
+			p.headCapped = true
+		}
 	} else if needsAllEvents(cmds) {
 		size = o.MaxEvents
 		p.SampleLimit = size
@@ -950,6 +956,10 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 	}
 	if p.SampleLimit > 0 && p.Mode == "events" && res.Matched > int64(len(res.Rows)) {
 		res.Sampled = len(res.Rows)
+	}
+	if p.headCapped && res.Matched > int64(len(res.Rows)) {
+		// head asked for more events than a search returns (SRCH3-12).
+		res.Truncated = true
 	}
 	if len(p.post) == 0 {
 		return res, nil
