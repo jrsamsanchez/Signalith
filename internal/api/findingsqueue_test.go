@@ -6,6 +6,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -85,6 +86,34 @@ func TestFindingViews(t *testing.T) {
 	}
 	if code, out := do(t, ts, "GET", "/api/me/finding-views", "", true); code != http.StatusOK || len(out["views"].([]any)) != 1 {
 		t.Errorf("after a refused put: %d %v", code, out)
+	}
+}
+
+// TestSearchViews: saved searches are kept apart from the queue's views,
+// keep a query's line breaks, and need a query.
+func TestSearchViews(t *testing.T) {
+	ts, _ := newTestServer(t)
+	q := `{"views":[{"id":"fails","name":"Failed sign-ins","query":"earliest=-7d&q=datamodel%3DAuthentication+action%3Dfailure%0A%7C+stats+count+by+user"}]}`
+	code, out := do(t, ts, "PUT", "/api/me/search-views", q, true)
+	if code != http.StatusOK || len(out["views"].([]any)) != 1 {
+		t.Fatalf("put: %d %v", code, out)
+	}
+	if code, out := do(t, ts, "GET", "/api/me/finding-views", "", true); code != http.StatusOK || len(out["views"].([]any)) != 0 {
+		t.Errorf("the queue's views: %d %v", code, out)
+	}
+	for _, bad := range []string{
+		`{"views":[{"id":"x","name":"x","query":"q=a&status=new"}]}`,
+		`{"views":[{"id":"x","name":"x","query":"earliest=-7d"}]}`,
+		`{"views":[{"id":"x","name":"x","query":"q=%01"}]}`,
+		`{"views":[{"id":"X!","name":"x","query":"q=a"}]}`,
+	} {
+		if code, out := do(t, ts, "PUT", "/api/me/search-views", bad, true); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %v", bad, code, out)
+		}
+	}
+	code, out = do(t, ts, "GET", "/api/me/search-views", "", true)
+	if code != http.StatusOK || len(out["views"].([]any)) != 1 || !strings.Contains(out["views"].([]any)[0].(map[string]any)["query"].(string), "%0A") {
+		t.Errorf("after refused puts: %d %v", code, out)
 	}
 }
 

@@ -40,6 +40,26 @@ const (
 // address.
 var Keys = []string{"status", "owner", "q", "since", "detection", "urgency", "sort", "group", "entity", "due"}
 
+// Kind is what a user's list of views is of: its document in the runtime
+// index, the keys its query may hold, and their limits.
+type Kind struct {
+	doc, name string // document ID prefix, and kind field in the index
+	noun      string // "saved view", "saved search"
+	keys      []string
+	maxQuery  int
+	maxValue  int
+}
+
+// Findings is the findings queue's views (the package's first use).
+var Findings = &Kind{doc: "findingviews", name: "finding_views", noun: "saved view", keys: Keys, maxQuery: MaxQuery, maxValue: maxValueLen}
+
+// Searches is the Search page's saved searches: a query (q) and the time
+// range it was saved with (earliest).
+var Searches = &Kind{doc: "searchviews", name: "search_views", noun: "saved search", keys: []string{"q", "earliest"}, maxQuery: 24000, maxValue: MaxSearch}
+
+// MaxSearch is the longest query a saved search keeps.
+const MaxSearch = 20000
+
 // View is one saved view.
 type View struct {
 	ID    string `json:"id"`
@@ -51,9 +71,12 @@ var viewID = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
 // Validate checks views a user sent and tidies them: names trimmed, the
 // query in a fixed key order.
-func Validate(vs []View) ([]View, error) {
+func Validate(vs []View) ([]View, error) { return Findings.Validate(vs) }
+
+// Validate checks views of kind k a user sent and tidies them.
+func (k *Kind) Validate(vs []View) ([]View, error) {
 	if len(vs) > MaxViews {
-		return nil, fmt.Errorf("keep at most %d saved views", MaxViews)
+		return nil, fmt.Errorf("keep at most %d %ss", MaxViews, k.noun)
 	}
 	out := make([]View, 0, len(vs))
 	ids := map[string]bool{}
@@ -62,26 +85,44 @@ func Validate(vs []View) ([]View, error) {
 		v.Name = strings.TrimSpace(v.Name)
 		switch {
 		case !viewID.MatchString(v.ID):
-			return nil, errors.New("a saved view has an ID that is not valid")
+			return nil, fmt.Errorf("a %s has an ID that is not valid", k.noun)
 		case ids[v.ID]:
-			return nil, errors.New("two saved views have the same ID")
+			return nil, fmt.Errorf("two %ss have the same ID", k.noun)
 		case v.Name == "" || utf8.RuneCountInString(v.Name) > MaxName || strings.ContainsFunc(v.Name, isControl):
-			return nil, fmt.Errorf("a saved view needs a name of 1 to %d characters", MaxName)
+			return nil, fmt.Errorf("a %s needs a name of 1 to %d characters", k.noun, MaxName)
 		case names[strings.ToLower(v.Name)]:
-			return nil, fmt.Errorf("there is already a saved view named %q", v.Name)
-		case len(v.Query) > MaxQuery:
-			return nil, errors.New("a saved view's filters are too long")
+			return nil, fmt.Errorf("there is already a %s named %q", k.noun, v.Name)
+		case len(v.Query) > k.maxQuery:
+			if k == Findings {
+				return nil, errors.New("a saved view's filters are too long")
+			}
+			return nil, fmt.Errorf("a %s is too long", k.noun)
 		}
 		q, err := url.ParseQuery(v.Query)
 		if err != nil {
-			return nil, fmt.Errorf("saved view %q: its filters cannot be read", v.Name)
+			if k == Findings {
+				return nil, fmt.Errorf("saved view %q: its filters cannot be read", v.Name)
+			}
+			return nil, fmt.Errorf("%s %q cannot be read", k.noun, v.Name)
 		}
 		tidy := url.Values{}
-		for k, vals := range q {
-			if !slices.Contains(Keys, k) || len(vals) != 1 || len(vals[0]) > maxValueLen || strings.ContainsFunc(vals[0], isControl) {
-				return nil, fmt.Errorf("saved view %q: %q is not a queue filter", v.Name, k)
+		for key, vals := range q {
+			// A query keeps its line breaks and tabs; nothing else may hold
+			// a control character.
+			ctl := isControl
+			if key == "q" && k == Searches {
+				ctl = func(r rune) bool { return isControl(r) && r != '\n' && r != '\t' && r != '\r' }
 			}
-			tidy.Set(k, vals[0])
+			if !slices.Contains(k.keys, key) || len(vals) != 1 || len(vals[0]) > k.maxValue || strings.ContainsFunc(vals[0], ctl) {
+				if k == Findings {
+					return nil, fmt.Errorf("saved view %q: %q is not a queue filter", v.Name, key)
+				}
+				return nil, fmt.Errorf("%s %q: %q is not one of its fields", k.noun, v.Name, key)
+			}
+			tidy.Set(key, vals[0])
+		}
+		if k == Searches && strings.TrimSpace(tidy.Get("q")) == "" {
+			return nil, fmt.Errorf("saved search %q has no query", v.Name)
 		}
 		v.Query = tidy.Encode()
 		ids[v.ID], names[strings.ToLower(v.Name)] = true, true
@@ -138,12 +179,18 @@ type Docs interface {
 type OpenSearch struct {
 	Docs   Docs
 	Prefix string
+	Kind   *Kind // nil: Findings
 
 	mu    sync.Mutex
 	ready bool // the runtime index is known to be there
 }
 
-const kind = "finding_views"
+func (o *OpenSearch) kind() *Kind {
+	if o.Kind == nil {
+		return Findings
+	}
+	return o.Kind
+}
 
 // doc is a user's views as the runtime index keeps them: the fields the
 // index maps (kind, user, at), and the views in body, which it keeps
@@ -157,7 +204,7 @@ type doc struct {
 	} `json:"body"`
 }
 
-func docID(user string) string { return "findingviews:" + key(user) }
+func (o *OpenSearch) docID(user string) string { return o.kind().doc + ":" + key(user) }
 
 func (o *OpenSearch) index() string { return cluster.RuntimeIndex(o.Prefix) }
 
@@ -167,7 +214,7 @@ func (o *OpenSearch) Get(ctx context.Context, user string) ([]View, error) {
 }
 
 func (o *OpenSearch) read(ctx context.Context, user string) ([]View, store.Version, error) {
-	raw, v, found, err := o.Docs.Get(ctx, o.index(), docID(user))
+	raw, v, found, err := o.Docs.Get(ctx, o.index(), o.docID(user))
 	if err != nil || !found {
 		return nil, v, err
 	}
@@ -182,7 +229,7 @@ func (o *OpenSearch) read(ctx context.Context, user string) ([]View, store.Versi
 // wins. A write that races another (the same user in two browsers)
 // reads again and tries once more.
 func (o *OpenSearch) Put(ctx context.Context, user string, vs []View) error {
-	d := doc{Kind: kind, User: key(user), At: time.Now().UTC()}
+	d := doc{Kind: o.kind().name, User: key(user), At: time.Now().UTC()}
 	d.Body.Views = vs
 	var err error
 	for range 3 {
@@ -194,9 +241,9 @@ func (o *OpenSearch) Put(ctx context.Context, user string, vs []View) error {
 			if err = o.ensure(ctx); err != nil {
 				return err
 			}
-			_, err = o.Docs.Create(ctx, o.index(), docID(user), d, false)
+			_, err = o.Docs.Create(ctx, o.index(), o.docID(user), d, false)
 		} else {
-			_, err = o.Docs.PutIf(ctx, o.index(), docID(user), d, v, false)
+			_, err = o.Docs.PutIf(ctx, o.index(), o.docID(user), d, v, false)
 		}
 		if !errors.Is(err, store.ErrExists) && !errors.Is(err, store.ErrConflict) {
 			return err

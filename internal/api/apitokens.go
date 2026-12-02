@@ -88,6 +88,7 @@ var tokenRoutes = map[string]bool{
 	"GET /api/lookuptables/{name}":     true,
 	"GET /api/me":                      true,
 	"GET /api/me/finding-views":        true,
+	"GET /api/me/search-views":         true,
 	"GET /api/me/mfa":                  true,
 	"GET /api/me/setup":                true,
 	"GET /api/notebooks":               true,

@@ -1905,6 +1905,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		Sample:            sampleLoader,
 		SetupGuide:        &setupguide.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
 		FindingViews:      &findingviews.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
+		SearchViews:       &findingviews.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix, Kind: findingviews.Searches},
 		ExceptionRequests: &exceptionreqs.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
 		CaseTemplates:     &casetemplates.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
 		Content:           updater,

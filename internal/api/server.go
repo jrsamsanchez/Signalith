@@ -157,6 +157,8 @@ type Server struct {
 	// FindingViews keeps each user's saved views of the findings queue;
 	// nil keeps them in this server's memory.
 	FindingViews findingviews.Store
+	// SearchViews keeps each user's saved searches, the same way.
+	SearchViews findingviews.Store
 	// ExceptionRequests keeps the exceptions analysts propose until an
 	// admin decides; nil keeps them in memory.
 	ExceptionRequests exceptionreqs.Store
@@ -370,6 +372,7 @@ type Server struct {
 	sampleJob            sampleJob      // the one running sample-data load or remove
 	setupGuideMem        setupguide.Memory
 	findingViewsMem      findingviews.Memory
+	searchViewsMem       findingviews.Memory
 	exceptionRequestsMem exceptionreqs.Memory
 	caseTemplatesMem     casetemplates.Memory
 	pageCache            pages // index.html and login.html, rendered
