@@ -20,6 +20,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/casetemplates"
 	"github.com/jrsamsanchez/signalith/internal/detect"
 	"github.com/jrsamsanchez/signalith/internal/findings"
+	"github.com/jrsamsanchez/signalith/internal/notebooks"
 	"github.com/jrsamsanchez/signalith/internal/query"
 	"github.com/jrsamsanchez/signalith/internal/safelog"
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -729,10 +730,16 @@ func (s *Server) handleAddCaseEntry(w http.ResponseWriter, r *http.Request) {
 		if q.Latest == "" {
 			q.Latest = req.Latest
 		}
+		// Held to the search limits like the Search page (SH-08).
+		release, ok := s.searchTurn(w, r)
+		if !ok {
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		start := time.Now()
 		res, err := s.Engine.Execute(ctx, q)
 		cancel()
+		release()
 		s.auditSearch(r, "search.case: ran a search for an investigation", append([]any{"case", r.PathValue("id")}, s.searchAuditAttrs(qs, q, res, err, time.Since(start))...)...)
 		if err != nil {
 			writeSearchError(w, err)
@@ -740,13 +747,14 @@ func (s *Server) handleAddCaseEntry(w http.ResponseWriter, r *http.Request) {
 		}
 		e.Query, e.Earliest, e.Latest = qs, req.Earliest, req.Latest
 		e.Result, e.Columns, e.Matched = res.Kind, res.Columns, res.Matched
-		e.Truncated, e.Sampled = res.Truncated || len(res.Rows) > cases.MaxRows, res.Sampled
+		// Rows are kept as a notebook keeps them, with long values cut
+		// and rows dropped past notebooks.MaxResultBytes (SH-08).
+		rows := make([]map[string]any, 0, min(len(res.Rows), cases.MaxRows))
 		for _, row := range res.Rows[:min(len(res.Rows), cases.MaxRows)] {
-			e.Rows = append(e.Rows, map[string]any(row))
+			rows = append(rows, map[string]any(row))
 		}
-		if e.Rows == nil {
-			e.Rows = []map[string]any{}
-		}
+		snap := notebooks.Snapshot(res.Kind, res.Columns, rows, res.Matched, res.Truncated || len(res.Rows) > cases.MaxRows)
+		e.Truncated, e.Sampled, e.Rows = snap.Truncated, res.Sampled, snap.Rows
 	case cases.KindEvent:
 		if len(req.Event) == 0 {
 			writeError(w, http.StatusBadRequest, errors.New("event is required"))

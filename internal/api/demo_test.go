@@ -229,7 +229,7 @@ func TestDemoTurnsFeaturesOffForAdmins(t *testing.T) {
 		"POST /api/intel/feeds", "POST /api/intel/feeds/test", "POST /api/intel/feeds/x/refresh", "POST /api/intel/catalog",
 		"POST /api/intel/taxii/collections", "POST /api/settings/test/assistant", "POST /api/auth/oidc/test",
 		"POST /api/auth/saml/test", "POST /api/auth/scim/token", "POST /api/auth/directory/test", "POST /api/tenants",
-		"POST /api/chat/link",
+		"POST /api/chat/link", "GET /api/agent-hosts",
 	} {
 		method, path, _ := strings.Cut(p, " ")
 		if code, body := doAs(t, ts, "admin", "s3cret-pass", method, path, "{}"); code != http.StatusForbidden || body["code"] != "demo_off" {

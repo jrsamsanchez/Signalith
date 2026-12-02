@@ -5,6 +5,7 @@ package dashboards
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -172,5 +173,48 @@ func TestRunErrOpenSearchDown(t *testing.T) {
 	}
 	if got := runErr(err); got != store.DownText || strings.Contains(got, addr) {
 		t.Errorf("runErr = %q", got)
+	}
+}
+
+// A panel's reply, and a dashboard's, stay under their caps however large
+// the rows a search returns, as written out (SH-01).
+func TestPanelRepliesAreCapped(t *testing.T) {
+	big := strings.Repeat("\x01", 20<<10) // six bytes each in JSON
+	ex := &fakeExec{respond: func(q *query.Query) (*search.Result, error) {
+		res := &search.Result{Kind: "table", Columns: []string{"a"}}
+		for range 500 {
+			res.Rows = append(res.Rows, search.Row{"a": big})
+		}
+		if strings.Contains(q.String(), "single") {
+			res.Rows = res.Rows[:1]
+		}
+		return res, nil
+	}}
+	r := &Runner{Engine: ex}
+	size := func(v any) int {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(b)
+	}
+
+	one := r.RunPanel(context.Background(), Panel{Query: "* | table a"}, "24h")
+	if n := size(one); n > MaxPanelBytes+4<<10 || !one.Result.Truncated || len(one.Result.Rows) == 0 {
+		t.Errorf("one panel: %d bytes, %d rows, truncated %v", n, len(one.Result.Rows), one.Result.Truncated)
+	}
+
+	panels := make([]Panel, MaxPanels)
+	for i := range panels {
+		panels[i] = Panel{Query: "* | table a"}
+	}
+	out := r.Run(context.Background(), panels, "24h")
+	if n := size(out); n > MaxRunBytes+MaxPanels<<10 {
+		t.Errorf("dashboard reply is %d bytes, cap %d", n, MaxRunBytes)
+	}
+
+	single := r.RunPanel(context.Background(), Panel{Query: "* single | table a", Viz: VizSingle, Field: "a"}, "24h")
+	if fmt.Sprint(single.Value) != "(value too large to show)" {
+		t.Errorf("single value kept %d bytes", size(single.Value))
 	}
 }

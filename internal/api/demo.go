@@ -98,7 +98,7 @@ var demoOffRoutes = []demoOffRoute{
 	{path: "settings/test"}, {path: "tenants", writes: true},
 	// Agents send nothing to a demo; their tokens name who made them and
 	// where they were used from.
-	{path: "agents"}, {path: "agent-tokens"},
+	{path: "agents"}, {path: "agent-tokens"}, {path: "agent-hosts"},
 }
 
 var errDemoOff = errors.New("This is turned off in the public demo.")
