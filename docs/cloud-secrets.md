@@ -156,7 +156,9 @@ needs systemd 248 or later (Ubuntu 22.04, Debian 12, RHEL 9 and newer have it).
     UMask=0077
     ExecStart=/bin/sh -ec 'mkdir -p /run/credstore; chmod 700 /run/credstore; \
       aws secretsmanager get-secret-value --secret-id signalith/opensearch \
-        --query SecretString --output text | jq -r .password > /run/credstore/signalith-opensearch-password'
+        --query SecretString --output text > /run/credstore/signalith-opensearch.json; \
+      jq -er .password /run/credstore/signalith-opensearch.json > /run/credstore/signalith-opensearch-password; \
+      rm -f /run/credstore/signalith-opensearch.json'
 
     [Install]
     RequiredBy=signalith.service
