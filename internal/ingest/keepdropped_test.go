@@ -91,6 +91,29 @@ func TestRetriedEventKeepsValuesInRaw(t *testing.T) {
 	}
 }
 
+// TestHoldsPair: only the name with the value right after it counts.
+func TestHoldsPair(t *testing.T) {
+	for _, c := range []struct {
+		msg, k, v string
+		want      bool
+	}{
+		{"a=1", "a", "1", true},
+		{`a="x y"`, "a", "x y", true},
+		{`{"a":1}`, "a", "1", true},
+		{`{"a": "v"}`, "a", "v", true},
+		{"a=10", "a", "1", false},
+		{"ba=1", "a", "1", false},
+		{"a b 1", "a", "1", false},
+		{`a:1`, "a", "1", false},
+		{"x=1 a=2 a=1", "a", "1", true},
+		{"", "a", "1", false},
+	} {
+		if got := holdsPair(c.msg, c.k, c.v); got != c.want {
+			t.Errorf("holdsPair(%q, %q, %q) = %v", c.msg, c.k, c.v, got)
+		}
+	}
+}
+
 func TestKeepDropped(t *testing.T) {
 	f := map[string]any{}
 	keepDropped(f, map[string]any{"b": json.Number("2"), "a": map[string]any{"x": true}, "c": nil, "d": " "})
@@ -101,6 +124,18 @@ func TestKeepDropped(t *testing.T) {
 	keepDropped(f, map[string]any{"big": strings.Repeat("v", maxKeptBytes)})
 	if f["message"] != "m ..." {
 		t.Errorf("over the cap: %.40q", f["message"])
+	}
+	// A short value the message holds somewhere, but not as the pair, is
+	// still added; one it holds as the pair is not.
+	f = map[string]any{"message": "retry 1 of 3: ok true, count=10"}
+	keepDropped(f, map[string]any{"count": int64(1), "ok": true, "retry": json.Number("3")})
+	if want := "retry 1 of 3: ok true, count=10 count=1 ok=true retry=3"; f["message"] != want {
+		t.Errorf("short values: %q, want %q", f["message"], want)
+	}
+	f = map[string]any{"message": `CEF:0|v|p|1|1|n|5|act=blocked suser=bob {"n": 1, "ok":true}`}
+	keepDropped(f, map[string]any{"act": "blocked", "suser": "bob", "n": int64(1), "ok": true})
+	if f["message"] != `CEF:0|v|p|1|1|n|5|act=blocked suser=bob {"n": 1, "ok":true}` {
+		t.Errorf("pairs already held: %q", f["message"])
 	}
 	f = map[string]any{"message": "m"}
 	keepDropped(f, nil)
