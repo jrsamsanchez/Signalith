@@ -162,8 +162,15 @@ func TestEnrolledRowNotMovedByBatchHostName(t *testing.T) {
 		}
 		unmoved("an OTLP batch for " + host)
 	}
-	for name, tok := range map[string]string{"another line's token": other, "its line's token": line} {
-		if code, _, body := agentDo(t, ts, "POST", "/services/collector/event", tok, "", `{"event":"forged","host":"web-01"}`, nil); code != 200 {
+	// HEC takes only a token made with no purpose (SH-19): the lines'
+	// tokens are refused there, and an HEC sender's names the computer in
+	// vain.
+	_, hec := makeToken(t, ts, "HEC senders", "")
+	for name, c := range map[string]struct {
+		tok  string
+		code int
+	}{"another line's token": {other, http.StatusForbidden}, "its line's token": {line, http.StatusForbidden}, "an HEC sender's token": {hec, 200}} {
+		if code, _, body := agentDo(t, ts, "POST", "/services/collector/event", c.tok, "", `{"event":"forged","host":"web-01"}`, nil); code != c.code {
 			t.Fatalf("HEC with %s: %d %s", name, code, body)
 		}
 		unmoved("an HEC event with " + name)
@@ -178,15 +185,19 @@ func TestEnrolledRowNotMovedByBatchHostName(t *testing.T) {
 	}
 	// And the computer's own key moves its row, whatever name the batch
 	// carries.
-	if code, _, body := agentDo(t, ts, "POST", "/services/collector/event", e.Key, "", `{"event":"x","host":"db-01"}`, nil); code != 200 {
+	// A computer's key is not taken on HEC (SH-19).
+	if code, _, body := agentDo(t, ts, "POST", "/services/collector/event", e.Key, "", `{"event":"x","host":"db-01"}`, nil); code != http.StatusForbidden {
 		t.Fatalf("HEC with the key: %d %s", code, body)
+	}
+	if code, _, body := agentDo(t, ts, "POST", "/api/ingest", e.Key, "", `[{"msg":"x","host":"db-01"}]`, nil); code != 200 {
+		t.Fatalf("ingest with the key: %d %s", code, body)
 	}
 	list, _, _ = s.agents().List(t.Context())
 	if len(list) != 2 {
 		t.Fatalf("agents after the key's batch: %+v", list)
 	}
 	for _, a := range list {
-		if a.Name == "web-01" && a.Intake != ingest.IntakeHEC {
+		if a.Name == "web-01" && (a.Intake != ingest.IntakeAgent || a.Events1h <= before.Events1h) {
 			t.Errorf("the key's own batch did not move its row: %+v", a)
 		}
 		if a.Name == "db-01" && a.TokenID == before.TokenID {

@@ -48,7 +48,7 @@ func TestHECIntake(t *testing.T) {
 	if err := srv.Tokens.Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	_, secret := createToken(t, ts, "Splunk forwarders")
+	_, secret := makeToken(t, ts, "Splunk forwarders", "")
 	event := `{"event":"hello","host":"app1","sourcetype":"myapp","index":"main"}`
 
 	// Off by default: nothing is taken, whatever the token.
@@ -95,7 +95,7 @@ func TestHECIntake(t *testing.T) {
 		}
 	}
 	// A revoked token is refused as disabled.
-	id, revoked := createToken(t, ts, "old")
+	id, revoked := makeToken(t, ts, "old", "")
 	if code, _, raw := call(t, ts, "POST", "/api/agent-tokens/"+id+"/revoke", "", "admin", adminPass, nil); code != 200 {
 		t.Fatalf("revoke: %d %s", code, raw)
 	}

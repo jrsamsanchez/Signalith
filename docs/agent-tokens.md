@@ -84,7 +84,7 @@ copied from one kind of agent can't send as another:
 |---|---|
 | `POST /api/ingest` (Fluent Bit) | `linux`, `windows`, `sensor`, `agent` |
 | `POST /api/otlp/v1/logs` (OpenTelemetry) | `otel` |
-| [Splunk HEC](hec.md) | any |
+| [Splunk HEC](hec.md) | `otel` |
 
 A token made with no purpose (**New token** under **Agent tokens**, or
 `signalith tokens create` without `-purpose`) and a shared token are taken on every
