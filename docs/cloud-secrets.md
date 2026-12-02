@@ -103,7 +103,9 @@ cluster's workload identity, so no cloud key is stored anywhere.
     ```
 
     The other secrets go in a Secret of their own, here `signalith-extra`, made the same
-    way, and reach Signalith through `server.extraEnv`:
+    way. The chart can't mount another Secret as files yet, so they reach Signalith as
+    environment variables through `server.extraEnv`. That is the fallback here: only the
+    Signalith process and people who can exec into its pod can read them.
 
     ```yaml
     server:
@@ -153,14 +155,15 @@ needs systemd 248 or later (Ubuntu 22.04, Debian 12, RHEL 9 and newer have it).
     RemainAfterExit=yes
     UMask=0077
     ExecStart=/bin/sh -ec 'mkdir -p /run/credstore; chmod 700 /run/credstore; \
-      aws secretsmanager get-secret-value --secret-id signalith/opensearch-password \
-        --query SecretString --output text > /run/credstore/signalith-opensearch-password'
+      aws secretsmanager get-secret-value --secret-id signalith/opensearch \
+        --query SecretString --output text | jq -r .password > /run/credstore/signalith-opensearch-password'
 
     [Install]
     RequiredBy=signalith.service
     ```
 
-    On Azure, use `az keyvault secret show --vault-name <vault> --name <name> --query value -o tsv`
+    It reads the same secret as the Kubernetes example, `signalith/opensearch`, a JSON
+    object with `username`, `password` and `ca`, so it needs `jq`. On Azure, use `az keyvault secret show --vault-name <vault> --name <name> --query value -o tsv`
     after `az login --identity`. On Google Cloud, use
     `gcloud secrets versions access latest --secret=<name>`.
 
@@ -201,6 +204,10 @@ passwords already stored. Then remove the old file, as
   ([AWS CloudTrail](aws-cloudtrail.md), [Entra ID and Azure](azure.md),
   [Google Cloud](google-cloud.md)) to see who read what.
 - **Rotate on a schedule.** Change the secret in the store, then restart Signalith. For
-  the OpenSearch password, change it in OpenSearch first.
+  the OpenSearch password, change it in OpenSearch and in the store, then restart
+  Signalith at once: between the change and the restart Signalith can't write to
+  OpenSearch, and agents hold their events and send them again. To avoid even that gap,
+  give Signalith a second OpenSearch user with the same role, switch to it, then remove
+  the first.
 - **Not in plain environment variables on a VM.** Other programs can sometimes read a
   program's environment; files and credentials are safer.

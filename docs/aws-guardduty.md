@@ -85,7 +85,9 @@ day while Signalith can't be reached.
 
     Add the header parameter
     `X-Signalith-Tag` with the value `custom.guardduty`, and give it a dead-letter queue
-    so nothing is lost if Signalith is away for more than a day.
+    so nothing is lost if Signalith is away for more than a day. The queue holds
+    findings, so turn on its encryption (SSE-SQS or a KMS key) and let only EventBridge
+    write to it and only your admins read it.
 
 In GuardDuty's console, open **Settings** and select **Generate sample findings**: they
 appear in Signalith within a minute. The whole finding stays in GuardDuty, one click away

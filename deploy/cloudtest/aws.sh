@@ -18,6 +18,8 @@
 #   bash aws.sh cost     what is still running
 # Everything it makes is tagged purpose=signalith-test, in REGION.
 set -euo pipefail
+# Files this script writes (passwords among them) are its user's alone.
+umask 077
 REGION=${REGION:-us-east-1}
 NAME=signalith-test
 VER=${VER:-0.4.2}
@@ -32,10 +34,25 @@ bad() { echo "FAIL: $*" | tee -a "$RES"; }
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 
 tools() {
+  # Pinned versions, each checked against its project's published SHA-256.
   arch=amd64; [ "$(uname -m)" = aarch64 ] && arch=arm64
-  command -v kubectl >/dev/null || { curl -fsSLo "$BIN/kubectl" "https://dl.k8s.io/release/v1.33.4/bin/linux/$arch/kubectl"; chmod +x "$BIN/kubectl"; }
-  command -v helm >/dev/null || curl -fsSL "https://get.helm.sh/helm-v3.18.6-linux-$arch.tar.gz" | tar -xz -C "$BIN" --strip-components=1 "linux-$arch/helm"
-  command -v eksctl >/dev/null || curl -fsSL "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_Linux_$arch.tar.gz" | tar -xz -C "$BIN"
+  if ! command -v kubectl >/dev/null; then
+    sum=c2ba72c115d524b72aaee9aab8df8b876e1596889d2f3f27d68405262ce86ca1; [ $arch = arm64 ] && sum=76cd7a2aa59571519b68c3943521404cbce55dafb7d8866f8d0ea2995b396eef
+    curl -fsSLo "$DIR/kubectl" "https://dl.k8s.io/release/v1.33.4/bin/linux/$arch/kubectl"
+    echo "$sum  $DIR/kubectl" | sha256sum -c --quiet && install -m 0755 "$DIR/kubectl" "$BIN/kubectl" && rm -f "$DIR/kubectl"
+  fi
+  if ! command -v helm >/dev/null; then
+    f=helm-v3.18.6-linux-$arch.tar.gz
+    curl -fsSLo "$DIR/$f" "https://get.helm.sh/$f"
+    echo "$(curl -fsSL "https://get.helm.sh/$f.sha256sum" | cut -d' ' -f1)  $DIR/$f" | sha256sum -c --quiet
+    tar -xzf "$DIR/$f" -C "$BIN" --strip-components=1 "linux-$arch/helm" && rm -f "$DIR/$f"
+  fi
+  if ! command -v eksctl >/dev/null; then
+    sum=07c6d0c2168056fdcb3e6869afc872ae36b5a1e91ae0d07307fdd6269bae7328; [ $arch = arm64 ] && sum=1b30f0aa6b08f7c89f67d724ba66c809829661b3843b54cb235cafd2b73007ee
+    f=eksctl_Linux_$arch.tar.gz
+    curl -fsSLo "$DIR/$f" "https://github.com/eksctl-io/eksctl/releases/download/v0.220.0/$f"
+    echo "$sum  $DIR/$f" | sha256sum -c --quiet && tar -xzf "$DIR/$f" -C "$BIN" eksctl && rm -f "$DIR/$f"
+  fi
   [ -d "$DIR/repo" ] || git clone -q --depth 1 --branch "v$VER" https://github.com/jrsamsanchez/Signalith.git "$DIR/repo"
 }
 
@@ -86,7 +103,9 @@ opensearch() {
   vpc=$(aws eks describe-cluster --name $NAME --query cluster.resourcesVpcConfig.vpcId --output text)
   csg=$(aws eks describe-cluster --name $NAME --query cluster.resourcesVpcConfig.clusterSecurityGroupId --output text)
   if ! aws opensearch describe-domain --domain-name sig-test >/dev/null 2>&1; then
-    ver=$(aws opensearch list-versions --query 'Versions[?starts_with(@, `OpenSearch_2.`)]' --output text | tr '\t' '\n' | sort -V | tail -1)
+    # 2.17 is the 2.x version Signalith is tested with; otherwise the newest 2.x.
+    ver=$(aws opensearch list-versions --query 'Versions[?starts_with(@, `OpenSearch_2.`)]' --output text | tr '\t' '\n' | sort -V)
+    echo "$ver" | grep -qx OpenSearch_2.17 && ver=OpenSearch_2.17 || ver=$(echo "$ver" | tail -1)
     subnets=$(aws ec2 describe-subnets --filters Name=vpc-id,Values=$vpc Name=tag:kubernetes.io/role/internal-elb,Values=1 --query 'Subnets[:2].SubnetId' --output text | tr '\t' ',')
     sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=sig-test-opensearch Name=vpc-id,Values=$vpc --query 'SecurityGroups[0].GroupId' --output text)
     if [ "$sg" = None ]; then
@@ -138,7 +157,7 @@ aos_user() {
     os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
     os_done
     ca=$(for n in 1 2 3 4; do curl -fsSL "https://www.amazontrust.com/repository/AmazonRootCA$n.pem"; done)
-    python3 -c 'import json,sys; print(json.dumps({"username":"signalith","password":sys.argv[1],"ca":sys.argv[2]}))' "$pw" "$ca" >"$DIR/os-secret.json"
+    PW=$pw CA=$ca python3 -c 'import json,os; print(json.dumps({"username":"signalith","password":os.environ["PW"],"ca":os.environ["CA"]}))' >"$DIR/os-secret.json"
     aws secretsmanager create-secret --name signalith/opensearch --secret-string "file://$DIR/os-secret.json" --tags Key=purpose,Value=signalith-test >/dev/null
     rm -f "$DIR/os-secret.json"
   fi
@@ -306,6 +325,8 @@ for m in json.load(open(sys.argv[1])):
 test_all() {
   tools; eksctl utils write-kubeconfig --cluster $NAME >/dev/null
   : >"$RES"; echo "Signalith $VER on AWS, $(date -u)" >>"$RES"
+  echo "Amazon OpenSearch Service: $(aws opensearch describe-domain --domain-name sig-test --query DomainStatus.EngineVersion --output text)" >>"$RES"
+  echo "GuardDuty: findings sent through a port-forward; the EventBridge API destination itself is not exercised" >>"$RES"
   test_sig; test_aos; guardduty
   say "Results"; cat "$RES"
 }
@@ -319,23 +340,27 @@ down() {
     # them, so no EBS volume outlives the cluster.
     kubectl delete pvc --all -n signalith --timeout=5m 2>/dev/null || true
     kubectl delete pvc --all -n sig-aos --timeout=5m 2>/dev/null || true
-    until [ -z "$(kubectl get pv -o name 2>/dev/null)" ]; do sleep 10; done
+    for _ in $(seq 60); do [ -z "$(kubectl get pv -o name 2>/dev/null)" ] && break; sleep 10; done
     os_done 2>/dev/null || true
   }
   aws events remove-targets --rule signalith-test-guardduty --ids logs >/dev/null 2>&1 || true
   aws events delete-rule --name signalith-test-guardduty 2>/dev/null || true
   aws logs delete-log-group --log-group-name /aws/events/signalith-guardduty 2>/dev/null || true
   aws logs delete-resource-policy --policy-name signalith-test-events 2>/dev/null || true
-  if [ -f "$DIR/made-detector" ]; then aws guardduty delete-detector --detector-id "$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text)" && rm -f "$DIR/made-detector"; fi
+  if [ -f "$DIR/made-detector" ]; then aws guardduty delete-detector --detector-id "$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text)" && rm -f "$DIR/made-detector" || true; fi
   aws secretsmanager delete-secret --secret-id signalith/opensearch --force-delete-without-recovery >/dev/null 2>&1 || true
   aws opensearch delete-domain --domain-name sig-test >/dev/null 2>&1 || true
   echo "waiting for the domain to go (it holds a network interface in the VPC)"
   while aws opensearch describe-domain --domain-name sig-test >/dev/null 2>&1; do sleep 30; done
   sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=sig-test-opensearch --query 'SecurityGroups[0].GroupId' --output text)
-  [ "$sg" = None ] || aws ec2 delete-security-group --group-id "$sg" || true
-  eksctl delete iamserviceaccount --cluster $NAME --namespace sig-aos --name signalith-secrets >/dev/null 2>&1 || true
-  aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
+  # The domain's network interfaces linger for minutes after it goes, and
+  # the group can't be deleted until they do.
+  if [ "$sg" != None ]; then
+    for _ in $(seq 30); do aws ec2 delete-security-group --group-id "$sg" 2>/dev/null && break; sleep 20; done
+  fi
+  eksctl delete iamserviceaccount --cluster $NAME --namespace sig-aos --name signalith-secrets --wait >/dev/null 2>&1 || true
   eksctl delete cluster --name $NAME --wait || true
+  aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
   # Volumes the cluster tagged as its own, should any be left.
   for v in $(aws ec2 describe-volumes --filters Name=tag:KubernetesCluster,Values=$NAME Name=status,Values=available --query 'Volumes[].VolumeId' --output text); do aws ec2 delete-volume --volume-id "$v"; done
   rm -f "$DIR/master-password" "$DIR/curl-admin"
