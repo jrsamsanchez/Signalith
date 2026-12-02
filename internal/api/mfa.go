@@ -93,11 +93,11 @@ func (s *Server) noteMFA(p *principal) {
 // degradedRefusal lets in while paused) get in to fix that first. Anyone
 // else must still set it up first.
 func (s *Server) mfaSetupWaived(p *principal) bool {
-	if !s.sharedDegraded() {
+	// A server that keeps its users in its own files can always set it up
+	// (while they move into the shared settings, it is asked to try again
+	// in a moment): a new server is never let in without it.
+	if s.SharedUsers == nil || s.SharedUsers.MayDegrade == nil || !s.sharedDegraded() {
 		return false
-	}
-	if s.SharedUsers == nil || s.SharedUsers.MayDegrade == nil {
-		return p.Source == users.SourceBuiltin
 	}
 	return s.SharedUsers.MayDegrade(p.Username, p.Source) == nil
 }

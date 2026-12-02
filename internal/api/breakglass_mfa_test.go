@@ -63,3 +63,18 @@ func TestMFASetupWaivedOnlyForBreakGlass(t *testing.T) {
 		}
 	}
 }
+
+// A server that keeps its users in its own files, as a new one does
+// before they move into the shared settings, never lets an admin skip
+// setting up two-step sign-in, even while the shared settings are paused.
+func TestMFASetupNotWaivedWithUsersInFiles(t *testing.T) {
+	sh := &memberShared{}
+	sh.paused.Store(true)
+	s := &Server{Shared: sh}
+	if !s.sharedDegraded() {
+		t.Fatal("the fake is not paused")
+	}
+	if s.mfaSetupWaived(&principal{Username: "admin", Source: users.SourceBuiltin, Role: users.Admin}) {
+		t.Error("the built-in admin skips setting it up on a server whose users are in its files")
+	}
+}
