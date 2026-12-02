@@ -367,6 +367,11 @@ down() {
     for _ in $(seq 30); do aws ec2 delete-security-group --group-id "$sg" 2>/dev/null && break; sleep 20; done
   fi
   eksctl delete iamserviceaccount --cluster $NAME --namespace sig-aos --name signalith-secrets --wait >/dev/null 2>&1 || true
+  # eksctl turns termination protection on for its stacks; turn it off so
+  # they can go.
+  for st in $(aws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE CREATE_FAILED UPDATE_COMPLETE ROLLBACK_COMPLETE --query "StackSummaries[?starts_with(StackName, 'eksctl-$NAME-')].StackName" --output text); do
+    aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$st" >/dev/null || true
+  done
   eksctl delete cluster --name $NAME --wait || true
   aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
   # Volumes the cluster tagged as its own, should any be left.
