@@ -240,6 +240,20 @@ sooner, give OpenSearch more disk.
 While the disk is full, servers cannot write their sign of life, so the list keeps
 showing them as they were last seen instead of marking them all as not answering.
 
+If the server that runs the jobs stops while the disk is full, nobody can take the
+jobs over until OpenSearch takes writes again. So the other servers check whether it
+still answers at its address for the other servers (`server.node_url`). Once it has
+not answered for 30 seconds, one server that may run the jobs (the one with the
+lowest node id of those up, whose files are the same) runs the disk guard in its
+place. It writes nothing to the cluster's records, and stops as soon as writes work
+again; it then takes the jobs over as usual. The alert says when the server that runs
+the jobs has not been heard from, and which server runs the guard instead, or why
+none does. A server whose address the others don't know (a container without
+`server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
+If the network splits so that the server that runs the jobs still reaches OpenSearch
+but another server can't reach it, both may run the disk guard at once. Both delete
+from the oldest days, so their deletions overlap rather than add up.
+
 ## Clocks
 
 Detections are scheduled by the clock. The list warns when a server's clock is more

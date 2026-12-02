@@ -1,0 +1,410 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cluster
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/url"
+	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/store"
+)
+
+// While OpenSearch refuses writes (its disk is full) nobody can renew or
+// take the job lease, so its holder keeps it frozen and runs only the
+// delete-only jobs: the retention disk guard. If that holder is gone
+// meanwhile (it crashed, or its computer did), the lease still names it
+// and nobody would free space. A standby then runs the delete-only jobs
+// in its place (a rescue), without writing anything:
+//
+//   - only after the lease has stood unchanged for the takeover time,
+//   - only when Lease.Rescue says the holder is gone and this server is
+//     the one to stand in (Node.mayRescue: the holder has not answered at
+//     its address for the takeover time, and every eligible server with a
+//     lower node id is gone too; or the lease is this server's own, which
+//     ran out while frozen, or its previous process's),
+//   - only while a read shows the lease unchanged and writes are refused,
+//     confirmed before every step that changes data (Check) and on a fence
+//     timer of its own,
+//   - and the lease keeps its holder and epoch: once writes work again
+//     the rescue stops, and the lease is taken over as usual, after the
+//     takeover time and with a new epoch.
+
+// rescueStep starts, confirms or stops a rescue after the watcher's read
+// of the lease (ver, doc, found), sent at sent. mayRun says whether this
+// server may run the jobs, and notWhy why not. It reports whether this
+// server runs a rescue now.
+func (l *Lease) rescueStep(refused, found bool, ver store.Version, doc LeaseDoc, obs observation, mayRun bool, notWhy string,
+	sent time.Duration, sentWall time.Time) bool {
+	now := l.Clock.Mono()
+	want, why, stopWhy := false, "", "OpenSearch takes writes again"
+	switch {
+	case l.Rescue == nil || !refused:
+	case !found || doc.Holder == "":
+		stopWhy = "nobody holds the job lease"
+	case !mayRun:
+		why, stopWhy = notWhy, notWhy
+	case now-obs.first < l.Timing.Takeover:
+		// Not yet: the holder may simply not have been able to renew.
+		stopWhy = "the job lease changed"
+	case !l.guard(doc, false):
+		l.mu.Lock()
+		why = l.cannot
+		l.mu.Unlock()
+		stopWhy = why
+	default:
+		want, why = l.Rescue(doc)
+		stopWhy = why
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rescueWhy = why
+	if !want || l.state != standby {
+		l.stopRescueLocked(stopWhy)
+		return false
+	}
+	if r := l.rescue; r != nil && !r.ver.Same(ver) {
+		l.stopRescueLocked("the job lease changed")
+	}
+	if l.rescue == nil {
+		l.startRescueLocked(ver, doc, sent, sentWall)
+	} else {
+		l.rescue.confirmed, l.rescue.confirmedWall = sent, sentWall
+	}
+	return true
+}
+
+// startRescueLocked starts the delete-only jobs in place of the holder
+// of doc, once jobs cancelled earlier have finished. The caller holds
+// l.mu.
+func (l *Lease) startRescueLocked(ver store.Version, doc LeaseDoc, sent time.Duration, sentWall time.Time) {
+	base := l.base
+	if base == nil {
+		base = context.Background()
+	}
+	rs := newRunSet(base, doc.Epoch)
+	r := &rescueRun{ver: ver, doc: doc, confirmed: sent, confirmedWall: sentWall, run: rs, stop: make(chan struct{})}
+	l.rescue = r
+	go l.rescueFence(r)
+	l.log().Warn("OpenSearch refuses writes and the server that holds the background jobs is gone: "+
+		"this server runs the retention disk guard in its place until writes work again", "holder", holderName(doc), "epoch", doc.Epoch)
+	waitFor := append([]*runSet(nil), l.draining...)
+	go func() {
+		for _, d := range waitFor {
+			d.wait()
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.draining = removeSet(l.draining, waitFor)
+		if l.rescue != r {
+			return
+		}
+		// Frozen: only the emergency jobs start.
+		rs.start(l.jobs, true)
+	}()
+	l.changed()
+}
+
+// stopRescueLocked stops a rescue, if one runs: its jobs are cancelled at
+// once, without waiting for them. The caller holds l.mu.
+func (l *Lease) stopRescueLocked(why string) {
+	r := l.rescue
+	if r == nil {
+		return
+	}
+	l.rescue = nil
+	close(r.stop)
+	r.run.cancel()
+	l.draining = append(l.draining, r.run)
+	l.log().Info("this server stopped running the retention disk guard in place of the server that holds the background jobs",
+		"holder", holderName(r.doc), "why", why)
+	l.changed()
+}
+
+// rescueValidLocked reports whether a rescue runs and was confirmed less
+// than Fence ago, the computer not suspended since. The caller holds
+// l.mu.
+func (l *Lease) rescueValidLocked() bool {
+	r := l.rescue
+	if r == nil {
+		return false
+	}
+	elapsed := l.Clock.Mono() - r.confirmed
+	if elapsed >= l.Timing.Fence {
+		return false
+	}
+	wallElapsed := l.Clock.Now().Sub(r.confirmedWall)
+	return wallElapsed < l.Timing.Fence || wallElapsed-elapsed < 5*time.Second
+}
+
+// rescueFence stops rescue r once it was not confirmed for the fence
+// time, on a timer of its own, as fence does for a holding.
+func (l *Lease) rescueFence(r *rescueRun) {
+	for {
+		l.mu.Lock()
+		if l.rescue != r {
+			l.mu.Unlock()
+			return
+		}
+		if !l.rescueValidLocked() {
+			l.stopRescueLocked("OpenSearch could not be read to confirm the job lease")
+			l.mu.Unlock()
+			return
+		}
+		now := l.Clock.Mono()
+		wake := min(r.confirmed+l.Timing.Fence, now+time.Second)
+		l.mu.Unlock()
+		select {
+		case <-r.stop:
+			return
+		case <-l.Clock.Until(wake):
+		}
+	}
+}
+
+// checkRescue is Check during a rescue: the rescue is still valid,
+// OpenSearch still refuses writes, a fresh read shows the lease unchanged,
+// and Rescue still says this server stands in for its holder.
+func (l *Lease) checkRescue(ctx context.Context) error {
+	l.mu.Lock()
+	r, valid := l.rescue, l.rescueValidLocked()
+	l.mu.Unlock()
+	if r == nil || !valid || l.WritesRefused == nil || !l.WritesRefused() || l.Rescue == nil {
+		return ErrNotHolder
+	}
+	c, index := l.Target()
+	if c == nil {
+		return ErrNotHolder
+	}
+	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	_, ver, found, err := c.Get(rctx, index, leaseID)
+	if err != nil {
+		return fmt.Errorf("could not confirm that the server that holds the background jobs is still gone: %w", err)
+	}
+	if !found || !ver.Same(r.ver) {
+		return ErrNotHolder
+	}
+	if ok, _ := l.Rescue(r.doc); !ok {
+		return ErrNotHolder
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.rescue != r || !l.rescueValidLocked() {
+		return ErrNotHolder
+	}
+	return nil
+}
+
+// DialProbe reports whether something accepts connections at nodeURL, a
+// server's address for the other servers: nil when it does. It sends
+// nothing, so it needs no certificate or credentials; it only tells a
+// server that is up from one that is gone.
+func DialProbe(ctx context.Context, nodeURL string) error {
+	u, err := url.Parse(nodeURL)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("%q is not a web address", nodeURL)
+	}
+	host := u.Host
+	if u.Port() == "" {
+		port := "443"
+		if u.Scheme == "http" {
+			port = "80"
+		}
+		host = net.JoinHostPort(u.Hostname(), port)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", host)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
+// probeEvery is how often, while OpenSearch refuses writes, a server
+// probes the others' node URLs.
+const probeEvery = 5 * time.Second
+
+// maybeProbe starts a round of probes of the other servers' node URLs
+// when one is due: only while OpenSearch refuses writes, when nobody can
+// write a heartbeat. Otherwise it forgets what earlier rounds found.
+func (n *Node) maybeProbe(ctx context.Context) {
+	n.mu.Lock()
+	probe := n.settings.Probe
+	if !n.writesRefused || probe == nil {
+		for _, m := range n.members {
+			m.silent, m.probed = false, false
+		}
+		n.probeNext = 0
+		n.mu.Unlock()
+		return
+	}
+	now := n.clock.Mono()
+	if n.probing || now < n.probeNext {
+		n.mu.Unlock()
+		return
+	}
+	targets := map[string]string{}
+	for id, m := range n.members {
+		if id != n.ID() && m.hb.NodeURL != "" {
+			targets[id] = m.hb.NodeURL
+		}
+	}
+	n.probing = true
+	n.mu.Unlock()
+	go n.probeRound(ctx, probe, targets, now)
+}
+
+// probeRound probes targets (node id to node URL), sent at sent, and
+// records which answered.
+func (n *Node) probeRound(ctx context.Context, probe func(context.Context, string) error, targets map[string]string, sent time.Duration) {
+	type result struct {
+		id  string
+		err error
+	}
+	out := make(chan result, len(targets))
+	for id, u := range targets {
+		go func() {
+			pctx, cancel := context.WithTimeout(ctx, requestTimeout)
+			defer cancel()
+			out <- result{id, probe(pctx, u)}
+		}()
+	}
+	results := map[string]error{}
+	for range targets {
+		r := <-out
+		results[r.id] = r.err
+	}
+	n.mu.Lock()
+	for id, err := range results {
+		m := n.members[id]
+		if m == nil || m.hb.NodeURL != targets[id] {
+			continue
+		}
+		m.probed = true
+		switch {
+		case err == nil:
+			m.silent = false
+		case !m.silent:
+			m.silent, m.silentSince = true, sent
+		}
+	}
+	n.probing = false
+	n.probeNext = n.clock.Mono() + probeEvery
+	n.mu.Unlock()
+	n.poke()
+	n.pokeLease()
+}
+
+// silentLocked reports whether server m has not answered at its node URL
+// for the takeover time. The caller holds n.mu.
+func (n *Node) silentLocked(m *member) bool {
+	return m.hb.NodeURL != "" && m.probed && m.silent && n.clock.Mono()-m.silentSince >= n.timing.Takeover
+}
+
+// answersLocked reports whether server m answered the last probe of its
+// node URL. The caller holds n.mu.
+func (n *Node) answersLocked(m *member) bool {
+	return m.probed && !m.silent
+}
+
+// mayRescue is Lease.Rescue: whether this server should run the
+// delete-only jobs in place of the holder of doc, a frozen lease no
+// server could renew for the takeover time, and why not. It does when it
+// may run the jobs, and either doc names this server's previous process
+// (its state folder was started again), or the holder has not answered at
+// its node URL for the takeover time and no eligible server with a lower
+// node id is up to do it.
+func (n *Node) mayRescue(doc LeaseDoc) (bool, string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if ok, why := n.eligibleLocked(); !ok {
+		return false, why
+	}
+	if n.probation {
+		return false, "it started a moment ago and is making sure no other process uses its identity"
+	}
+	name := holderName(doc)
+	if doc.Holder == n.ID() {
+		// This process's own lease, which ran out while frozen (OpenSearch
+		// did not answer a read in time), or the lease of the process that
+		// used this state folder before, which is gone since this one
+		// holds the folder: nobody else stands in for this server, which
+		// answers at its address.
+		if doc.HolderBoot != "" && (doc.HolderBoot == n.local.BootID || doc.HolderBoot == n.local.LastBoot) {
+			return true, ""
+		}
+		return false, "the job lease names another process of this server"
+	}
+	if n.settings.Probe == nil {
+		return false, fmt.Sprintf("it cannot tell whether %s still runs", name)
+	}
+	m := n.members[doc.Holder]
+	if m == nil || m.hb.NodeURL == "" {
+		return false, fmt.Sprintf("%s's address for the other servers (server.node_url) is not known, so it cannot tell whether %s still runs", name, name)
+	}
+	if !n.silentLocked(m) {
+		if n.answersLocked(m) {
+			return false, fmt.Sprintf("%s still answers at %s", name, m.hb.NodeURL)
+		}
+		return false, fmt.Sprintf("%s has not been unreachable at %s for long enough", name, m.hb.NodeURL)
+	}
+	// One server stands in: the one with the lowest node id of those up
+	// that would take the jobs over.
+	for id, o := range n.members {
+		if id == n.ID() || id == doc.Holder || id > n.ID() {
+			continue
+		}
+		if !o.hb.LeaderEligible || o.hb.State != StateReady || o.hb.Role == RoleScanner || o.hb.CannotTakeOver != "" {
+			continue
+		}
+		if !n.silentLocked(o) {
+			return false, fmt.Sprintf("%s stands in for %s", o.hb.Name, name)
+		}
+	}
+	return true, ""
+}
+
+// guardView is what this server knows of who runs the disk guard while
+// OpenSearch refuses writes, for the full disk warning.
+type guardView struct {
+	// Mine is true when this server holds the lease; Rescuing when it
+	// runs the disk guard in place of a holder that is gone, and SelfName
+	// is its name.
+	Mine, Rescuing bool
+	SelfName       string
+	// Unheard is how long the lease has stood unchanged, zero when less
+	// than the takeover time; Answers is true when the holder answered
+	// the last probe of its node URL, and Silent when it has not for the
+	// takeover time.
+	Unheard         time.Duration
+	Answers, Silent bool
+	// Why says why this server does not stand in for the holder.
+	Why string
+}
+
+// guardViewLocked works out the guardView. The caller holds n.mu.
+func (n *Node) guardViewLocked(view LeaseView) guardView {
+	g := guardView{Mine: view.Mine, Rescuing: view.Rescuing, SelfName: n.Name(), Why: view.RescueWhy}
+	if view.Mine || !view.Found || view.Doc.Holder == "" {
+		return g
+	}
+	if view.Unheard >= n.timing.Takeover {
+		g.Unheard = view.Unheard
+	}
+	if m := n.members[view.Doc.Holder]; m != nil && view.Doc.Holder != n.ID() {
+		g.Answers, g.Silent = n.answersLocked(m), n.silentLocked(m)
+	}
+	return g
+}
+
+// seconds words d in whole seconds, or in minutes from two minutes on.
+func seconds(d time.Duration) string {
+	if d >= 2*time.Minute {
+		return fmt.Sprintf("%d minutes", int(d/time.Minute))
+	}
+	return fmt.Sprintf("%d seconds", int(d/time.Second))
+}
