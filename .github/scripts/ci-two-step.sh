@@ -12,9 +12,19 @@ out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 # post <path> <json>: the reply in $out, the status printed. The body
 # goes through stdin (printf is built in), never a command line.
+# A server that just started answers 503 for a moment while it moves its
+# users to the other servers' store: that is tried again, for up to two
+# minutes.
 post() {
-  printf '%s' "$2" | curl -s -o "$out" -w '%{http_code}' -b "$COOKIES" -c "$COOKIES" --cacert "$SIGNALITH_CA" \
-    -H 'Content-Type: application/json' -d @- "$SIGNALITH$1"
+  i=0
+  while :; do
+    st=$(printf '%s' "$2" | curl -s -o "$out" -w '%{http_code}' -b "$COOKIES" -c "$COOKIES" --cacert "$SIGNALITH_CA" \
+      -H 'Content-Type: application/json' -d @- "$SIGNALITH$1")
+    i=$((i + 1))
+    [ "$st" = 503 ] && [ "$i" -lt 40 ] || break
+    sleep 3
+  done
+  echo "$st"
 }
 status=$(post /api/me/mfa/setup '{}')
 if [ "$status" = 403 ] && jq -e '.code == "recheck_required"' "$out" > /dev/null; then
