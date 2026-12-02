@@ -36,9 +36,9 @@ type flaky struct {
 	// with an error, as when a connection resets after OpenSearch took a
 	// batch.
 	storeThenFail int
-	// stuck refuses, for now, every document whose message has it, for
-	// a reason about the event (the shard limit for its day's new
-	// index), as OpenSearch might one event among others it takes;
+	// stuck refuses, for now, every document whose message has it with
+	// the shard limit for a new index, as OpenSearch might one event
+	// among others it takes;
 	// busyFor refuses them as too busy (429), a reason about OpenSearch's
 	// load; blockIndex refuses every document for that index as one with
 	// index.blocks.write set (what retention's compaction does).
@@ -539,11 +539,11 @@ func startFastClock(t *testing.T, dir string, fo *flaky, cfg Config) *Receiver {
 }
 
 // TestSpoolDoesNotStallBehindOneEvent: an event OpenSearch refuses for
-// now, for a reason about the event, while it takes the others neither
-// holds back the newer batches nor sends new ones to the spool, and once
-// it was refused in maxReplayTries replays while OpenSearch took others,
-// over at least minGiveUpAge, it is taken out and counted. While
-// OpenSearch takes nothing, the tries do not count (ING3-02).
+// now while it takes the others (here the shard limit for its index)
+// neither holds back the newer batches nor sends new ones to the spool.
+// The shard limit is room the cluster lacks, so however many replays
+// it is refused in, the spool keeps the event until room is made and
+// stores it then (ING3-02).
 func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	dir := t.TempDir()
 	fo := &flaky{down: errDown, stuck: "stuck"}
@@ -583,21 +583,31 @@ func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	if s := r.Stats(); s.Spooled != 25 {
 		t.Errorf("spooled %d", s.Spooled)
 	}
-	// It is given up on once OpenSearch took others in enough replays.
-	i := 0
-	waitFor(t, "the stuck event given up", func() bool {
-		i++
+	// Many replays in which OpenSearch took others: still kept.
+	for i := range 40 {
 		handleAll(r, [][]byte{fmt.Appendf(nil, "<13>1 %s h app - - - more %d", time.Now().UTC().Format(time.RFC3339), i)})
-		return r.Stats().SpoolGaveUp == 1
-	})
+		time.Sleep(5 * time.Millisecond)
+	}
+	waitFor(t, "the others after it written", func() bool { return len(fo.stored()) == 69 })
+	if s := r.Stats(); s.SpoolGaveUp != 0 || s.SpoolEvents != 1 || s.WriteFailed != 0 {
+		t.Fatalf("with the shard limit: %+v", s)
+	}
+	// Room made: it is stored.
+	fo.mu.Lock()
+	fo.stuck = ""
+	fo.mu.Unlock()
 	waitFor(t, "the spool empty", func() bool { return r.Stats().SpoolEvents == 0 })
-	if s := r.Stats(); s.WriteFailed != 1 || s.Replayed != 24 {
+	if s := r.Stats(); s.SpoolGaveUp != 0 || s.WriteFailed != 0 || s.Replayed != 25 {
 		t.Errorf("after: %+v", s)
 	}
+	n := 0
 	for _, m := range fo.stored() {
 		if strings.Contains(m, "stuck") {
-			t.Errorf("stored %q", m)
+			n++
 		}
+	}
+	if n != 1 {
+		t.Errorf("stuck stored %d times", n)
 	}
 }
 

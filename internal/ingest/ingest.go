@@ -893,12 +893,16 @@ func Temporary(e store.BulkItemError) bool {
 // unavailable or slow, a failure on its side (5xx), or the flood-stage
 // block of a full disk (read_only_allow_delete, block 12) or another
 // block on the whole cluster (a block on the event's index alone is
-// WriteBlocked, not temporary). Such a
-// refusal says nothing about the event, so a sender keeping events must
-// not give up on it however often it happens. A refusal that is
-// temporary but not Busy, such as the shard limit for a new day's
-// index, is about the event.
+// WriteBlocked, not temporary), or no room for a new index under the
+// shard limit (max_event_age keeps the event's day within the last few
+// days the cluster keeps, so it is room the cluster lacks, not a fault
+// of the event, and a spool must keep it until room is made). Such a refusal says
+// nothing about the event, so a sender keeping events must not give up
+// on it however often it happens.
 func Busy(e store.BulkItemError) bool {
+	if shardLimit(e) {
+		return true
+	}
 	switch e.Type {
 	case "es_rejected_execution_exception", "circuit_breaking_exception", "unavailable_shards_exception",
 		"process_cluster_event_timeout_exception", "timeout_exception":
