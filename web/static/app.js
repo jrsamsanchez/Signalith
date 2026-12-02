@@ -1157,7 +1157,8 @@ function renderHealthCard(h) {
     // silently stopped is found when it is needed.
     state = 'down';
     title = 'Needs attention';
-  } else if (failed > 0 || warnings.length) {
+  } else if (failed > 0 || warnings.length || (h.backup && h.backup.warning)) {
+    // An overdue scheduled snapshot is amber until it is late.
     state = 'warn';
     title = 'Needs attention';
   }
@@ -1168,7 +1169,7 @@ function renderHealthCard(h) {
   if (failed) meta.push(failed.toLocaleString() + ' failed');
   $('health-meta').textContent = meta.join(' · ');
   const card = $('health-card');
-  card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, ...warnings].filter(Boolean).join('\n'));
+  card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, h.backup && h.backup.warning, ...warnings].filter(Boolean).join('\n'));
   card.setAttribute('aria-label', `Health: ${title}, ${osTitle(os)}, ${meta.join(', ')}`);
   card.classList.remove('hidden');
   if (h.version) {
@@ -5261,6 +5262,8 @@ function healthPageRender(h) {
   // Scheduled snapshots late or failing (admins only get h.backup).
   if (h.backup && h.backup.alert) {
     alerts.push(healthPageAlert('danger', 'circle-alert', 'Backups need attention.', el('span', {}, ...withCode(h.backup.alert))));
+  } else if (h.backup && h.backup.warning) {
+    alerts.push(healthPageAlert('warning', 'triangle-alert', 'The scheduled snapshot is overdue.', el('span', {}, ...withCode(h.backup.warning))));
   } else if (healthNoBackups(h.backup)) {
     alerts.push(healthPageAlert('warning', 'triangle-alert', 'Nothing is being backed up.', el('span', {},
       'A lost disk would lose every event, finding and setting. Turn on scheduled snapshots in ',
@@ -5379,6 +5382,7 @@ function healthBackupCard(b) {
     off: ['idle', 'Off', ['OpenSearch takes no snapshots on a schedule. Turn them on in ', settingsLink, '.']],
     ok: ['', 'Healthy', null],
     waiting: ['idle', 'Waiting', null],
+    overdue: ['warn', 'Overdue', null],
     late: ['down', 'Late', null],
     problem: ['down', 'Not working', null],
   };

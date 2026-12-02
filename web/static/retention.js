@@ -1544,10 +1544,21 @@ function rtArchMatches(res) {
     .sort((a, b) => (a.day !== b.day ? (a.day < b.day ? 1 : -1) : (a.category_name || a.category).localeCompare(b.category_name || b.category) || a.id.localeCompare(b.id)));
 }
 
+// rtArchWhen is what an archive holds: a day, or a whole month for the
+// archive of a monthly index (its day is the month's first day).
+const rtArchWhen = (a) => (a.month ? rtMonthName(a.month) : rtDay(a.day, true));
+// rtArchCount counts archives as days and months.
+function rtArchCount(list) {
+  const months = list.filter((a) => a.month).length;
+  const days = list.length - months;
+  if (!months) return rtDays(days);
+  return days ? `${rtDays(days)} and ${plural(months, 'month')}` : plural(months, 'month');
+}
+
 function rtArchRow(a, canPick) {
   const tr = el('tr', { 'data-id': a.id, 'data-sig': rtArchSig(a) });
   if (canPick) {
-    const box = el('input', { type: 'checkbox', 'aria-label': `Select ${a.category_name || a.category} ${rtDay(a.day, true)}`, 'data-fk': 'arch-' + a.id });
+    const box = el('input', { type: 'checkbox', 'aria-label': `Select ${a.category_name || a.category} ${rtArchWhen(a)}`, 'data-fk': 'arch-' + a.id });
     box.addEventListener('change', () => {
       if (box.checked) rtState.selected.add(a.id); else rtState.selected.delete(a.id);
       rtArchSyncChecks();
@@ -1562,9 +1573,11 @@ function rtArchRow(a, canPick) {
   const state = el('td', { class: 'rt-ar-state' });
   rtArchStateCell(state, a);
   tr.append(
-    el('td', { class: 'rt-ar-cat' }, el('span', { class: 'cell-title', 'data-day': ` · ${rtDay(a.day, true)}` }, a.category_name || a.category),
+    el('td', { class: 'rt-ar-cat' }, el('span', { class: 'cell-title', 'data-day': ` · ${rtArchWhen(a)}` }, a.category_name || a.category),
       el('span', { class: 'rt-sub mono', title: a.file }, a.id)),
-    el('td', { class: 'rt-ar-day' }, rtDay(a.day, true)),
+    el('td', { class: 'rt-ar-day' }, ...(a.month
+      ? [el('span', { class: 'rt-line' }, rtArchWhen(a)), el('span', { class: 'rt-sub', title: 'The archive of a month holds all its days' }, `${rtDay(a.day)} to ${rtDay(a.last_day)}`)]
+      : [rtArchWhen(a)])),
     el('td', { class: 'num rt-ar-docs' }, a.docs.toLocaleString()),
     el('td', { class: 'num rt-ar-size hide-sm' }, el('span', { class: 'rt-line' }, rtBytes(a.bytes)), el('span', { class: 'rt-sub', title: 'Size it had in OpenSearch' }, `was ${rtBytes(a.index_bytes)}`)),
     state);
@@ -1603,7 +1616,7 @@ function rtArchFoot() {
   const bytes = shown.reduce((n, a) => n + a.bytes, 0);
   const docs = shown.reduce((n, a) => n + a.docs, 0);
   const sel = rtState.selected.size;
-  $('rt-arch-count').textContent = `${rtDays(shown.length)} · ${rtNoun('', docs)} · ${rtBytes(bytes)}${sel ? ` · ${sel.toLocaleString()} selected` : ''}`;
+  $('rt-arch-count').textContent = `${rtArchCount(shown)} · ${rtNoun('', docs)} · ${rtBytes(bytes)}${sel ? ` · ${sel.toLocaleString()} selected` : ''}`;
   const free = rtState.ov && rtState.ov.archive.free >= 0 ? ` · ${rtBytes(rtState.ov.archive.free)} free` : '';
   $('rt-arch-dir').replaceChildren(icon('folder', 'icon--sm'), el('span', { class: 'mono' }, res.dir), free);
   const pages = Math.ceil(shown.length / RT_ARCH_PAGE);
@@ -1734,7 +1747,7 @@ $('rt-restore-open').addEventListener('click', () => {
   rtState.opener = '#rt-restore-open';
   const picked = res.archives.filter((a) => rtState.selected.has(a.id));
   const n = picked.length;
-  $('rt-restore-title').textContent = n === 1 ? `Restore ${picked[0].category_name || picked[0].category}, ${rtDay(picked[0].day, true)}?` : `Restore ${rtDays(n)}?`;
+  $('rt-restore-title').textContent = n === 1 ? `Restore ${picked[0].category_name || picked[0].category}, ${rtArchWhen(picked[0])}?` : `Restore ${rtArchCount(picked)}?`;
   const docs = picked.reduce((s, a) => s + a.docs, 0);
   const live = picked.filter((a) => a.searchable).length;
   $('rt-restore-desc').textContent = (n === 1 ? `Its ${rtNoun('', docs)} go back into the original index, so searches find them again.`

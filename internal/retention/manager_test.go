@@ -360,7 +360,8 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("archive run: %v", err)
 	}
 	list, err := f.m.Archives(context.Background())
-	if err != nil || len(list.Archives) != 1 || list.Archives[0].Searchable || list.Archives[0].CategoryName != "Endpoint" || list.Docs != 1200 {
+	if err != nil || len(list.Archives) != 1 || list.Archives[0].Searchable || list.Archives[0].CategoryName != "Endpoint" || list.Docs != 1200 ||
+		list.Days != 1 || list.Months != 0 || list.Archives[0].Month != "" {
 		t.Fatalf("archives = %+v %v", list, err)
 	}
 

@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
 )
 
 // ArchiveFormat names the archive file format in manifests.
@@ -145,6 +147,22 @@ type Manifest struct {
 	// MAC authenticates the manifest (MACMessage), one per key of the
 	// server that wrote it; none in older manifests.
 	MAC []string `json:"mac,omitempty"`
+}
+
+// MonthSpan reports whether m is the archive of a monthly index (one
+// whose name ends in -YYYY.MM, whose Day is the month's first day) and, if
+// so, returns the month (YYYY-MM) and its first and last days
+// (YYYY-MM-DD). Archives of daily indices return ok false.
+func (m Manifest) MonthSpan() (month, first, last string, ok bool) {
+	_, mo, isMonth := datamodel.SplitMonth(m.Index)
+	if !isMonth {
+		return "", "", "", false
+	}
+	start, err := time.Parse(monthLayout, mo)
+	if err != nil {
+		return "", "", "", false
+	}
+	return start.Format("2006-01"), start.Format(time.DateOnly), monthEnd(start).Format(time.DateOnly), true
 }
 
 // MACMessage is what a manifest's MAC covers: every field a restore or a

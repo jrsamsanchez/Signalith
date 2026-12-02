@@ -218,3 +218,23 @@ func TestArchiveSealHook(t *testing.T) {
 		t.Errorf("reading without the key: %v", err)
 	}
 }
+
+// The archive of a monthly index holds the whole month: MonthSpan names
+// it and its first and last days; a day's archive is no month (STO3-10).
+func TestManifestMonthSpan(t *testing.T) {
+	for _, c := range []struct {
+		index, month, first, last string
+		ok                        bool
+	}{
+		{"signalith-authentication-2026.06", "2026-06", "2026-06-01", "2026-06-30", true},
+		{"signalith-authentication-2028.02", "2028-02", "2028-02-01", "2028-02-29", true},
+		{"signalith_audit-2026.12", "2026-12", "2026-12-01", "2026-12-31", true},
+		{"signalith-endpoint-2026.07.01", "", "", "", false},
+		{"signalith-network-2026.07.01-2", "", "", "", false},
+	} {
+		month, first, last, ok := Manifest{Index: c.index}.MonthSpan()
+		if month != c.month || first != c.first || last != c.last || ok != c.ok {
+			t.Errorf("%s: MonthSpan() = %q %q %q %v", c.index, month, first, last, ok)
+		}
+	}
+}

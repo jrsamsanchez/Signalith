@@ -97,7 +97,8 @@ events OpenSearch keeps on its other nodes, so losing one node loses no events. 
 is `auto` unless you change it: one copy on another node once OpenSearch has more
 than one node, and none while it has just one (where a copy would have nowhere to
 go). Enter a number instead to choose yourself, such as `0` for no copies. A change
-applies to the next day's events after a restart; days already stored keep the
+applies to each data model's next index after a restart: the next day's, or, for a
+data model stored by month, the next month's; indices already created keep the
 copies they have. Findings, investigations and threat intel follow the setting too,
 from when they are first stored; if they were stored by an older version with no
 copy, they get the setting when a server starts running the background jobs.
@@ -112,9 +113,10 @@ because OpenSearch refuses new indices once a node holds 1,000 shards
 (`cluster.max_shards_per_node`), and each day adds an index per data model, so too many
 shards would stop new events at the start of a day. For the same reason, automatic
 gives one shard per data model while OpenSearch already holds more than half the
-shards it allows, and logs a warning saying so. A change applies to the next day's
-events after a restart (with automatic, a data node added also counts within a few
-minutes); days already stored keep the shards they have, and a day restored from an
+shards it allows, and logs a warning saying so. A change applies to each data model's
+next index after a restart (with automatic, a data node added also counts within a few
+minutes): the next day's, or, for a data model stored by month, the next month's.
+Indices already created keep the shards they have, and a day restored from an
 archive gets the current setting. Findings, investigations and threat intel always
 have one shard; they are small.
 
@@ -147,6 +149,13 @@ fit on one node. The setting applies after a restart, from the next month for da
 models already written this month. On servers that share an OpenSearch it starts once
 every server runs a version that reads monthly indices (cluster level 14, shown on the
 **Servers** page).
+
+When an upgrade brings a newer index template, the server that installs it also adds
+the fields the template maps to this month's indices, so a data model stored by month
+gets them at once rather than next month. A field such an index already maps another
+way (a keyword from events sent before the template typed it) keeps that mapping until
+the next month's index, and the server logs which fields; shards and replicas of an
+index already created do not change.
 
 Signalith warns before that happens: the OpenSearch card on the Servers page shows
 the shards in use against the limit, and warns when OpenSearch holds 80% of the
