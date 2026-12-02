@@ -179,6 +179,16 @@ as duplicates, not twice. The Health page and `/api/health` count these under `i
 `refused_for_now`, apart from `failed`, which counts only events refused for a reason that
 does not pass, such as a value the index cannot take.
 
+Each record of a batch gets a document ID from the batch itself, so a batch sent again
+(after a 503, a timeout or a reset connection) stores only what is missing: records
+already stored count as duplicates. An event goes to the index of its day, so this holds
+across days as long as its time is its own. An event filed under the time it arrived (no
+time of its own, or one outside the window below) goes to the day it arrived instead: a
+batch first sent just before UTC midnight and sent again within 30 minutes after it is
+still stored once, as Signalith looks for its records in the previous day's index; one
+sent again later than that is stored again in the new day. An event sent again after its
+day [rolled over to a new part](settings.md) is stored again in that part.
+
 Each event keeps its own time unless that is older than `ingest.max_event_age` (a week
 by default, or the shortest retention period if shorter) or more than an hour ahead. Then it is filed
 under the time it arrived and its own time is kept in `device_time`, so a wrong clock or

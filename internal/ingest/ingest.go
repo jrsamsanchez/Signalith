@@ -62,6 +62,9 @@ type Event struct {
 	// Sensor is what a sensor's status line says (tag sensor.status), for
 	// the agent inventory; it is not stored with the event.
 	Sensor *SensorStatus
+	// arrival is set when the record had no time of its own that could be
+	// read, so Time is when it was received (see sentBeforeMidnight).
+	arrival bool
 }
 
 // DefaultMaxEventAge is how old an event's own time may be and still be
@@ -435,6 +438,9 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	res := &Result{Received: len(events)}
 	docs := make([]store.IndexedDoc, 0, len(events))
 	var reserved []string
+	// arrived are the positions of the events with a document ID filed
+	// under the time they arrived (see sentBeforeMidnight).
+	var arrived []int
 	ctxOrigin := OriginFrom(ctx)
 	enrolled := cachedEnrolled(enrolledFrom(ctx))
 	// Linux program starts, joined from their audit records, are stored
@@ -486,19 +492,20 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			intakes[i] = -1
 			ev.Origin.stamp(ev.Fields)
 		}
-		arrived := recv
+		arrivedAt := recv
 		if a := ev.Arrived; !a.IsZero() && a.Before(recv) && TimeUsable(a, recv, p.maxAge()) {
-			arrived = a
+			arrivedAt = a
 		}
+		atArrival := ev.arrival
 		ev.Received = time.Time{}
 		if ev.Time.IsZero() {
-			ev.Time = arrived
+			ev.Time, atArrival = arrivedAt, true
 		} else if !TimeUsable(ev.Time, recv, p.maxAge()) {
 			ev.DeviceTime = ev.Time
-			ev.Time = arrived
+			ev.Time, atArrival = arrivedAt, true
 		}
-		if d := ev.Time.Sub(arrived); d > receivedMark || d < -receivedMark {
-			ev.Received = arrived
+		if d := ev.Time.Sub(arrivedAt); d > receivedMark || d < -receivedMark {
+			ev.Received = arrivedAt
 		}
 		if !ev.DeviceTime.IsZero() {
 			res.Retimed++
@@ -533,7 +540,11 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			doc.ID = ids[i]
 		}
 		docs = append(docs, doc)
+		if atArrival && doc.ID != "" {
+			arrived = append(arrived, i)
+		}
 	}
+	p.sentBeforeMidnight(ctx, prefix, recv, events, docs, arrived)
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
@@ -625,6 +636,61 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			"fields", strings.Join(reserved, ", "))
 	}
 	return res, nil
+}
+
+// resendWindow is how long after UTC midnight a resent event filed under
+// the time it arrived is looked for in the previous day's index.
+const resendWindow = 30 * time.Minute
+
+// versionReader reads documents' versions (store.Client and
+// store.BulkGroup).
+type versionReader interface {
+	MGetVersions(ctx context.Context, refs []store.Ref) (map[store.Ref]store.Version, error)
+}
+
+// sentBeforeMidnight keeps a resend from being stored twice when its
+// index changed with the date (ING3-06). An event with no usable time of
+// its own is filed under the time it arrived, so a request first sent
+// just before UTC midnight and sent again just after (Fluent Bit and HEC
+// senders do after a 503) would go to the next day's index, where its
+// document ID is new. In the first resendWindow of a day, the events at
+// arrived (positions in events and docs) are looked for, by ID, in the
+// index they would have gone to before midnight; one found there is
+// written to that index instead, where OpenSearch refuses it as a
+// duplicate. Nothing changes when the store cannot read documents or the
+// read fails: the event is written as before.
+func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc, arrived []int) {
+	midnight := recv.UTC().Truncate(24 * time.Hour)
+	if len(arrived) == 0 || recv.Sub(midnight) >= resendWindow {
+		return
+	}
+	vr, ok := p.Store.(versionReader)
+	if !ok {
+		return
+	}
+	before := midnight.Add(-time.Nanosecond)
+	refs := make([]store.Ref, 0, len(arrived))
+	at := make([]int, 0, len(arrived))
+	for _, i := range arrived {
+		prev := p.Rollover.IndexFor(prefix, events[i].Model, before)
+		if prev == docs[i].Index {
+			continue // a monthly index: the same either side of midnight
+		}
+		refs = append(refs, store.Ref{Index: prev, ID: docs[i].ID})
+		at = append(at, i)
+	}
+	if len(refs) == 0 {
+		return
+	}
+	found, err := vr.MGetVersions(ctx, refs)
+	if err != nil {
+		return
+	}
+	for j, r := range refs {
+		if _, ok := found[r]; ok {
+			docs[at[j]].Index = r.Index
+		}
+	}
 }
 
 // storedSensor returns the last sensor status line among the events that
@@ -978,6 +1044,7 @@ func Normalize(tag string, r map[string]any, now time.Time) Event {
 	}
 	if ev.Time.IsZero() {
 		ev.Time = recordTime(r, now, ev.Fields)
+		ev.arrival = ev.Time.Equal(now)
 	}
 	if _, ok := ev.Fields["message"]; !ok {
 		raw, _ := json.Marshal(r)
