@@ -71,7 +71,7 @@
     const title = el('input', { id: 'nt-title-in', class: 'input', type: 'text', maxlength: String(v.title_max), placeholder: 'Notice', autocomplete: 'off', disabled: !editable, 'aria-describedby': 'nt-title-help' });
     title.value = v.title || '';
     const text = el('textarea', { id: 'nt-text', class: 'textarea input', rows: '8', disabled: !editable, 'aria-describedby': 'nt-text-help nt-count',
-      placeholder: 'This system is for authorized use only. Activity on it is monitored and recorded. By signing in you agree to these terms.' });
+      placeholder: 'e.g. This system is for authorized use only. Activity on it is monitored and recorded. By signing in you agree to these terms.' });
     text.value = v.text || '';
     const count = el('span', { class: 'nt-count', id: 'nt-count', 'aria-live': 'polite' });
     const agree = el('input', { type: 'checkbox', id: 'nt-agree', checked: !!v.agree, disabled: !editable, 'aria-labelledby': 'nt-agree-label' });

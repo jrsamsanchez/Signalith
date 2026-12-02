@@ -140,7 +140,9 @@ const toSignIn = (change, mfa) => {
   if (signingIn) return;
   signingIn = true;
   if (!change && !mfa) clearUserStorage();
-  location.assign('login?' + (change ? 'change=1&' : '') + (mfa ? 'mfa=setup&' : '') + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+  // reason=ended has the sign-in page say why it is shown, without
+  // saying which kind of end it was.
+  location.assign('login?' + (change ? 'change=1&' : '') + (mfa ? 'mfa=setup&' : '') + (change || mfa ? '' : 'reason=ended&') + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash));
 };
 // A request made with no one using the page in the last few seconds,
 // such as a refresh on a timer, is marked as background so the server does
@@ -225,7 +227,16 @@ async function apiRaw(path, opts) {
     // The tenant this page shows: the server refuses the request if the
     // session has moved to another since (a switch in another tab).
     if (pageTenant) headers.set('X-Signalith-Tenant', pageTenant);
-    return fetch(path.replace(/^\//, ''), { ...opts, headers });
+    // fetch fails with the browser's own words ("Failed to fetch", "Load
+    // failed", "NetworkError when attempting…"): say it plainly instead.
+    // A cancelled request keeps its AbortError, which callers look for.
+    return fetch(path.replace(/^\//, ''), { ...opts, headers }).catch((e) => {
+      if (e && e.name === 'AbortError') throw e;
+      const err = new Error('Signalith could not be reached. Check your connection, then try again.');
+      err.status = 0;
+      err.code = 'unreachable';
+      throw err;
+    });
   };
   let resp = await send();
   noteConfig(resp);
@@ -236,6 +247,18 @@ async function apiRaw(path, opts) {
   }
   apiVersion(resp);
   return resp;
+}
+
+// plainStatus says what an answer with no message of its own means (a
+// proxy's or load balancer's page, not this server's JSON).
+function plainStatus(status) {
+  if (status === 401) return 'Your session ended. Sign in again to continue.';
+  if (status === 403) return 'Your account can’t do that here.';
+  if (status === 404) return 'That was not found. It may have been removed.';
+  if (status === 413) return 'That is too large for the server to take.';
+  if (status === 429) return 'Too many requests just now. Wait a moment, then try again.';
+  if (status >= 500) return 'The server could not answer just now. Try again in a moment; if it keeps happening, an admin can check the server log.';
+  return 'The request did not work (HTTP ' + status + '). Try again.';
 }
 
 async function api(path, body, method, extraHeaders, signal) {
@@ -271,7 +294,7 @@ async function api(path, body, method, extraHeaders, signal) {
   // OpenSearch was slow): the session still stands, so the page stays.
   if (resp.status === 503 && data.code === 'session_unchecked') sessionUnchecked(data.error);
   if (!resp.ok) {
-    const err = new Error(data.error || resp.statusText);
+    const err = new Error(data.error || plainStatus(resp.status));
     err.status = resp.status;
     err.pos = data.pos;
     err.problems = data.problems;
@@ -863,6 +886,35 @@ function sidePanel(panel, key) {
   if ($(id)) sidePanel($(id), key);
 });
 
+// ---------- app shell: scroll boxes a keyboard can reach ----------
+// A table or code block wider than the screen scrolls sideways in its
+// box. When it does, the box takes focus (so arrow keys scroll it) and is
+// a named region; when it fits, it is left out of the Tab order.
+const SCROLL_BOXES = '.table-wrap, pre.mt-snippet, pre.code-block';
+function markScrollBox(box) {
+  const scrolls = box.scrollWidth > box.clientWidth + 1;
+  if (scrolls && !box.hasAttribute('tabindex')) {
+    const t = box.querySelector('table');
+    const cap = t && (t.getAttribute('aria-label') || (t.caption && t.caption.textContent));
+    const sec = box.closest('section, .card, .page');
+    const head = sec && sec.querySelector('h1, h2, h3, h4');
+    box.setAttribute('tabindex', '0');
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', (cap || (head && head.textContent) || 'Table').trim() + ', scrolls sideways');
+    box.dataset.scrollBox = '';
+  } else if (!scrolls && 'scrollBox' in box.dataset) {
+    ['tabindex', 'role', 'aria-label', 'data-scroll-box'].forEach((a) => box.removeAttribute(a));
+  }
+}
+let scrollBoxTimer = null;
+const markScrollBoxes = () => {
+  if (scrollBoxTimer) return;
+  scrollBoxTimer = setTimeout(() => { scrollBoxTimer = null; document.querySelectorAll(SCROLL_BOXES).forEach(markScrollBox); }, 300);
+};
+new MutationObserver(markScrollBoxes).observe(document.body, { childList: true, subtree: true });
+addEventListener('resize', markScrollBoxes);
+addEventListener('hashchange', markScrollBoxes);
+
 // ---------- app shell: page jumper ----------
 // Typing in the sidebar box filters the nav; Enter opens the first match.
 // Ctrl+K (Cmd+K on a Mac), or / when not typing, focuses it.
@@ -903,8 +955,28 @@ function jumpMatches() {
   });
   document.querySelectorAll('#sidebar .nav__group').forEach((g) => g.classList.toggle('hidden', !g.querySelector('.nav__item:not(.hidden)')));
   $('jump-empty').classList.toggle('hidden', hits.length > 0);
-  return hits;
+  // Enter opens the best match: a page named exactly what was typed, then
+  // one whose name starts with it, then one with a word that does, then
+  // the rest in nav order. It is marked, so Enter's target is visible.
+  const rank = (a) => {
+    const t = a.textContent.trim().toLowerCase();
+    if (t === q) return 0;
+    if (t.startsWith(q)) return 1;
+    if (t.split(/[\s&,]+/).some((w) => w.startsWith(q))) return 2;
+    return 3;
+  };
+  const best = q ? hits.reduce((b, a) => (rank(a) < rank(b) ? a : b), hits[0]) : null;
+  document.querySelectorAll('#sidebar .nav__item.is-best').forEach((a) => a.classList.remove('is-best'));
+  if (best) best.classList.add('is-best');
+  // Screen readers hear how many pages match, once typing pauses.
+  clearTimeout(jumpSayTimer);
+  jumpSayTimer = setTimeout(() => {
+    $('jump-count').textContent = !q ? '' : hits.length === 0 ? 'No page matches.'
+      : `${hits.length} ${hits.length === 1 ? 'page matches' : 'pages match'}. Enter opens ${best.textContent.trim()}.`;
+  }, 400);
+  return q && best ? [best, ...hits.filter((a) => a !== best)] : hits;
 }
+let jumpSayTimer = null;
 function clearJump() {
   jump.value = '';
   jumpMatches();
@@ -920,12 +992,24 @@ jump.addEventListener('keydown', (ev) => {
       showPage(first.dataset.page);
     }
   } else if (ev.key === 'ArrowDown') {
-    const first = jumpMatches()[0];
+    const first = visibleNavItems()[0];
     if (first) { ev.preventDefault(); first.focus(); }
   } else if (ev.key === 'Escape') {
     ev.stopPropagation();
     if (jump.value) clearJump(); else jump.blur();
   }
+});
+// Up and Down move through the pages shown while something is typed; Up
+// from the first goes back to the box.
+const visibleNavItems = () => [...document.querySelectorAll('#sidebar .nav__item[data-page]:not(.hidden)')].filter((a) => !a.closest('.nav__group.hidden'));
+$('nav').addEventListener('keydown', (ev) => {
+  if (!jump.value || (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp')) return;
+  const items = visibleNavItems();
+  const i = items.indexOf(document.activeElement);
+  if (i < 0) return;
+  ev.preventDefault();
+  if (ev.key === 'ArrowUp' && i === 0) jump.focus();
+  else (items[i + (ev.key === 'ArrowDown' ? 1 : -1)] || items[i]).focus();
 });
 jump.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== jump && !$('sidebar').contains(document.activeElement)) clearJump(); }, 150); });
 
@@ -1042,7 +1126,7 @@ function showUser(m) {
   $('user-menu-name').textContent = name;
   const meta = [m.name && m.name !== m.username ? m.username : '', m.role_label, SOURCE_NOTE[m.source] || ''].filter(Boolean);
   $('user-menu-meta').textContent = meta.join(' · ');
-  $('user-menu').querySelector('summary').setAttribute('aria-label', `Account menu: ${name}, ${m.role_label || m.role}`);
+  $('user-menu').querySelector('summary').setAttribute('aria-label', `${name}, account menu, ${m.role_label || m.role}`);
   $('change-password').classList.toggle('hidden', !m.can_change_password);
   // Single sign-on users get the second step from where they sign in.
   $('mfa-open').classList.toggle('hidden', !['local', 'builtin', 'directory'].includes(m.source) || m.auth === 'token');
@@ -1078,6 +1162,23 @@ aboutBox.querySelector('[data-close]').addEventListener('click', () => aboutBox.
 aboutBox.addEventListener('pointerdown', (ev) => { aboutPressedBackdrop = ev.target === aboutBox; });
 aboutBox.addEventListener('click', (ev) => { if (aboutPressedBackdrop && ev.target === aboutBox) aboutBox.close(); });
 aboutBox.addEventListener('close', () => $('user-menu').querySelector('summary').focus());
+
+// The other dialogs opened from the account menu (Change password,
+// Signed-in sessions, Two-step sign-in, AI accounts) do the same: when the
+// dialog closes and focus would fall to the page itself, it goes back to
+// the account menu, so a keyboard user does not start again from the top.
+// Close events don't bubble, so this listens in the capture phase.
+let menuDialog = false;
+$('user-menu').addEventListener('click', (ev) => { if (ev.target.closest('button')) menuDialog = true; });
+document.addEventListener('close', (ev) => {
+  if (!menuDialog || !(ev.target instanceof HTMLDialogElement)) return;
+  setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return;
+    menuDialog = false;
+    const a = document.activeElement;
+    if (!a || a === document.body) $('user-menu').querySelector('summary').focus();
+  }, 0);
+}, true);
 
 // ---------- app shell: sidebar health ----------
 // One calm line about OpenSearch and when the last event arrived; the
@@ -1169,7 +1270,8 @@ function renderHealthCard(h) {
   $('health-meta').textContent = meta.join(' · ');
   const card = $('health-card');
   card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, ...warnings].filter(Boolean).join('\n'));
-  card.setAttribute('aria-label', `Health: ${title}, ${osTitle(os)}, ${meta.join(', ')}`);
+  // The name starts with what the card shows, so voice control finds it.
+  card.setAttribute('aria-label', `${title}, ${meta.join(', ')}. Health: ${osTitle(os)}`);
   card.classList.remove('hidden');
   if (h.version) {
     $('user-menu-version').textContent = h.version;
@@ -4477,7 +4579,7 @@ async function syslogLoadCA(h) {
   if (st.ca && st.ca.fp === fp && st.ca.next === next) return;
   try {
     const resp = await apiRaw(next ? 'api/tls/ca.pem?which=both' : 'api/tls/ca.pem');
-    if (!resp.ok) throw new Error(resp.statusText);
+    if (!resp.ok) throw new Error(plainStatus(resp.status));
     st.ca = { fp, next, own: !!h.tls.own_ca, pem: await resp.text() };
   } catch (_) {
     st.ca = null; // the setups fall back to TCP or UDP
@@ -5317,7 +5419,7 @@ function healthPageRender(h) {
         h.config_file ? ['Config file ', el('code', {}, h.config_file)] : can('admin') ? 'No config file.' : ''),
       h.sensors ? healthSensorRow(h.sensors) : null));
   const card = el('div', { class: 'card' },
-    el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'Components'))),
+    el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'Components'))),
     el('div', { class: 'table-wrap' }, table),
     el('div', { class: 'table-foot' }, el('span', { class: 'live', id: 'health-live' })));
   const box = $('health');
@@ -5353,7 +5455,7 @@ function healthClusterCard(c) {
   const sub = `${n} running ${n === 1 ? 'server' : 'servers'}, each since it last started` +
     (t.no_figures ? `; ${t.no_figures} more on an older version ${t.no_figures === 1 ? 'is' : 'are'} not counted.` : '.');
   return [el('div', { class: 'card hp-cluster' },
-    el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'All servers'), el('p', { class: 'card__sub' }, sub))),
+    el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'All servers'), el('p', { class: 'card__sub' }, sub))),
     el('div', { class: 'table-wrap' }, el('table', { class: 'table hp-cluster__table' }, head, el('tbody', {}, ...rows, total))))];
 }
 
@@ -5409,7 +5511,7 @@ function healthBackupCard(b) {
     el('tbody', {}, healthPageRow('archive', 'OpenSearch snapshots', sn.policy || '', tone, label, details), filesRow));
   const docs = el('a', { href: 'https://github.com/jrsamsanchez/signalith/blob/' + docsRef + '/docs/backup.md', target: '_blank', rel: 'noopener noreferrer' }, 'How to restore');
   return [el('div', { class: 'card hp-backups' },
-    el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'Backups'),
+    el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'Backups'),
       el('p', { class: 'card__sub' }, 'Events, findings, cases and shared settings are in OpenSearch’s snapshots; each server’s keys and files in its signalith backup. ', docs, '.'))),
     el('div', { class: 'table-wrap' }, table))];
 }
@@ -5429,7 +5531,7 @@ function healthSensorRow(c) {
 // with the messages, and the senders it heard from lately. Host names
 // come from the network, so everything is set as text.
 function healthSyslogCard(sl) {
-  const title = el('h3', { class: 'card__title' }, 'Syslog');
+  const title = el('h2', { class: 'card__title' }, 'Syslog');
   if (!sl.enabled) {
     return el('div', { class: 'card hp-syslog' },
       el('div', { class: 'card__head' }, el('div', {}, title)),
@@ -5597,7 +5699,7 @@ function healthPageSkeleton() {
   healthPageState.key = '';
   box.setAttribute('aria-busy', 'true');
   box.replaceChildren(el('div', { class: 'kpis hp-kpis' }, kpi(), kpi(), kpi(), kpi()),
-    el('div', { class: 'card' }, el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'Components'))),
+    el('div', { class: 'card' }, el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'Components'))),
       el('div', { class: 'table-wrap' }, el('table', { class: 'table hp-table', 'aria-busy': 'true' }, el('tbody', {}, row(), row(), row())))));
 }
 

@@ -176,11 +176,13 @@ function caseConfirm({ title, text, confirm }) {
   return new Promise((resolve) => {
     let answer = false;
     const ok = el('button', { type: 'button', class: 'btn btn--danger', onclick: () => { answer = true; d.close(); } }, confirm);
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel');
     fill(d, modalHead('c-confirm', title, text, () => d.close()),
-      el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'), ok));
+      el('div', { class: 'modal__foot' }, cancel, ok));
     d.onclose = () => resolve(answer);
     d.showModal();
-    ok.focus();
+    // Focus starts on Cancel, so a stray Enter or Space removes nothing.
+    cancel.focus();
   });
 }
 
@@ -900,7 +902,7 @@ function timelineCard(c, linked) {
     try {
       const resp = await apiRaw('api/cases/' + encodeURIComponent(c.id) + '/files', { method: 'POST', body: fd });
       const r = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(r.error || resp.statusText);
+      if (!resp.ok) throw new Error(r.error || plainStatus(resp.status));
     } catch (e) {
       done();
       showFileErr(e.message);
@@ -1630,7 +1632,7 @@ async function openReportCheck() {
     try {
       const resp = await apiRaw('api/cases/reports/verify', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } });
       const r = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(r.error || resp.statusText);
+      if (!resp.ok) throw new Error(r.error || plainStatus(resp.status));
       showResult(r);
     } catch (e) { showResult({ verified: false, error: e.message }); }
     done();

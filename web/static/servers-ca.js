@@ -260,11 +260,13 @@
         back();
       }
     });
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel');
     fill(d, modalHead('ca-rotate', st.title, st.text, () => d.close()),
       el('div', { class: 'modal__body' }, behind, err),
-      el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'), ok));
+      el('div', { class: 'modal__foot' }, cancel, ok));
     d.showModal();
-    ok.focus();
+    // Replacing the certificate authority starts on Cancel.
+    cancel.focus();
   }
 
   // followStep shows the request's progress on the card until the server

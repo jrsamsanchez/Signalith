@@ -1458,10 +1458,12 @@
       say(`Deleted “${d.title}”.`);
     });
     const dlg = openModal(false);
+    const cancel = ghost('Cancel', () => openDashboardEditor(false));
     put(dlg, modalHead('Delete this dashboard?', `“${d.title}” and its YAML file are removed from the server. This can’t be undone.`),
       msg,
-      el('div', { class: 'modal__foot' }, ghost('Cancel', () => openDashboardEditor(false)), btn));
-    btn.focus();
+      el('div', { class: 'modal__foot' }, cancel, btn));
+    // Focus starts on Cancel, so a stray Enter deletes nothing.
+    cancel.focus();
   }
 
   // suggestViz mirrors the server: timechart is a line, stats without "by" a

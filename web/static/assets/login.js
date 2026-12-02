@@ -180,6 +180,16 @@
     busy: ['Only admins can sign in right now.', 'Signalith can’t reach its storage. Try again later.'],
     store: ['Signalith couldn’t save your sign-in.', 'Try again. If it keeps happening, tell a Signalith admin.'],
   };
+  // A session that ended (signed out elsewhere, by an admin or after the
+  // idle timeout) comes back here with reason=ended: say so, in words
+  // that don't tell which kind of end it was.
+  if (params.get('reason') === 'ended') {
+    const sub = form.querySelector('.sub');
+    if (sub) sub.textContent = 'Your session ended. Sign in again to continue.';
+    const clean = new URL(location.href);
+    clean.searchParams.delete('reason');
+    history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
+  }
   const ssoError = params.get('sso_error');
   if (ssoError) {
     const m = SSO_REFUSED[ssoError] || SSO_REFUSED.failed;
