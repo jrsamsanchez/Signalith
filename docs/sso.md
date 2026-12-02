@@ -427,6 +427,18 @@ Someone refused this way sees "Signalith needs you to sign in with two steps at 
 identity provider", and the server log names what the provider sent. Upgrade every server
 before turning a check on: a server from before this release does not check.
 
+**Admins need the check.** While **Require two-step sign-in** is `admins` (the default
+from the release after 0.4.2, also for installs made before) or `everyone`, someone whose
+groups make them an admin gets in with single sign-on only when the check above is on:
+Signalith cannot ask them for a code of its own, and without the check it cannot tell
+whether the provider asked for one. They see "Signalith can't let you in as an admin
+yet", the server log says why (`mfa_check`), and the Security page flags it. Everyone
+else gets in as before, and so do local admins and the built-in admin, who can turn the
+check on. With a provider that cannot show it (Google sends no `amr`), do admin work with a
+local admin account. To keep letting single sign-on admins in without the check, set
+**Require two-step sign-in** to `off` (`auth.mfa_required: "off"`), which also stops
+asking local admins.
+
 ## Several servers
 
 Servers that share one OpenSearch share the single sign-on settings, and the users, like
