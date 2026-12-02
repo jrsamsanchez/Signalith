@@ -424,6 +424,28 @@ func TestRunLeavesAPurposefulBlockOnThisMonth(t *testing.T) {
 	}
 }
 
+// Once the guard deleted this month's index, a block set on the index
+// made under its name later is not taken for the guard's.
+func TestGuardDeleteMarksTheMonthThawed(t *testing.T) {
+	f := newFixture(t, Config{Days: 0})
+	now := f.m.now()
+	quiet := monthName("authentication", now)
+	f.mem.AddIndex(quiet, 600*GB, eventsAt(now.AddDate(0, 0, -10))...)
+	f.mem.DiskTotal = 700 * GB
+	claims := map[string]string{}
+	f.m.Claim = func(_ context.Context, index, step string) error { claims[index] = step; return nil }
+	f.m.Claimed = func(_ context.Context, index string) (string, error) { return claims[index], nil }
+	if _, err := f.m.Run(context.Background(), TriggerGuard, ""); err != nil {
+		t.Fatal(err)
+	}
+	if f.exists(quiet) || claims[quiet] != stepThawed {
+		t.Fatalf("after the delete: exists %v, claim %q", f.exists(quiet), claims[quiet])
+	}
+	if ours, err := f.m.guardSet(context.Background(), quiet); err != nil || ours {
+		t.Errorf("a new index's block counts as the guard's: %v %v", ours, err)
+	}
+}
+
 // Under OpenSearch's flood-stage block the guard cannot block this
 // month's index; once its last check is done it tries again, and if
 // OpenSearch lifted the flood-stage block meanwhile, it blocks the index

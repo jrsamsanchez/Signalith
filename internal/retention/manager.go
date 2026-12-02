@@ -958,9 +958,10 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 		act.Error = err.Error()
 		// Kept after all: it takes events again.
 		m.thaw(ctx, d, monthSet)
-	} else if monthSet {
-		// Gone: an index made under its name later is a new one.
-		m.guardBlocked.Delete(d.Index)
+	} else if !d.guardBefore.IsZero() {
+		// Gone: an index made under its name later is a new one, whose
+		// write block no guard run set.
+		m.monthThawed(ctx, d.Index)
 	}
 	act.Time = m.now()
 	return act
