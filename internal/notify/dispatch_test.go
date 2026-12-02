@@ -139,7 +139,7 @@ func TestDispatcherSendsEachFindingOncePerChannel(t *testing.T) {
 		t.Errorf("delivery %+v", d)
 	}
 	m := d.Message
-	if m.Link != "https://siem.example.com/#findings" || m.Entities["user"] != "bob" || m.Entities["src"] != "10.0.0.5" ||
+	if m.Link != "https://siem.example.com/#findings?id=f1" || m.Entities["user"] != "bob" || m.Entities["src"] != "10.0.0.5" ||
 		m.Entities["process"] != "" || m.RiskScore == nil || *m.RiskScore != 90 || m.Urgency != "high" {
 		t.Errorf("message %+v", m)
 	}

@@ -761,7 +761,7 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 .toast[data-tone="danger"] > .icon { color: var(--danger); }
 .toast__body { flex: 1; min-width: 0; }
 .toast__title { font-weight: 600; color: var(--text); }
-.toast__text { color: var(--text-2); margin-top: 2px; }
+.toast__text { color: var(--text-2); margin-top: 2px; overflow-wrap: anywhere; }
 
 /* empty state: one icon, one sentence, one action */
 .empty { display: grid; justify-items: center; gap: 6px; padding: 48px 24px; text-align: center; }

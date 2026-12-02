@@ -194,9 +194,26 @@ pageHooks.push((name) => {
   else loadCases();
 });
 
+// caseHash keeps the open case in the address, so a reload, Back and a
+// copied link all show it: opening a case adds a history entry over the
+// list, and Back returns to the list.
+function caseHash(id) {
+  const want = id ? '#cases?id=' + encodeURIComponent(id) : '#cases';
+  if (currentPage !== 'cases' || location.hash === want) return;
+  const onCase = location.hash.startsWith('#cases?id=');
+  try { history[onCase === !!id ? 'replaceState' : 'pushState'](null, '', want); } catch (_) { /* sandboxed */ }
+}
+// Back or Forward between the list and a case.
+window.addEventListener('popstate', () => {
+  if (currentPage !== 'cases') return;
+  const id = location.hash.startsWith('#cases?') ? new URLSearchParams(location.hash.slice(7)).get('id') : '';
+  if (!id && caseState.open) showCaseList();
+});
+
 async function showCaseList() {
   const was = caseState.open;
   caseState.open = null;
+  caseHash(null);
   caseState.data = null;
   $('c-view').classList.add('hidden');
   $('c-list-view').classList.remove('hidden');
@@ -362,6 +379,7 @@ setInterval(() => {
 // ---------- one case ----------
 async function showCase(id) {
   caseState.open = id;
+  caseHash(id);
   const box = $('c-view');
   const first = !caseState.data || caseState.data.case.id !== id;
   // Opening a case (Enter on a row, Open case elsewhere) takes keyboard focus
@@ -552,6 +570,7 @@ function caseHead(c, linked) {
         el('span', { title: fullTime(c.updated) }, `Updated ${ago(c.updated)}`))),
     el('div', { class: 'c-head__actions' },
       storylineButton({ case: c.id }, { label: 'Storyline', title: 'See this case’s findings with every other finding and risk event about its entities, in ATT&CK order' }),
+      el('button', { type: 'button', class: 'btn btn--secondary btn--icon', title: 'Copy a link to this case', 'aria-label': 'Copy a link to this case', onclick: () => copyLink('#cases?id=' + encodeURIComponent(c.id)) }, icon('link')),
       editable ? caseExportMenu(c) : null,
       editable ? el('button', { type: 'button', class: 'btn btn--secondary', title: 'Run a response action, such as blocking an IP or disabling an account', onclick: () => caseRespond(c) }, icon('zap'), 'Respond') : null,
       editable ? action : null));
