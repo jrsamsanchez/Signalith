@@ -132,6 +132,7 @@ nav:
       - Wazuh alerts: wazuh.md
       - Network sensor (Zeek, Suricata): network-sensor.md
       - AWS CloudTrail: aws-cloudtrail.md
+      - Amazon GuardDuty: aws-guardduty.md
       - Entra ID and Azure: azure.md
       - Microsoft 365: microsoft-365.md
       - Okta: okta.md
@@ -192,6 +193,7 @@ nav:
       - Encryption: encryption.md
       - Securing OpenSearch: opensearch-security.md
       - Key management: key-management.md
+      - Secrets from a cloud store: cloud-secrets.md
       - Code signing policy: code-signing.md
   - Roadmap: roadmap.md
   - Project:

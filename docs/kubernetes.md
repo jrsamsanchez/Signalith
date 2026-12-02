@@ -232,6 +232,8 @@ readable by their own user alone.
 To use your own values, such as from an external secrets manager, create the Secrets
 before installing, with the same names and keys: the Job keeps them and makes only what is
 missing.
+[Secrets from a cloud store](cloud-secrets.md#kubernetes) shows how, with the External
+Secrets Operator and AWS, Azure or Google Cloud.
 
 Helm does not own these Secrets or the volumes, so `helm uninstall` keeps them, and
 installing again picks up where you left off. To remove everything:
