@@ -218,8 +218,9 @@
     // Abort is never held back by the servers: it only drops the new one.
     const abort = step === 'switch' ? el('button', { type: 'button', class: 'btn btn--ghost btn--sm', 'data-focus': 'ca-abort', onclick: () => confirmStep('abort') }, STEPS.abort.button) : null;
     if (abort) abort.disabled = !!S.asking;
+    // info is a list of its own: spread, so each part is a child.
     return [
-      info,
+      ...(info || []),
       info && rep.agents_unread ? alertBox('warning', 'The agent counts may be short', rep.agents_unread) : null,
       lost ? alertBox('danger', 'The new certificate authority’s key is lost', 'The cluster key was reset, so no server can issue from it. Abort, then replace it again.') : null,
       blockers.length && !lost ? el('div', { class: 'ca-alerts' }, ...blockers.map((b) => alertBox('warning', 'Waiting for a server', cap(b) + '.'))) : null,

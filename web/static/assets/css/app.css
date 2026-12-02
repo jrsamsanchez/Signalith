@@ -1199,22 +1199,23 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
   .stage__card { bottom: 112px; }
   .stage__tether { bottom: 158px; }
 }
-/* touch screens: controls are at least 36px, and the ones used on every
-   page (menu, theme, account, navigation, tabs) 44px, the size a finger
-   needs (SPEC 11, WCAG 2.5.8) */
+/* touch screens: every control is at least 44px, the size a finger
+   needs (SPEC 11, WCAG 2.5.8 asks 24px). Checkboxes get a 44px hit area
+   around a 20px box, so table rows don't grow more than they must. */
 @media (pointer: coarse) {
-  :root { --h-sm: 36px; --h-md: 40px; }
-  .seg { height: 44px; }
-  .seg button { height: 40px; }
-  .seg--sm { height: 40px; }
-  .seg--sm button { height: 36px; min-width: 36px; justify-content: center; }
-  .check, .switch, .link-btn { min-height: 36px; }
-  .try button { height: 36px; padding: 0 12px; }
+  :root { --h-sm: 44px; --h-md: 44px; }
+  .seg, .seg--sm { height: 48px; }
+  .seg button, .seg--sm button { height: 44px; min-width: 44px; justify-content: center; }
+  .check, .switch, .link-btn { min-height: 44px; }
+  .check input { width: 20px; height: 20px; }
+  .table .col-check { width: 48px; }
+  .table td.col-check .check, .table th.col-check .check { min-width: 44px; min-height: 44px; margin: -12px 0; justify-content: center; }
+  .try button { height: 44px; padding: 0 12px; }
   .topbar .btn--icon, .topbar .user-btn, .topbar .tenant-btn, .topbar .setup-chip { min-width: 44px; min-height: 44px; }
   .nav__item { height: 44px; }
   .set-tab { min-height: 44px; }
-  .field-row { height: 40px; }
-  #page-dashboards button.db-legend-item { min-height: 28px; margin: 0 -6px; }
+  .field-row { height: 44px; }
+  #page-dashboards button.db-legend-item { min-height: 32px; margin: 0 -6px; }
 }
 /* phones: fields at 16px, so iOS does not zoom the page in when one gets focus */
 @media (max-width: 720px) and (pointer: coarse) {
@@ -2091,9 +2092,9 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
   #page-findings .table--stack .cell-sub { height: auto; }
   /* keep the row checkbox on phones so bulk actions still work by touch */
   #page-findings .table--stack tr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "check sev age" "title title title" "status status owner"; }
-  #page-findings .table--stack td.col-check { grid-area: check; display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin: -6px 0 -6px -8px; }
-  /* the label fills the 32px cell, so a near miss still selects instead of opening the finding */
-  #page-findings .table--stack td.col-check .check { width: 32px; height: 32px; justify-content: center; }
+  #page-findings .table--stack td.col-check { grid-area: check; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -12px 0 -12px -12px; }
+  /* the label fills the 44px cell, so a near miss still selects instead of opening the finding */
+  #page-findings .table--stack td.col-check .check { width: 44px; height: 44px; margin: 0; justify-content: center; }
   /* viewers have no checkbox column (data-min-role), so the row drops it */
   body:not([data-role="analyst"]):not([data-role="admin"]) #page-findings .table--stack tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "sev age" "title title" "status owner"; }
   #page-findings .table--stack td[data-col="status"] .cell-det { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -6731,3 +6732,12 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 1000; padding: 10px 14px; border-radius: var(--r-md); background: var(--overlay); color: var(--text); font-weight: 600; box-shadow: var(--elev-pop); transform: translateY(-200%); }
 .skip-link:focus { transform: none; outline: 2px solid var(--accent); outline-offset: 2px; }
 #content:focus { outline: none; }
+
+/* touch screens: text-sized buttons in rows and forms (a finding's or
+   source's name, Reset) get padding that their negative margin takes
+   back, so the tap area grows and the row keeps its height (WCAG 2.5.8). */
+@media (pointer: coarse) {
+  :is(#page-findings, #page-detections) .dx-rowlink { padding-block: 8px; margin-block: -8px; }
+  #page-sources .src-name { padding-block: 3px; margin-block: -3px; }
+  .link-btn { padding-block: 13px; margin-block: -13px; }
+}
