@@ -80,6 +80,7 @@ EOF
   # A run cut short (CloudShell ends idle sessions) may have left the
   # control plane without its nodes or add-ons: finish them.
   until [ "$(aws eks describe-cluster --name $NAME --query cluster.status --output text)" = ACTIVE ]; do sleep 30; done
+  eksctl utils associate-iam-oidc-provider --cluster $NAME --approve >/dev/null
   eksctl get nodegroup --cluster $NAME 2>/dev/null | grep -q nodes || eksctl create nodegroup -f "$DIR/cluster.yaml"
   eksctl create addon -f "$DIR/cluster.yaml" 2>/dev/null || true
   eksctl utils write-kubeconfig --cluster $NAME >/dev/null
