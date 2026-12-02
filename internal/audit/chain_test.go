@@ -234,6 +234,8 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 	c := store.New(store.Config{URL: fake.URL})
 	dir := t.TempDir()
 	s := NewSink(SinkOptions{Dir: dir, NodeID: "n1", Prefix: testPrefix})
+	// Windows removes no file still open.
+	t.Cleanup(func() { s.Close() })
 	s.SetKeySource(keySource("k1"))
 	var tapped []Event
 	s.SetTap(func(ev Event) { tapped = append(tapped, ev) })
@@ -271,6 +273,7 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 	}
 	// Kept across a restart.
 	s2 := NewSink(SinkOptions{Dir: dir, NodeID: "n1", Prefix: testPrefix})
+	t.Cleanup(func() { s2.Close() })
 	if st := s2.Stats(); st.Held != 4 {
 		t.Fatalf("after restart held %d", st.Held)
 	}
