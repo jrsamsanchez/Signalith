@@ -206,7 +206,7 @@ jobs:
             https://localhost:9000/api/health)
           test "$code" = 403
           cat "$RUNNER_TEMP/refused.json"; echo
-          SIGNALITH=https://localhost:9000 SIGNALITH_CA="$RUNNER_TEMP/signalith-ca.pem" COOKIES="$RUNNER_TEMP/cookies" \
+          PASSWORD="$newpw" SIGNALITH=https://localhost:9000 SIGNALITH_CA="$RUNNER_TEMP/signalith-ca.pem" COOKIES="$RUNNER_TEMP/cookies" \
             sh .github/scripts/ci-two-step.sh
           # It is no longer shown once changed.
           if $COMPOSE exec -T signalith signalith initial-password; then echo "initial-password still shows the first password"; exit 1; fi
@@ -623,11 +623,12 @@ jobs:
             -d "$(jq -n --arg p "$password" '{username: "signalithadmin", password: $p}')" https://localhost:9000/api/login > /dev/null
           # The first password Signalith made must be replaced before
           # anything else.
+          newpw=$(openssl rand -hex 16)
           curl -sf -b "$RUNNER_TEMP/cookies" -c "$RUNNER_TEMP/cookies" --cacert "$RUNNER_TEMP/signalith-ca.pem" -H 'Content-Type: application/json' \
-            -d "$(jq -n --arg c "$password" --arg n "$(openssl rand -hex 16)" '{current_password: $c, new_password: $n}')" \
+            -d "$(jq -n --arg c "$password" --arg n "$newpw" '{current_password: $c, new_password: $n}')" \
             https://localhost:9000/api/me/password > /dev/null
           # Then two-step sign-in, which admins must use.
-          SIGNALITH=https://localhost:9000 SIGNALITH_CA="$RUNNER_TEMP/signalith-ca.pem" COOKIES="$RUNNER_TEMP/cookies" \
+          PASSWORD="$newpw" SIGNALITH=https://localhost:9000 SIGNALITH_CA="$RUNNER_TEMP/signalith-ca.pem" COOKIES="$RUNNER_TEMP/cookies" \
             sh .github/scripts/ci-two-step.sh
           for i in $(seq 1 60); do
             curl -sf -b "$RUNNER_TEMP/cookies" --cacert "$RUNNER_TEMP/signalith-ca.pem" https://localhost:9000/api/health |
