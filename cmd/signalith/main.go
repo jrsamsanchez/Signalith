@@ -230,6 +230,10 @@ func main() {
 	if errors.Is(err, errTampered) {
 		os.Exit(2)
 	}
+	if errors.Is(err, errUnverified) {
+		fmt.Fprintln(os.Stderr, "Only the records' links were checked:", err)
+		os.Exit(3)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
@@ -728,6 +732,7 @@ func cmdPasswd(args []string) error {
 			if err := writeAdminHash(localFile, h); err != nil {
 				return err
 			}
+			passwdAudit(stateDir, *path, "the break-glass password of this server, used only while the shared settings cannot be used", false)
 			fmt.Printf("Password updated in %s, on this server only.\n", localFile)
 			fmt.Println("While this server shares the users of its cluster, it works here only while the shared settings cannot be used " +
 				"(OpenSearch down or refusing writes), within a few seconds and with no restart; the cluster's password works too. " +
@@ -738,6 +743,7 @@ func cmdPasswd(args []string) error {
 		if err := writeAdminHash(hashFile, h); err != nil {
 			return err
 		}
+		passwdAudit(stateDir, *path, "kept in the state folder, on this server only", false)
 		fmt.Printf("Password updated in %s, on this server only. It replaces the configured password: restart the server to apply it.\n", hashFile)
 		firstPasswordReplaced(os.Stdout, *path, stateDir)
 		return nil
@@ -758,6 +764,7 @@ func cmdPasswd(args []string) error {
 		if err := writeAdminHash(hashFile, h); err != nil {
 			return err
 		}
+		passwdAudit(stateDir, *path, "kept in the state folder", *resetMFA)
 		if svcPassword != "" {
 			fmt.Printf("Password updated. It is kept in %s, since the signalith service is given %s; it replaces that password.\n", hashFile, svcPassword)
 			fmt.Println("Restart the service to apply it.")
@@ -782,6 +789,7 @@ func cmdPasswd(args []string) error {
 	if err := config.SetAdminPasswordHash(*path, h); err != nil {
 		return err
 	}
+	passwdAudit(stateDir, *path, "in signalith.yaml", *resetMFA)
 	fmt.Println("Password updated. Restart the server to apply it.")
 	builtinOnInFile(*path)
 	if *resetMFA {
@@ -796,6 +804,15 @@ func cmdPasswd(args []string) error {
 	}
 	firstPasswordReplaced(os.Stdout, *path, stateDir)
 	return nil
+}
+
+// passwdAudit leaves the audit line of signalith passwd changing the
+// built-in admin's password on this server for the server to log, with
+// who ran it (SH-13). A server that shares its users logs the change from
+// the shared settings instead.
+func passwdAudit(stateDir, path, where string, resetMFA bool) {
+	cliAudit(newLogger(io.Discard), stateDir, cliUser(), "password reset", "user", passwdAdminUser(path), "source", users.SourceBuiltin,
+		"reason", "signalith passwd set the built-in admin's password ("+where+"); it applies once the server restarts", "reset_mfa", resetMFA)
 }
 
 // builtinOnInFile has a built-in admin turned off in the users file of
@@ -1223,6 +1240,7 @@ func serve(ctx context.Context, path string, log *slog.Logger) error {
 	// line logged from here on (see sharedaudit.go).
 	audits, log := openAudit(c, node, log)
 	go audits.sink.Run(ctx)
+	go readAuditInbox(ctx, filepath.Join(c.StateDir(), auditSpoolDir), log)
 	// The first start of the Docker quick start with this version decides
 	// whether it was upgraded from one whose agents send the example
 	// ingest token (see config.Config.OldToken).
