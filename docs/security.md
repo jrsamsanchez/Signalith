@@ -221,8 +221,11 @@ others count.
   until it is turned on (Add data > Syslog); or plain syslog is accepted only from this
   computer, or only from the addresses in `syslog.allow`. Plain syslog isn't encrypted,
   which is normal for devices that can't use TLS.
-- Needs attention: plain syslog is accepted from any computer that can reach the port.
-  Anyone could send fake events.
+- Needs attention: plain syslog is accepted from any computer on a private network that
+  can reach the port (with `syslog.allow` empty, Signalith takes syslog only from private,
+  loopback and link-local addresses), so any of them could send fake events. Or
+  `syslog.allow` holds `0.0.0.0/0` or `::/0`, so syslog, over TLS too, is accepted from
+  anywhere.
 - Can't tell: in Docker Desktop, every device seems to come from the same address, so
   Signalith can't limit who sends. Limit who reaches the port with this computer's
   firewall instead.
@@ -559,7 +562,9 @@ long a sign-in lasts without use, and **Sign in again after** (`auth.session_max
 24 hours by default): how long any sign-in lasts. An open tab's own refreshes (the
 Health card, dashboards and other timers) don't count as use, so a tab left unattended
 still signs out. Someone who ticks **Keep me signed in** isn't signed out for being
-idle, but is still signed out once **Sign in again after** has passed.
+idle, but is still signed out once **Sign in again after** has passed. From the release
+after 0.4.2, **Keep me signed in** doesn't apply to admins: their sessions always end
+after **Sign out after** without use.
 
 - Good: 1 hour or less idle, and 24 hours or less in all: the NIST SP 800-63B rev 4
   limits for AAL2.
@@ -570,7 +575,9 @@ less on the **Settings** page.
 
 ### Two-step sign-in
 
-**Looks at:** **Require two-step sign-in** (`auth.mfa_required`, `off` by default):
+**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; `admins` on an
+install made or upgraded with the Docker quick start or the Helm chart, or made with the
+packages or Windows, from the release after 0.4.2; otherwise `off` unless changed):
 whether people who sign in with a password must also use a passkey or a code from
 an authenticator app (see [Two-step sign-in](users.md#two-step-sign-in)). Single sign-on
 users get their second step from their identity provider.
@@ -816,12 +823,17 @@ server:
   the sign-in cookie is sent over HTTPS only.
 - With HTTPS on, browsers that reach Signalith by name are told to use HTTPS only
   (HSTS).
+- The web UI and API, the agent port and syslog over TLS accept TLS 1.2 or newer. From
+  the release after 0.4.2, TLS 1.2 is offered only with forward secret, authenticated
+  encryption (ECDHE with AES-GCM or ChaCha20-Poly1305), not the older CBC and SHA-1
+  suites.
 - Every page has a strict Content Security Policy and can't be shown inside another
   site.
 - Guessing passwords is slowed: after 10 wrong tries for one account from one address in
   15 minutes, sign-in pauses for 15 minutes. The API is limited the same way.
 - Sign-ins end after 24 hours by default (`auth.session_max_age`, 30 days at most),
-  even with **Keep me signed in**.
+  even with **Keep me signed in**. From the release after 0.4.2, an admin's sign-in
+  also ends after `auth.session_timeout` without use, even with **Keep me signed in**.
 - From the release after 0.4.2, temporary passwords from an admin stop working after 24 hours by
   default (`auth.temp_password_max_age`).
 - Passwords are stored only as bcrypt hashes.

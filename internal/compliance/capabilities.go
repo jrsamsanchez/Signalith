@@ -269,14 +269,23 @@ var capabilities = []Capability{
 			}
 			st, d := Met, fmt.Sprintf("Event data is deleted after %d days.", r.KeepDays)
 			// The policy is not the data: older events still stored mean
-			// the deletion is not happening (yet).
+			// the deletion is not happening (yet). A month stored as one
+			// index counts its age from its last day.
+			keep := time.Duration(r.KeepDays+1) * 24 * time.Hour
+			from := r.AgeFrom
+			if from.IsZero() || from.Before(r.Oldest) {
+				from = r.Oldest
+			}
 			switch {
 			case !r.OldestRead:
 				st = Partial
 				d += " How far back the stored events go could not be read."
-			case !r.Oldest.IsZero() && s.Now.Sub(r.Oldest) > time.Duration(r.KeepDays+1)*24*time.Hour:
+			case !r.Oldest.IsZero() && s.Now.Sub(from) > keep:
 				st = Partial
 				d += fmt.Sprintf(" But events from %s (%s) are still stored.", day(r.Oldest), ago(s.Now.Sub(r.Oldest)))
+			case !r.Oldest.IsZero() && s.Now.Sub(r.Oldest) > keep:
+				d += fmt.Sprintf(" Events from %s are still stored as allowed: quiet data models are stored by month, and a month is deleted once its last day is %d days old.",
+					day(r.Oldest), r.KeepDays)
 			}
 			if len(r.Longer) > 0 {
 				st = Partial

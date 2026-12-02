@@ -13,6 +13,7 @@ import (
 
 	"github.com/jrsamsanchez/signalith/internal/cluster/ostest"
 	"github.com/jrsamsanchez/signalith/internal/ingest"
+	"github.com/jrsamsanchez/signalith/internal/query"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
@@ -149,6 +150,82 @@ func TestSearchReadsOnlyItsDays(t *testing.T) {
 	for _, r := range fake.Requests() {
 		if strings.Contains(r, "_search") && !strings.Contains(r, "2026.10.17") {
 			t.Errorf("request %s", r)
+		}
+	}
+}
+
+func TestMonthOfDays(t *testing.T) {
+	for _, c := range []struct {
+		pattern, month, spans string
+		refused               bool
+	}{
+		{"signalith-authentication-2026.11.*", "signalith-authentication-2026.11", "11-01..12-01", false},
+		{"signalith-authentication-2026.11.28", "signalith-authentication-2026.11", "11-28..11-29", false},
+		{"signalith-authentication-2026.11.28*", "signalith-authentication-2026.11", "11-28..11-29", false},
+		{"signalith-*-2026.11.2*", "signalith-*-2026.11", "11-20..11-30", false},
+		{"signalith-*-2026.02.*", "signalith-*-2026.02", "02-01..03-01", false},
+		{"signalith-web-2026.10.0*", "signalith-web-2026.10", "10-01..10-10", false},
+		{"signalith-web-2026.10.*1", "signalith-web-2026.10", "10-01..10-02,10-11..10-12,10-21..10-22,10-31..11-01", false},
+		// Parts of busy days are stored by day only.
+		{"signalith-web-2026.10.17-2", "", "", false},
+		// Not day patterns.
+		{"signalith-web-*", "", "", false},
+		{"signalith-web-2026.10", "", "", false},
+		{"signalith-web-2026.10*", "", "", false},
+		{"signalith-*", "", "", false},
+		{"signalith-web-2026.13.01", "", "", false},
+		// Days without one year and month.
+		{"signalith-web-2026.*.01", "", "", true},
+		{"signalith-web-*.*.28", "", "", true},
+	} {
+		month, spans, ok, err := monthOfDays(c.pattern)
+		if (err != nil) != c.refused {
+			t.Errorf("%s: err %v", c.pattern, err)
+			continue
+		}
+		if !ok {
+			if c.month != "" {
+				t.Errorf("%s: not a day pattern", c.pattern)
+			}
+			continue
+		}
+		var got []string
+		for _, s := range spans {
+			got = append(got, s[0].Format("01-02")+".."+s[1].Format("01-02"))
+		}
+		if month != c.month || strings.Join(got, ",") != c.spans {
+			t.Errorf("%s: %s %v, want %s %s", c.pattern, month, got, c.month, c.spans)
+		}
+	}
+}
+
+// An event of a month stored as one index matches, after a pipe too, the
+// day patterns of its own day and the month's own name.
+func TestIndexFieldMatchesMonthDays(t *testing.T) {
+	month := time.Now().UTC().AddDate(0, -1, 0)
+	name := "signalith-authentication-" + month.Format("2006.01")
+	day := time.Date(month.Year(), month.Month(), 10, 12, 0, 0, 0, time.UTC)
+	docs := []map[string]any{{"@timestamp": day.Format(time.RFC3339), IndexField: name}}
+	for q, want := range map[string]int{
+		`where index="` + name + `.*"`:                                 1,
+		`where index="` + name + `.10"`:                                1,
+		`where index="` + name + `.1*"`:                                1,
+		`where index="` + name + `.11"`:                                0,
+		`where index="` + name + `"`:                                   1,
+		`where index="signalith-*-` + month.Format("2006.01") + `.10"`: 1,
+		`where index!="` + name + `.10"`:                               0,
+		`where index!="` + name + `.11"`:                               1,
+	} {
+		parsed, err := query.Parse("* | " + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := RunCommands(context.Background(), docs, parsed.Commands)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(rows); got != want {
+			t.Errorf("%s: %d rows, want %d", q, got, want)
 		}
 	}
 }

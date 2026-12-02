@@ -172,7 +172,7 @@ async function loadRisk() {
 function riskMatches(o, q) {
   if (!q) return true;
   const c = o.context || {};
-  return [o.risk_object, c.name, c.owner, c.email, c.bunit].some((v) => v && String(v).toLowerCase().includes(q));
+  return [o.risk_object, ...(o.aliases || []), c.name, c.owner, c.email, c.bunit].some((v) => v && String(v).toLowerCase().includes(q));
 }
 
 function renderRisk() {
@@ -202,7 +202,10 @@ function renderRisk() {
     const tr = el('tr', { 'data-key': riskKey(o), onclick: open },
       el('td', { class: 'r-c-obj' }, el('span', { class: 'r-obj', title: o.risk_object },
         el('span', { class: 'r-obj__icon', title: type, role: 'img', 'aria-label': type }, icon(riskIcon(type, o.risk_object))),
-        el('span', { class: 'mono' }, o.risk_object))),
+        el('span', { class: 'r-obj__names' }, el('span', { class: 'mono' }, o.risk_object),
+          // Other names the asset and identity lists give it, whose risk
+          // is added in.
+          o.aliases && o.aliases.length ? el('span', { class: 'r-obj__aka', title: 'Also seen as ' + o.aliases.join(', ') }, 'also ' + o.aliases.join(', ')) : null))),
       el('td', { class: 'num r-c-risk' }, riskScore(o.risk_score, top)),
       el('td', { class: 'num hide-sm' }, String(o.detections ?? '')),
       el('td', { class: 'num hide-md hide-sm r-c-tac' }, String(o.tactics ?? '')),
@@ -337,13 +340,20 @@ async function showRiskObject(object, type) {
   head.append(el('div', { class: 'inspector__meta' },
     el('span', {}, 'Risk in the ' + RISK_SINCE_LABEL[since]),
     row && row.last_seen ? el('span', { class: 'dotsep' }) : null,
-    row && row.last_seen ? el('span', { title: fmtTime(row.last_seen) }, 'last seen ' + ago(row.last_seen)) : null));
+    row && row.last_seen ? el('span', { title: timeTitle(row.last_seen) }, 'last seen ' + ago(row.last_seen)) : null));
   const stat = (label, value) => el('div', {}, el('span', { class: 'r-stat__label' }, label), value);
   const sections = [el('div', { class: 'r-stats' },
     stat('Risk', el('span', { class: 'r-stat__value' }, riskScore(res.total, Math.max(res.total, ...(riskState.objs || []).map((o) => o.risk_score || 0))))),
     stat('Detections', el('span', { class: 'r-stat__value num' }, String(dets.size))),
     stat('Events', el('span', { class: 'r-stat__value num' }, evs.length >= 500 ? '500+' : String(evs.length))))];
   sections.push(riskContextSection(res.context, type));
+  // The other names the lists give this user or host: their risk counts here.
+  if (res.aliases && res.aliases.length) {
+    sections.push(el('section', { class: 'section' },
+      el('h3', { class: 'section-title' }, 'Also known as'),
+      el('p', { class: 'muted' }, 'Risk to these names is added in, because your ' + (type === 'user' ? 'identity' : 'asset') + ' list ties them to ' + (res.object || object) + '.'),
+      el('div', { class: 'chips' }, ...res.aliases.map((a) => el('span', { class: 'chip mono' }, a)))));
+  }
   // The tactic chips filter the list of what added risk.
   const evList = el('ol', { class: 'timeline r-timeline' });
   const evCount = el('span', { class: 'count' }, String(evs.length));
@@ -415,7 +425,7 @@ function riskEventItem(e, links) {
       el('span', { class: 'r-ev__meta' }, el('span', { class: 'mono' }, id),
         e.risk_priority ? el('span', {}, `${PRIORITY_LABEL[e.risk_priority] || e.risk_priority} priority, base ${riNum(e.risk_base_score)}`) : null),
       actions),
-    el('span', { class: 'timeline__time', title: fmtTime(e._time) }, ago(e._time)));
+    el('span', { class: 'timeline__time', title: timeTitle(e._time) }, ago(e._time)));
 }
 
 // riskEventLinks looks up, for the risk events on screen, which of their

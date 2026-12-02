@@ -366,6 +366,10 @@ func (e *Error) Error() string {
 	if len(body) > 500 {
 		body = body[:500] + "..."
 	}
+	if e.Status == http.StatusRequestEntityTooLarge && strings.TrimSpace(body) == "" {
+		// OpenSearch answers 413 with no body.
+		body = "request larger than OpenSearch's http.max_content_length"
+	}
 	return fmt.Sprintf("opensearch returned %d: %s", e.Status, body)
 }
 
@@ -684,6 +688,29 @@ func (c *Client) SearchThreads(ctx context.Context) (int, error) {
 		n += nd.ThreadPool.Search.Size
 	}
 	return n, err
+}
+
+// MaxContentLength returns the largest request body OpenSearch takes
+// (http.max_content_length), the smallest of its nodes', or 0 when no
+// node says.
+func (c *Client) MaxContentLength(ctx context.Context) (int, error) {
+	var out struct {
+		Nodes map[string]struct {
+			HTTP struct {
+				Max int64 `json:"max_content_length_in_bytes"`
+			} `json:"http"`
+		} `json:"nodes"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/_nodes/http?filter_path=nodes.*.http.max_content_length_in_bytes", nil, &out); err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, nd := range out.Nodes {
+		if m := nd.HTTP.Max; m > 0 && (n == 0 || m < n) {
+			n = m
+		}
+	}
+	return int(min(n, int64(1)<<40)), nil
 }
 
 // BulkItemError describes one rejected document in a bulk request.

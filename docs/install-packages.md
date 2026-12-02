@@ -234,10 +234,51 @@ runs the same `install.ps1` as a manual install: the config and state go to
 the service runs as its own account, `NT SERVICE\Signalith`; and firewall rules open
 the web UI, agent and syslog ports. Its output is in `C:\Windows\Temp\signalith-install.log`.
 
+The service account may change what is in `C:\ProgramData\Signalith`, but not
+`signalith.yaml`, which it only reads (settings saved on the Settings page go to a file of
+their own). Each install, upgrade and repair gives the account the data folders and
+certificate files that `signalith.yaml` and the Settings page name, except any in the
+Windows folder, in Program Files or the folder of `signalith.exe`, in ProgramData outside
+`C:\ProgramData\Signalith`, a user's profile or `AppData` folder, or a drive's root. Those are
+skipped with a warning in the log, since a service someone took over could otherwise be
+given Windows' own files. Keep an archive folder or certificates elsewhere in a folder of
+their own, such as `D:\SignalithArchive`. Access an earlier version gave is left as it is.
+
 A new install takes syslog over TLS on port 6514 only, and opens only that syslog port.
 Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so it is off; turn it
 on later on **Add data** > **Syslog** (the page then gives the firewall rules for 514), or
 from the start with `install.ps1 -SyslogUdp 0.0.0.0:514 -SyslogTcp 0.0.0.0:514`.
+
+#### Firewall rules and public networks
+
+!!! note "Arriving with the next release"
+    Limiting the firewall rules to domain and private networks is on `main` and comes with
+    the release after 0.4.2.
+
+The firewall rules (web UI, agents and syslog) apply on **domain and private** networks
+only. On a network Windows calls public, such as a cafe's or hotel's Wi-Fi, other
+computers can't reach the sign-in page or the agent and syslog ports. `https://localhost:9000`
+on the computer itself always works. If the computer is on a public network while you
+install, the installer warns that others can't reach it.
+
+To let other computers on a public network in, either mark that network private
+(`Set-NetConnectionProfile -InterfaceAlias Ethernet -NetworkCategory Private`), which is
+usually right for a server, or open the rules on every network:
+
+```powershell
+msiexec /i signalith-<version>-x64.msi FIREWALLPROFILE=Any
+# or, installing by hand:
+.\install.ps1 -FirewallProfile Any
+```
+
+`FIREWALLPROFILE` (or `-FirewallProfile`) takes `Any`, or a list of `Domain`, `Private` and
+`Public` such as `Domain,Private`. Upgrades and repairs keep the profiles you chose. Rules
+made by 0.4.2 or older applied on every network: an upgrade moves them to domain and
+private networks, except when the computer is on a public network at that moment, where
+that could cut off the computers that use it. Then they stay open everywhere, the installer
+says so, and the next upgrade or repair checks again.
+
+Rules for syslog ports the config no longer uses are removed on each upgrade or repair.
 
 To upgrade, run the newer `.msi`: it stops the service, replaces the program, keeps the
 config (with plain syslog on, if it was), and starts the service again. It upgrades the OpenSearch it installed too, when

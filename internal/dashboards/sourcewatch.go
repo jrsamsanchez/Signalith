@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -214,13 +215,18 @@ func (w *SourceWatch) Check(ctx context.Context) error {
 		evs = append(evs, stoppedEvent(k, quiet[k], now))
 	}
 	ctx = ingest.WithOrigin(ctx, ingest.Origin{Intake: ingest.IntakeSignalith})
-	if _, err := w.Events.IngestEvents(ctx, evs); err != nil {
+	res, err := w.Events.IngestEvents(ctx, evs)
+	if err != nil {
 		return err
 	}
-	for _, k := range keys {
-		w.written[k] = quiet[k]
+	// An event OpenSearch refused for now (a full disk, a full write
+	// queue) is not marked written, so the next round writes it again.
+	for i, k := range keys {
+		if res == nil || !slices.Contains(res.TemporaryAt, i) {
+			w.written[k] = quiet[k]
+		}
 	}
-	return nil
+	return res.RefusedForNow()
 }
 
 // rowSource reads the host and source type of a stats row.

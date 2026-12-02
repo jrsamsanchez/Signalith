@@ -232,7 +232,7 @@ func (r Rule) Matches(f *findings.Finding) bool {
 	if f.Sample != "" && !r.IncludeSample {
 		return false
 	}
-	if f.Created.Before(r.Since) {
+	if f.Raised().Before(r.Since) {
 		return false
 	}
 	if !AtLeast(f.EffectiveUrgency(), r.MinUrgency) {

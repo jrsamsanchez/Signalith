@@ -361,9 +361,14 @@ func (x *clusterCLI) peers(ctx context.Context, watch time.Duration) ([]shared.P
 	return out, nil
 }
 
-// audit logs a change made from the command line.
+// audit logs a change made from the command line, and leaves it for the
+// server to log as an audit line (cliAudit).
 func (x *clusterCLI) audit(msg string, args ...any) {
-	x.log.Info(msg, append([]any{"audit", true, "by", x.by}, args...)...)
+	stateDir := ""
+	if x.c != nil {
+		stateDir = x.c.StateDir()
+	}
+	cliAudit(x.log, stateDir, x.by, msg, args...)
 }
 
 // confirm asks a yes or no question at the terminal.

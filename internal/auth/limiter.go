@@ -60,13 +60,22 @@ import (
 // AUTHRT-02). Such a pair is not known in any other way: its failures
 // still count toward the account's strangers' slow-down.
 //
+// Failures in a row are counted per account too, from anyone, whatever
+// the window: past MaxInARow failures since the account's last successful
+// sign-in (NIST SP 800-63B 5.2.2, SH-06), strangers must wait MaxSlow
+// after each failure, however long ago the others were, until someone
+// signs in to the account or InARowFor passes without a failure. Known
+// browsers and known addresses are not held to it, so a guesser cannot
+// keep the real user out; the second step has a cap of its own, kept
+// with the user (users.MaxCodeFailures).
+//
 // A successful sign-in clears only the failures of its own address (or
 // browser) and account, so signing in to one account never helps guess
 // another. Attempts still being checked count too, so parallel requests
 // cannot all slip in before the first failure is recorded.
 //
 // The servers of a cluster count across servers: each divides Max,
-// MaxPerAddress and MaxPerAccount by the servers that take sign-ins
+// MaxPerAddress, MaxPerAccount and MaxInARow by the servers that take sign-ins
 // (Divisor), tells the others when a lock trips (OnLock), and refuses
 // what the others locked (External).
 type Limiter struct {
@@ -85,7 +94,13 @@ type Limiter struct {
 	// MaxPerShared is the most failures within a minute from a shared
 	// address; 0 for no ceiling.
 	MaxPerShared int
-	Now          func() time.Time
+	// MaxInARow is the most failures in a row for an account, from
+	// anyone, before strangers must wait MaxSlow after each; 0 for no
+	// such limit. InARowFor is how long without a failure until the
+	// count starts again.
+	MaxInARow int
+	InARowFor time.Duration
+	Now       func() time.Time
 	// Divisor, when set, returns how many servers take sign-ins: Max,
 	// MaxPerAddress and MaxPerAccount are each divided by it (rounded up,
 	// and at least 3 unless they are lower), so a guesser spreading tries
@@ -102,6 +117,8 @@ type Limiter struct {
 	mu      sync.Mutex
 	buckets map[string]*bucket
 	known   map[string]time.Time // address and account: last sign-in
+	// inARow counts each account's failures in a row (MaxInARow).
+	inARow map[string]*streak
 	// external holds the locks other servers reported, by LockKey.
 	external map[string]time.Time
 	// lockSecret keys LockKey (SetLockSecret).
@@ -178,7 +195,7 @@ func (l *Limiter) External(locks map[string]time.Time) {
 
 // limits are the limits of one attempt, after Divisor.
 type limits struct {
-	max, perAddress, perAccount int
+	max, perAddress, perAccount, inARow int
 }
 
 func (l *Limiter) limits() limits {
@@ -186,7 +203,8 @@ func (l *Limiter) limits() limits {
 	if l.Divisor != nil {
 		n = l.Divisor()
 	}
-	return limits{max: share(l.Max, n), perAddress: share(l.MaxPerAddress, n), perAccount: share(l.MaxPerAccount, n)}
+	return limits{max: share(l.Max, n), perAddress: share(l.MaxPerAddress, n), perAccount: share(l.MaxPerAccount, n),
+		inARow: share(l.MaxInARow, n)}
 }
 
 // share is a server's part of a limit base shared by n servers: base/n
@@ -208,13 +226,24 @@ type bucket struct {
 // NewLimiter allows 10 failures per address and account and 30 per address
 // within 15 minutes, then refuses for 15 minutes; and slows an account down
 // for browsers and addresses that never signed in to it after 30 failures
-// within an hour, up to a 15 minute wait. A shared address may fail 300
-// times a minute.
+// within an hour, up to a 15 minute wait, or after 100 failures in a row
+// (until a sign-in, or a day without a failure), to a 15 minute wait. A
+// shared address may fail 300 times a minute.
 func NewLimiter() *Limiter {
 	return &Limiter{Max: 10, MaxPerAddress: 30, MaxPerAccount: 30, Window: 15 * time.Minute, Lockout: 15 * time.Minute,
 		SlowWindow: time.Hour, MaxSlow: 15 * time.Minute, KnownFor: 30 * 24 * time.Hour, MaxPerShared: 300,
+		MaxInARow: 100, InARowFor: 24 * time.Hour,
 		Now: time.Now, buckets: map[string]*bucket{}, known: map[string]time.Time{}}
 }
+
+// streak is an account's failures in a row, and when the last was.
+type streak struct {
+	n    int
+	last time.Time
+}
+
+// maxStreaks is the most accounts whose failures in a row are kept.
+const maxStreaks = 50000
 
 // Client is who a sign-in attempt comes from.
 type Client struct {
@@ -275,9 +304,13 @@ type Failure struct {
 	// account again; 0 when they need not.
 	Slowed time.Duration
 	// SlowStarted is set when this failure started the account's
-	// slow-down for strangers (the first failure past MaxPerAccount),
-	// rather than adding to one already on.
+	// slow-down for strangers (the first failure past MaxPerAccount, or
+	// the one that reached MaxInARow), rather than adding to one already
+	// on.
 	SlowStarted bool
+	// InARow is the account's failures in a row on this server since
+	// its last successful sign-in (0 when MaxInARow is 0).
+	InARow int
 }
 
 // Started reports whether this failure began a lock or slow-down, the
@@ -318,6 +351,8 @@ type Attempt struct {
 	// shared is the shared address, known for the account after a
 	// success only to pass its ceiling.
 	shared string
+	// inARow is MaxInARow for the attempt, after Divisor.
+	inARow int
 	done   bool
 }
 
@@ -395,6 +430,7 @@ func (l *Limiter) Begin(c Client, account string) (*Attempt, error) {
 	} else {
 		a.slots = append(a.slots, slot{"u\x00" + account, kindSlow, lim.perAccount, l.SlowWindow})
 	}
+	a.inARow = lim.inARow
 
 	var refused *Refusal
 	refuse := func(wait time.Duration, reason string) {
@@ -445,6 +481,15 @@ func (l *Limiter) Begin(c Client, account string) (*Attempt, error) {
 			} else if w := b.failures[n-1].Add(s.window / time.Duration(s.limit)).Sub(now); w > 0 {
 				refuse(max(w, time.Second), ReasonBusy)
 			}
+		}
+	}
+	// A stranger to an account with too many failures in a row waits
+	// MaxSlow after each, one at a time.
+	if st := l.streakLocked(account, now); budget == "" && st != nil && lim.inARow > 0 && st.n >= lim.inARow {
+		if b := l.buckets["u\x00"+account]; b != nil && b.pending > 0 {
+			refuse(Busy, ReasonBusy)
+		} else if w := st.last.Add(l.MaxSlow).Sub(now); w > 0 {
+			refuse(w, ReasonSlowed)
 		}
 	}
 	if refused != nil {
@@ -551,7 +596,64 @@ func (a *Attempt) Fail() Failure {
 			}
 		}
 	}
+	if a.inARow > 0 {
+		st := l.streakLocked(a.account, now)
+		if st == nil {
+			l.keepStreaksLocked(a.inARow)
+			st = &streak{}
+			l.inARow[a.account] = st
+		}
+		st.n++
+		st.last = now
+		f.InARow = st.n
+		if st.n >= a.inARow && l.MaxSlow > 0 {
+			f.SlowStarted = f.SlowStarted || st.n == a.inARow
+			if f.Slowed < l.MaxSlow {
+				f.Slowed = l.MaxSlow
+				// The other servers slow strangers down too.
+				locks = append(locks, lock{ScopeSlow, LockKey(l.lockSecret, "u\x00"+a.account), now.Add(l.MaxSlow)})
+			}
+		}
+	}
 	return f
+}
+
+// streakLocked returns account's failures in a row, or nil when there
+// are none, or none within InARowFor; the caller holds l.mu.
+func (l *Limiter) streakLocked(account string, now time.Time) *streak {
+	st := l.inARow[account]
+	if st == nil {
+		return nil
+	}
+	if l.InARowFor > 0 && now.Sub(st.last) >= l.InARowFor {
+		delete(l.inARow, account)
+		return nil
+	}
+	return st
+}
+
+// keepStreaksLocked makes room for one more account's failures in a
+// row: when maxStreaks are kept, those below limit go first, since they
+// slow no one down yet; the caller holds l.mu.
+func (l *Limiter) keepStreaksLocked(limit int) {
+	if l.inARow == nil {
+		l.inARow = map[string]*streak{}
+	}
+	if len(l.inARow) < maxStreaks {
+		return
+	}
+	now := l.Now()
+	for k, st := range l.inARow {
+		if st.n < limit || l.InARowFor > 0 && now.Sub(st.last) >= l.InARowFor {
+			delete(l.inARow, k)
+		}
+	}
+	for k := range l.inARow {
+		if len(l.inARow) < maxStreaks*9/10 {
+			break
+		}
+		delete(l.inARow, k)
+	}
 }
 
 // Succeed ends an attempt with the right password. It clears the failures
@@ -569,6 +671,8 @@ func (a *Attempt) Succeed() {
 	if !a.endLocked() {
 		return
 	}
+	// Someone signed in: the account's failures in a row end.
+	delete(l.inARow, a.account)
 	if b, ok := l.buckets[a.own]; ok && a.own != "" {
 		b.failures = nil
 		if b.pending == 0 && b.lockedUntil.IsZero() {

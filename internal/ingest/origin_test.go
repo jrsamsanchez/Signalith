@@ -186,7 +186,7 @@ func TestSampleSignalithOrigin(t *testing.T) {
 func TestOriginSurvivesKnownOnlyRetry(t *testing.T) {
 	f := map[string]any{"junk": 1}
 	Origin{Intake: IntakeAgent, TokenName: "n", TokenID: "i", Sender: "s"}.stamp(f)
-	onlyKnown(f)
+	onlyKnown(f, nil)
 	for _, k := range []string{IntakeField, TokenField, TokenIDField, SenderField} {
 		if f[k] == nil {
 			t.Errorf("%s lost", k)

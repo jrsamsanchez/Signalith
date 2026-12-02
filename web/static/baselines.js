@@ -99,7 +99,7 @@
   const plural = (n, one, many) => (n === 1 ? '1 ' + one : riNumText(n) + ' ' + many);
   const riNumText = (n) => Number(n || 0).toLocaleString();
   const day = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const hourOf = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const hourOf = (t) => fmtTime(t, { seconds: false });
 
   // ---------- drawing ----------
   function render() {

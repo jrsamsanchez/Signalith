@@ -199,3 +199,26 @@ func TestHECTimeBounds(t *testing.T) {
 		}
 	}
 }
+
+// TestHECIDsDependOnToken: two tokens sending the same bytes get different
+// document IDs, so one is never refused as a resend of the other, while
+// the same token sending again gets the same IDs.
+func TestHECIDsDependOnToken(t *testing.T) {
+	body := []byte(`{"event": "same bytes", "host": "h1", "sourcetype": "custom"}`)
+	ids := func(token string) string {
+		b := &countingBulk{keep: true}
+		p := &Pipeline{Store: b, Prefix: "sig", Now: func() time.Time { return now }}
+		ctx := WithOrigin(context.Background(), Origin{Intake: IntakeHEC, TokenID: token, Sender: "192.0.2.1"})
+		if _, err := p.IngestHEC(ctx, body); err != nil || len(b.docs) != 1 {
+			t.Fatalf("%v %d", err, len(b.docs))
+		}
+		return b.docs[0].ID
+	}
+	a, a2, b := ids("aaaaaaaaaaaa"), ids("aaaaaaaaaaaa"), ids("bbbbbbbbbbbb")
+	if a == "" || a != a2 {
+		t.Errorf("same token, ids %q %q", a, a2)
+	}
+	if a == b {
+		t.Errorf("two tokens share id %q", a)
+	}
+}

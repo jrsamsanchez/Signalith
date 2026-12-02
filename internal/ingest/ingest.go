@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -39,6 +40,16 @@ type Event struct {
 	// the arrival; stored as ReceivedField, so an investigator can tell a
 	// sender's time from the arrival.
 	Received time.Time
+	// Arrived is when the event reached Signalith, when that was before
+	// this write: a syslog event kept in the spool while OpenSearch
+	// refused writes. Zero is now. The event's own time is still judged
+	// against now (see TimeUsable), but Received, and the time an event
+	// without a usable time of its own is filed under, are the arrival.
+	Arrived time.Time
+	// DroppedFields counts the fields an earlier write already left out
+	// of the event (a spooled event); dropped_fields adds them to those
+	// this write leaves out.
+	DroppedFields int64
 	// Origin is where the event came from, when it differs from the
 	// origin of the request (see WithOrigin), as for syslog messages,
 	// whose batches mix devices. It is recorded in the event's
@@ -52,6 +63,9 @@ type Event struct {
 	// Sensor is what a sensor's status line says (tag sensor.status), for
 	// the agent inventory; it is not stored with the event.
 	Sensor *SensorStatus
+	// arrival is set when the record had no time of its own that could be
+	// read, so Time is when it was received (see sentBeforeMidnight).
+	arrival bool
 }
 
 // DefaultMaxEventAge is how old an event's own time may be and still be
@@ -79,8 +93,12 @@ func TimeUsable(t, recv time.Time, maxAge time.Duration) bool {
 
 // receivedMark is how far an event's own time may be from when it
 // arrived before the arrival is stored with it (Event.Received): more
-// than an agent's usual delay, so most events don't carry it.
-const receivedMark = 5 * time.Minute
+// than an agent's usual delay of a few seconds, so most events don't
+// carry it, and less than the detections' settle delay
+// (detect.DefaultSettle), so an event that does not carry it is stored
+// in time for every detection window it falls in, and one that does is
+// picked up by the first run after it arrived.
+const receivedMark = 30 * time.Second
 
 // Bulker writes documents in bulk.
 type Bulker interface {
@@ -161,12 +179,23 @@ type Pipeline struct {
 type Stats struct {
 	Received atomic.Int64
 	Indexed  atomic.Int64
-	Failed   atomic.Int64
-	LastSeen atomic.Int64 // unix seconds
+	// Failed counts events not stored for a reason that does not pass,
+	// such as a value the index's mapping refuses or a request OpenSearch
+	// refused for good (another 4xx): sending them again does not help.
+	Failed atomic.Int64
+	// RefusedForNow counts events not stored for a reason that may pass
+	// (Temporary, TemporaryError): OpenSearch's disk was full, it was too
+	// busy or it did not answer. Their senders are told to send them again
+	// (503, or a syslog spool or poller that keeps them), so most are
+	// stored later and then counted in Indexed; an event sent again and
+	// refused again is counted again.
+	RefusedForNow atomic.Int64
+	LastSeen      atomic.Int64 // unix seconds
 	// LastIndexed is when an event was last stored (unix seconds).
 	LastIndexed atomic.Int64
 	// Retimed counts events whose own time was too old or too far ahead,
-	// so they were filed under the time they arrived.
+	// or named a day whose index takes no more writes (WriteBlocked), so
+	// they were filed under the time they arrived.
 	Retimed atomic.Int64
 	// FieldsDropped counts fields left out of events: invalid names, too
 	// many fields, names over an index's budget, or names Signalith sets
@@ -179,6 +208,7 @@ type Snapshot struct {
 	Received      int64     `json:"received"`
 	Indexed       int64     `json:"indexed"`
 	Failed        int64     `json:"failed"`
+	RefusedForNow int64     `json:"refused_for_now"`
 	Retimed       int64     `json:"retimed"`
 	FieldsDropped int64     `json:"fields_dropped"`
 	LastSeen      time.Time `json:"last_seen,omitzero"`
@@ -191,6 +221,7 @@ func (p *Pipeline) Stats() Snapshot {
 		Received:      p.stats.Received.Load(),
 		Indexed:       p.stats.Indexed.Load(),
 		Failed:        p.stats.Failed.Load(),
+		RefusedForNow: p.stats.RefusedForNow.Load(),
 		Retimed:       p.stats.Retimed.Load(),
 		FieldsDropped: p.stats.FieldsDropped.Load(),
 	}
@@ -199,6 +230,20 @@ func (p *Pipeline) Stats() Snapshot {
 	}
 	s.LastIndexed = p.LastIndexed()
 	return s
+}
+
+// notStored counts n events that were not written because a write failed
+// with err: as refused for now when err may pass (TemporaryError), so
+// their senders send them again, and as failed otherwise.
+func (p *Pipeline) notStored(n int, err error) {
+	if n <= 0 {
+		return
+	}
+	if TemporaryError(err) {
+		p.stats.RefusedForNow.Add(int64(n))
+	} else {
+		p.stats.Failed.Add(int64(n))
+	}
 }
 
 // LastIndexed returns when this pipeline last stored an event, zero
@@ -255,6 +300,9 @@ type Result struct {
 	// rejected for now (all of them, unlike Errors), so a sender that
 	// keeps events, such as syslog's spool, can send just those again.
 	TemporaryAt []int `json:"-"`
+	// BusyAt are those of TemporaryAt refused because OpenSearch was too
+	// busy or its disk full (see Busy), not because of the event.
+	BusyAt []int `json:"-"`
 	// Retimed and FieldsDropped are as in Stats, for this call.
 	Retimed       int `json:"retimed,omitempty"`
 	FieldsDropped int `json:"fields_dropped,omitempty"`
@@ -264,6 +312,35 @@ type Result struct {
 	// Sensor is the last sensor status line among the events that were
 	// stored (in the order they came), nil when there is none.
 	Sensor *SensorStatus `json:"-"`
+}
+
+// ErrRefusedForNow is the error RefusedForNow wraps: OpenSearch turned
+// some events away for a reason that may pass (Temporary).
+var ErrRefusedForNow = errors.New("OpenSearch refused events for now")
+
+// RefusedForNow returns an error when OpenSearch turned some of the events
+// away for now (Temporary > 0), such as while its disk is full (a
+// cluster_block_exception) or its write queue is full (429), and nil
+// otherwise. Ingest and IngestEvents return a nil error then, as the other
+// events were stored: a sender that does not resend on its own, such as a
+// poller that keeps a cursor, must treat this as a failed write and read
+// or send the events again later, or they are lost. Events stored with a
+// document ID count as duplicates on that resend.
+func (r *Result) RefusedForNow() error {
+	if r == nil || r.Temporary == 0 {
+		return nil
+	}
+	reason := ""
+	for _, e := range r.Errors {
+		if Temporary(e) {
+			reason = e.Reason
+			break
+		}
+	}
+	if reason == "" {
+		return fmt.Errorf("%w: %d of %d events", ErrRefusedForNow, r.Temporary, r.Received)
+	}
+	return fmt.Errorf("%w: %d of %d events (%s)", ErrRefusedForNow, r.Temporary, r.Received, reason)
 }
 
 // maxResultHosts caps Result.Hosts, and maxHostName the length of a name
@@ -320,7 +397,7 @@ func (p *Pipeline) Ingest(ctx context.Context, tag string, records []map[string]
 		}
 		res, err := p.write(ctx, events, nil)
 		if err != nil {
-			p.stats.Failed.Add(int64(len(records) - end))
+			p.notStored(len(records)-end, err)
 			return nil, err
 		}
 		total.add(res)
@@ -362,6 +439,9 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	res := &Result{Received: len(events)}
 	docs := make([]store.IndexedDoc, 0, len(events))
 	var reserved []string
+	// arrived are the positions of the events with a document ID filed
+	// under the time they arrived (see sentBeforeMidnight).
+	var arrived []int
 	ctxOrigin := OriginFrom(ctx)
 	enrolled := cachedEnrolled(enrolledFrom(ctx))
 	// Linux program starts, joined from their audit records, are stored
@@ -413,13 +493,20 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			intakes[i] = -1
 			ev.Origin.stamp(ev.Fields)
 		}
+		arrivedAt := recv
+		if a := ev.Arrived; !a.IsZero() && a.Before(recv) && TimeUsable(a, recv, p.maxAge()) {
+			arrivedAt = a
+		}
+		atArrival := ev.arrival
+		ev.Received = time.Time{}
 		if ev.Time.IsZero() {
-			ev.Time = recv
+			ev.Time, atArrival = arrivedAt, true
 		} else if !TimeUsable(ev.Time, recv, p.maxAge()) {
 			ev.DeviceTime = ev.Time
-			ev.Time = recv
-		} else if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark {
-			ev.Received = recv
+			ev.Time, atArrival = arrivedAt, true
+		}
+		if d := ev.Time.Sub(arrivedAt); d > receivedMark || d < -receivedMark {
+			ev.Received = arrivedAt
 		}
 		if !ev.DeviceTime.IsZero() {
 			res.Retimed++
@@ -444,41 +531,53 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			}
 			full[index] = isFull
 		}
-		if n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull); n > 0 {
-			ev.Fields["dropped_fields"] = int64(n)
-			res.FieldsDropped += n
+		var lost map[string]any
+		n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull, func(k string, v any) {
+			if lost == nil {
+				lost = map[string]any{}
+			}
+			lost[k] = v
+		})
+		// The values of fields left out stay in the raw event (ING3-03).
+		keepDropped(ev.Fields, lost)
+		res.FieldsDropped += n
+		if total := ev.DroppedFields + int64(n); total > 0 {
+			ev.Fields["dropped_fields"] = total
 		}
 		doc := store.IndexedDoc{Index: index, Doc: ev.Document(), ID: ev.ID}
 		if doc.ID == "" && i < len(ids) {
 			doc.ID = ids[i]
 		}
 		docs = append(docs, doc)
+		if atArrival && doc.ID != "" {
+			arrived = append(arrived, i)
+		}
 	}
+	p.sentBeforeMidnight(ctx, prefix, recv, events, docs, arrived)
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
 	if err != nil {
-		p.stats.Failed.Add(int64(len(docs)))
+		p.notStored(len(docs), err)
 		countFailed(intakes)
 		return nil, err
 	}
 	if retry, pos, removed := retryable(errs, events, docs); len(retry) > 0 {
-		errs = keepOthers(errs, pos)
-		start := time.Now()
-		again, err := p.Store.Bulk(ctx, retry)
-		observeBulk(time.Since(start), err)
-		if err != nil {
-			again = make([]store.BulkItemError, len(retry))
-			for i, d := range retry {
-				again[i] = store.BulkItemError{Index: d.Index, Reason: err.Error(), Pos: i, Status: http.StatusServiceUnavailable}
-			}
-		}
-		for i := range again {
-			// Positions in the retry are positions in events here.
-			again[i].Pos = pos[min(max(again[i].Pos, 0), len(pos)-1)]
-		}
-		errs = append(errs, again...)
+		errs = p.resend(ctx, keepOthers(errs, pos, fieldRejection), retry, pos)
 		res.FieldsDropped += removed
+	}
+	// An event aimed at a day whose index takes no more writes (compacted,
+	// or in cold storage) is filed under its arrival, with its own time
+	// in device_time, as one too old is: sending it again would never
+	// work, and a sender that keeps events refused for now would hold
+	// back everything after it (ING3-02).
+	tooOld := res.Retimed
+	if refile, pos := p.refileBlocked(errs, events, docs, recv, prefix); len(refile) > 0 {
+		errs = p.resend(ctx, keepOthers(errs, pos, func(string) bool { return true }), refile, pos)
+		// Counted with the events refiled for their time (Stats.Retimed).
+		res.Retimed += len(pos)
+		p.warn("refiled", "some events were for a day whose index takes no more writes (compacted, or in cold storage); they were filed under the time they arrived, with their own time in device_time",
+			"events", len(pos), "first", firstWriteBlock(events, pos))
 	}
 	errs, res.Duplicates = store.WithoutConflicts(errs, docs)
 	res.Rejected = len(errs)
@@ -487,10 +586,19 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	res.Sensor = storedSensor(events, errs, recv)
 	limited := 0
 	for _, e := range errs {
-		if Temporary(e) {
+		// A block on the index of the arrival day itself (with monthly
+		// indices, this month's, which retention may block for a moment
+		// before a last check) is not about the event: it is refused
+		// for now, as for OpenSearch's load, and sent again later.
+		atArrival := WriteBlocked(e) && e.Pos >= 0 && e.Pos < len(docs) && e.Pos < len(events) &&
+			docs[e.Pos].Index == p.Rollover.IndexFor(prefix, events[e.Pos].Model, recv)
+		if Temporary(e) || atArrival {
 			res.Temporary++
 			if e.Pos >= 0 && e.Pos < res.Received && !slices.Contains(res.TemporaryAt, e.Pos) {
 				res.TemporaryAt = append(res.TemporaryAt, e.Pos)
+				if Busy(e) || atArrival {
+					res.BusyAt = append(res.BusyAt, e.Pos)
+				}
 			}
 		}
 		if shardLimit(e) {
@@ -511,12 +619,13 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	if res.Indexed > 0 {
 		p.stats.LastIndexed.Store(p.now().Unix())
 	}
-	p.stats.Failed.Add(int64(res.Rejected))
+	p.stats.Failed.Add(int64(res.Rejected - res.Temporary))
+	p.stats.RefusedForNow.Add(int64(res.Temporary))
 	p.stats.Retimed.Add(int64(res.Retimed))
 	p.stats.FieldsDropped.Add(int64(res.FieldsDropped))
-	if res.Retimed > 0 {
+	if tooOld > 0 {
 		p.warn("retimed", "some events had a time too old or too far ahead; they were filed under the time they arrived, with their own time in device_time",
-			"events", res.Retimed, "max_event_age", p.maxAge().String(), "max_ahead", MaxEventAhead.String())
+			"events", tooOld, "max_event_age", p.maxAge().String(), "max_ahead", MaxEventAhead.String())
 	}
 	if res.FieldsDropped > 0 {
 		p.warn("fields", "some event fields were not indexed (invalid names, too many fields, or too many new field names for one day); their values stay in the raw event",
@@ -536,6 +645,61 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			"fields", strings.Join(reserved, ", "))
 	}
 	return res, nil
+}
+
+// resendWindow is how long after UTC midnight a resent event filed under
+// the time it arrived is looked for in the previous day's index.
+const resendWindow = 30 * time.Minute
+
+// versionReader reads documents' versions (store.Client and
+// store.BulkGroup).
+type versionReader interface {
+	MGetVersions(ctx context.Context, refs []store.Ref) (map[store.Ref]store.Version, error)
+}
+
+// sentBeforeMidnight keeps a resend from being stored twice when its
+// index changed with the date (ING3-06). An event with no usable time of
+// its own is filed under the time it arrived, so a request first sent
+// just before UTC midnight and sent again just after (Fluent Bit and HEC
+// senders do after a 503) would go to the next day's index, where its
+// document ID is new. In the first resendWindow of a day, the events at
+// arrived (positions in events and docs) are looked for, by ID, in the
+// index they would have gone to before midnight; one found there is
+// written to that index instead, where OpenSearch refuses it as a
+// duplicate. Nothing changes when the store cannot read documents or the
+// read fails: the event is written as before.
+func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc, arrived []int) {
+	midnight := recv.UTC().Truncate(24 * time.Hour)
+	if len(arrived) == 0 || recv.Sub(midnight) >= resendWindow {
+		return
+	}
+	vr, ok := p.Store.(versionReader)
+	if !ok {
+		return
+	}
+	before := midnight.Add(-time.Nanosecond)
+	refs := make([]store.Ref, 0, len(arrived))
+	at := make([]int, 0, len(arrived))
+	for _, i := range arrived {
+		prev := p.Rollover.IndexFor(prefix, events[i].Model, before)
+		if prev == docs[i].Index {
+			continue // a monthly index: the same either side of midnight
+		}
+		refs = append(refs, store.Ref{Index: prev, ID: docs[i].ID})
+		at = append(at, i)
+	}
+	if len(refs) == 0 {
+		return
+	}
+	found, err := vr.MGetVersions(ctx, refs)
+	if err != nil {
+		return
+	}
+	for j, r := range refs {
+		if _, ok := found[r]; ok {
+			docs[at[j]].Index = r.Index
+		}
+	}
 }
 
 // storedSensor returns the last sensor status line among the events that
@@ -602,10 +766,12 @@ func retryable(errs []store.BulkItemError, events []Event, docs []store.IndexedD
 			continue
 		}
 		ev := &events[e.Pos]
-		n := onlyKnown(ev.Fields)
+		lost := map[string]any{}
+		n := onlyKnown(ev.Fields, func(k string, v any) { lost[k] = v })
 		if n == 0 {
 			continue // nothing to leave out; the rejection stands
 		}
+		keepDropped(ev.Fields, lost)
 		prev, _ := ev.Fields["dropped_fields"].(int64)
 		ev.Fields["dropped_fields"] = prev + int64(n)
 		removed += n
@@ -615,14 +781,103 @@ func retryable(errs []store.BulkItemError, events []Event, docs []store.IndexedD
 	return retry, pos, removed
 }
 
+// resend writes docs again, for the events at pos (in the order given),
+// and returns errs with the errors of that write added, their positions
+// those in events. When the write fails as a whole, each document gets
+// the error, as one refused for now.
+func (p *Pipeline) resend(ctx context.Context, errs []store.BulkItemError, docs []store.IndexedDoc, pos []int) []store.BulkItemError {
+	start := time.Now()
+	again, err := p.Store.Bulk(ctx, docs)
+	observeBulk(time.Since(start), err)
+	if err != nil {
+		again = make([]store.BulkItemError, len(docs))
+		for i, d := range docs {
+			again[i] = store.BulkItemError{Index: d.Index, Reason: err.Error(), Pos: i, Status: http.StatusServiceUnavailable}
+		}
+	}
+	for i := range again {
+		// Positions in the resend are positions in events here.
+		again[i].Pos = pos[min(max(again[i].Pos, 0), len(pos)-1)]
+	}
+	return append(errs, again...)
+}
+
+// refileBlocked returns, for events OpenSearch refused because their
+// index takes no more writes (see WriteBlocked), documents that file them
+// under the time they arrived (recv), with their own time as device_time,
+// and their positions in events. docs[pos].Index is changed to the new
+// index. An event already filed under its arrival is left as refused,
+// and write counts it, like a refiled event whose new index is blocked
+// too, as refused for now: that block is not about the event.
+func (p *Pipeline) refileBlocked(errs []store.BulkItemError, events []Event, docs []store.IndexedDoc, recv time.Time, prefix string) ([]store.IndexedDoc, []int) {
+	var refile []store.IndexedDoc
+	var pos []int
+	for _, e := range errs {
+		if !WriteBlocked(e) || e.Pos < 0 || e.Pos >= len(events) || containsInt(pos, e.Pos) {
+			continue
+		}
+		ev := &events[e.Pos]
+		index := p.Rollover.IndexFor(prefix, ev.Model, recv)
+		if index == docs[e.Pos].Index {
+			continue
+		}
+		if ev.DeviceTime.IsZero() {
+			ev.DeviceTime = ev.Time
+		}
+		// The arrival day's index. Retention may block even that for a
+		// moment (with monthly indices it is this month's, blocked before
+		// a last check), so a refusal there is one for now (see write). A
+		// spooled event keeps its arrival in Received.
+		ev.Time, ev.Received = recv, time.Time{}
+		if a := ev.Arrived; !a.IsZero() && recv.Sub(a) > receivedMark {
+			ev.Received = a
+		}
+		docs[e.Pos].Index = index
+		docs[e.Pos].Doc = ev.Document()
+		refile = append(refile, docs[e.Pos])
+		pos = append(pos, e.Pos)
+	}
+	return refile, pos
+}
+
+// firstWriteBlock returns the device time of the first refiled event, for
+// the log.
+func firstWriteBlock(events []Event, pos []int) string {
+	if len(pos) == 0 {
+		return ""
+	}
+	return events[pos[0]].DeviceTime.UTC().Format(time.RFC3339)
+}
+
+// WriteBlocked reports whether OpenSearch refused an event because its
+// index takes no writes for good: index.blocks.write (FORBIDDEN/8, which
+// retention's compaction sets), index.blocks.read_only (FORBIDDEN/5), or
+// a searchable snapshot mounted from cold storage. Unlike the flood-stage
+// block (read_only_allow_delete, FORBIDDEN/12 or TOO_MANY_REQUESTS/12),
+// which OpenSearch lifts once its disk has room, and the blocks on the
+// whole cluster, sending the event again does not help: Temporary is
+// false for it.
+func WriteBlocked(e store.BulkItemError) bool {
+	if e.Type != "cluster_block_exception" {
+		return false
+	}
+	r := e.Reason
+	return strings.Contains(r, "/index write (api)") || strings.Contains(r, "/index read-only (api)") ||
+		strings.Contains(r, "remote index is read-only") || strings.Contains(r, "searchable snapshot")
+}
+
 // Temporary reports whether OpenSearch turned an event away for a reason
 // that may pass, so the sender should send it again later: too busy
 // (429, es_rejected_execution_exception), a write block such as a full
-// disk (cluster_block_exception), no room for the day's new index under
-// the shard limit (see shardLimit), or a failure on its side (5xx).
+// disk (cluster_block_exception, but not a block on the event's index
+// alone, see WriteBlocked), no room for the day's new index under the
+// shard limit (see shardLimit), or a failure on its side (5xx).
 func Temporary(e store.BulkItemError) bool {
 	if shardLimit(e) {
 		return true
+	}
+	if WriteBlocked(e) {
+		return false
 	}
 	switch e.Type {
 	case "cluster_block_exception", "es_rejected_execution_exception", "circuit_breaking_exception",
@@ -632,18 +887,42 @@ func Temporary(e store.BulkItemError) bool {
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500
 }
 
+// Busy reports whether OpenSearch refused an event for now because of
+// its load rather than the event: too busy (429,
+// es_rejected_execution_exception, circuit_breaking_exception), shards
+// unavailable or slow, a failure on its side (5xx), or the flood-stage
+// block of a full disk (read_only_allow_delete, block 12) or another
+// block on the whole cluster (a block on the event's index alone is
+// WriteBlocked, not temporary). Such a
+// refusal says nothing about the event, so a sender keeping events must
+// not give up on it however often it happens. A refusal that is
+// temporary but not Busy, such as the shard limit for a new day's
+// index, is about the event.
+func Busy(e store.BulkItemError) bool {
+	switch e.Type {
+	case "es_rejected_execution_exception", "circuit_breaking_exception", "unavailable_shards_exception",
+		"process_cluster_event_timeout_exception", "timeout_exception":
+		return true
+	case "cluster_block_exception":
+		return !WriteBlocked(e)
+	}
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500
+}
+
 // TemporaryError reports whether a whole write failed for a reason that
 // may pass, as Temporary does for one event: OpenSearch could not be
-// reached or did not answer in time, or it answered 429, a 5xx or a
-// cluster block. A request it refused for good (another 4xx, such as a
-// wrong password) is not.
+// reached or did not answer in time, or it answered 429, a 5xx, a
+// cluster block or 413 (the request was larger than its
+// http.max_content_length: store.BulkGroup splits such requests, and
+// sent again in smaller requests the events are taken). A request it
+// refused for good (another 4xx, such as a wrong password) is not.
 func TemporaryError(err error) bool {
 	if err == nil {
 		return false
 	}
 	var se *store.Error
 	if errors.As(err, &se) {
-		return se.Status == http.StatusTooManyRequests || se.Status >= 500 ||
+		return se.Status == http.StatusTooManyRequests || se.Status >= 500 || se.Status == http.StatusRequestEntityTooLarge ||
 			strings.Contains(se.Body, "cluster_block_exception") || strings.Contains(se.Body, "es_rejected_execution_exception")
 	}
 	return true
@@ -679,10 +958,10 @@ func fieldRejection(errType string) bool {
 }
 
 // keepOthers returns the errors not about the documents at pos.
-func keepOthers(errs []store.BulkItemError, pos []int) []store.BulkItemError {
+func keepOthers(errs []store.BulkItemError, pos []int, retried func(errType string) bool) []store.BulkItemError {
 	var out []store.BulkItemError
 	for _, e := range errs {
-		if !containsInt(pos, e.Pos) || !fieldRejection(e.Type) {
+		if !containsInt(pos, e.Pos) || !retried(e.Type) {
 			out = append(out, e)
 		}
 	}
@@ -776,6 +1055,7 @@ func Normalize(tag string, r map[string]any, now time.Time) Event {
 	}
 	if ev.Time.IsZero() {
 		ev.Time = recordTime(r, now, ev.Fields)
+		ev.arrival = ev.Time.Equal(now)
 	}
 	if _, ok := ev.Fields["message"]; !ok {
 		raw, _ := json.Marshal(r)
@@ -844,49 +1124,131 @@ func parseGeneric(r map[string]any) Event {
 }
 
 // recordTime reads Fluent Bit's "date" key, or "@timestamp" when a record
-// has no usable date (JSON sent by a script or another shipper), as epoch
-// seconds or an ISO string, falling back to now. Like every event time, it
-// is then kept within ingest's window (see TimeUsable).
+// has no usable date (JSON sent by a script or another shipper): epoch
+// seconds, milliseconds or microseconds, as a number or a string, or a
+// string in one of timeLayouts or recordLayouts, falling back to now.
+// Like every event time, it is then kept within ingest's window (see
+// TimeUsable).
 //
 // A string with no time zone, such as "2026-10-30 12:00:00", could be in
 // any zone, so it is treated as a syslog line's is: the event takes the
 // collector's time (Fluent Bit's date) or when it arrived, and fields
-// gets the time as written in DeviceClockField (ING-214).
+// gets the time as written in DeviceClockField (ING-214). A time that
+// cannot be read at all is kept there as it was sent (ING3-04), so the
+// event's own time is never lost.
 func recordTime(r map[string]any, now time.Time, fields map[string]any) time.Time {
 	for _, k := range []string{"date", "@timestamp"} {
 		if t, ok := timeValue(r[k]); ok {
 			return t
 		}
 	}
+	if fields == nil {
+		return now.UTC()
+	}
+	if _, set := fields[DeviceClockField]; set {
+		return now.UTC()
+	}
 	for _, k := range []string{"date", "@timestamp"} {
-		if s, ok := r[k].(string); ok && fields != nil {
+		if s, ok := r[k].(string); ok {
 			if t, ok := zonelessTime(s); ok {
-				if _, set := fields[DeviceClockField]; !set {
-					fields[DeviceClockField] = FormatDeviceClock(t)
-				}
-				break
+				fields[DeviceClockField] = FormatDeviceClock(t)
+				return now.UTC()
 			}
+		}
+	}
+	for _, k := range []string{"date", "@timestamp"} {
+		if s, ok := keptValue(r[k]); ok {
+			fields[DeviceClockField] = truncateUTF8(strings.TrimSpace(s), maxDeviceClockLen)
+			break
 		}
 	}
 	return now.UTC()
 }
 
-// timeValue reads a record's time: epoch seconds as a number, or a string
-// in one of timeLayouts.
+// maxDeviceClockLen caps a time kept as sent in DeviceClockField.
+const maxDeviceClockLen = 256
+
+// timeValue reads a record's time: epoch seconds, milliseconds or
+// microseconds as a number or a numeric string (see epochTime), or a
+// string in one of timeLayouts or recordLayouts. Any other number is
+// read as seconds, as before, so the event is retimed with that time in
+// device_time.
 func timeValue(v any) (time.Time, bool) {
 	switch d := v.(type) {
 	case float64:
-		sec := int64(d)
-		return time.Unix(sec, int64((d-float64(sec))*1e9)).UTC(), true
+		return numberTime(d)
 	case json.Number:
 		if f, err := d.Float64(); err == nil {
-			sec := int64(f)
-			return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+			return numberTime(f)
 		}
 	case string:
-		return parseTime(d)
+		if t, ok := parseTime(d); ok {
+			return t, true
+		}
+		s := strings.TrimSpace(d)
+		if f, err := strconv.ParseFloat(s, 64); err == nil && s != "" && (s[0] >= '0' && s[0] <= '9') {
+			return epochTime(f)
+		}
+		for _, l := range recordLayouts {
+			t, err := time.Parse(l, s)
+			if err != nil {
+				continue
+			}
+			if strings.HasSuffix(l, "MST") && !knownZone(t) {
+				return time.Time{}, false
+			}
+			return t.UTC(), true
+		}
 	}
 	return time.Time{}, false
+}
+
+// numberTime reads a number as epochTime does, and any other number but
+// NaN as epoch seconds.
+func numberTime(f float64) (time.Time, bool) {
+	if t, ok := epochTime(f); ok {
+		return t, true
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return time.Time{}, false
+	}
+	sec := int64(f)
+	return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+}
+
+// epochTime reads an epoch time by its size, as senders mean it: seconds
+// up to the year 2286 (1e10), milliseconds from 1e11 to 1e13 and
+// microseconds from 1e14 to 1e16, each with a fraction for finer times. A
+// number between those, zero or less, NaN or an infinity is no time: read
+// as seconds, a time in milliseconds was the year 57879.
+func epochTime(f float64) (time.Time, bool) {
+	switch {
+	case math.IsNaN(f) || f <= 0:
+		return time.Time{}, false
+	case f <= 1e10:
+		sec := int64(f)
+		return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+	case f >= 1e11 && f <= 1e13:
+		ms := int64(f)
+		return time.UnixMilli(ms).Add(time.Duration((f - float64(ms)) * 1e6)).UTC(), true
+	case f >= 1e14 && f <= 1e16:
+		us := int64(f)
+		return time.UnixMicro(us).Add(time.Duration((f - float64(us)) * 1e3)).UTC(), true
+	}
+	return time.Time{}, false
+}
+
+// recordLayouts are further ways JSON senders write a record's time:
+// offsets without a colon (Java and .NET loggers), a space before the
+// time with Z or an offset, Apache's common log format and RFC 1123 (HTTP
+// dates). A fraction of a second after the seconds is read too.
+var recordLayouts = []string{
+	"2006-01-02T15:04:05Z0700",
+	"2006-01-02 15:04:05Z07:00",
+	"2006-01-02 15:04:05Z0700",
+	"02/Jan/2006:15:04:05 -0700",
+	time.RFC1123Z,
+	time.RFC1123,
 }
 
 var timeLayouts = []string{

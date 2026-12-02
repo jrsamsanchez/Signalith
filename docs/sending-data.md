@@ -154,7 +154,11 @@ once, the extra requests wait their turn and then get 503, so Fluent Bit sends t
 A server writes 32 batches at once (`ingest.max_concurrent`, under Settings > Web; lower it
 on a server with little memory). Batches being written at the same time go to OpenSearch
 together, in at most 2 requests at once of up to 16 MB each, so many agents each sending a
-small batch make a few large writes rather than many small ones. While others wait, one agent token gets at most a quarter
+small batch make a few large writes rather than many small ones. Writes stay below the largest
+request OpenSearch takes (`http.max_content_length`, which the server reads from OpenSearch;
+some hosted services allow only 10 MB): a write OpenSearch still refuses as too large (413) is
+split and sent again in smaller requests, and only an event too large on its own is
+refused. While others wait, one agent token gets at most a quarter
 of them, so one busy agent cannot hold up the rest. In [multi-tenant mode](multi-tenant.md)
 these slots, and the memory for batches arriving described below, are shared by all tenants,
 and no one tenant takes more than half of either while others wait.
@@ -169,17 +173,43 @@ refused with 408 and a message saying to send smaller batches (a lower `Flush` i
 Bit's `[SERVICE]` section), and the server log notes it. On the OTLP route it is refused
 with 503 and `Retry-After` instead, which the OpenTelemetry Collector retries.
 
+When OpenSearch refuses events for now (its disk is full, it is too busy, or it does not
+answer), the sender gets 503 and sends the batch again; events of it already stored count
+as duplicates, not twice. The Health page and `/api/health` count these under `ingest` as
+`refused_for_now`, apart from `failed`, which counts only events refused for a reason that
+does not pass, such as a value the index cannot take.
+
+Each record of a batch gets a document ID from the batch itself, so a batch sent again
+(after a 503, a timeout or a reset connection) stores only what is missing: records
+already stored count as duplicates. An event goes to the index of its day, so this holds
+across days as long as its time is its own. An event filed under the time it arrived (no
+time of its own, or one outside the window below) goes to the day it arrived instead: a
+batch first sent just before UTC midnight and sent again within 30 minutes after it is
+still stored once, as Signalith looks for its records in the previous day's index; one
+sent again later than that is stored again in the new day. An event sent again after its
+day [rolled over to a new part](settings.md) is stored again in that part.
+
 Each event keeps its own time unless that is older than `ingest.max_event_age` (a week
 by default, or the shortest retention period if shorter) or more than an hour ahead. Then it is filed
 under the time it arrived and its own time is kept in `device_time`, so a wrong clock or
 a forged date cannot create indices for other days. Search `device_time=*` to find these
-events.
+events. Days that are compacted or moved to cold storage take no more writes, so
+`ingest.max_event_age` is held below the shortest **Compact after** and **Move to cold
+storage after** on the Data retention page, whatever it is set to; rather than refuse such
+a policy, Signalith files the older events under their arrival. An event for a day whose
+index takes no more writes for another reason (someone set `index.blocks.write` or
+`index.blocks.read_only` on it) is filed under its arrival the same way, and counted in
+`retimed`. OpenSearch's flood-stage block (`read_only_allow_delete`, a full disk), which
+it lifts by itself, and a block on the index of the arrival day itself (with monthly
+indices this month's, which retention may block for a moment), make senders send events
+again later.
 
 Within that window the sender's time is the event's time, so a sender can date an event
-days back or up to an hour ahead. When that time is more than 5 minutes from when the
-event arrived, the arrival is stored with it in `signalith_received` (as Splunk's
+days back or up to an hour ahead. When that time is more than 30 seconds (5 minutes before the release after 0.4.2) from
+when the event arrived, the arrival is stored with it in `signalith_received` (as Splunk's
 `_indextime`), so `signalith_received=*` finds events whose time came from the sender
-and differs from when Signalith got them.
+and differs from when Signalith got them. Detections use it to look at events that
+arrive after their time has passed (see [Detections](detections.md#events-that-arrive-late)).
 
 A syslog line with no time zone, such as `Oct 11 09:15:02` in an RFC 3164 auth.log, could
 be in any zone, and reading it as the server's would file the event hours off. Such an
@@ -190,6 +220,15 @@ guessed). The same goes for a JSON record's `date` or `@timestamp` and a Windows
 `TimeCreated` written without a zone, such as `2026-10-11 09:15:02`. A time with a zone
 name other than UTC or GMT that the server's own zone doesn't use, such as
 `2026-10-11 09:15:02 XYZ`, is not trusted either: the receive time is used.
+
+A JSON record's `date` or `@timestamp` may be written as RFC 3339 (`2026-10-11T09:15:02Z`,
+`2026-10-11T09:15:02.123+02:00`), with an offset without a colon
+(`2026-10-11T09:15:02.123+0000`, as Java and .NET loggers write it), with a space before
+the time (`2026-10-11 09:15:02Z`, `2026-10-11 09:15:02 +0200`), in Apache's common log
+format (`11/Oct/2026:09:15:02 +0000`), as RFC 1123 (`Sun, 11 Oct 2026 09:15:02 GMT`), or as
+epoch seconds, milliseconds or microseconds, as a number or a string (`1791710102`,
+`1791710102123`). A time in none of these forms is not lost: the event takes the receive
+time, and the time as sent is kept in `device_clock`.
 
 Field names that senders choose (JSON keys, syslog structured data, CEF extensions) are
 limited so they cannot fill OpenSearch's mapping: at most 200 fields per event, names of
@@ -202,7 +241,10 @@ day whose index already has 2,100 fields (see [Servers](servers.md#field-names-w
 produces are always kept, so an event is never lost to extra fields. Fields left out are
 counted in the event's `dropped_fields` (search `dropped_fields>0`), their values stay in
 `_raw`, and the Health page and `/api/health` show the totals under `ingest`
-(`retimed`, `fields_dropped`).
+(`retimed`, `fields_dropped`). When the record has its own message, the fields left out
+are added to the end of `_raw` as `name=value` pairs (up to 64 KB of them), so
+a search for the value or `extract` still finds them. A name whose only fault is a space, such as
+`User Name`, is stored with `_` instead (`User_Name`) when no field of that name exists.
 
 A few field names belong to Signalith, which sets them itself: `@timestamp`, `datamodel`,
 `device_time`, `dropped_fields` and the sample-data marker `signalith_sample`. When a
@@ -309,11 +351,24 @@ Over UDP the sender address can be forged, so for trusted senders use TCP or TLS
 restrict the port with a firewall as well. The Windows installer limits its firewall
 rules to the `syslog.allow` senders.
 
-Without `syslog.allow`, any computer that can reach a listener can send syslog in any
-device's name, over TLS too (TLS proves the server to the device, not the device to the
-server). Signalith keeps taking it, so an existing setup keeps working, but says so in its
-log each time it starts (`syslog is accepted from any computer that can reach these
-listeners`), naming each listener that is not on `127.0.0.1` or `::1`.
+Without `syslog.allow`, syslog is taken only from private, loopback and link-local
+addresses: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `127.0.0.0/8`,
+`::1`, `169.254.0.0/16` and `fe80::/10`. A sender on any other address is dropped,
+counted as rejected on the **Health** page, and named in the server log at most once a
+minute (`dropped syslog from a sender on a public address: while syslog.allow is
+empty, ...`). Any computer on those networks can still send syslog in any device's name,
+over TLS too (TLS proves the server to the device, not the device to the server), so
+Signalith says so in its log each time it starts, naming each listener that is not on
+`127.0.0.1` or `::1`. To take syslog from every address, set `syslog.allow` to
+`[0.0.0.0/0, "::/0"]`; the log and the Security page then say that syslog is accepted from
+anywhere.
+
+**Upgrading:** before this was the default, an empty `syslog.allow` took syslog from every
+address. Devices that send from public addresses (across the internet, or through a NAT
+or cloud load balancer that keeps their public address) are now dropped. So are devices
+on `100.64.0.0/10` (carrier-grade NAT, and Tailscale addresses), which is not treated as
+private. List their addresses or ranges in `syslog.allow` before you upgrade, and check
+the server log and the **Health** page's rejected count after.
 
 Ports below 1024 need extra permission on Linux. The systemd unit grants it; when
 running Signalith another way, use a port such as `0.0.0.0:1514`. When devices send to a
@@ -323,16 +378,36 @@ listens on 5514 and sets it to 514). The **Health** page (and `/api/health`, und
 listeners, how many messages were received, dropped, not written and rejected, and the
 most recent senders.
 
+UDP has no way to slow a sender down: when messages come faster than the server reads
+them (bursts of tens of thousands a second, or a sustained rate above roughly 10,000 a
+second on a small server), the operating system drops what does not fit in the socket's
+buffer before Signalith sees it. On Linux the Health page counts these as
+`udp_kernel_dropped` (and the `signalith_syslog_udp_kernel_dropped_total` metric); other
+systems do not say. For busy senders, such as firewalls, use TCP or TLS, which make the
+sender wait instead of losing messages.
+
 ### When OpenSearch is down
 
 Syslog devices do not send a message again, so Signalith keeps what it cannot write.
 When OpenSearch cannot be reached, does not answer in time, is too busy (429), blocks
 writes (such as `cluster_block_exception` when its disk is full) or fails with a 5xx
-error, the batch goes to a spool on this server's disk: the private folder
-`syslog-spool` in the state folder. Signalith writes the spooled batches again, oldest
-first, as soon as OpenSearch takes writes, trying again after a second and then waiting
-longer each time, up to a minute. While OpenSearch refuses them, new batches go straight
-to the spool, so the receiver never waits for OpenSearch and keeps reading from devices.
+error, the batch, or the events in it OpenSearch refused for now, goes to a spool on this
+server's disk: the private folder `syslog-spool` in the state folder. Signalith writes the
+spooled batches again, oldest first, as soon as OpenSearch takes writes, trying again after
+a second and then waiting longer each time, up to a minute. While OpenSearch refuses whole
+writes (it is down, say), new batches go straight to the spool, so the receiver never waits
+for OpenSearch and keeps reading from devices. Events kept in the spool keep when they
+arrived (`signalith_received`) and their `dropped_fields`.
+
+A spooled event that OpenSearch refuses for now while it takes the others never holds
+back the newer batches: they are written after it. When it has been refused, for a
+reason about the event (such as the shard limit for its day's new index), in 20 replays
+while OpenSearch took other events, the first at least a day before, it is taken out of
+the spool, logged and counted as `spool_gave_up` (and in `write_failed`). Refusals
+because of OpenSearch's load (too busy, a 5xx error, a full disk or another block on the
+whole cluster) never count, nor do replays while OpenSearch takes nothing, as during an
+outage, however long that lasts, so a sender flooding OpenSearch cannot make the spool
+give up on other devices' events.
 The spool survives a restart: a server that starts with batches in it writes them once
 OpenSearch is ready. Each event gets its own document ID before its first write and keeps
 it in the spool, so a batch written again is stored once, even one OpenSearch stored but
@@ -357,6 +432,6 @@ When a batch does not fit, the oldest batches in the spool are dropped to make r
 counted. The **Health** page shows how many events were spooled, written from the spool
 and dropped because it was full, and how much it holds, and warns when it has dropped
 events or is more than half full; `/api/health` has them under `syslog` (`spooled`,
-`replayed`, `spool_dropped`, `spool_events`, `spool_bytes` and `spool_max_bytes`). With
+`replayed`, `spool_dropped`, `spool_gave_up`, `spool_events`, `spool_bytes` and `spool_max_bytes`). With
 several servers, each spools the syslog it receives on its own disk, and writes it
 itself.

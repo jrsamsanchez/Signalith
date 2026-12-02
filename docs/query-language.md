@@ -31,6 +31,13 @@ You do not need to memorize the syntax:
   it runs (see [How queries run](#how-queries-run)).
 - **Starter hunts** on the empty search page cover brute force, new accounts, encoded
   PowerShell and more.
+- **Saved and recent searches.** *Saved* in the query bar keeps a search with its
+  time range under a name, and lists your last searches. Saved searches are your own
+  and follow you to any browser (`GET`, `PUT /api/me/search-views`); recent ones stay
+  in this browser until you sign out.
+- **Custom time range.** *Custom range…* at the end of the time picker takes a start
+  and an end, and writes them into the query as `earliest=` and `latest=`. A click on
+  a bar of the events-over-time chart narrows the search to that bar's time.
 
 From the shell, `signalith query "datamodel=Authentication | top user"` runs a query;
 add `-explain` to see the compiled request. `signalith ask "failed logins from
@@ -41,9 +48,9 @@ add `-explain` to see the compiled request. `signalith ask "failed logins from
 | Syntax | Meaning |
 | --- | --- |
 | `datamodel=Authentication` | Events of one data model: Authentication, Endpoint, Network_Traffic, Change, Malware (antivirus; see [Antivirus](antivirus.md)), Filesystem, Registry, Network_Resolution, Intrusion_Detection, Web, Certificates, File_Transfers (the last four from a [network sensor](network-sensor.md)), Industrial (industrial protocols, also from a network sensor), Image_Load, Script, Inventory, Configuration_Check, Alerts, Other. `datamodel=Risk` searches risk events, which are left out otherwise |
-| `index=signalith-authentication-2026.10.*` | One pattern of Signalith's indices, `<prefix>-<datamodel>-YYYY.MM.DD` (from the release after 0.4.2, a quiet data model kept more than 30 days is stored by month, `<prefix>-<datamodel>-YYYY.MM`, so `2026.10.*` matches both). It must start with the configured `opensearch.index_prefix` and `-`; `index=*` means all events, as when `index=` is left out. Lists (`a,b`), exclusions (`-x`), other indices and system indices, other clusters (`remote:x`) and date math are refused |
+| `index=signalith-authentication-2026.10.*` | One pattern of Signalith's indices, `<prefix>-<datamodel>-YYYY.MM.DD` for a day, or `<prefix>-<datamodel>-YYYY.MM` for a quiet data model's month (see [Months stored as one index](retention.md#months-stored-as-one-index)). A pattern naming days, such as `-2026.10.*` or `-2026.10.17`, also finds those days' events in a month stored as one index; it must name the year and month (`-2026.*.01` is refused), or use `earliest=` and `latest=` instead. It must start with the configured `opensearch.index_prefix` and `-`; `index=*` means all events, as when `index=` is left out. Lists (`a,b`), exclusions (`-x`), other indices and system indices, other clusters (`remote:x`) and date math are refused |
 | `sourcetype`, `source` | Every event has its format as `sourcetype` (`WinEventLog:Security`, `linux:auth`, `aws:cloudtrail`) and where it was read from as `source`, as in Splunk: the log file (`/var/log/auth.log`), the Windows event log (`WinEventLog:Security`), `journald`, or how it arrived (`syslog`, `otlp`, `osquery`, `agent`). A sender's own `source` is kept. `stats count by sourcetype, source` shows what is coming in. Events stored before Signalith 0.3.0 have no `source`, and Linux agents installed before it give auth and audit lines the source `agent` until they are installed again from **Add data** |
-| `index` as a field | Every event has the index it is stored in (daily, or monthly for a quiet data model from the release after 0.4.2) as the field `index`, as in Splunk: `stats count by index`, `table _time index host`, `where index="signalith-web-2026.10.15"`, `(index=signalith-web-* OR index=signalith-authentication-*)`. It takes `=` and `!=` with `*` wildcards (not `=~` or `<`), and in `stats` it works with `count`, `dc`, `values` and `mode` and as a `by` field |
+| `index` as a field | Every event has the index it is stored in as the field `index`, as in Splunk (a quiet data model's month is one index, `signalith-web-2026.10`, and a day pattern such as `index=signalith-web-2026.10.15` still matches that day's events in it): `stats count by index`, `table _time index host`, `where index="signalith-web-2026.10.15"`, `(index=signalith-web-* OR index=signalith-authentication-*)`. It takes `=` and `!=` with `*` wildcards (not `=~` or `<`), and in `stats` it works with `count`, `dc`, `values` and `mode` and as a `by` field |
 | `field=value` | Exact match, case-insensitive |
 | `field=val*` | Wildcard match with `*` and `?` |
 | `field=*` | The field has any value |

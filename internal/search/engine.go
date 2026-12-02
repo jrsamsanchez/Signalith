@@ -523,7 +523,9 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 		timeRange["gte"] = toDateMathIn(earliest, loc)
 	}
 	if q.Latest != "" {
-		timeRange["lte"] = toDateMathIn(q.Latest, loc)
+		// Latest is exclusive, as in Splunk: an event stamped at the end
+		// of one detection window falls in the next one only (DET3-05).
+		timeRange["lt"] = toDateMathIn(q.Latest, loc)
 	}
 	if len(timeRange) > 0 && loc != time.UTC {
 		timeRange["time_zone"] = loc.String()
@@ -534,16 +536,25 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	case len(timeRange) > 0:
 		fs = append(fs, map[string]any{"range": map[string]any{TimeField: timeRange}})
 	}
+	index, err := e.IndexPattern(q)
+	if err != nil {
+		return nil, err
+	}
+	if q.Index != "" && q.Index != "*" {
+		month, spans, ok, err := monthOfDays(index)
+		if err != nil {
+			return nil, &QueryError{Msg: err.Error()}
+		}
+		if ok {
+			fs = append(fs, indexDaysQuery(equalsQuery(IndexField, index), month, spans))
+			index += "," + month
+		}
+	}
 	var dsl map[string]any
 	if len(fs) == 0 {
 		dsl = map[string]any{"match_all": map[string]any{}}
 	} else {
 		dsl = boolQuery("filter", fs)
-	}
-
-	index, err := e.IndexPattern(q)
-	if err != nil {
-		return nil, err
 	}
 	if from, to, ok := searchSpan(earliest, q.Latest, time.Now(), zoneOf(q.TimeZone)); ok {
 		index = narrowToDays(index, o.IndexPrefix, from, to)

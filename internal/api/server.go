@@ -157,6 +157,8 @@ type Server struct {
 	// FindingViews keeps each user's saved views of the findings queue;
 	// nil keeps them in this server's memory.
 	FindingViews findingviews.Store
+	// SearchViews keeps each user's saved searches, the same way.
+	SearchViews findingviews.Store
 	// ExceptionRequests keeps the exceptions analysts propose until an
 	// admin decides; nil keeps them in memory.
 	ExceptionRequests exceptionreqs.Store
@@ -359,6 +361,9 @@ type Server struct {
 	checksMu             sync.Mutex
 	dirChecks            map[string]dirCheck // when each directory user was last checked
 	dirSlotsOnce         sync.Once
+	hashSlotsOnce        sync.Once
+	hashSlots            chan struct{}  // limits password hashes at once (hashSlot)
+	hashWait             time.Duration  // for tests: in place of the const hashWait
 	dirSlots             chan struct{}  // limits directory connections at once
 	background           sync.WaitGroup // directory checks and API token use records still running
 	settingsMu           sync.Mutex     // serializes saves on the Settings page
@@ -367,6 +372,7 @@ type Server struct {
 	sampleJob            sampleJob      // the one running sample-data load or remove
 	setupGuideMem        setupguide.Memory
 	findingViewsMem      findingviews.Memory
+	searchViewsMem       findingviews.Memory
 	exceptionRequestsMem exceptionreqs.Memory
 	caseTemplatesMem     casetemplates.Memory
 	pageCache            pages // index.html and login.html, rendered

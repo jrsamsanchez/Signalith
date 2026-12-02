@@ -287,7 +287,8 @@ func TestAntivirusCollection(t *testing.T) {
 	}
 	for _, want := range []string{
 		"[INPUT]\n" + line("Name", "tail") + line("Tag", "linux.clamav") + line("Path", "/var/log/clamav/*.log") + line("Path_Key", "file") +
-			line("DB", "/var/lib/fluent-bit/signalith-clamav.db") + line("storage.type", "filesystem"),
+			line("DB", "/var/lib/fluent-bit/signalith-clamav.db") + line("Buffer_Max_Size", "256k") + line("Skip_Long_Lines", "On") +
+			line("storage.type", "filesystem"),
 		"[FILTER]\n" + line("Name", "sysinfo") + line("Match", "linux.clamav") + line("hostname_key", "hostname"),
 		"[FILTER]\n" + line("Name", "grep") + line("Match", "linux.clamav") + line("Exclude", "log SelfCheck"),
 	} {
@@ -472,5 +473,55 @@ func TestFluentBitHostBufferIsCapped(t *testing.T) {
 		if n := strings.Count(a.Config, "[OUTPUT]"); n == 0 || strings.Count(a.Config, line("storage.total_limit_size", "1G")) != n {
 			t.Errorf("%s %s managed=%v: not every output caps its buffer at 1G:\n%s", o.OS, o.LinuxSource, o.Managed, a.Config)
 		}
+	}
+}
+
+// Every tail input the generator writes skips lines longer than its
+// buffer (INS3-04): without Skip_Long_Lines one long line, which any
+// local user can write with logger, stops Fluent Bit reading that file
+// for good.
+func TestEveryTailInputSkipsLongLines(t *testing.T) {
+	var configs []string
+	for _, o := range []Options{
+		{OS: "linux", LinuxSource: "file", Sysmon: true},
+		{OS: "linux", LinuxSource: "file", Managed: true},
+		{OS: "linux", LinuxSource: "journal"},
+		{OS: "linux", LinuxSource: "wazuh"},
+		{OS: "linux", LinuxSource: "sensor", Zeek: true, Suricata: true, Heartbeat: true},
+		{OS: "windows", Sysmon: true},
+		{OS: "windows", Managed: true},
+	} {
+		o.ServerURL, o.Token, o.OwnCA = "https://siem.example.com:7779", "tok-0123456789abcdef", true
+		a, err := Generate(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs = append(configs, a.Config)
+	}
+	for _, hostOS := range []string{"linux", "windows"} {
+		p := "/var/log/app/*.log"
+		if hostOS == "windows" {
+			p = `C:\app\logs\*.log`
+		}
+		c, err := CustomInput("custom.app", "app", hostOS, []string{p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		configs = append(configs, "\n"+c)
+	}
+	tails := 0
+	for _, c := range configs {
+		for _, sec := range strings.Split(c, "\n[")[1:] {
+			if !strings.HasPrefix(sec, "INPUT]") || !strings.Contains(sec, line("Name", "tail")) {
+				continue
+			}
+			tails++
+			if !strings.Contains(sec, line("Skip_Long_Lines", "On")) || !strings.Contains(sec, "    Buffer_Max_Size ") {
+				t.Errorf("a tail input does not skip long lines:\n[%s", sec)
+			}
+		}
+	}
+	if tails < 10 {
+		t.Errorf("only %d tail inputs checked", tails)
 	}
 }

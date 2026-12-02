@@ -73,7 +73,8 @@ The web Service is `ClusterIP` by default. To reach it from outside the cluster:
   `server.service.externalTrafficPolicy: Local`.
 - **Syslog**: the `signalith-syslog` Service takes syslog over TLS on 6514, with the same
   settings under `server.syslog.service`. `server.syslog.allow` lists the addresses that
-  may send. Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so a new
+  may send; empty takes only private, loopback and link-local addresses, so devices
+  behind a load balancer that keeps their public address must be listed. Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so a new
   install leaves it off: `server.syslog.plain: true` adds it to the Service, the pods
   (which listen on 5514) and the network policy, and `false` keeps it off. Left at `auto`,
   **an upgrade keeps plain syslog as it was**: on when the release's `signalith-syslog`

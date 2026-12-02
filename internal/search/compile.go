@@ -185,10 +185,14 @@ func equalsQuery(field, value string) map[string]any {
 		if value == "*" {
 			return map[string]any{"match_all": map[string]any{}}
 		}
+		q := map[string]any{"term": map[string]any{indexMeta: map[string]any{"value": value}}}
 		if strings.ContainsAny(value, "*?") {
-			return map[string]any{"wildcard": map[string]any{indexMeta: map[string]any{"value": value}}}
+			q = map[string]any{"wildcard": map[string]any{indexMeta: map[string]any{"value": value}}}
 		}
-		return map[string]any{"term": map[string]any{indexMeta: map[string]any{"value": value}}}
+		if month, spans, ok, _ := monthOfDays(value); ok {
+			return indexDaysQuery(q, month, spans)
+		}
+		return q
 	}
 	if field == "_time" {
 		field = TimeField
@@ -227,7 +231,12 @@ func equalsQuery(field, value string) map[string]any {
 func exactQuery(field, value string) map[string]any {
 	switch field {
 	case IndexField:
-		return map[string]any{"term": map[string]any{indexMeta: map[string]any{"value": strings.ToLower(value)}}}
+		value = strings.ToLower(value)
+		q := map[string]any{"term": map[string]any{indexMeta: map[string]any{"value": value}}}
+		if month, spans, ok, _ := monthOfDays(value); ok && !strings.Contains(month, "*") {
+			return indexDaysQuery(q, month, spans)
+		}
+		return q
 	case "_time":
 		field = TimeField
 	}

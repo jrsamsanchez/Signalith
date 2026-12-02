@@ -209,6 +209,23 @@ func (r *Registry) Enrolled(host string) bool {
 	return ok
 }
 
+// EnrolledShort reports whether a computer whose name has a dot, and
+// whose short name (up to the first dot) is host, has a host key, active
+// or revoked: dc01 for the key of dc01.corp.example. Events sent with a
+// line's token in its short name are marked (ingest.HostMismatch).
+func (r *Registry) EnrolledShort(host string) bool {
+	s := r.current()
+	s.shortsOnce.Do(func() {
+		s.shorts = map[string]bool{}
+		for _, d := range s.hosts {
+			if i := strings.IndexByte(d.Host, '.'); i > 0 {
+				s.shorts[strings.ToLower(d.Host[:i])] = true
+			}
+		}
+	})
+	return s.shorts[strings.ToLower(host)]
+}
+
 func errHostEnrolled(host string) *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeHostEnrolled,
 		Msg: fmt.Sprintf("A computer called %s already has its own key. If this is a new install of that computer, release the name on the Agents page (or signalith tokens hosts release %s), then it enrolls by itself.", host, host)}

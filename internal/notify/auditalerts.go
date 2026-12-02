@@ -92,8 +92,8 @@ const addressPaused = "sign-ins from this address are paused"
 var AuditAlerts = []AuditAlert{
 	{
 		ID: "audit_integrity", Name: "Audit records lost or settings tampered with", Urgency: "critical",
-		Description: "Audit records could not be kept, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith.",
-		actions:     []string{audit.ActionLost, "config.tamper", "session.tamper"},
+		Description: "Audit records could not be kept, OpenSearch refused them, the hourly check found some changed or removed, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith.",
+		actions:     []string{audit.ActionLost, audit.ActionRefused, audit.ActionTamper, "config.tamper", "session.tamper"},
 		messages: []string{
 			"a response action was not run: its audit record could not be written",
 			"a response action ran but its result could not be written to the audit log",
@@ -257,6 +257,33 @@ func (a AuditIndex) AuditRecords(ctx context.Context, m audit.Match, limit int) 
 		out[i] = AuditRecord{ID: h.ID, Event: h.Event}
 	}
 	return out, truncated, nil
+}
+
+// WithRefusals reads the audit records from src, and also the
+// audit.refused records this server's tap kept: OpenSearch may refuse
+// those as well, and an alert about them must not depend on it (SH-03).
+type WithRefusals struct {
+	Src AuditSource
+	Tap *AuditTap
+}
+
+// AuditRecords implements AuditSource.
+func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int) ([]AuditRecord, bool, error) {
+	list, truncated, err := w.Src.AuditRecords(ctx, m, limit)
+	if err != nil || w.Tap == nil {
+		return list, truncated, err
+	}
+	mine, _, _ := w.Tap.AuditRecords(ctx, m, limit)
+	for _, r := range mine {
+		if r.Event.Action == audit.ActionRefused {
+			list = append(list, r)
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Event.Time.Before(list[j].Event.Time) })
+	if len(list) > limit {
+		list, truncated = list[:limit], true
+	}
+	return list, truncated, nil
 }
 
 // AuditTap keeps, in memory, the audit records this server logs that an

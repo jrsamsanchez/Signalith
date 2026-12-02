@@ -119,6 +119,12 @@ func TestTriageAndCaseChangesAreAudited(t *testing.T) {
 		t.Fatalf("remove finding = %d %v", code, out)
 	}
 	wantAudit(t, &logs, "case.finding_remove:", "finding=f-1")
+
+	// The asset list sets asset priority and risk (WF3-04).
+	if code, out := do(t, ts, "PUT", "/api/lookups/assets", "ip,host,priority\n10.0.0.5,dc-01,critical\n", true); code != 200 {
+		t.Fatalf("assets = %d %v", code, out)
+	}
+	wantAudit(t, &logs, "lookups.replace:", "target=assets", "entries=1")
 }
 
 // Threat intel changes are audit records; a feed's address is logged

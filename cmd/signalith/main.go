@@ -230,6 +230,10 @@ func main() {
 	if errors.Is(err, errTampered) {
 		os.Exit(2)
 	}
+	if errors.Is(err, errUnverified) {
+		fmt.Fprintln(os.Stderr, "Only the records' links were checked:", err)
+		os.Exit(3)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
@@ -282,6 +286,10 @@ func cmdInit(args []string) error {
 	useServiceEnv(*path, os.Stdout)
 	c := config.Default()
 	c.Auth.AdminUser = config.DefaultAdminUser
+	// Admins of a new install use two-step sign-in: each is asked to set
+	// it up right after their first sign-in (SH-05; NIST SP 800-63B AAL2).
+	// An install made before keeps the value its file has.
+	c.Auth.MFARequired = "admins"
 	c.Server.Listen = *listen
 	// Set, so the web port takes no agent traffic. By default on the web
 	// page's host: a server whose page is on loopback only takes agents on
@@ -632,7 +640,7 @@ func cmdValidate(args []string) error {
 		fmt.Printf("%d ticketing connections (Jira or ServiceNow), set on Settings > Ticketing.\n", len(s.Connections))
 	}
 	if s := syslogSummary(c); s != "" {
-		allow := "any sender"
+		allow := "private, loopback and link-local senders only"
 		if len(c.Syslog.Allow) > 0 {
 			allow = strings.Join(c.Syslog.Allow, ", ")
 		}
@@ -724,6 +732,7 @@ func cmdPasswd(args []string) error {
 			if err := writeAdminHash(localFile, h); err != nil {
 				return err
 			}
+			passwdAudit(stateDir, *path, "the break-glass password of this server, used only while the shared settings cannot be used", false)
 			fmt.Printf("Password updated in %s, on this server only.\n", localFile)
 			fmt.Println("While this server shares the users of its cluster, it works here only while the shared settings cannot be used " +
 				"(OpenSearch down or refusing writes), within a few seconds and with no restart; the cluster's password works too. " +
@@ -734,6 +743,7 @@ func cmdPasswd(args []string) error {
 		if err := writeAdminHash(hashFile, h); err != nil {
 			return err
 		}
+		passwdAudit(stateDir, *path, "kept in the state folder, on this server only", false)
 		fmt.Printf("Password updated in %s, on this server only. It replaces the configured password: restart the server to apply it.\n", hashFile)
 		firstPasswordReplaced(os.Stdout, *path, stateDir)
 		return nil
@@ -754,6 +764,7 @@ func cmdPasswd(args []string) error {
 		if err := writeAdminHash(hashFile, h); err != nil {
 			return err
 		}
+		passwdAudit(stateDir, *path, "kept in the state folder", *resetMFA)
 		if svcPassword != "" {
 			fmt.Printf("Password updated. It is kept in %s, since the signalith service is given %s; it replaces that password.\n", hashFile, svcPassword)
 			fmt.Println("Restart the service to apply it.")
@@ -778,6 +789,7 @@ func cmdPasswd(args []string) error {
 	if err := config.SetAdminPasswordHash(*path, h); err != nil {
 		return err
 	}
+	passwdAudit(stateDir, *path, "in signalith.yaml", *resetMFA)
 	fmt.Println("Password updated. Restart the server to apply it.")
 	builtinOnInFile(*path)
 	if *resetMFA {
@@ -792,6 +804,15 @@ func cmdPasswd(args []string) error {
 	}
 	firstPasswordReplaced(os.Stdout, *path, stateDir)
 	return nil
+}
+
+// passwdAudit leaves the audit line of signalith passwd changing the
+// built-in admin's password on this server for the server to log, with
+// who ran it (SH-13). A server that shares its users logs the change from
+// the shared settings instead.
+func passwdAudit(stateDir, path, where string, resetMFA bool) {
+	cliAudit(newLogger(io.Discard), stateDir, cliUser(), "password reset", "user", passwdAdminUser(path), "source", users.SourceBuiltin,
+		"reason", "signalith passwd set the built-in admin's password ("+where+"); it applies once the server restarts", "reset_mfa", resetMFA)
 }
 
 // builtinOnInFile has a built-in admin turned off in the users file of
@@ -1219,6 +1240,7 @@ func serve(ctx context.Context, path string, log *slog.Logger) error {
 	// line logged from here on (see sharedaudit.go).
 	audits, log := openAudit(c, node, log)
 	go audits.sink.Run(ctx)
+	go readAuditInbox(ctx, filepath.Join(c.StateDir(), auditSpoolDir), log)
 	// The first start of the Docker quick start with this version decides
 	// whether it was upgraded from one whose agents send the example
 	// ingest token (see config.Config.OldToken).
@@ -1406,7 +1428,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		r.sharedContent.holdRetention(ret)
 	}
 	r.useAudit(ctx, in, c, cl, ret)
-	maxAge := c.MaxEventAge(retentionKeepDays(ret))
+	maxAge := eventAge(c, ret)
 	// The ingest slots and the memory for batches arriving are the whole
 	// server's: every tenant's pipeline shares them (see ingest.Limits).
 	ingestLimits := ingest.NewLimits(c.Ingest.MaxConcurrent, ingest.DefaultMaxReceiving)
@@ -1460,7 +1482,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		for _, l := range receiver.Stats().Listeners {
 			addrs = append(addrs, l.Protocol, l.Address)
 		}
-		allow := "any sender"
+		allow := "private, loopback and link-local senders only"
 		if len(c.Syslog.Allow) > 0 {
 			allow = strings.Join(c.Syslog.Allow, ", ")
 		}
@@ -1652,8 +1674,8 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: c.OpenSearch.IndexPrefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun,
-			Runtime:           cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			Runtime: cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
 		s.SetSpread(c.Detections.SpreadOn())
@@ -1901,6 +1923,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		Sample:            sampleLoader,
 		SetupGuide:        &setupguide.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
 		FindingViews:      &findingviews.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
+		SearchViews:       &findingviews.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix, Kind: findingviews.Searches},
 		ExceptionRequests: &exceptionreqs.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
 		CaseTemplates:     &casetemplates.OpenSearch{Docs: cl, Prefix: c.OpenSearch.IndexPrefix},
 		Content:           updater,
@@ -2240,7 +2263,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			"another server that shares its OpenSearch does. The Data retention and feed settings are read-only here")
 	}
 	if r.node != nil {
-		ret.Leader = func() (bool, string) { return r.node.RunsJobs(), r.node.JobHolder() }
+		// RunsGuard: while OpenSearch refuses writes, a server may run the
+		// disk guard in place of a job holder that is gone.
+		ret.Leader = func() (bool, string) { return r.node.RunsGuard(), r.node.JobHolder() }
 		ret.Fence = r.node.Check
 		snaps.Allowed, snaps.Fence = r.node.RunsJobs, r.node.Check
 		// The scheduler, the feeds and the notifications ask before each
@@ -2370,6 +2395,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			Busy:        jobsBusy(ret, r.shared),
 			DetTenants:  r.detPrints.all,
 			DetReleased: r.detPrints.released,
+			// While OpenSearch refuses writes, whether the job holder still
+			// runs is told by its node URL.
+			Probe: cluster.DialProbe,
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {
@@ -2744,11 +2772,14 @@ func byMonth(c *config.Config, ret *retention.Manager, rt *shared.Runtime) func(
 	}
 }
 
-// retentionKeepDays is the shortest time any event category is kept, in
-// days (0: forever), as the settings stand when the server starts.
-func retentionKeepDays(ret *retention.Manager) int {
+// eventAge is how old an event's own time may be and still be its event
+// time, as the retention settings stand when the server starts:
+// ingest.max_event_age (or its default for the shortest keep_days), held
+// below the days after which any category compacts or moves days to cold
+// storage (retention.Settings.CapEventAge).
+func eventAge(c *config.Config, ret *retention.Manager) time.Duration {
 	s, _ := ret.Settings()
-	return s.ShortestKeepDays()
+	return s.CapEventAge(c.MaxEventAge(s.ShortestKeepDays()))
 }
 
 // intelFeeds converts the feeds in signalith.yaml; the config is already

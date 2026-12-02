@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -125,6 +124,12 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 	if n == 0 {
 		return total, nil
 	}
+	// The token that sent the request is part of the seed, as for agent
+	// bodies, so two tokens sending the same bytes are never taken for
+	// one resend.
+	if id := OriginFrom(ctx).TokenID; id != "" {
+		seedTag = "token\x00" + id + "\x00" + seedTag
+	}
 	seed := bodySeed(seedTag, body)
 	batch := make([]Event, 0, min(n, batchEvents))
 	ids := make([]string, 0, cap(batch))
@@ -135,7 +140,7 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 		clear(batch)
 		batch, ids, size = batch[:0], ids[:0], 0
 		if err != nil {
-			p.stats.Failed.Add(int64(n - done))
+			p.notStored(n-done, err)
 			return err
 		}
 		total.add(res)
@@ -313,20 +318,17 @@ func hecFieldValue(v any) bool {
 // hecTime reads an event's time: epoch seconds, as a number or a string,
 // with a fraction for sub-second times, up to the year 2286. A number
 // from 1e11 to 1e13 is taken as epoch milliseconds, a common mistake that
-// would otherwise lose the event's time (ING-213). Anything else, NaN and
-// infinities among it, is no time.
+// would otherwise lose the event's time (ING-213), and one from 1e14 to
+// 1e16 as microseconds (see epochTime). Anything else, NaN and infinities
+// among it, is no time.
 func hecTime(raw json.RawMessage) time.Time {
 	s := strings.Trim(string(bytes.TrimSpace(raw)), `"`)
 	f, err := strconv.ParseFloat(s, 64)
-	if err == nil && f >= 1e11 && f <= 1e13 {
-		ms := int64(f)
-		return time.UnixMilli(ms).Add(time.Duration((f - float64(ms)) * 1e6)).UTC()
-	}
-	if err != nil || math.IsNaN(f) || f <= 0 || f > 1e10 {
+	if err != nil {
 		return time.Time{}
 	}
-	sec := int64(f)
-	return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC()
+	t, _ := epochTime(f)
+	return t
 }
 
 // cleanHECMeta trims the metadata and caps its length.

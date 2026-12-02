@@ -87,6 +87,7 @@ action and what its line holds:
 | `intel.indicator_add`, `intel.indicator_delete` | An indicator added by hand or deleted | the value (`target`), its `type`, `source`, `weight`, `expires`, `tags` and `indicator` ID |
 | `intel.indicator_upload` | Indicators uploaded from a file | how many, how many of each type, and the first 20 values |
 | `intel.feed_add`, `intel.feed_change`, `intel.feed_delete` | A feed added (on the page or from the catalog), changed or deleted | the `feed`, its `url`, `kind`, `collection`, `format`, `type`, `interval`, `max_age`, `weight` and `enabled`; a change also lists its `changes` with old and new values; a deletion how many indicators went with it |
+| `lookups.replace` | The asset or identity list replaced with an uploaded file (they set asset priority and risk) | the list (`target`: `assets` or `identities`) and how many `entries` it now has |
 | `intel.feed_test`, `intel.feed_refresh` | A feed tested, or downloaded now by hand | the feed or its `url`, and how many indicators it found |
 
 A feed's `url` is logged without its user name, password and query string, which can hold
@@ -98,6 +99,11 @@ an API key, and a feed's password and headers are only said to have changed, nev
 - A server never waits for OpenSearch to log. Lines wait in a spool on disk
   (`audit-spool` in the server's state folder, at most 50 MB, oldest dropped first)
   and are written every few seconds; while OpenSearch is away they wait there.
+- Commands run on a server that change what it does (`signalith cluster`, `signalith tokens`,
+  `signalith passwd`) print their audit line and also leave it in `audit-spool/inbox` of the
+  server's state folder. The server logs it as one of its own audit lines within a few seconds,
+  or when it next starts, marked `via=command line`, with who ran the command (`by`, the
+  computer's user name) and when (`ran_at`).
 - A line written twice (after a restart, or a retry) is stored once.
 - They are kept 400 days by default. Change that, or archive them before they are
   deleted, with the **Audit records** policy on the [Data retention](retention.md)
@@ -117,13 +123,29 @@ since:
   so a restart continues the chain. A server that lost its spool folder starts a new chain,
   its first line marked `chain_start`; the check counts that as a chain started, not as
   lines removed.
-- When the spool is full and drops its oldest lines, or OpenSearch refuses a line for good,
+- When OpenSearch refuses a line for good, the server keeps it in `audit-spool/refused.ndjson`
+  (up to 10 MB), already chained and signed, writes an `audit.refused` line and tries the kept
+  lines again every minute. Before each try it takes any ingest pipeline off the audit index:
+  Signalith never sets one there, and one that fails makes OpenSearch refuse every line. The
+  **Audit records lost or settings tampered with** alert goes out for `audit.refused` even
+  while OpenSearch refuses everything.
+- When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells
   that gap from a removal.
+- After `signalith restore` puts a server's files back from a backup, the server notes where
+  its chain was. Once it writes to OpenSearch again, it names the lines the restored OpenSearch
+  snapshot lacks (those written between the snapshot and the backup) in a signed `audit.lost`
+  line, so a restore does not read as lines removed.
 - Every hour the server that runs the background jobs writes an `audit.checkpoint` line naming
   the latest line of every server. Removing the last lines of a server leaves no gap that a
   later line of its own would show; the checkpoint, chained and signed in its own server's
   lines, still names them.
+
+The server that runs the background jobs also runs the check every hour after the
+checkpoint, over the last 25 hours (the last 35 days in the first hour of each day, UTC). Lines
+it finds changed or removed in two checks in a row (a gap seen once may be lines still on their
+way) are reported once in an `audit.tamper` line, which the **Audit records lost or settings
+tampered with** alert is about.
 
 Check with **Check integrity** on this page, `GET /api/audit/verify`, or from the shell:
 
@@ -142,7 +164,8 @@ settings say sign theirs in a month of the range after they started that retenti
 current month, and every month whose last day is within the audit category's `keep_days` on
 the server running the check), at least two hours of it, it also reports lines **removed at
 the end** for that month: the audit indices, a month's index, or every line in them, were
-deleted. It exits 2 when it finds any. Only signed `audit.lost` and
+deleted. It exits 2 when it finds any, and 3 when it finds none but this server holds no
+cluster key, so it could check only the lines' links and not their signatures. Only signed `audit.lost` and
 `audit.checkpoint` lines count, as anyone who can write to OpenSearch could write unsigned
 ones; a gap where nothing is signed and only an unsigned `audit.lost` line names it is
 counted as **unverifiable**. It also counts the lines dropped and recorded, the unsigned ones, those signed with a cluster key this server

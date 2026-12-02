@@ -222,6 +222,9 @@ async function apiRaw(path, opts) {
   const send = () => {
     const headers = new Headers(opts.headers || {});
     if (configSeen.id) headers.set('X-Signalith-Config-Min', configSeen.id + '.' + configSeen.seq);
+    // The tenant this page shows: the server refuses the request if the
+    // session has moved to another since (a switch in another tab).
+    if (pageTenant) headers.set('X-Signalith-Tenant', pageTenant);
     return fetch(path.replace(/^\//, ''), { ...opts, headers });
   };
   let resp = await send();
@@ -235,19 +238,20 @@ async function apiRaw(path, opts) {
   return resp;
 }
 
-async function api(path, body, method, extraHeaders) {
+async function api(path, body, method, extraHeaders, signal) {
   const headers = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (document.hidden || Date.now() - lastInput > backgroundAfter) headers['X-Signalith-Background'] = '1';
   const opts = body === undefined ? { method: method || 'GET', headers } : {
     method: method || 'POST', headers, body: JSON.stringify(body),
   };
+  if (signal) opts.signal = signal;
   const resp = await apiRaw(path, opts);
   const data = await resp.json().catch(() => ({}));
   // A sensitive change asks for the password or code again (users.js);
   // once given, the request is sent once more.
   if (resp.status === 403 && data.code === 'recheck_required' && typeof window.confirmIdentity === 'function' && !(extraHeaders && extraHeaders['X-Signalith-Rechecked'])) {
-    if (await window.confirmIdentity(data)) return api(path, body, method, { ...(extraHeaders || {}), 'X-Signalith-Rechecked': '1' });
+    if (await window.confirmIdentity(data)) return api(path, body, method, { ...(extraHeaders || {}), 'X-Signalith-Rechecked': '1' }, signal);
     data.error = 'Nothing was changed: the change needs your password or code.';
   }
   if (resp.status === 401) toSignIn();
@@ -262,6 +266,7 @@ async function api(path, body, method, extraHeaders) {
     else if (typeof toast === 'function') toast(data.error, null, { tone: 'danger', title: 'Your role can’t do that' });
   }
   if ((resp.status === 409 || resp.status === 503) && data.code === 'tenant_unavailable') tenantUnavailable(resp.status, data.error);
+  if (resp.status === 409 && data.code === 'tenant_changed') tenantMoved(data.active);
   // The server could not check the session just now (it restarted while
   // OpenSearch was slow): the session still stands, so the page stays.
   if (resp.status === 503 && data.code === 'session_unchecked') sessionUnchecked(data.error);
@@ -287,6 +292,33 @@ function sessionUnchecked(text) {
   sessionNoted = true;
   setTimeout(() => { sessionNoted = false; }, 30000);
   if (typeof toast === 'function') toast(sentence(text || 'Signalith can’t check your sign-in right now.'), null, { tone: 'danger', title: 'Try again in a few seconds' });
+}
+
+// pageTenant is the tenant this page was loaded for (from api/me), sent
+// with every request. A switch in another tab moves the whole session,
+// so this tab must not go on reading and writing the new tenant's data
+// under the old one's name (WF3-02): the server refuses such requests,
+// and a switch tells the other tabs at once.
+let pageTenant = '';
+let tenantMovedShown = false;
+const tenantChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('signalith-tenant') : null;
+if (tenantChannel) tenantChannel.onmessage = (ev) => { if (ev.data && ev.data.active && pageTenant && ev.data.active !== pageTenant) tenantMoved(ev.data.active); };
+// tenantMoved asks for a reload, which shows the tenant the session works
+// in now; until then nothing on the page is sent.
+function tenantMoved(active) {
+  if (tenantMovedShown || reloading || typeof modalDialog !== 'function') return;
+  tenantMovedShown = true;
+  const d = modalDialog('tenant-moved');
+  d.onclick = null; // only Reload closes it
+  d.addEventListener('cancel', (ev) => ev.preventDefault());
+  const go = el('button', { type: 'button', class: 'btn btn--primary', onclick: () => { reloading = true; location.reload(); } }, icon('refresh-cw'), 'Reload this page');
+  const where = active && active !== 'default' ? `tenant ${active}` : 'the default tenant';
+  fill(d, el('div', { class: 'modal__head' }, el('div', {},
+    el('h2', { class: 'modal__title', id: 'tenant-moved-title' }, 'You switched tenants in another tab'),
+    el('p', { class: 'modal__desc' }, `You now work in ${where}, but this page still shows ${pageTenant === 'default' ? 'the default tenant' : 'tenant ' + pageTenant}. Reload it to see the tenant you work in, so nothing is read or saved in the wrong one.`))),
+  el('div', { class: 'modal__foot' }, go));
+  if (!d.open) d.showModal();
+  go.focus();
 }
 
 // tenantUnavailable tells that the tenant the session works in can't be
@@ -356,6 +388,9 @@ function setRole(role) {
 }
 // roleChanged reloads the app for a new role, and says why once it has.
 const ROLE_NOTE_KEY = 'signalith.roleChanged';
+// RECOVERY_NOTE_KEY is the sign-in page's note, after a sign-in with a
+// recovery code, of the user and how many codes are left.
+const RECOVERY_NOTE_KEY = 'signalith.recovery-left';
 let reloading = false;
 function roleChanged(role) {
   if (reloading) return;
@@ -401,17 +436,27 @@ let freshStorage = false;
 const meReady = fetchMe(5).then((m) => {
   if (m.must_change_password) { toSignIn(true); return m; }
   if (m.must_setup_mfa) { toSignIn(false, true); return m; }
-  freshStorage = claimUserStorage(m.username || m.user || '');
+  const name = m.username || m.user || '';
+  // The sign-in page's note on recovery codes is read before
+  // claimUserStorage, which clears this tab's storage in a new browser or
+  // after signing out, and only for the user it names.
+  let left = null;
+  try {
+    const r = JSON.parse(sessionStorage.getItem(RECOVERY_NOTE_KEY) || 'null');
+    sessionStorage.removeItem(RECOVERY_NOTE_KEY);
+    if (r && typeof r.left === 'number' && r.user === name) left = r.left;
+  } catch (_) { /* ignore */ }
+  freshStorage = claimUserStorage(name);
   me = m;
+  pageTenant = m.active_tenant || '';
   setRole(m.role);
   setScope(m);
   showUser(m);
+  // The role note is left by this user's own page just before it reloaded
+  // (setRole), so claimUserStorage removes it only when someone else
+  // signed in since.
   let note = null;
-  let left = null;
-  try {
-    note = sessionStorage.getItem(ROLE_NOTE_KEY); sessionStorage.removeItem(ROLE_NOTE_KEY);
-    left = sessionStorage.getItem('signalith.recovery-left'); sessionStorage.removeItem('signalith.recovery-left');
-  } catch (_) { /* ignore */ }
+  try { note = sessionStorage.getItem(ROLE_NOTE_KEY); sessionStorage.removeItem(ROLE_NOTE_KEY); } catch (_) { /* ignore */ }
   if (note && typeof toast === 'function') {
     toast(`An admin changed your role to ${m.role_label || m.role}. The page reloaded to match.`, null, { title: 'Your role changed' });
   }
@@ -549,6 +594,7 @@ const leaveGuards = [];
 
 // showPage opens a page and loads its data. opts.replace keeps the
 // current history entry instead of adding one.
+const OWN_QUERY = new Set(['cases', 'findings', 'search', 'dashboards']);
 function showPage(name, opts = {}) {
   if (!$('page-' + name)) return;
   if (!pageAllowed(name)) {
@@ -577,7 +623,9 @@ function showPage(name, opts = {}) {
   const fromDrawer = narrow.matches && appEl.hasAttribute('data-nav-open');
   setNavOpen(false);
   if (fromDrawer) $('crumb-page').focus({ preventScroll: true });
-  if (location.hash !== '#' + name) {
+  // Pages that keep what is open in the address (#cases?id=…) keep it.
+  const ownQuery = OWN_QUERY.has(name) && location.hash.startsWith('#' + name + '?');
+  if (location.hash !== '#' + name && !ownQuery) {
     try { history[opts.replace || hashSource ? 'replaceState' : 'pushState'](null, '', '#' + name); } catch (_) { /* sandboxed */ }
   }
   hashSource = false;
@@ -600,6 +648,16 @@ let hashSource = false;
 let pageQuery = '';
 let hashNotebook = null;
 let hashCase = '';
+// copyLink copies the address of something on a page (#findings?id=…),
+// which opens it for anyone who signs in and may see it.
+function copyLink(hash) {
+  const url = location.href.split('#')[0] + hash;
+  const shown = () => { if (typeof toast === 'function') toast(url, null, { title: 'Copy this link' }); };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(url).then(() => { if (typeof toast === 'function') toast('Link copied.'); }, shown);
+  } else shown();
+}
+
 function pageFromHash() {
   let name = location.hash.slice(1);
   let query = '';
@@ -1482,19 +1540,38 @@ async function toggleField(f) {
   box.setAttribute('aria-busy', 'true');
   box.replaceChildren(...[desc, ...[72, 54, 38].map((w) => el('div', { class: 'fv fv--skeleton' }, el('span', { class: 'skeleton', style: `width:${w}%` })))].filter(Boolean));
   try {
-    const q = new URLSearchParams({ field: f.name, datamodel: currentDatamodel(), earliest: timeEarliest() });
-    const rows = await api('api/fields/values?' + q);
+    // After an events search, the top values are those of its events, so
+    // they match the results on screen; otherwise they are counted over
+    // the data model in the time range, and the box says so.
+    const evs = lastSearch && lastSearch.events && lastSearch.query === (queryBox.value.trim() || '*') ? lastSearch.events.rows || [] : [];
+    let rows;
+    let scope;
+    if (evs.length) {
+      const counts = new Map();
+      for (const ev of evs) {
+        for (const v of [].concat(ev[f.name] ?? [])) {
+          if (v === '' || (typeof v === 'object' && v !== null)) continue;
+          counts.set(v, (counts.get(v) || 0) + 1);
+        }
+      }
+      rows = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([v, c]) => ({ [f.name]: v, count: c, percent: 100 * c / evs.length }));
+      scope = evs.length === 1 ? 'In the one event of this search' : `In the ${evs.length.toLocaleString()} events of this search`;
+    } else {
+      const q = new URLSearchParams({ field: f.name, datamodel: currentDatamodel(), earliest: timeEarliest() });
+      rows = await api('api/fields/values?' + q);
+      scope = `Across all ${currentDatamodel() ? currentDatamodel().replaceAll('_', ' ') + ' ' : ''}data in this time range, not only this search`;
+    }
     if (openField !== f.name) return;
     const total = rows.reduce((s, r) => s + (Number(r.count) || 0), 0) || 1;
     const items = rows.map((r) => {
       const v = r[f.name];
       const pct = typeof r.percent === 'number' ? r.percent : 100 * (Number(r.count) || 0) / total;
-      return el('button', { type: 'button', class: 'fv', title: `Filter on ${f.name}=${fmtValue(v)} (${Number(r.count).toLocaleString()} events)`, onclick: () => addSearchTerm(f.name + '=' + quoteValue(v)) },
+      return el('button', { type: 'button', class: 'fv', title: `Filter on ${f.name}=${fmtValue(v)} (${Number(r.count).toLocaleString()} event${Number(r.count) === 1 ? '' : 's'})`, onclick: () => addSearchTerm(f.name + '=' + quoteValue(v)) },
         el('code', {}, fmtValue(v)), el('span', { class: 'num' }, (pct < 1 && pct > 0 ? '<1' : Math.round(pct)) + '%'),
         el('span', { class: 'bar' }, el('span', { style: `--w:${Math.max(1, Math.min(100, pct)).toFixed(1)}%` })));
     });
-    box.replaceChildren(...[desc,
-      ...(items.length ? items : [el('p', { class: 'fv-desc' }, 'No values in this time range.')]),
+    box.replaceChildren(...[desc, el('p', { class: 'fv-desc fv-scope' }, scope),
+      ...(items.length ? items : [el('p', { class: 'fv-desc' }, evs.length ? 'None of these events has this field.' : 'No values in this time range.')]),
       el('button', { type: 'button', class: 'link-btn fv-more', onclick: () => { setQuery(splitPipes(queryBox.value)[0].trim() + '\n| top limit=20 ' + f.name); runSearch(); } }, 'Top values as a table')].filter(Boolean));
   } catch (e) {
     if (openField !== f.name) return;
@@ -1792,6 +1869,14 @@ function withoutQueryTime(query) {
 function queryTimeLabel(t) {
   const units = { s: ['second', 'seconds'], m: ['minute', 'minutes'], h: ['hour', 'hours'], d: ['day', 'days'], w: ['week', 'weeks'] };
   const m = !t.latest && t.earliest && t.earliest.match(/^-(\d+)([smhdw])$/);
+  // A custom range (ISO times): its start and end in this browser's time.
+  const a = t.earliest && /^\d{4}-/.test(t.earliest) ? new Date(t.earliest) : null;
+  const b = t.latest && /^\d{4}-/.test(t.latest) ? new Date(t.latest) : null;
+  if (a && b && !isNaN(a) && !isNaN(b)) {
+    const day = (d) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const hm = (d) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return `${day(a)} ${hm(a)} – ${a.toDateString() === b.toDateString() ? '' : day(b) + ' '}${hm(b)}`;
+  }
   if (!m) return 'Set in query';
   const n = Number(m[1]);
   return n === 1 ? 'Last ' + units[m[2]][0] : `Last ${n} ${units[m[2]][1]}`;
@@ -1820,22 +1905,34 @@ function syncTimePicker() {
 // writeLookups, so an outputlookup in the query writes its table when the
 // user runs it, not again when a time change, sort, filter or drilldown
 // re-runs it, nor when the Ask box runs a query it wrote.
+// searchAbort stops the search that runs: Stop, Esc in the query box, or
+// a new search. The server stops working on it too, as the request ends.
+let searchAbort = null;
 async function runSearch(opts) {
   const query = queryBox.value.trim() || '*';
   const writeLookups = !!(opts && opts.writeLookups);
   const earliest = timeEarliest();
   const seq = ++searchSeq;
+  if (searchAbort) searchAbort.abort();
+  const abort = searchAbort = new AbortController();
   $('query-error').classList.add('hidden');
   hideExplanation();
   hideCellMenu();
   $('starter').classList.add('hidden');
   showResultsLoading();
   try {
-    const res = await api('api/search', writeLookups ? { query, earliest, time_zone: viewerZone(), write_lookups: true } : { query, earliest, time_zone: viewerZone() });
+    const res = await api('api/search', writeLookups ? { query, earliest, time_zone: viewerZone(), write_lookups: true } : { query, earliest, time_zone: viewerZone() }, undefined, undefined, abort.signal);
     if (seq !== searchSeq) return;
     lastSearch = { query, earliest, res, events: res.kind === 'events' ? res : null, eventsQuery: res.kind === 'events' ? null : eventsPart(query) };
     lastSearch.tab = res.kind === 'timechart' && (res.rows || []).length ? 'viz' : res.kind === 'events' ? 'events' : 'stats';
-    renderResult();
+    noteRecentSearch(query, earliest);
+    setSearching(false);
+    try {
+      renderResult();
+    } catch (e) {
+      // Never leave the loading skeleton up: say what went wrong.
+      showResultsError(new Error('The results came back but could not be shown (' + e.message + '). Narrow the search, or add | head to choose how many.'));
+    }
     // The histogram is a second, smaller search; run it once the query is
     // known to be valid and to match something.
     if (res.matched || (res.rows || []).length) loadHistogram(seq, query, earliest);
@@ -1844,7 +1941,9 @@ async function runSearch(opts) {
     if (seq !== searchSeq) return;
     lastSearch = null;
     hideHistogram();
-    if (typeof e.pos === 'number') {
+    if (e.name === 'AbortError') {
+      showResultsStopped();
+    } else if (typeof e.pos === 'number') {
       showQueryError(e);
       $('results-card').classList.add('hidden');
     } else {
@@ -1852,12 +1951,55 @@ async function runSearch(opts) {
     }
   } finally {
     if (seq === searchSeq) setSearching(false);
+    if (searchAbort === abort) searchAbort = null;
   }
 }
 $('run').addEventListener('click', () => runSearch({ writeLookups: true }));
+function stopSearch() {
+  if (searchAbort) searchAbort.abort();
+}
+$('stop').addEventListener('click', stopSearch);
+queryBox.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && searchAbort) {
+    ev.preventDefault();
+    stopSearch();
+  }
+});
+
+// A search as a link: #search?q=…&earliest=-24h fills in the search.
+// Opening one only reads: lookups the query writes are not written.
+function searchLink(query, e) {
+  const p = new URLSearchParams({ q: query || '*' });
+  if (e) p.set('earliest', e);
+  return '#search?' + p;
+}
+function searchFromLink(query) {
+  const p = new URLSearchParams(query);
+  const q = (p.get('q') || '').slice(0, 20000);
+  if (!q) return;
+  const e = p.get('earliest');
+  const sel = $('time');
+  if (e != null && e !== QUERY_TIME && [...sel.options].some((o) => o.value === e)) {
+    sel.value = e;
+    pickedTime = e;
+    try { localStorage.setItem('signalith.time', e); } catch (_) { /* ignore */ }
+  }
+  setQuery(q);
+  syncTimePicker();
+  // A link fills the search but does not run it: a link from someone
+  // else should not start a heavy search, or a lookup at an outside
+  // provider, before the analyst has read the query.
+  $('run').focus();
+  toast('Opened from a link. Read the query, then press Search to run it.', null, { title: 'Search not run yet' });
+}
 $('time').addEventListener('change', () => {
   const v = $('time').value;
   if (v === QUERY_TIME) return;
+  if (v === 'custom') {
+    syncTimePicker(); // back to the range in use until the dialog sets one
+    openCustomRange();
+    return;
+  }
   pickedTime = v;
   try { localStorage.setItem('signalith.time', v); } catch (_) { /* ignore */ }
   const t = queryTime(queryBox.value);
@@ -1865,11 +2007,190 @@ $('time').addEventListener('change', () => {
   runSearch();
 });
 
+// ---------- search: saved and recent searches ----------
+// Saved searches are the user's own, kept on the server so they follow
+// them to any browser (api/me/search-views); recent ones stay in this
+// browser, and go when someone signs out.
+const RECENT_KEY = 'signalith.searches.recent';
+const savedSearches = { list: null, error: '' };
+function recentSearches() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]').filter((r) => r && typeof r.q === 'string'); } catch (_) { return []; }
+}
+function noteRecentSearch(q, earliest) {
+  const list = recentSearches().filter((r) => !(r.q === q && r.earliest === earliest));
+  list.unshift({ q, earliest, at: Date.now() });
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 15))); } catch (_) { /* storage may be blocked */ }
+}
+function viewParams(v) {
+  const p = new URLSearchParams(v.query);
+  return { q: p.get('q') || '', earliest: p.get('earliest') || '' };
+}
+function openSavedSearch(q, earliest) {
+  $('search-saved').removeAttribute('open');
+  const sel = $('time');
+  if (earliest && earliest !== QUERY_TIME && [...sel.options].some((o) => o.value === earliest)) {
+    sel.value = earliest;
+    pickedTime = earliest;
+  }
+  setQuery(q);
+  syncTimePicker();
+  runSearch();
+}
+const rangeName = (e) => ([...$('time').options].find((o) => o.value === e && e !== 'custom') || {}).textContent || '';
+async function putSavedSearches(list) {
+  const out = await api('api/me/search-views', { views: list }, 'PUT');
+  savedSearches.list = out.views || [];
+}
+function renderSavedMenu() {
+  const panel = $('search-saved-panel');
+  const item = (q, earliest, name, extra) => el('div', { class: 'search-saved__row' },
+    el('button', { type: 'button', class: 'menu__item', role: 'menuitem', title: q, onclick: () => openSavedSearch(q, earliest) },
+      el('span', { class: 'search-saved__name' }, name || q.split('\n')[0]),
+      el('span', { class: 'search-saved__q' }, (name ? q.replace(/\s+/g, ' ') + ' · ' : '') + (rangeName(earliest) || 'Range set in the query'))),
+    extra || null);
+  const saved = savedSearches.list;
+  const kids = [el('div', { class: 'search-saved__group' }, 'Saved searches')];
+  if (saved === null) kids.push(el('p', { class: 'search-saved__empty' }, savedSearches.error || 'Loading…'));
+  else if (!saved.length) kids.push(el('p', { class: 'search-saved__empty' }, 'None yet. Name this search below to keep it.'));
+  else {
+    kids.push(...saved.map((v) => {
+      const { q, earliest } = viewParams(v);
+      const del = el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: `Delete ${v.name}`, 'aria-label': `Delete the saved search ${v.name}`, onclick: async (ev) => {
+        ev.stopPropagation();
+        try { await putSavedSearches(saved.filter((x) => x.id !== v.id)); } catch (e) { toast(sentence(e.message), null, { tone: 'danger', title: 'Couldn’t delete it' }); }
+        renderSavedMenu();
+      } }, icon('trash-2'));
+      return item(q, earliest, v.name, del);
+    }));
+  }
+  const recent = recentSearches();
+  if (recent.length) {
+    kids.push(el('div', { class: 'search-saved__group' }, 'Recent'), ...recent.slice(0, 8).map((r) => item(r.q, r.earliest, '')));
+  }
+  const name = el('input', { class: 'input input--sm', type: 'text', maxlength: '60', placeholder: 'Name this search', 'aria-label': 'Name for this search' });
+  const form = el('form', { class: 'search-saved__save' }, name, el('button', { type: 'submit', class: 'btn btn--secondary btn--sm' }, 'Save'));
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const n = name.value.trim();
+    const q = queryBox.value.trim();
+    if (!n || !q) { name.focus(); return; }
+    const list = (savedSearches.list || []).filter((v) => v.name.toLowerCase() !== n.toLowerCase());
+    const id = 's-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const p = new URLSearchParams({ q });
+    const e = timeEarliest();
+    if (e) p.set('earliest', e);
+    try {
+      await putSavedSearches([{ id, name: n, query: p.toString() }, ...list]);
+      toast(`Saved as “${n}”.`);
+    } catch (e2) {
+      toast(sentence(e2.message), null, { tone: 'danger', title: 'Couldn’t save the search' });
+    }
+    renderSavedMenu();
+  });
+  kids.push(form);
+  panel.replaceChildren(...kids);
+}
+$('search-saved').addEventListener('toggle', async () => {
+  if (!$('search-saved').open) return;
+  renderSavedMenu();
+  if (savedSearches.list !== null) return;
+  try {
+    savedSearches.list = (await api('api/me/search-views')).views || [];
+    savedSearches.error = '';
+  } catch (e) {
+    savedSearches.error = 'Couldn’t load your saved searches: ' + e.message;
+  }
+  renderSavedMenu();
+});
+
+// ---------- search: custom time range ----------
+// setQueryRange searches from one time to another: the query gets its own
+// earliest= and latest= (ISO times in UTC), which the picker then shows.
+function setQueryRange(from, to) {
+  const iso = (t) => new Date(t).toISOString().replace(/\.000Z$/, 'Z');
+  const [search, rest] = splitPipes(withoutQueryTime(queryBox.value.trim() || '*'));
+  setQuery(`${search.trim()} earliest=${iso(from)} latest=${iso(to)}` + (rest ? '\n' + rest.trim() : ''));
+  syncTimePicker();
+  runSearch();
+}
+
+// openCustomRange asks for a start and an end, in this browser's time.
+function openCustomRange() {
+  let d = $('custom-range');
+  if (!d) {
+    d = el('dialog', { id: 'custom-range', class: 'modal', 'aria-labelledby': 'custom-range-title' });
+    document.body.append(d);
+    d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); });
+  }
+  const pad = (n) => String(n).padStart(2, '0');
+  const local = (t) => { const x = new Date(t); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}T${pad(x.getHours())}:${pad(x.getMinutes())}`; };
+  const t = queryTime(queryBox.value);
+  const now = Date.now();
+  const parsed = (v) => { const x = v && /^\d{4}-/.test(v) ? Date.parse(v) : NaN; return isNaN(x) ? null : x; };
+  const from = el('input', { type: 'datetime-local', id: 'cr-from', class: 'input', required: '', value: local(parsed(t.earliest) ?? now - 3600e3) });
+  const to = el('input', { type: 'datetime-local', id: 'cr-to', class: 'input', required: '', value: local(parsed(t.latest) ?? now) });
+  const err = el('p', { class: 'field-error hidden', id: 'cr-error', role: 'alert' });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'this browser’s time zone';
+  const form = el('form', { method: 'dialog' },
+    el('div', { class: 'modal__head' }, el('div', {}, el('h2', { class: 'modal__title', id: 'custom-range-title' }, 'Custom time range'),
+      el('p', { class: 'modal__desc' }, `Times are in ${zone}.`)),
+    el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm modal__close', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))),
+    el('div', { class: 'modal__body' },
+      el('div', { class: 'field' }, el('label', { class: 'label', for: 'cr-from' }, 'From'), from),
+      el('div', { class: 'field' }, el('label', { class: 'label', for: 'cr-to' }, 'To'), to), err),
+    el('div', { class: 'modal__foot' },
+      el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'),
+      el('button', { type: 'submit', class: 'btn btn--primary' }, 'Search this range')));
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const a = Date.parse(from.value);
+    const b = Date.parse(to.value);
+    const bad = isNaN(a) || isNaN(b) ? 'Enter a start and an end.' : a >= b ? 'The end must be after the start.' : '';
+    err.textContent = bad;
+    err.classList.toggle('hidden', !bad);
+    (isNaN(a) ? from : to).setAttribute('aria-invalid', String(!!bad));
+    if (bad) return;
+    d.close();
+    setQueryRange(a, b);
+  });
+  d.replaceChildren(form);
+  d.showModal();
+  from.focus();
+}
+
+// While a search runs, Stop takes Search's place and the status line
+// counts the seconds, from the second one on.
+let searchTimer = 0;
 function setSearching(on) {
+  const hadFocus = document.activeElement === $('stop') || document.activeElement === $('run');
   $('run').disabled = on;
+  $('run').classList.toggle('hidden', on);
+  $('stop').classList.toggle('hidden', !on);
+  if (hadFocus) (on ? $('stop') : $('run')).focus();
   if (on) $('results-card').setAttribute('aria-busy', 'true');
   else $('results-card').removeAttribute('aria-busy');
   if (on) $('histogram').classList.add('is-loading');
+  clearInterval(searchTimer);
+  searchTimer = 0;
+  if (on) {
+    const start = Date.now();
+    searchTimer = setInterval(() => {
+      const secs = Math.round((Date.now() - start) / 1000);
+      const st = $('status').querySelector('.searching');
+      if (st && secs >= 2) st.textContent = `Searching… ${secs} s`;
+    }, 1000);
+  }
+}
+
+function showResultsStopped() {
+  $('result-tabs').replaceChildren();
+  $('status').replaceChildren();
+  $('results-card').querySelector('.results-head').classList.add('hidden');
+  $('histogram').classList.add('hidden');
+  $('chart').classList.add('hidden');
+  $('results').classList.remove('hidden');
+  $('results').replaceChildren(stateBox({ iconName: 'circle-x', title: 'Search stopped', text: 'Nothing was kept from it. Narrow the search or the time range, then search again.',
+    action: el('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: () => runSearch() }, icon('play'), 'Search again') }));
 }
 
 // skeletonTable keeps the card's shape while a search runs.
@@ -1885,7 +2206,7 @@ function showResultsLoading() {
   const card = $('results-card');
   card.classList.remove('hidden');
   card.querySelector('.results-head').classList.remove('hidden');
-  $('status').replaceChildren(el('span', {}, 'Searching…'));
+  $('status').replaceChildren(el('span', { class: 'searching' }, 'Searching…'));
   $('chart').classList.add('hidden');
   releaseCharts($('chart'));
   $('results').classList.remove('hidden');
@@ -1997,6 +2318,9 @@ function renderResult() {
   } else if (res.ranked) {
     stats.push(el('span', { class: 'badge hide-sm', title: 'There were more groups than the server keeps, so OpenSearch ranked them and returned the top ones. With several shards, counts of groups near the cut can be slightly low.' }, 'Ranked'));
   }
+  stats.push(el('button', {
+    type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Copy a link that opens this search with its time range', 'aria-label': 'Copy a link to this search', onclick: () => copyLink(searchLink(lastSearch.query, lastSearch.earliest)),
+  }, icon('link')));
   if ((res.rows || []).length) {
     stats.push(el('button', {
       type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Download as CSV', 'aria-label': 'Download results as CSV', onclick: exportResults,
@@ -2212,12 +2536,12 @@ function renderEvents(box, res, opts) {
   }
   // Which events are open, kept while the same results are shown again.
   const open = res.openEvents || (res.openEvents = new Set());
-  const body = rows.map((r, ri) => {
+  const row = (r, ri) => {
     const d = new Date(r._time);
     const time = el('td', { class: 'time' });
     if (r._time != null) {
       time.append(...(isNaN(d) ? [showText(fmtValue(r._time))] : [
-        el('span', { class: 'ev-date' }, d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' })),
+        el('span', { class: 'ev-date' }, fmtDay(d)),
         el('span', { class: 'ev-clock' }, d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))]));
       time.title = fmtTime(r._time);
       time.addEventListener('click', (ev) => showCellMenu(ev, '_time', r._time, 'events', r, opts.sortable));
@@ -2252,14 +2576,53 @@ function renderEvents(box, res, opts) {
     btn.addEventListener('click', () => toggle());
     if (open.has(ri)) toggle(true);
     return [tr, detail];
-  });
+  };
+  const tbody = el('tbody');
   const kids = [el('div', { class: 'table-wrap' }, el('table', { class: 'table table--compact res-events' },
-    el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'ev-tog' }, el('span', { class: 'sr-only' }, 'Fields')), timeHead, el('th', { scope: 'col' }, 'Event'))), el('tbody', {}, ...body.flat())))];
+    el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'ev-tog' }, el('span', { class: 'sr-only' }, 'Fields')), timeHead, el('th', { scope: 'col' }, 'Event'))), tbody))];
   const matched = opts.matched || res.matched || 0;
-  if (matched > rows.length) {
-    kids.push(el('div', { class: 'table-foot' }, `Showing the first ${rows.length.toLocaleString()} of ${matched.toLocaleString()} matching events. Narrow the search, or add | head to choose how many.`));
-  }
+  const foot = el('div', { class: 'table-foot' });
+  kids.push(foot);
+  pagedRows(res, rows, tbody, foot, row, (done) => {
+    const n = (x) => x.toLocaleString();
+    if (matched > rows.length) {
+      return (done < rows.length ? `Showing ${n(done)} of the first ${n(rows.length)}` : `Showing the first ${n(rows.length)}`) +
+        ` of ${n(matched)} matching events. Narrow the search, or add | head to choose how many.`;
+    }
+    return done < rows.length ? `Showing ${n(done)} of ${n(rows.length)} events.` : '';
+  }, 'events');
   box.replaceChildren(...kids);
+}
+
+// pagedRows fills a results table a page at a time, so a big result
+// doesn't hold the tab up while every row is drawn: the first page, then a
+// "Show more" button for the next. How far it got is kept on the result, so
+// switching tabs shows the same rows again. Rows are appended one by one:
+// a spread of thousands of
+// rows into one call overflows the stack. note(done) is the footer's text.
+const RESULT_PAGE = 200;
+function pagedRows(res, rows, tbody, foot, make, note, what) {
+  const key = 'shown_' + what;
+  res[key] = Math.min(rows.length, Math.max(res[key] || 0, RESULT_PAGE));
+  let done = 0;
+  const fill = () => {
+    const frag = document.createDocumentFragment();
+    for (; done < res[key]; done++) {
+      const made = make(rows[done], done);
+      for (const n of [].concat(made)) frag.append(n);
+    }
+    tbody.append(frag);
+    const left = rows.length - done;
+    const text = note(done);
+    const parts = text ? [el('span', {}, text)] : [];
+    if (left > 0) {
+      parts.push(el('button', { type: 'button', class: 'link-btn table-foot__more', onclick: () => { res[key] = Math.min(rows.length, done + RESULT_PAGE * 5); fill(); } },
+        `Show ${Math.min(left, RESULT_PAGE * 5).toLocaleString()} more`));
+    }
+    foot.replaceChildren(...parts);
+    foot.classList.toggle('hidden', !parts.length);
+  };
+  fill();
 }
 
 function renderTable(box, res, opts) {
@@ -2293,7 +2656,7 @@ function renderTable(box, res, opts) {
     return th;
   });
   const drill = res.drill && opts.kind !== 'events' ? res.drill : null;
-  const body = rows.map((r, ri) => el('tr', {}, ...cols.map((c) => {
+  const row = (r, ri) => el('tr', {}, ...cols.map((c) => {
     const v = r[c];
     const td = el('td', { 'data-label': c });
     if (numCols.has(c)) td.className = 'num';
@@ -2316,10 +2679,13 @@ function renderTable(box, res, opts) {
       td.append(showText(text));
     }
     return td;
-  })));
+  }));
+  const tbody = el('tbody');
   const table = el('table', { class: 'table' + (cols.length > 3 ? ' res-stack' : '') },
-    el('thead', {}, el('tr', {}, ...head)), el('tbody', {}, ...body));
-  box.replaceChildren(el('div', { class: 'table-wrap' }, table));
+    el('thead', {}, el('tr', {}, ...head)), tbody);
+  const foot = el('div', { class: 'table-foot' });
+  box.replaceChildren(el('div', { class: 'table-wrap' }, table), foot);
+  pagedRows(res, rows, tbody, foot, row, (done) => (done < rows.length ? `Showing ${done.toLocaleString()} of ${rows.length.toLocaleString()} rows.` : ''), 'rows');
 }
 
 function sortBy(col) {
@@ -2344,14 +2710,42 @@ function fmtValue(v) {
 // min(_time), max(_time), latest(_time), first_seen, lastTime and the like.
 const timeCol = (c) => /\(_time\)$|^(first|last)_?(seen|time)$/i.test(c);
 
-function fmtTime(v) {
+// fmtTime is how every page shows a time: the date and a 24-hour clock
+// in the browser's time zone, which timeTitle names. opts.seconds false
+// leaves out the seconds.
+function fmtTime(v, opts) {
   // Numbers from stats, such as min(_time) or first_seen, are epoch
   // seconds; a JavaScript time is in milliseconds.
   if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v)) v = Number(v);
   if (typeof v === 'number' && Math.abs(v) < 1e12) v *= 1000;
-  const d = new Date(v);
+  const d = v instanceof Date ? v : new Date(v);
   if (isNaN(d)) return fmtValue(v);
-  return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const o = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  if (!opts || opts.seconds !== false) o.second = '2-digit';
+  return d.toLocaleString(undefined, o);
+}
+
+// fmtDay is a date without the time, the same way on every page.
+function fmtDay(v) {
+  const d = v instanceof Date ? v : new Date(v);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// zoneName is the short name of the browser's time zone at a time (EST,
+// GMT+1), which every page uses for the times it shows.
+function zoneName(v) {
+  try {
+    const part = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(v ? new Date(v) : new Date()).find((x) => x.type === 'timeZoneName');
+    return part ? part.value : '';
+  } catch (_) { return ''; }
+}
+
+// timeTitle is the tooltip for a time: the full time and its zone.
+function timeTitle(v) {
+  const d = new Date(v);
+  if (isNaN(d)) return '';
+  const iana = viewerZone();
+  return `${fmtTime(d)} ${zoneName(d)}${iana ? ' (' + iana + ')' : ''}`;
 }
 
 // ---------- export ----------
@@ -2466,8 +2860,10 @@ function drawHistogram(box, rows, range) {
     return el('span', attrs, d.getHours() + d.getMinutes() === 0 && t1 - t0 >= 6 * 3600e3 ? day(d) : hm(d));
   };
   box.replaceChildren(
-    el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${new Date(t0).toLocaleString()} to ${new Date(t1).toLocaleString()}` },
-      ...bars.map((b) => el('span', b.c ? { title: tip(b), style: `--h:${Math.max(4, 100 * b.c / max).toFixed(1)}%` } : { title: tip(b), 'data-zero': '' }))),
+    el('div', { class: 'histogram__bars', role: 'img', 'aria-label': `Events over time: ${total.toLocaleString()} events from ${fmtTime(t0)} to ${fmtTime(t1)}` },
+      ...bars.map((b) => el('span', b.c
+        ? { title: tip(b) + ' · click to search only this time', style: `--h:${Math.max(4, 100 * b.c / max).toFixed(1)}%`, onclick: () => setQueryRange(b.t0, b.t1) }
+        : { title: tip(b), 'data-zero': '' }))),
     el('div', { class: 'histogram__axis', 'aria-hidden': 'true' }, ...timeTicks(t0, t1, Math.max(2, Math.min(5, Math.floor(width / 110)))).map(label)));
   box.classList.remove('hidden');
 }
@@ -4571,7 +4967,7 @@ function syslogRejectedSince(sl) {
   const base = (syslogState.base && syslogState.base.rejected) || {};
   const now = sl.rejected_by || {};
   const why = [
-    ['not_allowed', 'the sender isn’t in syslog.allow' + (sl.last_not_allowed ? ` (latest ${sl.last_not_allowed})` : '')], ['too_large', 'the message was over 64 KB'],
+    ['not_allowed', ((sl.allow || []).length ? 'the sender isn’t in syslog.allow' : 'the sender is on a public address, and syslog.allow is empty') + (sl.last_not_allowed ? ` (latest ${sl.last_not_allowed})` : '')], ['too_large', 'the message was over 64 KB'],
     ['bad_framing', 'the TCP stream was not syslog'], ['too_many_connections', 'too many connections were open'],
     ['too_many_from_sender', 'that sender had too many connections open'],
   ].map(([k, text]) => [(now[k] || 0) - (base[k] || 0), text]).filter(([n]) => n > 0);
@@ -4834,6 +5230,9 @@ function healthPageRender(h) {
   const received = ing.received || 0;
   const indexed = ing.indexed || 0;
   const failed = ing.failed || 0;
+  // Refused for now (OpenSearch full, busy or not answering): the senders
+  // send them again, so most are stored later. Not counted as failed.
+  const refused = ing.refused_for_now || 0;
   const lastAgo = ing.last_seen ? ago(ing.last_seen) : '';
   const sl = h.syslog || {};
   // Re-render only when something visible changed, so focus and hover survive the refresh.
@@ -4851,8 +5250,9 @@ function healthPageRender(h) {
   else if (status === 'refused' && os.problem === 'blocked') alerts.push(healthPageAlert('danger', 'circle-alert', osProblem(os.problem)[2], 'New events, findings and detection runs fail until this is fixed; searches still work.'));
   else if (status === 'refused') alerts.push(healthPageAlert('danger', 'circle-alert', osProblem(os.problem)[2], 'Searches and new events fail until this is fixed.'));
   else if (status === 'red') alerts.push(healthPageAlert('danger', 'circle-alert', 'OpenSearch is red.', 'Some data cannot be searched or stored until it recovers.'));
-  if (failed) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(failed)} ${failed === 1 ? 'event' : 'events'} could not be stored.`, 'Counted since the server started. OpenSearch rejected them or did not answer.'));
+  if (failed) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(failed)} ${failed === 1 ? 'event' : 'events'} could not be stored.`, 'Counted since the server started. OpenSearch refused them for a reason that does not pass, such as a value the index cannot take, so sending them again does not help.'));
   if (sl.dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.dropped)} syslog ${sl.dropped === 1 ? 'message was' : 'messages were'} dropped.`, 'Counted since the server started. They arrived faster than OpenSearch could store them.'));
+  if (sl.udp_kernel_dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.udp_kernel_dropped)} syslog UDP ${sl.udp_kernel_dropped === 1 ? 'message was' : 'messages were'} lost before Signalith could read ${sl.udp_kernel_dropped === 1 ? 'it' : 'them'}.`, 'The operating system dropped them because they came faster than the server reads UDP. Send at high rates over TCP or TLS, which slow the sender down instead of losing messages.'));
   // The servers' red problems, as on every page.
   for (const b of h.cluster_banners || []) {
     alerts.push(healthPageAlert('danger', 'circle-alert', b, can('admin')
@@ -4880,8 +5280,8 @@ function healthPageRender(h) {
   const kpis = el('div', { class: 'kpis hp-kpis' },
     healthPageKpi('inbox', 'Events received', healthPageNum(received), 'Since the server started'),
     healthPageKpi('database', 'Indexed', healthPageNum(indexed), received ? Math.floor((indexed / received) * 1000) / 10 + '% of received' : 'Stored in OpenSearch'),
-    healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : 'None since start', failed ? 'warning' : ''),
-    healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? new Date(ing.last_seen).toLocaleString() : 'No events since start'));
+    healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : refused ? `None lost; ${healthPageNum(refused)} refused for now` : 'None since start', failed ? 'warning' : ''),
+    healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? fmtTime(ing.last_seen) : 'No events since start'));
 
   const osRow = {
     green: ['', 'Healthy', 'Cluster status green.'],
@@ -4902,6 +5302,7 @@ function healthPageRender(h) {
   // Events kept, but adjusted: say so, so it is never silent.
   const adjusted = [];
   if (ing.retimed) adjusted.push(`${healthPageNum(ing.retimed)} ${ing.retimed === 1 ? 'event was' : 'events were'} dated too far back or ahead and filed under the time ${ing.retimed === 1 ? 'it' : 'they'} arrived (search device_time=* to find them).`);
+  if (refused) adjusted.push(`OpenSearch refused ${healthPageNum(refused)} ${refused === 1 ? 'event' : 'events'} for now (its disk was full, it was too busy or it did not answer); their senders were told to send them again, and those stored since count as indexed.`);
   if (ing.fields_dropped) adjusted.push(`${healthPageNum(ing.fields_dropped)} ${ing.fields_dropped === 1 ? 'field was' : 'fields were'} not indexed: invalid names, too many fields, or too many new field names in a day (search dropped_fields>0; the values stay in _raw).`);
   if (adjusted.length) ingRow[2] = [].concat(ingRow[2], ' ', adjusted.join(' '));
   // Which hosts and log types send, and which stopped: the Data sources page.
@@ -5059,7 +5460,7 @@ function healthSyslogCard(sl) {
     return el('li', { class: 'hp-sl-l' }, dot, el('b', {}, syslogProto[p]), el('span', { class: 'mono' }, l.address),
       l.port && String(l.port) !== port ? el('span', { class: 'hp-sl-l__pub' }, 'devices send to ' + l.port) : null);
   }), el('li', { class: 'hp-sl-l hp-sl-allow' }, icon('shield', 'icon--sm'),
-    el('span', {}, (sl.allow || []).length ? 'Accepts only ' + sl.allow.join(', ') : 'Accepts any sender')));
+    el('span', {}, (sl.allow || []).length ? 'Accepts only ' + sl.allow.join(', ') : 'Accepts private, loopback and link-local addresses only')));
 
   const stat = (label, n, tone, tip) => {
     const attrs = { class: 'hp-sl-stat' };
@@ -5092,7 +5493,7 @@ function healthSyslogCard(sl) {
         el('td', { 'data-col': 'sender' }, el('span', { class: 'hp-sl-sender' }, ip, el('span', { class: 'badge badge--mono' }, syslogProto[s.protocol] || s.protocol))),
         el('td', { 'data-col': 'host' }, s.host ? el('span', { class: 'hp-sl-host', title: s.host }, s.host)
           : el('span', { class: 'subtle' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None'))),
-        el('td', { 'data-col': 'seen', class: 'age', title: seen.toLocaleString() }, ago(seen)),
+        el('td', { 'data-col': 'seen', class: 'age', title: timeTitle(seen) }, ago(seen)),
         el('td', { 'data-col': 'count', class: 'num' }, healthPageNum(s.messages), el('span', { class: 'hp-sl-unit' }, s.messages === 1 ? ' message' : ' messages')));
     };
     const table = el('table', { class: 'table hp-sl-table' },
@@ -5122,7 +5523,7 @@ function healthSyslogRejected(sl) {
   const tcp = (n) => `TCP ${n === 1 ? 'connection' : 'connections'}`;
   // [count, what, more]: one reason reads as a sentence, several as a list with counts.
   const why = [
-    rb.not_allowed && [rb.not_allowed, 'from senders that are not allowed', [...(sl.last_not_allowed ? [' (latest ', el('span', { class: 'mono' }, sl.last_not_allowed), ')'] : []),
+    rb.not_allowed && [rb.not_allowed, (sl.allow || []).length ? 'from senders that are not allowed' : 'from senders on public addresses (with no Allowed senders listed, only private, loopback and link-local addresses are accepted)', [...(sl.last_not_allowed ? [' (latest ', el('span', { class: 'mono' }, sl.last_not_allowed), ')'] : []),
       '. To accept one, ', ...syslogAllowWhere()]],
     rb.too_large && [rb.too_large, 'over 64 KB, the most a message may be', ['.']],
     rb.bad_framing && [rb.bad_framing, `from ${tcp(rb.bad_framing)} that did not send syslog`, ['.']],
@@ -5138,11 +5539,12 @@ function healthSyslogRejected(sl) {
 }
 // healthSyslogSpool says what the spool on disk did while OpenSearch
 // refused syslog events for now: a warning when it dropped events because
-// it was full or is more than half full, a note while it holds events,
-// and null otherwise.
+// it was full, gave up on events OpenSearch kept refusing while it took
+// others, or is more than half full, a note while it holds events, and
+// null otherwise.
 function healthSyslogSpool(sl) {
   const max = sl.spool_max_bytes || 0;
-  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped)) return null;
+  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped || sl.spool_gave_up)) return null;
   const size = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(b ? 1 : 0, Math.round(b / 1048576)).toLocaleString() + ' MB');
   const events = (n) => `${healthPageNum(n)} ${n === 1 ? 'event' : 'events'}`;
   const pct = Math.round((100 * (sl.spool_bytes || 0)) / max);
@@ -5150,13 +5552,16 @@ function healthSyslogSpool(sl) {
   const counts = `Since the server started, ${events(sl.spooled || 0)} went to the spool and ${events(sl.replayed || 0)} were written from it.`;
   const where = can('admin') ? ['Its size is ', el('button', { type: 'button', class: 'link-btn', onclick: () => openSetting('syslog.spool_mb') }, 'Spool size (MB)'), ' on the Settings page, under Syslog.']
     : ['Its size is Spool size (MB) on the Settings page, under Syslog.'];
-  if (sl.spool_dropped || pct > 50) {
-    const head = sl.spool_dropped
-      ? `${events(sl.spool_dropped)} ${sl.spool_dropped === 1 ? 'was' : 'were'} dropped because the syslog spool was full.`
-      : `The syslog spool is ${pct}% full.`;
+  const gaveUp = sl.spool_gave_up
+    ? ` ${events(sl.spool_gave_up)} ${sl.spool_gave_up === 1 ? 'was' : 'were'} taken out of the spool, not stored, after OpenSearch kept refusing ${sl.spool_gave_up === 1 ? 'it' : 'them'} for a day, for a reason about the event, while it took others; the server log says why.`
+    : '';
+  if (sl.spool_dropped || sl.spool_gave_up || pct > 50) {
+    let head = `The syslog spool is ${pct}% full.`;
+    if (sl.spool_dropped) head = `${events(sl.spool_dropped)} ${sl.spool_dropped === 1 ? 'was' : 'were'} dropped because the syslog spool was full.`;
+    else if (sl.spool_gave_up) head = `${events(sl.spool_gave_up)} from the syslog spool ${sl.spool_gave_up === 1 ? 'was' : 'were'} not stored.`;
     return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'warning' }, icon('triangle-alert'), el('div', {},
       el('b', {}, head),
-      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped. ', holds, ' ', counts, ' ', ...where)));
+      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped.', gaveUp, ' ', holds, ' ', counts, ' ', ...where)));
   }
   if (!sl.spool_events) return null;
   return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'info' }, icon('info'), el('div', {},

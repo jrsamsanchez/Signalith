@@ -91,7 +91,7 @@
       el('td', {}, el('div', { class: 'mono cl-name' }, p.name), el('div', { class: 'cl-sub mono' }, 'sourcetype=' + p.sourcetype)),
       el('td', {}, MODEL_NAMES(p.model)),
       el('td', {}, FORMAT_NAMES[p.format] || p.format, p.header === 'syslog' ? el('span', { class: 'cl-sub' }, ' with syslog header') : null),
-      el('td', { class: 'cl-when' }, p.updated_at ? el('span', { title: new Date(p.updated_at).toLocaleString() }, ago(p.updated_at)) : ''),
+      el('td', { class: 'cl-when' }, p.updated_at ? el('span', { title: timeTitle(p.updated_at) }, ago(p.updated_at)) : ''),
       el('td', { class: 'cl-act' }, dxMenu('Actions for ' + p.name, [
         { icon: 'pencil', label: 'Edit', run: () => edit(p) },
         { icon: 'send', label: 'Send logs to it', run: () => { edit(p); C.saved = p.name; render(); focusSend(); } },
@@ -425,7 +425,7 @@
         return (ia < 0 ? 999 : ia) - (iz < 0 ? 999 : iz) || a.localeCompare(z);
       });
       return el('li', { class: 'cl-event' },
-        el('div', { class: 'cl-event__head' }, el('span', { class: 'cl-event__time mono' }, new Date(e.time).toLocaleString()),
+        el('div', { class: 'cl-event__head' }, el('span', { class: 'cl-event__time mono' }, fmtTime(e.time)),
           el('span', { class: 'cl-event__raw mono', title: f.message || '' }, f.message || '')),
         el('div', { class: 'cl-event__fields' }, ...keys.slice(0, 14).map((k) => el('span', { class: 'cl-kv' }, el('span', { class: 'cl-kv__k' }, k), el('span', { class: 'cl-kv__v', title: String(f[k]) }, String(f[k])))),
           keys.length > 14 ? el('span', { class: 'cl-sub' }, `+${keys.length - 14} more`) : null));

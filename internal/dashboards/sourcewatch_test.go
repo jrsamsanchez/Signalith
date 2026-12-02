@@ -5,6 +5,7 @@ package dashboards
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -237,5 +238,41 @@ func TestSourceWatchQueriesParse(t *testing.T) {
 		if _, err := (&search.Engine{}).Compile(q); err != nil {
 			t.Fatalf("%q: compile: %v", src, err)
 		}
+	}
+}
+
+// refusingSink refuses every event for now while refuse is set, as
+// OpenSearch does while its disk is full.
+type refusingSink struct {
+	eventSink
+	refuse bool
+}
+
+func (r *refusingSink) IngestEvents(ctx context.Context, evs []ingest.Event) (*ingest.Result, error) {
+	if !r.refuse {
+		return r.eventSink.IngestEvents(ctx, evs)
+	}
+	res := &ingest.Result{Received: len(evs), Rejected: len(evs), Temporary: len(evs)}
+	for i := range evs {
+		res.TemporaryAt = append(res.TemporaryAt, i)
+	}
+	return res, nil
+}
+
+// A stopped source's event OpenSearch refused for now is written again at
+// the next check (ING3-01).
+func TestSourceWatchWritesAgainWhenRefusedForNow(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Minute)
+	steady := sourceKey{"dc-02", "WinEventLog:Security"}
+	exec := &sourceExec{events: map[sourceKey][]time.Time{steady: every(now.Add(-40*time.Hour), now.Add(-3*time.Hour), 20*time.Minute)}}
+	sink := &refusingSink{refuse: true}
+	w := &SourceWatch{Engine: exec, Events: sink, Now: func() time.Time { return now }}
+	if err := w.Check(context.Background()); !errors.Is(err, ingest.ErrRefusedForNow) || len(sink.events) != 0 {
+		t.Fatalf("refused: %v, %d events", err, len(sink.events))
+	}
+	sink.refuse = false
+	now = now.Add(15 * time.Minute)
+	if err := w.Check(context.Background()); err != nil || len(sink.events) != 1 {
+		t.Fatalf("written again: %v, %d events", err, len(sink.events))
 	}
 }

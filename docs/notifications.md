@@ -310,7 +310,7 @@ the **Audit alerts** card on the Notifications page.
 
 | Audit alert | Urgency | Sent when |
 | --- | --- | --- |
-| Audit records lost or settings tampered with | Critical | Audit records could not be kept (an `audit.lost` record), a response action's audit record could not be written, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith |
+| Audit records lost or settings tampered with | Critical | Audit records could not be kept (an `audit.lost` record), OpenSearch refused audit records (`audit.refused`; sent even while OpenSearch refuses everything), the hourly integrity check found records changed or removed (`audit.tamper`), a response action's audit record could not be written, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith |
 | Built-in admin signs in | High | Someone signs in as the built-in admin |
 | Sign-ins locked out | High | Wrong passwords or codes lock an account, or pause sign-ins from one address |
 | Users, roles and two-step sign-in change | High | A user is added, changed, turned off or on, or deleted; a role changes; a password is reset; two-step sign-in or passkeys are turned off or reset; the directory settings change |

@@ -336,7 +336,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 	if err := recordLegacyArchives(ret.Archive, c); err != nil {
 		log.Warn("could not list the archives written before manifests had MACs; encrypted ones among them will need retention.allow_unauthenticated_archives to restore", "err", err)
 	}
-	maxAge := c.MaxEventAge(retentionKeepDays(ret))
+	maxAge := eventAge(c, ret)
 	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), Prefix: prefix, MaxEventAge: maxAge, Limits: t.limits, Tenant: id, Log: log,
 		Rollover: &ingest.Rollover{Client: cl, Prefix: prefix, MaxShardBytes: c.OpenSearch.RolloverBytes(), Log: log,
 			ByMonth: byMonth(c, ret, t.r.shared)}}
@@ -406,8 +406,8 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: prefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun,
-			Runtime:           cl, RuntimeIndex: runtimeIndex,
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			Runtime: cl, RuntimeIndex: runtimeIndex,
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
 		s.SetSpread(c.Detections.SpreadOn())
@@ -525,6 +525,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		Sample:            sampleLoader,
 		SetupGuide:        &setupguide.OpenSearch{Docs: cl, Prefix: prefix},
 		FindingViews:      &findingviews.OpenSearch{Docs: cl, Prefix: prefix},
+		SearchViews:       &findingviews.OpenSearch{Docs: cl, Prefix: prefix, Kind: findingviews.Searches},
 		ExceptionRequests: &exceptionreqs.OpenSearch{Docs: cl, Prefix: prefix},
 		CaseTemplates:     &casetemplates.OpenSearch{Docs: cl, Prefix: prefix},
 		Content:           updater,

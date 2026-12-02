@@ -109,9 +109,7 @@ func runTokens(args []string, in *os.File, out, errOut io.Writer) error {
 		return err
 	}
 	by := cliUser()
-	audit := func(msg string, args ...any) {
-		log.Info(msg, append([]any{"audit", true, "by", by}, args...)...)
-	}
+	audit := func(msg string, args ...any) { cliAudit(log, c.StateDir(), by, msg, args...) }
 	switch sub {
 	case "list":
 		return tokensList(ctx, reg, out, *asJSON, *all)

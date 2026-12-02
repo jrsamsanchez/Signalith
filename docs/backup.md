@@ -534,6 +534,9 @@ Scheduled snapshots are named `signalith-daily-<date>-<letters>`.
     - a search over the day before the snapshot finds events, and **Findings** and
       **Cases** show the old ones;
     - the **Health** page has no red items, and **Backups** shows the snapshots;
+    - `signalith audit verify` finds no audit lines changed or removed: those written between
+      the snapshot and the backup count as dropped, named in an `audit.lost` line that says
+      a backup was restored (see [Tamper evidence](audit.md#tamper-evidence));
     - an agent sends to the restored server (point one at it for the drill).
 
 A drill on a copy ends here: turn the spare computer off, or wipe it. For real, the

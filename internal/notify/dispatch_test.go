@@ -139,7 +139,7 @@ func TestDispatcherSendsEachFindingOncePerChannel(t *testing.T) {
 		t.Errorf("delivery %+v", d)
 	}
 	m := d.Message
-	if m.Link != "https://siem.example.com/#findings" || m.Entities["user"] != "bob" || m.Entities["src"] != "10.0.0.5" ||
+	if m.Link != "https://siem.example.com/#findings?id=f1" || m.Entities["user"] != "bob" || m.Entities["src"] != "10.0.0.5" ||
 		m.Entities["process"] != "" || m.RiskScore == nil || *m.RiskScore != 90 || m.Urgency != "high" {
 		t.Errorf("message %+v", m)
 	}
@@ -549,5 +549,33 @@ func TestDispatcherEscalatesOnlyWhenAsked(t *testing.T) {
 	r.pass()
 	if r.sender.count("aaa") != 1 {
 		t.Errorf("sent %d", r.sender.count("aaa"))
+	}
+}
+
+// A catch-up run raises findings for slots well before the dispatcher's
+// last pass. They are sent: the dispatcher reads findings by when they
+// were raised, not by their slot (DET3-02).
+func TestDispatcherSendsFindingsRaisedLateForOldSlots(t *testing.T) {
+	r := newRig(t, RuleInput{ID: "r1", Name: "urgent", Enabled: on(), Channels: []string{"aaa"}})
+	r.clock.add(time.Second)
+	for range 6 {
+		r.pass()
+		r.clock.add(30 * time.Minute)
+	}
+	now := r.clock.Now()
+	for i, back := range []time.Duration{45 * time.Minute, 2 * time.Hour, 20 * time.Hour} {
+		slot := now.Add(-back)
+		f := finding(fmt.Sprintf("late-%d", i), "high", "d", slot)
+		f.Slot, f.RaisedAt = &slot, now
+		if err := r.fs.Create(context.Background(), f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 4 {
+		r.clock.add(time.Minute)
+		r.pass()
+	}
+	if r.sender.count("") != 3 {
+		t.Fatalf("sent %d of 3 late findings: %+v", r.sender.count(""), r.sender.sent)
 	}
 }

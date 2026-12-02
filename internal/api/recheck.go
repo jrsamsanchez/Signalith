@@ -184,9 +184,14 @@ func (s *Server) handleRecheck(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, users.ErrWrongCode), errors.Is(err, users.ErrMFAOff):
 			f := attempt.Fail()
+			locked := res.Failures >= users.MaxCodeFailures
 			s.Log.Warn("recheck refused", slices.Concat([]any{"audit", true, "user", p.Username}, from.logAttrs(),
-				[]any{"reason", "wrong two-step code", "locked_out", f.LockedOut()})...)
+				[]any{"reason", "wrong two-step code", "locked_out", f.LockedOut() || locked, "codes_locked", locked})...)
 			s.noteFailure(from, f)
+			if errors.Is(err, users.ErrCodesLocked) {
+				s.writeMFAError(w, err)
+				return
+			}
 			writeJSON(w, http.StatusBadRequest, map[string]any{"code": "mfa_wrong", "field": "code",
 				"error": "That code isn't right, or was used already. Wait for a new code in your authenticator app."})
 			return

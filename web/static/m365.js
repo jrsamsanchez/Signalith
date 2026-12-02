@@ -73,7 +73,7 @@
     if (!types.length) return dxAlert('info', 'Starting', 'The settings are saved. The first read starts within five minutes, and Microsoft can take up to 12 hours to make a new subscription’s first records available.');
     const errs = types.filter((t) => t.last_error);
     const rows = types.map((t) => el('li', {}, b(NAMES[t.content_type] || t.content_type), ': read up to ',
-      el('span', { title: new Date(t.until).toLocaleString() }, ago(t.until)),
+      el('span', { title: timeTitle(t.until) }, ago(t.until)),
       t.last_error ? el('span', { class: 'field-error' }, ' (', t.last_error, ')') : null));
     return dxAlert(errs.length ? 'warning' : 'success', errs.length ? 'Reading, with problems' : 'Reading the audit log',
       null, el('ul', { class: 'st-problems' }, ...rows));

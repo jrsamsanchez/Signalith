@@ -331,7 +331,7 @@
   <section id="page-search" class="page">
     <div class="search-layout">
       <div class="workspace">
-        <div class="card query">
+        <div class="card query" id="query-card">
           <form id="ask-form" class="ask" data-min-role="analyst" role="search" autocomplete="off">
             <svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg>
             <input id="ask" type="search" placeholder="Ask in plain English, e.g. top 10 users with failed logins today" aria-label="Ask in plain English" enterkeyhint="go">
@@ -349,9 +349,13 @@
           <div class="query__bar">
             <button id="explain" class="btn btn--ghost btn--sm" type="button" title="Explain this query in plain English" aria-pressed="false" aria-controls="explanation"><svg class="icon" aria-hidden="true"><use href="#i-book-open"/></svg><span>Explain</span></button>
             <button id="save-detection" data-min-role="admin" class="btn btn--ghost btn--sm" type="button" title="Run this query on a schedule and raise findings"><svg class="icon" aria-hidden="true"><use href="#i-crosshair"/></svg><span>Save as detection</span></button>
-            <button id="add-to-dashboard" data-min-role="analyst" class="btn btn--ghost btn--sm" type="button" title="Show this query as a panel on a dashboard"><svg class="icon" aria-hidden="true"><use href="#i-layout-dashboard"/></svg><span>Add to dashboard</span></button>
-            <button id="search-to-notebook" data-min-role="analyst" class="btn btn--ghost btn--sm" type="button" title="Add this search to a hunting notebook"><svg class="icon" aria-hidden="true"><use href="#i-notebook-pen"/></svg><span>Add to notebook</span></button>
-            <button id="search-to-case" data-min-role="analyst" class="btn btn--ghost btn--sm" type="button" title="Save this search and a snapshot of its results to an investigation"><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Add to case</span></button>
+            <button id="add-to-dashboard" aria-label="Add to dashboard" data-min-role="analyst" class="btn btn--ghost btn--sm" type="button" title="Show this query as a panel on a dashboard"><svg class="icon" aria-hidden="true"><use href="#i-layout-dashboard"/></svg><span>Add to dashboard</span></button>
+            <button id="search-to-notebook" aria-label="Add to notebook" data-min-role="analyst" class="btn btn--ghost btn--sm" type="button" title="Add this search to a hunting notebook"><svg class="icon" aria-hidden="true"><use href="#i-notebook-pen"/></svg><span>Add to notebook</span></button>
+            <button id="search-to-case" aria-label="Add to case" data-min-role="analyst" class="btn btn--ghost btn--sm" type="button" title="Save this search and a snapshot of its results to an investigation"><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Add to case</span></button>
+            <details class="menu search-saved" id="search-saved">
+              <summary class="btn btn--ghost btn--sm" title="Your saved and recent searches" aria-label="Saved searches"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg><span>Saved</span></summary>
+              <div class="menu__panel search-saved__panel" id="search-saved-panel" role="menu" aria-label="Saved and recent searches"></div>
+            </details>
             <div class="run">
               <span class="hint" aria-hidden="true"><kbd>↵</kbd></span>
               <select id="time" class="select" aria-label="Time range">
@@ -362,7 +366,9 @@
                 <option value="-7d">Last 7 days</option>
                 <option value="-30d">Last 30 days</option>
                 <option value="0">All time</option>
+                <option value="custom">Custom range…</option>
               </select>
+              <button id="stop" class="btn btn--secondary hidden" type="button" title="Stop the search (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-circle-x"/></svg>Stop</button>
               <button id="run" class="btn btn--primary" type="button" title="Search (Ctrl+Enter)"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Search</button>
             </div>
           </div>

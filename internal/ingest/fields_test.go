@@ -178,7 +178,7 @@ func TestFieldNameClashes(t *testing.T) {
 	if f := run(map[string]any{"user.name": "bob", "user": "bob"}); f["user.name"] != nil || f["user"] != "bob" {
 		t.Errorf("object under a known field: %v", f)
 	}
-	if f := run(map[string]any{"bad name": 1, "_id": 2, "ok": 3}); len(f) != 1 || f["ok"] != 3 {
+	if f := run(map[string]any{"bad name": 1, "_id": 2, "bad$": 4, "ok": 3}); len(f) != 2 || f["ok"] != 3 || f["bad_name"] != 1 {
 		t.Errorf("invalid names: %v", f)
 	}
 	// Budgets of days no event can reach any more are forgotten.

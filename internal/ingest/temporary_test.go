@@ -50,6 +50,10 @@ func TestTemporaryAtListsEveryEventRefusedForNow(t *testing.T) {
 	if res.Temporary != 30 || !slices.Equal(res.TemporaryAt, at) || len(res.Errors) >= 30 {
 		t.Errorf("temporary %d at %v, %d errors listed", res.Temporary, res.TemporaryAt, len(res.Errors))
 	}
+	// Counted as refused for now, not as failed (ING3-08).
+	if s := p.Stats(); s.Failed != 0 || s.RefusedForNow != 30 || s.Indexed != 40 {
+		t.Errorf("stats %+v", s)
+	}
 
 	p.Store = &refusingBulk{at: []int{1}, status: http.StatusBadRequest, typ: "mapper_parsing_exception"}
 	res, err = p.IngestEvents(context.Background(), events[:3])
@@ -58,6 +62,9 @@ func TestTemporaryAtListsEveryEventRefusedForNow(t *testing.T) {
 	}
 	if res.Rejected != 1 || res.Temporary != 0 || len(res.TemporaryAt) != 0 {
 		t.Errorf("a refusal for good: %+v", res)
+	}
+	if s := p.Stats(); s.Failed != 1 || s.RefusedForNow != 30 {
+		t.Errorf("stats after a refusal for good %+v", s)
 	}
 }
 
@@ -73,11 +80,28 @@ func TestTemporaryError(t *testing.T) {
 		{&store.Error{Status: http.StatusServiceUnavailable}, true},
 		{&store.Error{Status: http.StatusForbidden, Body: `{"error":{"type":"cluster_block_exception","reason":"blocked"}}`}, true},
 		{fmt.Errorf("bulk: %w", &store.Error{Status: http.StatusBadGateway}), true},
+		{&store.Error{Status: http.StatusRequestEntityTooLarge}, true},
 		{&store.Error{Status: http.StatusBadRequest, Body: "bad request"}, false},
 		{&store.Error{Status: http.StatusUnauthorized}, false},
 	} {
 		if got := TemporaryError(c.err); got != c.want {
 			t.Errorf("TemporaryError(%v) = %v", c.err, got)
 		}
+	}
+}
+
+func TestRefusedForNow(t *testing.T) {
+	var none *Result
+	if none.RefusedForNow() != nil || (&Result{Received: 3, Indexed: 2, Rejected: 1}).RefusedForNow() != nil {
+		t.Error("an error without events refused for now")
+	}
+	p := &Pipeline{Store: &refusingBulk{at: []int{1}, status: http.StatusTooManyRequests, typ: "cluster_block_exception"}, Prefix: "sig"}
+	events := []Event{{Model: "Other", Fields: map[string]any{"message": "a"}}, {Model: "Other", Fields: map[string]any{"message": "b"}}}
+	res, err := p.IngestEvents(context.Background(), events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.RefusedForNow(); !errors.Is(err, ErrRefusedForNow) || err.Error() != "OpenSearch refused events for now: 1 of 2 events (cluster_block_exception)" {
+		t.Errorf("err %v", err)
 	}
 }

@@ -159,7 +159,7 @@ query on the Search page.
 
 Panels run in parallel, four at a time, through the same engine as the Search page.
 A panel whose query fails shows the error in its own card; the others are not
-affected. A panel returns at most 500 rows.
+affected. A panel returns at most 500 rows and 4 MB, and a dashboard at most 16 MB for all its panels; past that, the panel shows only its first rows and says so.
 
 ## Where dashboards live
 

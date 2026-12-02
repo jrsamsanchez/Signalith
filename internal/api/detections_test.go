@@ -323,3 +323,28 @@ func TestDetectionsShowSharedRunState(t *testing.T) {
 		t.Errorf("state after Run now = %v", state)
 	}
 }
+
+// TestDetectionSeverities: ?fields=severity is each detection's severity
+// and nothing else of it.
+func TestDetectionSeverities(t *testing.T) {
+	ts, _ := newTestServer(t)
+	_, all := do(t, ts, "GET", "/api/detections", "", true)
+	list, _ := all["detections"].([]any)
+	if len(list) == 0 {
+		t.Fatal("no detections to compare with")
+	}
+	code, body := do(t, ts, "GET", "/api/detections?fields=severity", "", true)
+	sev, _ := body["severities"].(map[string]any)
+	if code != 200 || len(sev) != len(list) || len(body) != 1 {
+		t.Fatalf("severities = %d, %d of %d detections, keys %v", code, len(sev), len(list), len(body))
+	}
+	for _, d := range list {
+		m := d.(map[string]any)
+		if sev[m["id"].(string)] != m["severity"] {
+			t.Errorf("%v: severity %v, want %v", m["id"], sev[m["id"].(string)], m["severity"])
+		}
+	}
+	if code, _ := do(t, ts, "GET", "/api/detections?fields=severity", "", false); code != 401 {
+		t.Errorf("without a session = %d, want 401", code)
+	}
+}
