@@ -1,0 +1,345 @@
+#!/bin/bash
+# Copyright 2026 The Signalith authors
+# SPDX-License-Identifier: Apache-2.0
+#
+# A one-off test of Signalith on AWS, in an account kept for testing:
+#   - the Helm chart on EKS with the chart's own OpenSearch (release "sig",
+#     namespace signalith), checked by the chart's smoke test;
+#   - the chart against Amazon OpenSearch Service with a password user
+#     (release "aos", namespace sig-aos), its sign-in delivered from AWS
+#     Secrets Manager by the External Secrets Operator (docs/cloud-secrets.md);
+#   - GuardDuty findings shaped by an EventBridge input transformer and read
+#     by a custom parser (docs/aws-guardduty.md).
+#
+# Run it from AWS CloudShell or any shell signed in to the test account:
+#   bash aws.sh up       makes everything (about 40 minutes); safe to run again
+#   bash aws.sh test     runs the checks and writes ~/signalith-cloudtest/results.txt
+#   bash aws.sh down     deletes everything it made, so nothing keeps costing
+#   bash aws.sh cost     what is still running
+# Everything it makes is tagged purpose=signalith-test, in REGION.
+set -euo pipefail
+REGION=${REGION:-us-east-1}
+NAME=signalith-test
+VER=${VER:-0.4.2}
+DIR=$HOME/signalith-cloudtest
+BIN=$DIR/bin
+RES=$DIR/results.txt
+export PATH=$BIN:$PATH AWS_REGION=$REGION AWS_DEFAULT_REGION=$REGION
+mkdir -p "$BIN" && chmod 700 "$DIR"
+say() { printf '\n== %s\n' "$*"; }
+ok() { echo "ok: $*" | tee -a "$RES"; }
+bad() { echo "FAIL: $*" | tee -a "$RES"; }
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+
+tools() {
+  arch=amd64; [ "$(uname -m)" = aarch64 ] && arch=arm64
+  command -v kubectl >/dev/null || { curl -fsSLo "$BIN/kubectl" "https://dl.k8s.io/release/v1.33.4/bin/linux/$arch/kubectl"; chmod +x "$BIN/kubectl"; }
+  command -v helm >/dev/null || curl -fsSL "https://get.helm.sh/helm-v3.18.6-linux-$arch.tar.gz" | tar -xz -C "$BIN" --strip-components=1 "linux-$arch/helm"
+  command -v eksctl >/dev/null || curl -fsSL "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_Linux_$arch.tar.gz" | tar -xz -C "$BIN"
+  [ -d "$DIR/repo" ] || git clone -q --depth 1 --branch "v$VER" https://github.com/jrsamsanchez/Signalith.git "$DIR/repo"
+}
+
+cluster() {
+  say "EKS cluster (about 20 minutes)"
+  cat >"$DIR/cluster.yaml" <<EOF
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata: { name: $NAME, region: $REGION, tags: { purpose: signalith-test } }
+iam: { withOIDC: true }
+addons:
+  - { name: vpc-cni, configurationValues: '{"enableNetworkPolicy":"true"}' }
+  - { name: aws-ebs-csi-driver, wellKnownPolicies: { ebsCSIController: true } }
+  - { name: coredns }
+  - { name: kube-proxy }
+managedNodeGroups:
+  - name: nodes
+    instanceType: t3.large
+    desiredCapacity: 3
+    privateNetworking: true
+    volumeEncrypted: true
+    disableIMDSv1: true
+EOF
+  eksctl get cluster --name $NAME >/dev/null 2>&1 || eksctl create cluster -f "$DIR/cluster.yaml"
+  # A run cut short (CloudShell ends idle sessions) may have left the
+  # control plane without its nodes or add-ons: finish them.
+  until [ "$(aws eks describe-cluster --name $NAME --query cluster.status --output text)" = ACTIVE ]; do sleep 30; done
+  eksctl get nodegroup --cluster $NAME 2>/dev/null | grep -q nodes || eksctl create nodegroup -f "$DIR/cluster.yaml"
+  eksctl create addon -f "$DIR/cluster.yaml" 2>/dev/null || true
+  eksctl utils write-kubeconfig --cluster $NAME >/dev/null
+  # Volumes encrypted at rest, the default for every claim.
+  kubectl apply -f - <<EOF
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: { name: gp3-encrypted, annotations: { storageclass.kubernetes.io/is-default-class: "true" } }
+provisioner: ebs.csi.aws.com
+parameters: { type: gp3, encrypted: "true" }
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+EOF
+  kubectl annotate sc gp2 storageclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
+}
+
+# Amazon OpenSearch Service, in the cluster's private subnets, reachable
+# only from the cluster's nodes, with fine-grained access control.
+opensearch() {
+  say "Amazon OpenSearch Service domain (about 20 minutes)"
+  vpc=$(aws eks describe-cluster --name $NAME --query cluster.resourcesVpcConfig.vpcId --output text)
+  csg=$(aws eks describe-cluster --name $NAME --query cluster.resourcesVpcConfig.clusterSecurityGroupId --output text)
+  if ! aws opensearch describe-domain --domain-name sig-test >/dev/null 2>&1; then
+    ver=$(aws opensearch list-versions --query 'Versions[?starts_with(@, `OpenSearch_2.`)]' --output text | tr '\t' '\n' | sort -V | tail -1)
+    subnets=$(aws ec2 describe-subnets --filters Name=vpc-id,Values=$vpc Name=tag:kubernetes.io/role/internal-elb,Values=1 --query 'Subnets[:2].SubnetId' --output text | tr '\t' ',')
+    sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=sig-test-opensearch Name=vpc-id,Values=$vpc --query 'SecurityGroups[0].GroupId' --output text)
+    if [ "$sg" = None ]; then
+      sg=$(aws ec2 create-security-group --group-name sig-test-opensearch --description "Signalith test OpenSearch" --vpc-id $vpc --query GroupId --output text)
+      aws ec2 authorize-security-group-ingress --group-id $sg --protocol tcp --port 443 --source-group $csg >/dev/null
+    fi
+    master=$(openssl rand -base64 24 | tr -d '/+=')A1!
+    umask 077; printf '%s' "$master" >"$DIR/master-password"
+    aws opensearch create-domain --domain-name sig-test --engine-version "$ver" \
+      --cluster-config InstanceType=t3.medium.search,InstanceCount=2,ZoneAwarenessEnabled=true,ZoneAwarenessConfig={AvailabilityZoneCount=2} \
+      --ebs-options EBSEnabled=true,VolumeType=gp3,VolumeSize=20 \
+      --vpc-options SubnetIds=$subnets,SecurityGroupIds=$sg \
+      --encryption-at-rest-options Enabled=true --node-to-node-encryption-options Enabled=true \
+      --domain-endpoint-options EnforceHTTPS=true,TLSSecurityPolicy=Policy-Min-TLS-1-2-PFS-2023-10 \
+      --advanced-security-options "Enabled=true,InternalUserDatabaseEnabled=true,MasterUserOptions={MasterUserName=admin,MasterUserPassword=$master}" \
+      --access-policies "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"*\"},\"Action\":\"es:ESHttp*\",\"Resource\":\"arn:aws:es:$REGION:$ACCOUNT:domain/sig-test/*\"}]}" \
+      --tag-list Key=purpose,Value=signalith-test >/dev/null
+  fi
+  until [ "$(aws opensearch describe-domain --domain-name sig-test --query 'DomainStatus.Endpoints.vpc' --output text)" != None ]; do sleep 30; done
+  until [ "$(aws opensearch describe-domain --domain-name sig-test --query 'DomainStatus.Processing' --output text)" = False ]; do sleep 30; done
+  echo "endpoint: $(endpoint)"
+}
+endpoint() { aws opensearch describe-domain --domain-name sig-test --query 'DomainStatus.Endpoints.vpc' --output text; }
+
+# os_call METHOD PATH [BODY]: a call to the domain as its master user, from
+# a pod in the cluster (the domain has no public address).
+os_call() {
+  kubectl -n default run "os-$RANDOM" --rm -i --restart=Never --quiet --image=curlimages/curl:8.15.0 \
+    --env="P=$(cat "$DIR/master-password")" --command -- sh -c \
+    "curl -sS -u \"admin:\$P\" -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+-d '$3'}"
+}
+
+# A least-privilege user for Signalith, as internal/ospki/security/roles.yml
+# defines signalith_server, kept in Secrets Manager.
+aos_user() {
+  say "Signalith's own user on the domain"
+  if ! aws secretsmanager describe-secret --secret-id signalith/opensearch >/dev/null 2>&1; then
+    pw=$(openssl rand -base64 24 | tr -d '/+=')B2!
+    os_call PUT /_plugins/_security/api/roles/signalith_server '{"cluster_permissions":["cluster_monitor","cluster_composite_ops","indices:data/read/scroll*","indices:admin/index_template/*"],"index_permissions":[{"index_patterns":["signalith*"],"allowed_actions":["crud","create_index","manage"]}]}'
+    os_call PUT /_plugins/_security/api/internalusers/signalith "{\"password\":\"$pw\"}"
+    os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
+    ca=$(for n in 1 2 3 4; do curl -fsSL "https://www.amazontrust.com/repository/AmazonRootCA$n.pem"; done)
+    python3 -c 'import json,sys; print(json.dumps({"username":"signalith","password":sys.argv[1],"ca":sys.argv[2]}))' "$pw" "$ca" >"$DIR/os-secret.json"
+    aws secretsmanager create-secret --name signalith/opensearch --secret-string "file://$DIR/os-secret.json" --tags Key=purpose,Value=signalith-test >/dev/null
+    rm -f "$DIR/os-secret.json"
+  fi
+}
+
+# The External Secrets Operator, as docs/cloud-secrets.md shows.
+eso() {
+  say "External Secrets Operator"
+  helm repo add external-secrets https://charts.external-secrets.io >/dev/null 2>&1 || true
+  helm upgrade --install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace --wait >/dev/null
+  pol=arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets
+  aws iam get-policy --policy-arn $pol >/dev/null 2>&1 || aws iam create-policy --policy-name signalith-test-secrets --policy-document \
+    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"secretsmanager:GetSecretValue\",\"secretsmanager:DescribeSecret\"],\"Resource\":\"arn:aws:secretsmanager:$REGION:$ACCOUNT:secret:signalith/*\"}]}" >/dev/null
+  kubectl create namespace sig-aos --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  eksctl create iamserviceaccount --cluster $NAME --namespace sig-aos --name signalith-secrets \
+    --attach-policy-arn $pol --role-name signalith-test-secrets --approve --override-existing-serviceaccounts >/dev/null
+  kubectl apply -f - <<EOF
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata: { name: cloud, namespace: sig-aos }
+spec:
+  provider:
+    aws:
+      service: SecretsManager
+      region: $REGION
+      auth: { jwt: { serviceAccountRef: { name: signalith-secrets } } }
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: signalith-opensearch, namespace: sig-aos }
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { name: cloud, kind: SecretStore }
+  target: { name: signalith-opensearch }
+  data:
+    - { secretKey: username, remoteRef: { key: signalith/opensearch, property: username } }
+    - { secretKey: password, remoteRef: { key: signalith/opensearch, property: password } }
+    - { secretKey: ca.crt,   remoteRef: { key: signalith/opensearch, property: ca } }
+EOF
+  kubectl -n sig-aos wait externalsecret/signalith-opensearch --for=condition=Ready --timeout=120s
+}
+
+# Test-only values: the smoke test signs in with a password over HTTP
+# Basic, which two-step sign-in for admins refuses.
+values() {
+  cat >"$DIR/values-test.yaml" <<EOF
+server:
+  replicas: 2
+  config: { auth: { mfa_required: "off" } }
+scanner:
+  enabled: true
+EOF
+}
+
+install() {
+  values
+  say "Signalith $VER with the chart's own OpenSearch"
+  helm upgrade --install sig oci://ghcr.io/jrsamsanchez/charts/signalith --version "$VER" -n signalith --create-namespace \
+    -f "$DIR/values-test.yaml" --set opensearch.replicas=3 --wait --timeout 20m
+  say "Signalith $VER with Amazon OpenSearch Service"
+  helm upgrade --install aos oci://ghcr.io/jrsamsanchez/charts/signalith --version "$VER" -n sig-aos \
+    -f "$DIR/values-test.yaml" --set opensearch.enabled=false \
+    --set "opensearch.external.urls[0]=https://$(endpoint):443" \
+    --set opensearch.external.existingSecret=signalith-opensearch --set opensearch.external.auth=password \
+    --wait --timeout 20m || bad "aos release did not become ready"
+}
+
+up() { tools; cluster; opensearch; aos_user; eso; install; say "Made. Next: bash aws.sh test"; }
+
+test_sig() {
+  say "Chart smoke test on EKS"
+  cd "$DIR/repo"
+  # The smoke test runs probe pods from the image it was built with; here
+  # that is the published image.
+  img=ghcr.io/jrsamsanchez/signalith:$VER
+  sed -e "s#signalith:local#$img#g" -e 's#"imagePullPolicy":"Never"#"imagePullPolicy":"IfNotPresent"#g' \
+    -e "s#--image-pull-policy=Never#--image-pull-policy=IfNotPresent#g" deploy/helm/smoke-test.sh >"$DIR/smoke.sh"
+  if NS=signalith REL=sig CHART=oci://ghcr.io/jrsamsanchez/charts/signalith VALUES="$DIR/values-test.yaml" \
+      sh "$DIR/smoke.sh" >"$DIR/smoke.log" 2>&1; then ok "chart smoke test on EKS"; else bad "chart smoke test on EKS (see smoke.log)"; tail -20 "$DIR/smoke.log"; fi
+  cd - >/dev/null
+}
+
+# api NS PATH [BODY] as the built-in admin of the release in NS, through a
+# port-forward on 29000.
+api() {
+  pw=$(kubectl -n "$1" get secret "$( [ "$1" = signalith ] && echo sig || echo aos)-signalith-secrets" -o jsonpath='{.data.initial-admin-password}' | base64 -d)
+  P=$pw python3 -c 'import os;print("user = \"signalithadmin:%s\"" % os.environ["P"].replace("\\","\\\\").replace("\"","\\\""))' >"$DIR/curl-admin"
+  chmod 600 "$DIR/curl-admin"
+  if [ $# -ge 3 ]; then
+    curl -sk -K "$DIR/curl-admin" -H "Origin: https://localhost:29000" -H 'Content-Type: application/json' -X "${4:-POST}" --data-binary "$3" "https://localhost:29000$2"
+  else
+    curl -sk -K "$DIR/curl-admin" "https://localhost:29000$2"
+  fi
+}
+forward() {
+  rel=$( [ "$1" = signalith ] && echo sig || echo aos)
+  kubectl -n "$1" port-forward "service/$rel-signalith" 29000:9000 29779:7779 >/dev/null 2>&1 &
+  PF=$!; sleep 5
+}
+
+test_aos() {
+  say "Signalith on Amazon OpenSearch Service"
+  forward sig-aos
+  api sig-aos /readyz | grep -q '"ready":true' && ok "ready on Amazon OpenSearch Service" || bad "not ready on Amazon OpenSearch Service"
+  token=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
+  host=aos$(date +%s)
+  for i in 1 2 3; do
+    curl -sfk -o /dev/null -H "Authorization: Bearer $token" "https://localhost:29779/api/ingest?tag=linux_secure" \
+      -d "[{\"log\":\"$(date -u '+%b %e %H:%M:%S') $host sshd[1]: Failed password for bob from 10.9.9.$i port 22 ssh2\"}]" || bad "ingest $i"
+  done
+  sleep 20
+  n=$(api sig-aos /api/search "{\"query\":\"host=$host\",\"earliest\":\"-1h\",\"latest\":\"now\"}" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("matched",0))')
+  [ "$n" -ge 3 ] && ok "events stored in and searched from Amazon OpenSearch Service" || bad "search found $n of 3 events"
+  api sig-aos /api/health >"$DIR/aos-health.json"; ok "health saved to aos-health.json"
+  api sig-aos /api/security >"$DIR/aos-security.json" || true
+  kubectl -n sig-aos logs statefulset/aos-signalith -c signalith --tail=2000 | grep -iE 'level=(WARN|ERROR)' | sort | uniq -c | sort -rn | head -40 >"$DIR/aos-warnings.txt" || true
+  echo "warnings and errors in aos-warnings.txt: $(wc -l <"$DIR/aos-warnings.txt") kinds" | tee -a "$RES"
+  kill $PF 2>/dev/null || true
+}
+
+guardduty() {
+  say "GuardDuty: input transformer and custom parser"
+  det=$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text)
+  if [ "$det" = None ]; then det=$(aws guardduty create-detector --enable --tags purpose=signalith-test --query DetectorId --output text); touch "$DIR/made-detector"; fi
+  aws logs create-log-group --log-group-name /aws/events/signalith-guardduty 2>/dev/null || true
+  aws logs put-retention-policy --log-group-name /aws/events/signalith-guardduty --retention-in-days 1
+  aws logs put-resource-policy --policy-name signalith-test-events --policy-document \
+    "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"events.amazonaws.com\"},\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"arn:aws:logs:$REGION:$ACCOUNT:log-group:/aws/events/signalith-guardduty:*\"}]}" >/dev/null
+  aws events put-rule --name signalith-test-guardduty --event-pattern '{"source":["aws.guardduty"],"detail-type":["GuardDuty Finding"]}' >/dev/null
+  # The same input path and template as docs/aws-guardduty.md.
+  cat >"$DIR/targets.json" <<EOF
+[{"Id":"logs","Arn":"arn:aws:logs:$REGION:$ACCOUNT:log-group:/aws/events/signalith-guardduty",
+  "InputTransformer":{"InputPathsMap":{"id":"\$.detail.id","type":"\$.detail.type","severity":"\$.detail.severity","title":"\$.detail.title","account":"\$.detail.accountId","region":"\$.detail.region","instance":"\$.detail.resource.instanceDetails.instanceId","user":"\$.detail.resource.accessKeyDetails.userName","ip":"\$.detail.service.action.networkConnectionAction.remoteIpDetails.ipAddressV4","updated":"\$.detail.updatedAt"},
+  "InputTemplate":"{\"id\": \"<id>\", \"type\": \"<type>\", \"severity\": <severity>, \"title\": \"<title>\", \"account\": \"<account>\", \"region\": \"<region>\", \"instance\": \"<instance>\", \"access_key_user\": \"<user>\", \"remote_ip\": \"<ip>\", \"updated\": \"<updated>\"}"}}]
+EOF
+  aws events put-targets --rule signalith-test-guardduty --targets "file://$DIR/targets.json" >/dev/null
+  aws guardduty create-sample-findings --detector-id "$det"
+  echo "waiting 3 minutes for sample findings"; sleep 180
+  aws logs filter-log-events --log-group-name /aws/events/signalith-guardduty --query 'events[].message' --output json >"$DIR/gd-events.json"
+  n=$(python3 -c 'import json,sys
+ok=0
+for m in json.load(open(sys.argv[1])):
+    try: json.loads(m); ok+=1
+    except Exception: pass
+print(ok)' "$DIR/gd-events.json")
+  total=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$DIR/gd-events.json")
+  [ "$total" -gt 0 ] && [ "$n" = "$total" ] && ok "input transformer made $n valid JSON findings" || bad "input transformer: $n of $total findings are valid JSON"
+  forward signalith
+  parser='{"name":"guardduty","sourcetype":"aws:guardduty","vendor_product":"GuardDuty","model":"Alerts","format":"json","time_field":"updated","time_format":"iso8601","mappings":[{"from":"title","to":"description"},{"from":"severity","to":"severity_id"},{"from":"instance","to":"dest"},{"from":"remote_ip","to":"src"},{"from":"access_key_user","to":"user"}]}'
+  api signalith /api/parsers/guardduty "$parser" PUT >"$DIR/gd-parser.json"
+  token=$(kubectl -n signalith get secret sig-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
+  python3 -c 'import json,sys
+for m in json.load(open(sys.argv[1])):
+    try: print(json.dumps(json.loads(m)))
+    except Exception: pass' "$DIR/gd-events.json" >"$DIR/gd-lines.json"
+  code=$(curl -sk -o "$DIR/gd-ingest.json" -w '%{http_code}' -H "Authorization: Bearer $token" -H "X-Signalith-Tag: custom.guardduty" \
+    --data-binary "@$DIR/gd-lines.json" https://localhost:29779/api/ingest)
+  [ "$code" = 200 ] && ok "findings accepted with the custom.guardduty tag" || bad "ingest answered $code"
+  sleep 20
+  api signalith /api/search '{"query":"sourcetype=aws:guardduty | stats count by datamodel","earliest":"-30d","latest":"+1d"}' >"$DIR/gd-search.json"
+  grep -q Alerts "$DIR/gd-search.json" && ok "findings searchable as Alerts" || bad "findings not found as Alerts (gd-search.json)"
+  kill $PF 2>/dev/null || true
+}
+
+test_all() {
+  tools; eksctl utils write-kubeconfig --cluster $NAME >/dev/null
+  : >"$RES"; echo "Signalith $VER on AWS, $(date -u)" >>"$RES"
+  test_sig; test_aos; guardduty
+  say "Results"; cat "$RES"
+}
+
+down() {
+  say "Deleting everything this script made"
+  eksctl utils write-kubeconfig --cluster $NAME >/dev/null 2>&1 && {
+    helm uninstall sig -n signalith 2>/dev/null || true
+    helm uninstall aos -n sig-aos 2>/dev/null || true
+    kubectl delete pvc --all -n signalith --wait=false 2>/dev/null || true
+    kubectl delete pvc --all -n sig-aos --wait=false 2>/dev/null || true
+  }
+  aws events remove-targets --rule signalith-test-guardduty --ids logs >/dev/null 2>&1 || true
+  aws events delete-rule --name signalith-test-guardduty 2>/dev/null || true
+  aws logs delete-log-group --log-group-name /aws/events/signalith-guardduty 2>/dev/null || true
+  aws logs delete-resource-policy --policy-name signalith-test-events 2>/dev/null || true
+  if [ -f "$DIR/made-detector" ]; then aws guardduty delete-detector --detector-id "$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text)" && rm -f "$DIR/made-detector"; fi
+  aws secretsmanager delete-secret --secret-id signalith/opensearch --force-delete-without-recovery >/dev/null 2>&1 || true
+  aws opensearch delete-domain --domain-name sig-test >/dev/null 2>&1 || true
+  echo "waiting for the domain to go (it holds a network interface in the VPC)"
+  while aws opensearch describe-domain --domain-name sig-test >/dev/null 2>&1; do sleep 30; done
+  sg=$(aws ec2 describe-security-groups --filters Name=group-name,Values=sig-test-opensearch --query 'SecurityGroups[0].GroupId' --output text)
+  [ "$sg" = None ] || aws ec2 delete-security-group --group-id "$sg" || true
+  eksctl delete iamserviceaccount --cluster $NAME --namespace sig-aos --name signalith-secrets >/dev/null 2>&1 || true
+  aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
+  eksctl delete cluster --name $NAME --wait || true
+  cost
+}
+
+cost() {
+  say "Still running in $REGION"
+  echo "EKS clusters:   $(aws eks list-clusters --query clusters --output text)"
+  echo "OpenSearch:     $(aws opensearch list-domain-names --query 'DomainNames[].DomainName' --output text)"
+  echo "EC2 instances:  $(aws ec2 describe-instances --filters Name=instance-state-name,Values=running --query 'length(Reservations[].Instances[])')"
+  echo "Load balancers: $(aws elbv2 describe-load-balancers --query 'length(LoadBalancers)' 2>/dev/null) + $(aws elb describe-load-balancers --query 'length(LoadBalancerDescriptions)' 2>/dev/null) classic"
+  echo "NAT gateways:   $(aws ec2 describe-nat-gateways --filter Name=state,Values=available --query 'length(NatGateways)')"
+  echo "EBS volumes:    $(aws ec2 describe-volumes --query 'length(Volumes)')"
+}
+
+case "${1:-}" in
+  up) up ;;
+  test) test_all ;;
+  down) down ;;
+  cost) cost ;;
+  *) sed -n '14,20p' "$0"; exit 2 ;;
+esac

@@ -51,8 +51,9 @@ cluster's workload identity, so no cloud key is stored anywhere.
       -n external-secrets --create-namespace
     ```
 
-2. **Let it read the secrets, and nothing else.** On AWS, make an IAM role for the
-   `signalith` namespace's service account (EKS Pod Identity or IRSA) with this policy:
+2. **Let it read the secrets, and nothing else.** On AWS, make an IAM role for a service
+   account (IRSA) named `signalith-secrets` in Signalith's namespace, with this policy
+   (`eksctl create iamserviceaccount` does both in one step):
 
     ```json
     {"Version": "2012-10-17", "Statement": [{"Effect": "Allow",
