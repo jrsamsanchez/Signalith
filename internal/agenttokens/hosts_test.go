@@ -30,6 +30,26 @@ func TestHostKeyFormat(t *testing.T) {
 	}
 }
 
+// EnrolledShort finds a computer with a key by the short name of its
+// longer one (ING-03).
+func TestEnrolledShort(t *testing.T) {
+	fake := ostest.New(t)
+	ctx := context.Background()
+	r := newReg(t, fake.URL, "n1")
+	line, _, err := r.Create(ctx, "Servers", PurposeAgent, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"web-01", "Db-01.corp.example"} {
+		if _, _, err := r.Enroll(ctx, line.ID, h, "10.0.0.5", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !r.EnrolledShort("DB-01") || r.EnrolledShort("db") || r.EnrolledShort("web-01") || r.Enrolled("db-01") {
+		t.Error("EnrolledShort")
+	}
+}
+
 func TestEnrollCheckRevokeRelease(t *testing.T) {
 	fake := ostest.New(t)
 	ctx := context.Background()

@@ -50,7 +50,8 @@ func (s *Server) agentHostName(r *http.Request, who agenttokens.Identity) (name 
 // host is not the computer that sent them are marked
 // (ingest.HostMismatch, ING-03).
 func (s *Server) agentOrigin(r *http.Request, intake string, who agenttokens.Identity) context.Context {
-	return ingest.WithEnrolled(s.withOrigin(r, intake, who), s.tokens().Enrolled)
+	t := s.tokens()
+	return ingest.WithEnrolled(s.withOrigin(r, intake, who), ingest.Enrolled{Exact: t.Enrolled, Short: t.EnrolledShort})
 }
 
 // agentSender is the address an agent's request body counts against in

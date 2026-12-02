@@ -138,9 +138,17 @@ events by ending `signalith_token` with ` (host mismatch)`:
 
 - an event sent with a computer's own key whose `host` is another computer
   (`Linux web servers @ web-01 (host mismatch)`); `web-01` and `web-01.corp.example`
-  count as the same computer;
+  count as the same computer, unless the other name has a key of its own;
 - an event sent with a token, not a key, whose `host` is a computer that has a key of its
-  own (`Linux web servers (host mismatch)`).
+  own (`Linux web servers (host mismatch)`), by its full name or its short name
+  (`dc01` for `dc01.corp.example`);
+- an event whose `host` holds a control or invisible character, such as a zero-width
+  space, which makes a name look like another's.
+
+Names are compared in lower case, without a trailing dot or a port (`dc01.corp.example.`
+and `web-01:22` count as `dc01.corp.example` and `web-01`). Besides `host`, the check
+reads `dvc` and `Computer`, and `dest` and `dest_host` on events with no `host`.
+Addresses in these fields are not compared.
 
 The events are stored as sent. A forwarder that sends other computers' events (a Windows
 Event Collector, say) marks them too, so to find events in a computer's name that it didn't

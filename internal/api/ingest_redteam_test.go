@@ -108,8 +108,14 @@ func TestHostKeyEventsNameTheComputer(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &e) != nil {
 		t.Fatalf("enroll: %d %s", code, body)
 	}
+	if code, _, body := agentDo(t, ts, "POST", agentproto.RouteEnroll, line, "dc-02.corp.example", "{}", nil); code != 200 {
+		t.Fatalf("enroll: %d %s", code, body)
+	}
 	for _, c := range []struct{ token, host, want string }{
 		{e.Key, "web-01", "Web servers @ web-01"},
+		{e.Key, "WEB-01.", "Web servers @ web-01"},
+		{line, "dc-02", "Web servers" + ingest.HostMismatch},
+		{line, "dc-02.corp.example.", "Web servers" + ingest.HostMismatch},
 		{e.Key, "dc-01", "Web servers @ web-01" + ingest.HostMismatch},
 		{line, "web-01", "Web servers" + ingest.HostMismatch},
 		{line, "web-02", "Web servers"},
