@@ -133,11 +133,13 @@ function invOff(info, { show, close }) {
   const body = el('div', { class: 'empty empty--compact' },
     el('span', { class: 'empty__icon' }, icon('sparkles')),
     el('div', { class: 'empty__title' }, info.code === 'no_model' ? 'No AI model is set up' : 'Investigate with AI is off'),
+    // The title already says what is missing, so the text says only who
+    // can change it (the server's reason repeats the title).
     el('p', { class: 'empty__text' }, admin
       ? (info.code === 'no_model'
         ? 'Set up a model in Settings, under AI assistant, then turn on Investigate with AI. A model on your own hardware, such as Ollama, keeps event data on your network.'
         : 'It sends a finding’s events to ' + (info.model || 'the AI model') + ', so it stays off until you turn it on in Settings, under AI assistant.')
-      : info.reason));
+      : 'Ask an admin: they turn it on in Settings, under AI assistant.'));
   show('Investigate with AI', body, [
     el('button', { type: 'button', class: 'btn ' + (admin ? 'btn--ghost' : 'btn--secondary'), onclick: close }, 'Close'),
     admin ? el('button', { type: 'button', class: 'btn btn--primary', onclick: () => { close(); showPage('settings'); } }, icon('settings'), 'Open Settings') : null]);

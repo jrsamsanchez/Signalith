@@ -532,6 +532,16 @@ function syncSettingsTabs(inSettings) {
   const cur = tabs.find((t) => t.hasAttribute('aria-current'));
   if (inSettings && cur) revealSettingsTab(list, cur, true);
   syncSettingsTabEdges(bar, list);
+  // A provider admin working in a tenant is told whether this page is the
+  // tenant's own or the whole install's (UI-ADM-19).
+  const scope = $('set-scope');
+  const working = me && !me.tenant && pageTenant && pageTenant !== 'default';
+  scope.classList.toggle('hidden', !(inSettings && cur && working));
+  if (inSettings && cur && working) {
+    const t = ($('tenant-name') && $('tenant-name').textContent.trim()) || pageTenant;
+    scope.replaceChildren(icon(providerOnly(cur.dataset.page) ? 'globe' : 'layers', 'icon--sm'),
+      providerOnly(cur.dataset.page) ? 'For every tenant: this page is about the whole install.' : `For ${t} only.`);
+  }
 }
 
 // revealSettingsTab scrolls the row, when it scrolls, so the tab is
@@ -1164,7 +1174,10 @@ function renderHealthCard(h) {
   const pulse = $('health-pulse');
   if (state) pulse.dataset.state = state; else delete pulse.dataset.state;
   $('health-title').textContent = title;
-  const meta = [ing.last_seen ? 'Last event ' + ago(ing.last_seen) : 'No events since start'];
+  // The counts are of events this server received since it started:
+  // loaded sample data and events stored before a restart aren't in them.
+  const sampleOn = typeof sampleInfo !== 'undefined' && sampleInfo && sampleInfo.loaded;
+  const meta = [ing.last_seen ? 'Last event ' + ago(ing.last_seen) : sampleOn ? 'Sample data only, none received' : 'None received since start'];
   if (failed) meta.push(failed.toLocaleString() + ' failed');
   $('health-meta').textContent = meta.join(' · ');
   const card = $('health-card');
@@ -5278,7 +5291,7 @@ function healthPageRender(h) {
 
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const kpis = el('div', { class: 'kpis hp-kpis' },
-    healthPageKpi('inbox', 'Events received', healthPageNum(received), 'Since the server started'),
+    healthPageKpi('inbox', 'Events received', healthPageNum(received), 'By this server since it started'),
     healthPageKpi('database', 'Indexed', healthPageNum(indexed), received ? Math.floor((indexed / received) * 1000) / 10 + '% of received' : 'Stored in OpenSearch'),
     healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : refused ? `None lost; ${healthPageNum(refused)} refused for now` : 'None since start', failed ? 'warning' : ''),
     healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? fmtTime(ing.last_seen) : 'No events since start'));
@@ -5298,7 +5311,7 @@ function healthPageRender(h) {
   if (failed) ingRow = ['warn', 'Some events failed', `${healthPageNum(failed)} of ${healthPageNum(received)} events since start could not be stored.`];
   else if (recent) ingRow = ['', 'Receiving', `Last event ${lastAgo}.`];
   else if (ing.last_seen) ingRow = ['idle', 'Quiet', `Last event ${lastAgo}.`];
-  else ingRow = ['idle', 'Waiting', ['No events since the server started. ', el('a', { href: '#data', 'data-page': 'data', 'data-min-role': 'admin' }, 'Add data')]];
+  else ingRow = ['idle', 'Waiting', ['This server has received no events since it started (stored and sample events don’t count here). ', el('a', { href: '#data', 'data-page': 'data', 'data-min-role': 'admin' }, 'Add data')]];
   // Events kept, but adjusted: say so, so it is never silent.
   const adjusted = [];
   if (ing.retimed) adjusted.push(`${healthPageNum(ing.retimed)} ${ing.retimed === 1 ? 'event was' : 'events were'} dated too far back or ahead and filed under the time ${ing.retimed === 1 ? 'it' : 'they'} arrived (search device_time=* to find them).`);

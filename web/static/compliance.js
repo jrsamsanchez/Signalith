@@ -146,7 +146,9 @@
       ...['met', 'partial', 'missing', 'external', 'na'].map((k) => el('span', {}, el('i', { 'data-st': k }), `${STATUS[k].label} `, el('b', { class: 'num' }, String(c[k] || 0)))));
     const summary = el('div', { class: 'cp-summary' },
       el('div', { class: 'cp-summary__score' }, el('span', { class: 'num' }, f.score + '%'), el('small', {}, 'evidence coverage')),
-      el('div', { class: 'cp-summary__bar' }, bar(c, f.controls.length), legend));
+      el('div', { class: 'cp-summary__bar' }, bar(c, f.controls.length), legend,
+        // As the printed report says: loaded sample data is never evidence.
+        el('p', { class: 'cp-summary__note' }, 'Events count when they arrived in the last 7 days. Sample data doesn’t count as evidence.')));
     const notes = (S.data.notes || []).map((n) => dxAlert('warning', 'Some evidence could not be read', n));
 
     const noted = c.external + c.na;
