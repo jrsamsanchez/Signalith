@@ -55,7 +55,8 @@ configuration checks. The server is one Go program with the web UI built in.
   Suricata, but does not keep packets.
 - **Lab sizing depends on the events.** With small 500-byte test events, one 2-core
   Signalith server in front of two 8-core OpenSearch nodes stored about 21,500 events
-  a second for 4 hours, and three servers stored 25,000 a second. A 7-day soak of recorded Windows and Sysmon events on the same lab
+  a second in each of two 4-hour runs on consecutive days, and three servers stored 25,000 a
+second. Per-day figures elsewhere are projections from these rates, not measured days. A 7-day soak of recorded Windows and Sysmon events on the same lab
   stored about 1,280 a second, bound by OpenSearch's network disks
   ([performance](performance.md#a-week-of-recorded-windows-events)).
 - **The Windows installer is not code-signed yet** ([code signing policy](code-signing.md)).
@@ -109,8 +110,8 @@ endpoint protection. Elasticsearch and Kibana are available under the Elastic Li
 Cloud is a hosted option.
 
 Choose Elastic Security for very large deployments, an integrated EDR, or a vendor with a
-long track record. Signalith is smaller and simpler, uses OpenSearch, is Apache 2.0 with
-no paid tier, and checks every pack rule in CI against test events.
+long track record. Signalith is smaller and simpler, uses OpenSearch, and is Apache 2.0
+with no paid tier.
 
 ## OpenSearch Security Analytics
 

@@ -41,7 +41,11 @@ type Due struct {
 // raised is when f was raised, which its due times run from: RaisedAt
 // when a late-run slot raised it after its Created time (the slot's end),
 // so findings a catch-up run raises are not born late; Created otherwise.
-func raised(f *Finding) time.Time {
+func raised(f *Finding) time.Time { return f.Raised() }
+
+// Raised is when f was raised: RaisedAt when a late-run slot raised it
+// after its Created time (the slot's end), Created otherwise.
+func (f *Finding) Raised() time.Time {
 	if f.RaisedAt.After(f.Created) {
 		return f.RaisedAt
 	}

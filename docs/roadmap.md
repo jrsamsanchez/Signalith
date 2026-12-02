@@ -24,16 +24,20 @@ Ideas and requests are welcome as
 **The next release**
 :   Finished and waiting for the next release: temporary passwords that stop working after
     24 hours, `signalith passwd -reset-mfa` for a built-in admin who lost their
-    two-step sign-in, and quiet data models stored by month so a single OpenSearch node
-    stays under its shard limit.
+    two-step sign-in, quiet data models stored by month so a single OpenSearch node
+    stays under its shard limit, detections that still catch events arriving late, risk
+    for one person or host shown under one name, a size cap on cases, saves that no
+    longer undo a teammate's change, and Windows firewall rules limited to domain and
+    private networks.
 
 **Correct answers**
 :   Fixes for the remaining findings of an internal review, and searches checked against
     Splunk's answers where the two should agree.
 
 **Easy to keep running**
-:   OpenSearch shard limits checked before they bite, syslog that
-    keeps events through an OpenSearch restart.
+:   A wipe-and-restore backup test in CI for Docker, Linux and Windows, upgrade tests from
+    every release of the past 90 days, and a written promise of what keeps working
+    after 1.0.
 
 **Proof**
 :   Installs outside the lab running for 30 days, and a published false-positive rate
@@ -201,6 +205,9 @@ Everything below is in Signalith now.
   from 0.3.1), one certificate authority, rolling upgrades,
   draining and removing a server, and
   [OpenSearch with several nodes](opensearch-failover.md).
+- OpenSearch's shard limit checked before it bites (on the Servers page, from 0.3.2), and
+  syslog that keeps events in a spool on disk through an OpenSearch restart
+  ([When OpenSearch is down](sending-data.md#when-opensearch-is-down), from 0.3.2).
 - [Load balancers](load-balancers.md) in front of several servers, with PROXY protocol so
   the real sender of each connection is kept, and sample HAProxy, nginx and keepalived
   setups.

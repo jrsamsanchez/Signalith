@@ -4,6 +4,9 @@
 package endpoint
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"path"
 	"strconv"
@@ -58,9 +61,15 @@ type Batch struct {
 // maxRawBytes caps the raw text kept with each event.
 const maxRawBytes = 8 << 10
 
-// ParseResults turns result log lines from a host into events.
+// ParseResults turns result log lines from a host into events. Each event
+// gets a document ID from the host, its line and its place among the
+// line's rows (resultID), so a batch osquery sends again after a 503 is
+// stored once: the events stored the first time count as duplicates.
 func ParseResults(n *Node, lines []json.RawMessage, now time.Time) *Batch {
 	b := &Batch{}
+	// seen counts the lines with the same text so far, so identical lines
+	// in one request are each stored.
+	seen := map[[sha256.Size]byte]int{}
 	for _, raw := range lines {
 		// The TLS logger sends each line as a JSON object; some versions
 		// send it as a string holding one.
@@ -78,6 +87,17 @@ func ParseResults(n *Node, lines []json.RawMessage, now time.Time) *Batch {
 			continue
 		}
 		name := strings.TrimPrefix(l.Name, QueryPrefix)
+		line := sha256.Sum256(raw)
+		occ := seen[line]
+		seen[line]++
+		sub := 0
+		add := func(ev ingest.Event) {
+			if ev.ID == "" {
+				ev.ID = resultID(n.ID, line, occ, sub)
+			}
+			sub++
+			b.Events = append(b.Events, ev)
+		}
 		at := now
 		if sec, err := l.UnixTime.Int64(); err == nil && sec > 0 {
 			at = time.Unix(sec, 0).UTC()
@@ -135,7 +155,7 @@ func ParseResults(n *Node, lines []json.RawMessage, now time.Time) *Batch {
 					res.Result = "error"
 				}
 				b.Checks = append(b.Checks, res)
-				b.Events = append(b.Events, checkEvent(c, res, host, n))
+				add(checkEvent(c, res, host, n))
 			}
 			continue
 		}
@@ -148,10 +168,25 @@ func ParseResults(n *Node, lines []json.RawMessage, now time.Time) *Batch {
 			if len(raw) <= maxRawBytes {
 				ev.Fields["_raw"] = string(raw)
 			}
-			b.Events = append(b.Events, ev)
+			add(ev)
 		}
 	}
 	return b
+}
+
+// resultID is the document ID of the event at sub among those the
+// occ-th line with the hash line (in one request) gives, from the host
+// node: the same in every send of that line, and a host's lines never take
+// another host's IDs.
+func resultID(node string, line [sha256.Size]byte, occ, sub int) string {
+	h := sha256.New()
+	h.Write([]byte("osquery\x00" + node + "\x00"))
+	h.Write(line[:])
+	var b [8]byte
+	binary.BigEndian.PutUint32(b[:4], uint32(occ))
+	binary.BigEndian.PutUint32(b[4:], uint32(sub))
+	h.Write(b[:])
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 type row struct {

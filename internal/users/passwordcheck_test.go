@@ -6,8 +6,10 @@ package users
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestCheckNewPassword(t *testing.T) {
@@ -21,6 +23,30 @@ func TestCheckNewPassword(t *testing.T) {
 		{"alice", "iloveyou", ErrCommonPassword},
 		{"alice", "changeme", ErrCommonPassword},
 		{"alice", "QWERTYUIOP", ErrCommonPassword},
+		// Common passwords with digits or symbols at the end, or with
+		// look-alike characters for letters (UI-ACC-01, SH-14).
+		{"alice", "password123", ErrCommonPassword},
+		{"alice", "P@ssw0rd", ErrCommonPassword},
+		{"alice", "admin123", ErrCommonPassword},
+		{"alice", "password1!", ErrCommonPassword},
+		{"alice", "welcome123", ErrCommonPassword},
+		{"alice", "monkey123", ErrCommonPassword},
+		{"alice", "dragon123", ErrCommonPassword},
+		{"alice", "p@ssword1", ErrCommonPassword},
+		{"alice", "administrator", ErrCommonPassword},
+		{"alice", "password@123", ErrCommonPassword},
+		{"alice", "Admin2024", ErrCommonPassword},
+		{"alice", "W3lc0me!2026", ErrCommonPassword},
+		{"alice", "Sunsh1ne99", ErrCommonPassword},
+		{"alice", "football!!!", ErrCommonPassword},
+		// Only the whole password is judged: a passphrase that holds
+		// common words, or has digits in the middle, is not refused.
+		{"alice", "password manager for my dog", nil},
+		{"alice", "dragon-mountain-tea-41", nil},
+		{"alice", "admin console 2024 key", nil},
+		{"alice", "monkey1234wrench", nil},
+		// Too little is left after the digits to look up.
+		{"alice", "abc12345!", nil},
 		// Repeated and sequential runs.
 		{"alice", "qqqqqqqqq", ErrSequencePassword},
 		{"alice", "zzzzzzzzzzzz", ErrSequencePassword},
@@ -58,21 +84,36 @@ func TestCheckNewPassword(t *testing.T) {
 	if err := CheckNewPassword("alice", strings.Repeat("xyz", 86)); err == nil || !strings.Contains(err.Error(), "at most 256") {
 		t.Errorf("long: %v", err)
 	}
-	if !strings.Contains(ErrCommonPassword.Error(), "on a list of commonly used passwords; choose another") {
+	if !strings.Contains(ErrCommonPassword.Error(), "commonly used one") {
 		t.Errorf("message %q", ErrCommonPassword)
 	}
 }
 
-// Every entry of the list is refused, and nothing on it is shorter than
-// the shortest password allowed anyway.
+// Every entry of the list that the length rules allow is refused, and
+// the shorter ones are there to be found once digits or symbols are
+// stripped: they end with a letter. The list is sorted, in lower case,
+// with about 100,000 common passwords behind it.
 func TestCommonPasswordList(t *testing.T) {
-	set := commonPasswords()
-	if len(set) < 1000 {
-		t.Fatalf("%d common passwords", len(set))
+	list := commonPasswords()
+	if len(list) < 50000 {
+		t.Fatalf("%d common passwords", len(list))
 	}
-	for pw := range set {
-		if len([]rune(pw)) < MinPasswordLength || pw != strings.ToLower(pw) {
+	if !slices.IsSorted(list) {
+		t.Error("the list is not sorted")
+	}
+	for _, pw := range list {
+		if pw != strings.ToLower(pw) || pw != NormalizePassword(pw) || len([]rune(pw)) < minCommonBase {
 			t.Errorf("list entry %q", pw)
+		}
+		if len([]rune(pw)) < MinPasswordLength {
+			r := []rune(pw)
+			if !unicode.IsLetter(r[len(r)-1]) {
+				t.Errorf("short entry %q can never be found", pw)
+			}
+			if err := CheckNewPassword("", pw+"2024!"); !errors.Is(err, ErrCommonPassword) && !errors.Is(err, ErrSequencePassword) {
+				t.Errorf("%q with digits added: %v", pw, err)
+			}
+			continue
 		}
 		if err := CheckNewPassword("", pw); err == nil {
 			t.Errorf("%q accepted", pw)

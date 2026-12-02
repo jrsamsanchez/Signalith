@@ -433,7 +433,13 @@ func (p *PackageCheck) writeEvents(ctx context.Context, hosts []*Host, now time.
 	}
 	ctx = ingest.WithOrigin(ctx, ingest.Origin{Intake: ingest.IntakeScanner})
 	for i := 0; i < len(evs); i += eventBatch {
-		if _, err := p.Events.IngestEvents(ctx, evs[i:min(i+eventBatch, len(evs))]); err != nil {
+		res, err := p.Events.IngestEvents(ctx, evs[i:min(i+eventBatch, len(evs))])
+		if err == nil {
+			// Refused for now (a full disk, a full write queue): the
+			// hosts are not marked written, so the next run writes again.
+			err = res.RefusedForNow()
+		}
+		if err != nil {
 			return err
 		}
 	}

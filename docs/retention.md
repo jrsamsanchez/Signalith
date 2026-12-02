@@ -1,7 +1,7 @@
 # Data retention
 
 Signalith keeps events in daily OpenSearch indices, one per data category and day
-(`<prefix>-endpoint-2026.10.12`), or for a quiet category kept more than 30 days, one
+(`<prefix>-endpoint-2026.10.12`), or, from the release after 0.4.2, for a quiet category kept more than 30 days, one
 per month (`<prefix>-endpoint-2026.10`, see [Months stored as one index](#months-stored-as-one-index)).
 Retention policies decide, for each category:
 
@@ -65,8 +65,8 @@ disk guard leave audit records alone.
 | --- | --- |
 | **Keep** (`keep_days`) | Days a category stays searchable. `0` keeps it forever. A day is deleted once it is more than `keep_days` days old, so `90` keeps today and the 90 days before it |
 | **Size cap** (`max_size_gb`) | Largest the category may be, in GB (1 GB = 2^30 bytes) of disk, replicas included. Over the cap, its oldest days are deleted until it fits. `0` means no cap |
-| **Compact after** (`compact_after_days`) | Days after which a day is made read-only and force-merged to one segment. `0` never compacts. Must be less than `keep_days` |
-| **Move to cold storage after** (`cold_after_days`) | Days after which a day moves to the cold storage repository, such as an S3 bucket, and leaves OpenSearch's disks, still searchable. `0` never moves it. Must be less than `keep_days`. See [Cold storage](cold-storage.md) |
+| **Compact after** (`compact_after_days`) | Days after which a day is made read-only and force-merged to one segment. `0` never compacts. Must be less than `keep_days`. Events dated further back are filed under the time they arrived (see below) |
+| **Move to cold storage after** (`cold_after_days`) | Days after which a day moves to the cold storage repository, such as an S3 bucket, and leaves OpenSearch's disks, still searchable. `0` never moves it. Must be less than `keep_days`. Events dated further back are filed under the time they arrived (see below). See [Cold storage](cold-storage.md) |
 | **Archive before deleting** (`archive`) | Write each day to a compressed file before deleting it, so it can be restored later |
 
 A category without its own policy uses the **default policy**. Until you save a
@@ -77,10 +77,14 @@ limit that the page cannot change, set `retention.default` in signalith.yaml.
 
 **Compaction** makes old days smaller and cheaper to search: fewer segments,
 deleted documents purged, and less memory for OpenSearch. Today and yesterday are
-never compacted. A compacted day is read-only. If an agent sends events for that
-day later, OpenSearch refuses them and they are lost; the server logs "some events
-were rejected". So set **Compact after** above the longest time your agents can be
-offline. For laptops that may be away for a week, use 14 or more.
+never compacted. A compacted day is read-only, as is a day in cold storage. An
+event dated further back than **Compact after** or **Move to cold storage after**
+(the shortest of any category) is filed under the time it arrived, with its own time
+in `device_time`: `ingest.max_event_age` is held below them, rather than the policy
+being refused, and an event OpenSearch still refuses because its day's index takes no
+more writes is filed the same way. Nothing is lost, but such events are not on their
+own day. So set **Compact after** above the longest time your agents can be offline.
+For laptops that may be away for a week, use 14 or more.
 
 **Size caps** are checked after `keep_days`. They never delete today's data or a
 restored day, and restored days do not count toward the cap, so restoring days for
@@ -92,13 +96,14 @@ count toward a cap nor are deleted by it or by the disk guard.
 **Keep and the shard limit.** Each day of each data model is its own index, and
 OpenSearch allows at most `cluster.max_shards_per_node` shards (1,000 unless set)
 per data node. On one node, a data model kept 90 days by day holds 91 shards, so 11 or
-more such data models would fill the limit. That is why a quiet data model kept more
+more such data models would fill the limit. That is why, from the release after 0.4.2, a quiet data model kept more
 than 30 days is stored by month instead (see [Months stored as one index](#months-stored-as-one-index)):
 then it holds 4 or 5 shards. The OpenSearch card on the Servers page warns ahead of
 the limit, from the data models written today and their keep days. Keeping fewer days,
 especially for categories you search least, makes room; so do more data nodes or a
 higher `cluster.max_shards_per_node`. See [How many shards a day uses](settings.md)
-under Shards. Compacted days still count.
+under Shards. Compacted days still count. Storing by month comes with the release after
+0.4.2; on 0.4.2 every data model is stored by day (see [Shards on 0.4.2](scaling.md#shards-on-042)).
 
 ### Months stored as one index
 
@@ -112,13 +117,25 @@ move to cold storage within 30 days, keeps its events of a month in one index,
 shard. The rest of a busy month is stored by day, so the page can list a month and
 some days of it. Retention treats a month as a day that ends on the month's last day:
 
-- the current month is never deleted, compacted or moved;
+- the current month is never compacted or moved, and only the disk guard deletes it:
+  once its newest event is older than **Min days**, as it would those days one by one.
+  It first blocks writes to the index and checks again, and keeps it (writable) if an
+  event arrived meanwhile;
 - **Keep** deletes a month once its last day is more than `keep_days` days old, so
   with 90 days, October goes at the start of February. A month can stay up to a month
   longer than its days would one by one;
 - **Compact after**, **Move to cold storage after**, the size caps and the disk guard
   count a month's age from its last day too;
 - the archive holds a month as one file, restored as one index.
+
+The page counts the days a month really holds, from its oldest event to its newest
+(read from OpenSearch every few minutes), so a model that started sending mid-month,
+or sends rarely, shows only those days. The compliance evidence counts a month's age
+from its last day too, so events kept by this rule are not reported as overdue.
+
+While most of the data sits in this month's indices, the disk guard can free little
+until the month ends. Close to the guard's limit, the page warns when that is so. Add
+disk space, or turn the setting off so new months are stored by day.
 
 Where days must go exactly on time, set a size cap on the category, or turn the setting
 off (in the OpenSearch card of the Settings page); policies of 30 days or fewer are
@@ -583,6 +600,9 @@ disk is full, it refuses every write, so no server can confirm that in the usual
 The server that runs the jobs then keeps them, as long as it can read that nothing
 changed, and runs only retention, so the disk guard can delete the oldest days and
 free space. Detections and feed downloads wait until OpenSearch accepts writes again.
+If that server stops meanwhile, another server runs the disk guard in its place (see
+[When OpenSearch's disk is full](servers.md#when-opensearchs-disk-is-full)), only
+while it can read that nothing changed and writes are still refused.
 
 **Servers that are not part of the cluster** (an older version, or a server without
 the cluster key) keep using their own files: page settings in their own

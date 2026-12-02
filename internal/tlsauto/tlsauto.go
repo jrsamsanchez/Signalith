@@ -209,11 +209,37 @@ func (m *Manager) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	return m.cert.Load(), nil
 }
 
-// TLSConfig returns a server configuration with this certificate and TLS
-// 1.2 or newer. The explicit minimum keeps a GODEBUG setting from
-// lowering it.
+// TLSConfig returns a server configuration with this certificate (see
+// ServerConfig).
 func (m *Manager) TLSConfig() *tls.Config {
-	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: m.GetCertificate}
+	c := ServerConfig()
+	c.GetCertificate = m.GetCertificate
+	return c
+}
+
+// ServerCipherSuites are the TLS 1.2 cipher suites Signalith's servers
+// (the web UI and API, the agent port and syslog over TLS) accept:
+// forward secret (ECDHE) and authenticated encryption (AES-GCM or
+// ChaCha20-Poly1305) only. Go's defaults also offer the CBC suites with
+// SHA-1, which scanners flag. Every current TLS stack (the Signalith
+// agent, Fluent Bit, OpenTelemetry, rsyslog, syslog-ng, browsers, Windows
+// 10 and Server 2016 on) has one of these. TLS 1.3 has only such suites
+// and is not configured by this list. HTTP/2 needs an ECDHE AES-128-GCM
+// suite, which is here.
+var ServerCipherSuites = []uint16{
+	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+}
+
+// ServerConfig returns a new server configuration with TLS 1.2 or newer
+// and, for TLS 1.2, ServerCipherSuites only. The explicit minimum keeps a
+// GODEBUG setting from lowering it. The caller adds the certificate.
+func ServerConfig() *tls.Config {
+	return &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: slices.Clone(ServerCipherSuites)}
 }
 
 // LocalCA reports whether the certificate comes from Signalith's own CA

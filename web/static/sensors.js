@@ -143,7 +143,7 @@
 
   function silentSince(t) {
     const d = new Date(t);
-    return Date.now() - d.getTime() < DAY ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString();
+    return Date.now() - d.getTime() < DAY ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : fmtDay(d);
   }
 
   const STATE = {

@@ -133,6 +133,11 @@ func (s *Server) handleHEC(w http.ResponseWriter, r *http.Request, raw bool) {
 		writeHEC(w, http.StatusForbidden, ingest.HECInvalidToken, "Invalid token", -1)
 		return
 	}
+	if !purposeFits(ingest.IntakeHEC, who) {
+		s.notePurposeRefused(r, ingest.IntakeHEC, who)
+		writeHEC(w, http.StatusForbidden, ingest.HECInvalidToken, purposeRefused(ingest.IntakeHEC, who), -1)
+		return
+	}
 	enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
 	if enc != "" && enc != "identity" && enc != "gzip" {
 		writeHEC(w, http.StatusUnsupportedMediaType, ingest.HECInvalidFormat, "Content-Encoding "+enc+" is not supported; use gzip or none", -1)

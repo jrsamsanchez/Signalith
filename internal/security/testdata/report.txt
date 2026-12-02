@@ -31,8 +31,8 @@ Fix first
      Security page.
    Docs: https://github.com/jrsamsanchez/signalith/blob/v0.9.0/docs/https.md#switching-to-a-new-certificate-authority
 4. Needs attention: Syslog
-   Syslog over UDP is accepted from any computer that can reach port 514, so
-   anyone could send fake events.
+   Syslog over UDP is accepted from any computer on a private network that can
+   reach port 514, so any of them could send fake events.
    In the last day: 4 devices over UDP.
    How to fix:
    - List the addresses or ranges of the devices that send syslog, such as
@@ -49,8 +49,9 @@ In transit
                 A new certificate authority is ready. Switch to it once
                 browsers and agents trust it.
   [attention]   Syslog
-                Syslog over UDP is accepted from any computer that can reach
-                port 514, so anyone could send fake events.
+                Syslog over UDP is accepted from any computer on a private
+                network that can reach port 514, so any of them could send
+                fake events.
   [good]        HTTPS
                 The web page, the API and agents use HTTPS, with Signalith's
                 own certificate.

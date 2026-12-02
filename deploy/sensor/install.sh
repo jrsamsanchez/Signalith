@@ -706,7 +706,7 @@ common_config() {
   [ "$zeek" = yes ] || z=false
   [ "$suricata" = yes ] || s=false
   [ "$protocols" = no ] || p=true
-  code=$(sig_get "/api/sensor/config?server=$from&layout=$layout&zeek=$z&suricata=$s&protocols=$p" "$tmp/fluent-bit.conf") ||
+  code=$(sig_get "/api/sensor/config?server=$from&layout=$layout&zeek=$z&suricata=$s&protocols=$p&retry=true" "$tmp/fluent-bit.conf") ||
     fail "Could not reach Signalith at $from to check the token." "Check that this machine can reach it, then run the line again."
   case "$code" in
     200) ;;
@@ -2510,7 +2510,7 @@ z=true s=true p=false
 [ "$(get ZEEK "$conf")" != no ] || z=false
 [ "$(get SURICATA "$conf")" != no ] || s=false
 case "$(get PROTOCOLS "$conf")" in '' | no) ;; *) p=true ;; esac
-q="server=$from&layout=${layout:-packages}&zeek=$z&suricata=$s&protocols=$p"
+q="server=$from&layout=${layout:-packages}&zeek=$z&suricata=$s&protocols=$p&retry=true"
 
 # The token goes to curl in a file only root reads, never on its command
 # line, which every user can see.
@@ -2555,7 +2555,7 @@ check() {
       return 0
     }
     BEGIN {
-      keys("flush grace log_level storage.path storage.sync storage.checksum storage.max_chunks_up storage.backlog.mem_limit", svc)
+      keys("flush grace log_level storage.path storage.sync storage.checksum storage.max_chunks_up storage.backlog.mem_limit scheduler.base scheduler.cap", svc)
       keys("name tag path exclude_path db db.sync db.locking read_from_head skip_long_lines skip_empty_lines buffer_chunk_size buffer_max_size mem_buf_limit refresh_interval rotate_wait ignore_older storage.type storage.pause_on_chunks_overlimit", tail)
       keys("name match record remove_key allowlist_key", recmod)
       keys("name match regex exclude logical_op", grep)

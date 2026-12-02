@@ -138,7 +138,12 @@ type Manager struct {
 	OnSettings func(Settings)
 
 	initOnce sync.Once
-	hist     HistorySink
+	// ranges are the EventRanges of monthly event indices read last.
+	ranges rangeCache
+	// monthBlocksLifted counts write blocks left on this month's indices
+	// of events that runs lifted (see liftMonthBlocks).
+	monthBlocksLifted atomic.Int64
+	hist              HistorySink
 	// job is held by a run or a restore, so they never overlap. It is
 	// released through release, which hands it to a queued run.
 	job sync.Mutex
@@ -462,6 +467,7 @@ func (m *Manager) snapshot(ctx context.Context) (*state, error) {
 	}
 	st.archives, st.archProb = list, problems
 	st.snap.Archives = archivesByIndex(list)
+	st.snap.Ranges = m.eventRanges(ctx, st.snap.Indices, st.snap.Now)
 	return st, nil
 }
 
@@ -610,6 +616,9 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 			break
 		}
 		st.snap.Skip = skip
+		if pass == 0 {
+			m.liftMonthBlocks(ctx, st)
+		}
 		var plan *Plan
 		if pass == 0 {
 			plan, err = m.plan(ctx, s, st)
@@ -849,6 +858,11 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	case !ok || cat != d.Category:
 		act.Error = "refused: not a Signalith daily or monthly index"
 		return act
+	case d.Removes() && !last.Before(today) && !d.guardBefore.IsZero():
+		if why := m.guardMonth(ctx, d, today); why != "" {
+			act.Error = "refused: " + why
+			return act
+		}
 	case d.Removes() && !last.Before(today):
 		act.Error = "refused: today's and future days are never deleted"
 		return act
@@ -875,6 +889,24 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 		act.Error = err.Error()
 		return act
 	}
+	// This month's index of events may still take events: block its
+	// writes, then make sure again that its newest event is old enough,
+	// so none can land between that check and the delete.
+	monthSet := false
+	if !d.guardBefore.IsZero() {
+		set, err := m.blockMonth(ctx, d)
+		if err != nil {
+			act.Error = err.Error()
+			return act
+		}
+		monthSet = set
+		if why := m.guardMonth(ctx, d, today); why != "" {
+			m.thaw(ctx, d, monthSet)
+			act.Error = "refused: " + why
+			return act
+		}
+		d.writesBlocked = true
+	}
 	var err error
 	switch {
 	case d.Action == ActionCompact:
@@ -899,6 +931,8 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	}
 	if err != nil {
 		act.Error = err.Error()
+		// Kept after all: it takes events again.
+		m.thaw(ctx, d, monthSet)
 	}
 	act.Time = m.now()
 	return act
@@ -1497,9 +1531,15 @@ type CategoryView struct {
 	// Days counts daily indices; OldestDay and NewestDay are YYYY-MM-DD,
 	// empty when there is no data (for findings and cases: when the
 	// oldest and newest were created).
-	Days          int    `json:"days"`
-	OldestDay     string `json:"oldest_day"`
-	NewestDay     string `json:"newest_day"`
+	Days      int    `json:"days"`
+	OldestDay string `json:"oldest_day"`
+	NewestDay string `json:"newest_day"`
+	// AgeFromDay is the earliest day retention counts the age of stored
+	// events from: a daily index's day, or a monthly one's last day (keep
+	// deletes a month once its last day is older than keep_days), so the
+	// events of OldestDay may be older than keep_days without being
+	// overdue. Empty when none are stored.
+	AgeFromDay    string `json:"age_from_day,omitempty"`
 	CompactedDays int    `json:"compacted_days"`
 	RestoredDays  int    `json:"restored_days"`
 	// ColdDays are mounted from cold storage, holding ColdBytes there;
@@ -1791,12 +1831,29 @@ func (m *Manager) Overview(ctx context.Context) *Overview {
 		} else {
 			cv.Bytes += ix.Bytes
 		}
-		// A month of events counts each of its days, up to today.
+		// A month of events counts the days from its oldest event to its
+		// newest, when those could be read, or else each of its days up to
+		// today. Retention counts its age from the month's last day.
 		last := lastDay(m.Prefix, ix.Name, day)
+		first := day
+		if r, ok := st.snap.Ranges[ix.Name]; ok {
+			if r.Oldest.IsZero() {
+				// No events: no day.
+				last = day.AddDate(0, 0, -1)
+			} else {
+				first = maxTime(first, startOfDay(r.Oldest))
+				last = minTime(last, startOfDay(r.Newest))
+			}
+		}
 		if t := startOfDay(st.snap.Now); last.After(t) && !day.After(t) {
 			last = t
 		}
-		for d := day; !d.After(last); d = d.AddDate(0, 0, 1) {
+		if !first.After(last) {
+			if from := lastDay(m.Prefix, ix.Name, day).Format(time.DateOnly); cv.AgeFromDay == "" || from < cv.AgeFromDay {
+				cv.AgeFromDay = from
+			}
+		}
+		for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
 			ds := d.Format(time.DateOnly)
 			if ix.Cold != nil && once("cold", cat, ds) {
 				cv.ColdDays++

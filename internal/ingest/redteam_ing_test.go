@@ -172,29 +172,64 @@ func TestTextBodiesCheckDepth(t *testing.T) {
 // Events sent with a computer's own key name the computer, and events
 // whose host is not the computer that sent them are marked (ING-03).
 func TestHostMismatchMarked(t *testing.T) {
-	enrolled := func(h string) bool { return h == "dc-01" }
+	// dc-01 and dc02.corp.example have keys; so does web-01.corp.example,
+	// a computer apart from web-01.
+	exact := map[string]bool{"dc-01": true, "dc02.corp.example": true, "web-01.corp.example": true}
+	enrolled := Enrolled{
+		Exact: func(h string) bool { return exact[h] },
+		Short: func(h string) bool { return h == "dc02" || h == "web-01" },
+	}
+	key := Origin{TokenName: "Line", Host: "web-01"}
+	fqdnKey := Origin{TokenName: "Line", Host: "dc02.corp.example"}
+	token := Origin{TokenName: "Line"}
 	for _, tc := range []struct {
 		name string
 		o    Origin
-		host any
+		f    map[string]any
 		want string
 	}{
-		{"key, own host", Origin{TokenName: "Line", Host: "web-01"}, "WEB-01", "Line @ web-01"},
-		{"key, own FQDN", Origin{TokenName: "Line", Host: "web-01"}, "web-01.corp.example", "Line @ web-01"},
-		{"key, no host", Origin{TokenName: "Line", Host: "web-01"}, nil, "Line @ web-01"},
-		{"key, other host", Origin{TokenName: "Line", Host: "web-01"}, "dc-01", "Line @ web-01" + HostMismatch},
-		{"token, enrolled host", Origin{TokenName: "Line"}, "dc-01.corp.example", "Line" + HostMismatch},
-		{"token, other host", Origin{TokenName: "Line"}, "web-02", "Line"},
+		{"key, own host", key, map[string]any{"host": "WEB-01"}, "Line @ web-01"},
+		{"key, own host, trailing dot and port", key, map[string]any{"host": "web-01.:22"}, "Line @ web-01"},
+		{"key, own FQDN", key, map[string]any{"host": "web-01.lab.example"}, "Line @ web-01"},
+		{"key, FQDN of another computer", key, map[string]any{"host": "web-01.corp.example"}, "Line @ web-01" + HostMismatch},
+		{"key, no host", key, map[string]any{}, "Line @ web-01"},
+		{"key, other host", key, map[string]any{"host": "dc-01"}, "Line @ web-01" + HostMismatch},
+		{"key, prefix of another name", key, map[string]any{"host": "web-01x"}, "Line @ web-01" + HostMismatch},
+		{"key, zero-width space", key, map[string]any{"host": "web-01​"}, "Line @ web-01" + HostMismatch},
+		{"key, control character", key, map[string]any{"host": "web-01\x00"}, "Line @ web-01" + HostMismatch},
+		{"key, other dvc", key, map[string]any{"host": "web-01", "dvc": "dc-01"}, "Line @ web-01" + HostMismatch},
+		{"key, dvc address", key, map[string]any{"host": "web-01", "dvc": "10.0.0.9"}, "Line @ web-01"},
+		{"key, other Computer", key, map[string]any{"Computer": "dc-01.corp.example"}, "Line @ web-01" + HostMismatch},
+		{"key, dest with a host", key, map[string]any{"host": "web-01", "dest": "dc-01"}, "Line @ web-01"},
+		{"key, dest without a host", key, map[string]any{"dest": "dc-01"}, "Line @ web-01" + HostMismatch},
+		{"FQDN key, short name", fqdnKey, map[string]any{"host": "dc02"}, "Line @ dc02.corp.example"},
+		{"FQDN key, trailing dot", fqdnKey, map[string]any{"host": "DC02.corp.example."}, "Line @ dc02.corp.example"},
+		{"FQDN key, other domain", fqdnKey, map[string]any{"host": "dc02.evil"}, "Line @ dc02.corp.example" + HostMismatch},
+		{"token, enrolled host", token, map[string]any{"host": "dc-01.corp.example"}, "Line" + HostMismatch},
+		{"token, short name of an enrolled FQDN", token, map[string]any{"host": "dc02"}, "Line" + HostMismatch},
+		{"token, enrolled FQDN with a trailing dot", token, map[string]any{"host": "dc02.corp.example."}, "Line" + HostMismatch},
+		{"token, enrolled host with a port", token, map[string]any{"host": "dc-01:22"}, "Line" + HostMismatch},
+		{"token, enrolled host with a zero-width space", token, map[string]any{"host": "dc-01​"}, "Line" + HostMismatch},
+		{"token, other host with a zero-width space", token, map[string]any{"host": "web-02​"}, "Line" + HostMismatch},
+		{"token, enrolled dvc", token, map[string]any{"dvc": "dc-01"}, "Line" + HostMismatch},
+		{"token, enrolled dest without a host", token, map[string]any{"dest": "DC-01"}, "Line" + HostMismatch},
+		{"token, enrolled dest with a host", token, map[string]any{"host": "fw-01", "dest": "dc-01"}, "Line"},
+		{"token, other host", token, map[string]any{"host": "web-02"}, "Line"},
 	} {
-		f := map[string]any{}
-		if tc.host != nil {
-			f["host"] = tc.host
+		tc.o.stamp(tc.f)
+		tc.o.stampHost(tc.f, enrolled)
+		if tc.f[TokenField] != tc.want {
+			t.Errorf("%s: %s = %v, want %q", tc.name, TokenField, tc.f[TokenField], tc.want)
 		}
-		tc.o.stamp(f)
-		tc.o.stampHost(f, enrolled)
-		if f[TokenField] != tc.want {
-			t.Errorf("%s: %s = %v, want %q", tc.name, TokenField, f[TokenField], tc.want)
-		}
+	}
+
+	// Without a way to tell enrolled computers, only a key's own name is
+	// checked.
+	f := map[string]any{"host": "dc-01"}
+	token.stamp(f)
+	token.stampHost(f, Enrolled{})
+	if f[TokenField] != "Line" {
+		t.Errorf("no enrolled check: %v", f[TokenField])
 	}
 
 	// Through the pipeline, with the check from the request's context.

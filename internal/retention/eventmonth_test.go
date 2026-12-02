@@ -78,13 +78,30 @@ func TestPlanEventMonths(t *testing.T) {
 		t.Errorf("June with archive: %+v", d)
 	}
 
-	// The disk guard deletes ended months, oldest first, never this one.
+	// The disk guard deletes ended months, oldest first, and this one
+	// only once its newest events are older than min_days (unknown here).
 	s = Effective(Config{Days: 0}, Saved{})
 	full := snapOf(eventMonth("authentication", 7, 300), eventMonth("authentication", 8, 300), eventMonth("authentication", 10, 300))
 	full.Disk = &Disk{Node: "n", Total: 1000, Available: 100}
 	got = byIndex(PlanIndices(full, s))
 	if got["signalith-authentication-2026.07"].Rule != RuleGuard || got["signalith-authentication-2026.10"].Action != ActionKeep {
 		t.Errorf("guard: July %+v, October %+v", got["signalith-authentication-2026.07"], got["signalith-authentication-2026.10"])
+	}
+
+	// Ended months are not enough: October goes too once its newest
+	// event is 8 days old, never while it is within min_days (7).
+	full = snapOf(eventMonth("authentication", 7, 50), eventMonth("authentication", 8, 50), eventMonth("authentication", 10, 300))
+	full.Disk = &Disk{Node: "n", Total: 1000, Available: 0}
+	oct := "signalith-authentication-2026.10"
+	for _, c := range []struct {
+		newest int
+		action string
+	}{{8, ActionDelete}, {7, ActionKeep}, {0, ActionKeep}} {
+		full.Ranges = map[string]EventRange{oct: {Oldest: testNow.AddDate(0, 0, -11), Newest: testNow.AddDate(0, 0, -c.newest)}}
+		got = byIndex(PlanIndices(full, s))
+		if d := got[oct]; d.Action != c.action || got["signalith-authentication-2026.07"].Rule != RuleGuard {
+			t.Errorf("newest %d days ago: October %+v", c.newest, d)
+		}
 	}
 }
 

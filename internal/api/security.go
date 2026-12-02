@@ -223,6 +223,16 @@ func SecurityDelay(started time.Time) time.Duration {
 	return max(securityFirstRun-time.Since(started), securityAfterReload)
 }
 
+// recheckSecurity runs the checks again in the background after a change
+// they look at, such as who has an account, so the Security page does not
+// show the old answer until the next hourly run. Before the first run
+// there is nothing to bring up to date.
+func (s *Server) recheckSecurity(r *http.Request) {
+	if s.security().Report() != nil {
+		go s.security().run(context.WithoutCancel(r.Context()), s.gatherSecurity, true)
+	}
+}
+
 // SecuritySummaryOf sums a report up for the cluster heartbeat.
 func SecuritySummaryOf(r *security.Report) cluster.SecuritySummary {
 	at := r.CheckedAt
@@ -259,7 +269,11 @@ func (s *Server) gatherSecurity(ctx context.Context) *security.Report {
 	f.Runtime = s.runtimeFacts(now, h.InContainer)
 	f.AgentTokens = TokenFacts(ctx, s.tokens())
 	f.APITokens = s.apiTokenFacts(now)
-	f.Users = security.UserFactsFrom(s.userStore(), c.Auth.AdminUser, now)
+	f.Users = security.UserFactsFrom(s.userStore(), s.builtinName(), now)
+	if s.SharedUsers != nil && s.SharedUsers.Seen != nil {
+		// The built-in admin's last sign-in, where the Users page reads it.
+		f.Users.BuiltinSignInFrom(s.sharedLastSignIns(ctx))
+	}
 	if d := s.dir().Settings(); d.IsEnabled() {
 		f.Directory = &d
 	}
@@ -270,6 +284,22 @@ func (s *Server) gatherSecurity(ctx context.Context) *security.Report {
 	r := security.Run(ctx, f, collectors)
 	r.Others = s.otherServers()
 	return r
+}
+
+// sharedLastSignIns returns the newest last sign-in of each user, by
+// lower-case name, from the shared last sign-ins.
+func (s *Server) sharedLastSignIns(ctx context.Context) (map[string]time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	seen, err := s.SharedUsers.Seen.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]time.Time, len(seen))
+	for name, v := range seen {
+		out[strings.ToLower(name)] = v.At
+	}
+	return out, nil
 }
 
 // archiving reports whether a retention policy archives days.

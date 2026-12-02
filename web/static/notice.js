@@ -74,7 +74,7 @@
       placeholder: 'This system is for authorized use only. Activity on it is monitored and recorded. By signing in you agree to these terms.' });
     text.value = v.text || '';
     const count = el('span', { class: 'nt-count', id: 'nt-count', 'aria-live': 'polite' });
-    const agree = el('input', { type: 'checkbox', id: 'nt-agree', checked: !!v.agree, disabled: !editable });
+    const agree = el('input', { type: 'checkbox', id: 'nt-agree', checked: !!v.agree, disabled: !editable, 'aria-labelledby': 'nt-agree-label' });
     const agreeState = el('span', { class: 'st-switch__state', 'aria-hidden': 'true' }, v.agree ? 'On' : 'Off');
 
     // The preview is the sign-in page's box, filled as text.
@@ -139,7 +139,7 @@
         el('div', { class: 'nt-meta' }, el('p', { class: 'nt-help', id: 'nt-text-help' }, 'Plain text: line breaks are kept, and nothing is read as HTML or a link. Empty turns the notice off.'), count)),
       el('div', { class: 'nt-row' },
         el('div', { class: 'nt-switch-row' }, el('span', { class: 'label', id: 'nt-agree-label' }, 'Ask people to agree'),
-          el('label', { class: 'switch st-switch', 'aria-labelledby': 'nt-agree-label' }, agree, agreeState)),
+          el('label', { class: 'switch st-switch' }, agree, agreeState)),
         el('p', { class: 'nt-help' }, 'Nobody can sign in on the sign-in page, with a password, a passkey or single sign-on, until they tick I agree. Each sign-in is logged with notice=agreed. API tokens are for scripts and are not asked.')),
       el('div', { class: 'nt-row' }, el('span', { class: 'label' }, 'Preview'), preview, pvEmpty),
       editable ? el('div', { class: 'nt-actions' }, save, revert,

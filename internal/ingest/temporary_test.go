@@ -73,11 +73,28 @@ func TestTemporaryError(t *testing.T) {
 		{&store.Error{Status: http.StatusServiceUnavailable}, true},
 		{&store.Error{Status: http.StatusForbidden, Body: `{"error":{"type":"cluster_block_exception","reason":"blocked"}}`}, true},
 		{fmt.Errorf("bulk: %w", &store.Error{Status: http.StatusBadGateway}), true},
+		{&store.Error{Status: http.StatusRequestEntityTooLarge}, true},
 		{&store.Error{Status: http.StatusBadRequest, Body: "bad request"}, false},
 		{&store.Error{Status: http.StatusUnauthorized}, false},
 	} {
 		if got := TemporaryError(c.err); got != c.want {
 			t.Errorf("TemporaryError(%v) = %v", c.err, got)
 		}
+	}
+}
+
+func TestRefusedForNow(t *testing.T) {
+	var none *Result
+	if none.RefusedForNow() != nil || (&Result{Received: 3, Indexed: 2, Rejected: 1}).RefusedForNow() != nil {
+		t.Error("an error without events refused for now")
+	}
+	p := &Pipeline{Store: &refusingBulk{at: []int{1}, status: http.StatusTooManyRequests, typ: "cluster_block_exception"}, Prefix: "sig"}
+	events := []Event{{Model: "Other", Fields: map[string]any{"message": "a"}}, {Model: "Other", Fields: map[string]any{"message": "b"}}}
+	res, err := p.IngestEvents(context.Background(), events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.RefusedForNow(); !errors.Is(err, ErrRefusedForNow) || err.Error() != "OpenSearch refused events for now: 1 of 2 events (cluster_block_exception)" {
+		t.Errorf("err %v", err)
 	}
 }

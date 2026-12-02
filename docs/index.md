@@ -144,7 +144,7 @@ systemd unit or a container, on one server or several.</p>
 
 ```text
 Signalith Agent ──HTTPS────▶ signalith (Go) ──REST──▶ OpenSearch
- (Fluent Bit, osquery;       ingest, parse,          events by data model and day
+ (Fluent Bit, osquery;       ingest, parse,          events by data model and date
   Windows, Linux, macOS)     query compiler,
 network sensors ───HTTPS───▶ detections,
 syslog devices ─UDP/TCP/TLS▶ web UI and API ◀── analyst browser

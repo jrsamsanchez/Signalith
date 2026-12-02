@@ -117,6 +117,10 @@ func fromAI(reply, description string) (*Draft, error) {
 	}
 	d.ID = Slug(d.Title)
 	d.Defaults()
+	if lb, ok := overlapping(d.Lookback, d.Schedule); ok {
+		dr.warn(fmt.Sprintf("The model's rule looked back %s and ran every %s, so activity spanning two runs would be split between them; it now looks back %s.", d.Lookback, d.Schedule, lb))
+		d.Lookback = lb
+	}
 	if err := d.Validate(); err != nil {
 		return nil, err
 	}
