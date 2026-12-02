@@ -449,8 +449,9 @@ var Registry = []Setting{
 		Help:        "Address for syslog over TLS, the one a new install turns on. It uses the same certificate as HTTPS: Signalith's own, or your own certificate files.",
 		Placeholder: "0.0.0.0:6514", EmptyMeans: "off"},
 	{Key: "syslog.allow", Scope: ScopeCluster, Section: "syslog", Label: "Allowed senders", Type: TypeList, Restart: true,
-		Help:        "IP addresses or ranges, such as 10.0.0.0/8, that may send syslog. Others are dropped and counted.",
-		Placeholder: "10.0.0.0/8", EmptyMeans: "any sender", check: checkAddressList, problem: listProblem("syslog.allow")},
+		Help: "IP addresses or ranges, such as 10.0.0.0/8, that may send syslog. Others are dropped and counted. " +
+			"Empty takes only private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7), loopback and link-local addresses (not 100.64.0.0/10, used by carrier-grade NAT and Tailscale); 0.0.0.0/0 and ::/0 take every sender.",
+		Placeholder: "10.0.0.0/8", EmptyMeans: "private, loopback and link-local senders only", check: checkAddressList, problem: listProblem("syslog.allow")},
 	{Key: "syslog.proxy_protocol", Scope: ScopeServer, Section: "syslog", Label: "PROXY protocol from load balancers", Type: TypeBool, Restart: true,
 		Help: "Accept a PROXY protocol header (v1 or v2) on the TCP and TLS addresses from the trusted reverse proxies, so a load balancer in front still lets Signalith see each device's address for Allowed senders, limits and the host field. UDP is not affected.",
 		Env:  "SIGNALITH_SYSLOG_PROXY_PROTOCOL"},

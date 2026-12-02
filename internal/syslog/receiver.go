@@ -89,7 +89,8 @@ type Config struct {
 	// handshake, once per connection, after its first message: only
 	// senders syslog.allow lets in, and that send syslog, count.
 	OnTLSName func(name string)
-	// Allow lists the senders that may send; empty allows any sender.
+	// Allow lists the senders that may send; empty allows only local ones
+	// (see LocalSender).
 	Allow []netip.Prefix
 	// Proxy, when set, reads a PROXY protocol header from the trusted
 	// load balancers on the TCP and TLS listeners (before TLS), so Allow,
@@ -252,7 +253,7 @@ type Stats struct {
 	Enabled   bool       `json:"enabled"`
 	Listeners []Listener `json:"listeners"`
 	// Allow lists the senders accepted, as addresses or CIDRs; empty
-	// means any sender.
+	// means private, loopback and link-local senders (see LocalSender).
 	Allow []string `json:"allow"`
 	// Received counts messages accepted from allowed senders.
 	Received int64 `json:"received"`
@@ -476,10 +477,11 @@ func (r *Receiver) closeListeners() {
 }
 
 // openListeners returns the listeners, as "udp 0.0.0.0:514", that take
-// syslog from other computers with no syslog.allow to limit who: a
-// sender can then name any host and pass for any device (ING-05).
+// syslog from other computers with no syslog.allow to limit who, or with
+// one that takes every sender (0.0.0.0/0): a sender can then name any
+// host and pass for any device (ING-05, SH-20).
 func (r *Receiver) openListeners() []string {
-	if len(r.cfg.Allow) > 0 {
+	if len(r.cfg.Allow) > 0 && !AllowsAnywhere(r.cfg.Allow) {
 		return nil
 	}
 	var addrs []net.Addr
@@ -500,15 +502,34 @@ func (r *Receiver) openListeners() []string {
 	return open
 }
 
-// warnOpen says, as the receiver starts, which listeners take syslog from
-// any computer that can reach them. They stay open, as before, so an
-// install that relies on that keeps its syslog; the Security page says
-// the same for plain syslog.
+// AllowsAnywhere reports whether allow takes every sender: it holds
+// 0.0.0.0/0 or ::/0.
+func AllowsAnywhere(allow []netip.Prefix) bool {
+	for _, p := range allow {
+		if p.Bits() == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// warnOpen says, as the receiver starts, which listeners other computers
+// can reach with no syslog.allow, or with one that takes every sender;
+// the Security page says the same.
 func (r *Receiver) warnOpen() {
-	if open := r.openListeners(); len(open) > 0 {
-		r.log.Warn("syslog is accepted from any computer that can reach these listeners: syslog.allow is empty, so anyone could send fake events "+
-			"in any device's name. List the addresses or ranges of the devices that send syslog in syslog.allow (on the Settings page, or in signalith.yaml), "+
-			"or listen on 127.0.0.1 only, and limit the ports with a firewall",
+	open := r.openListeners()
+	switch {
+	case len(open) == 0:
+	case len(r.cfg.Allow) > 0:
+		r.log.Warn("syslog is accepted from any computer that can reach these listeners: syslog.allow holds 0.0.0.0/0 or ::/0, so anyone could send fake events "+
+			"in any device's name. List only the addresses or ranges of the devices that send syslog in syslog.allow (on the Settings page, or in signalith.yaml), "+
+			"and limit the ports with a firewall",
+			"listeners", strings.Join(open, ", "))
+	default:
+		r.log.Warn("syslog.allow is empty, so syslog is accepted only from private, loopback and link-local addresses on these listeners, "+
+			"and senders on public addresses are dropped (before this version they were taken). Any computer on those networks could still send fake events "+
+			"in any device's name: list the addresses or ranges of the devices that send syslog in syslog.allow (on the Settings page, or in signalith.yaml), "+
+			"and limit the ports with a firewall",
 			"listeners", strings.Join(open, ", "))
 	}
 }
@@ -834,9 +855,11 @@ func (r *Receiver) serveConn(ctx context.Context, c net.Conn, cs *connState, pro
 	}
 }
 
+// allowed reports whether a may send syslog: it is in syslog.allow, or,
+// while that is empty, a local address (see LocalSender).
 func (r *Receiver) allowed(a netip.Addr) bool {
 	if len(r.cfg.Allow) == 0 {
-		return true
+		return LocalSender(a)
 	}
 	for _, p := range r.cfg.Allow {
 		if p.Contains(a) {
@@ -846,6 +869,17 @@ func (r *Receiver) allowed(a netip.Addr) bool {
 	return false
 }
 
+// LocalSender reports whether a is an address syslog is taken from while
+// syslog.allow is empty (SH-20): this computer (loopback), a private
+// network (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7) or a
+// link-local one (169.254.0.0/16, fe80::/10). A sender on the internet
+// must be listed in syslog.allow; 0.0.0.0/0 and ::/0 there take every
+// sender.
+func LocalSender(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
+}
+
 // rejectSender counts a sender outside the allow list, logging at most
 // once a minute rather than per message.
 func (r *Receiver) rejectSender(a netip.Addr) {
@@ -853,6 +887,13 @@ func (r *Receiver) rejectSender(a netip.Addr) {
 	r.rejMu.Lock()
 	r.lastNotAllowed = a
 	r.rejMu.Unlock()
+	if len(r.cfg.Allow) == 0 {
+		r.warn("allow", "dropped syslog from a sender on a public address: while syslog.allow is empty, syslog is taken only from private, loopback and link-local addresses. "+
+			"If this device should send, add its address or range to syslog.allow (Allowed senders on the Settings page, or signalith.yaml); "+
+			"0.0.0.0/0 and ::/0 take every sender (logged once a minute)",
+			"sender", a.String(), "dropped_so_far", r.notAllowed.Load())
+		return
+	}
 	r.warn("allow", "dropped syslog from a sender outside syslog.allow (logged once a minute)", "sender", a.String(), "dropped_so_far", r.notAllowed.Load())
 }
 

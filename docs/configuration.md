@@ -63,7 +63,7 @@ environment variable wins over the page, which wins over `signalith.yaml`. See
 | `ingest.max_event_age` | `7d` (or the shortest retention period if shorter) | Events older than this, or more than an hour ahead, are filed under the time they arrived, with their own time in `device_time`. See [Ingest limits](sending-data.md#ingest-limits) |
 | `syslog.udp`, `syslog.tcp` | off, also on a new install (plain syslog is unencrypted; **Add data** > **Syslog** turns them on) | Addresses to receive plain syslog on; empty turns a listener off. See [Syslog](sending-data.md#syslog) |
 | `syslog.tls` | off (`init` sets `0.0.0.0:6514`) | Address for syslog over TLS, such as `0.0.0.0:6514`; uses the web UI's certificate |
-| `syslog.allow` | any sender | Sender IPs or CIDRs allowed to send syslog; others are dropped and counted |
+| `syslog.allow` | private, loopback and link-local senders | Sender IPs or CIDRs allowed to send syslog; others are dropped and counted. Empty takes only private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), loopback and link-local addresses; `0.0.0.0/0` and `::/0` take every sender. See [Syslog](sending-data.md#syslog) |
 | `syslog.public_port` | the listen port | Port devices send UDP and TCP syslog to, when it is forwarded to the listen port; shown on Add data |
 | `syslog.spool_mb` | `1024` | Most disk space, in MB, for syslog events kept while OpenSearch refuses them for now; when full, the oldest are dropped. See [When OpenSearch is down](sending-data.md#when-opensearch-is-down) |
 | `detections.dir` | `detections` | Folder for custom and edited detections, relative to the config file |
