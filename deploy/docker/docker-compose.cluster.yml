@@ -172,7 +172,8 @@ services:
   # protocol v2 header. Its address (172.30.11.10) is the one trusted proxy
   # in signalith-cluster.yaml.
   haproxy:
-    image: haproxy:3.1-alpine
+    # By digest, so a changed tag cannot swap the load balancer: update both.
+    image: haproxy:3.1.17-alpine@sha256:475863a372c92c3dab3d59eafbbf8019dceebcd0c456594551b160ecdba4bdb9
     restart: unless-stopped
     depends_on:
       signalith-a: { condition: service_started }
