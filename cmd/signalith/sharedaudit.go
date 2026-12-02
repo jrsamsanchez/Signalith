@@ -454,7 +454,9 @@ type auditCheckState struct {
 }
 
 // problemKey names one problem a check finds.
-func problemKey(p audit.Problem) string { return fmt.Sprintf("%s/%s/%s/%d", p.Kind, p.NodeID, p.Chain, p.Seq) }
+func problemKey(p audit.Problem) string {
+	return fmt.Sprintf("%s/%s/%s/%d", p.Kind, p.NodeID, p.Chain, p.Seq)
+}
 
 // checkAuditRecords runs the integrity check over the recent audit
 // records (the last 35 days on its first run and in the first hour of
