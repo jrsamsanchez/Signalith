@@ -328,6 +328,9 @@ func fileFacts(h Host) (FileFacts, bool) {
 	if _, _, key := c.OpenSearchTLSFiles(); key != "" {
 		items = append(items, item{key, "key"})
 	}
+	if _, key := c.OpenSearchAuditFiles(); key != "" {
+		items = append(items, item{key, "key"})
+	}
 	for _, v := range secretFileVars {
 		if p := h.getenv(v); p != "" {
 			items = append(items, item{p, "key"})

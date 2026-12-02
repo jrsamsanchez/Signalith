@@ -8,7 +8,10 @@ can reach OpenSearch can read or change them. This page sets OpenSearch up so th
 - nobody signs in with a password: Signalith signs in with a client certificate, and
   there are no built-in users and no anonymous access;
 - Signalith's certificate may touch only Signalith's own indices (`signalith*`) and read
-  the cluster's health.
+  the cluster's health;
+- Signalith's audit records are append-only for it: a login of their own adds them, and
+  neither login can change or delete one (see
+  [A login of their own for the audit records](#a-login-of-their-own-for-the-audit-records)).
 
 The Docker quick start does all of this by itself. For OpenSearch installed on Linux or
 Windows, `signalith opensearch-certs` makes the files and the steps below put them in
@@ -46,10 +49,12 @@ nothing to do, it takes a second or two.
 OpenSearch runs with its security plugin on and the demo setup skipped. Its settings are
 in `deploy/docker/opensearch/opensearch.yml`, and the users and roles in
 `deploy/docker/opensearch/security/`: `config.yml` (certificate sign-in only),
-`internal_users.yml` (empty), `roles.yml` (the `signalith_server` role, and
-`signalith_snapshots` for [scheduled snapshots](backup.md#scheduled-snapshots)) and
-`roles_mapping.yml` (Signalith's certificate gets `signalith_server`, and
-`signalith_snapshots` only once you register a snapshot repository with `snapshot.sh register`). OpenSearch publishes no
+`internal_users.yml` (empty), `roles.yml` (the `signalith_server` role,
+`signalith_audit_writer` for the [audit records](#a-login-of-their-own-for-the-audit-records),
+and `signalith_snapshots` for [scheduled snapshots](backup.md#scheduled-snapshots)) and
+`roles_mapping.yml` (Signalith's certificate gets `signalith_server`, each server's audit
+certificate `signalith_audit_writer`, and `signalith_snapshots` only once you register a
+snapshot repository with `snapshot.sh register`). OpenSearch publishes no
 port; only Signalith reaches it, on the Docker network.
 
 To look at OpenSearch yourself, use the admin certificate from inside its container. From
@@ -262,8 +267,11 @@ folder with the admin, somewhere safe, like a password: it makes certificates fo
 nodes and servers under the same CA (below). Delete the rest of the `opensearch-pki`
 folder when you are done.
 
-Signalith uses indices named `signalith*`. If you set another `opensearch.index_prefix`,
-change `index_patterns` in `opensearch-security/roles.yml` to match before step 4.
+Signalith uses indices named `signalith*`. If you set an `opensearch.index_prefix` that
+does not start with `signalith`, change `signalith` in every `index_patterns` entry in
+`opensearch-security/roles.yml` to match before step 4: `"/signalith(?!.*_audit-).*/"` (a
+regular expression between slashes: names starting with the prefix that hold no
+`_audit-`) and `"signalith*_audit-*"` (the audit records).
 
 ### 2. Put the files in place on the OpenSearch machine
 
@@ -385,6 +393,99 @@ snapshots. It is not given to Signalith until you want scheduled snapshots (see
   (`DELETE _plugins/_sm/policies/<opensearch.index_prefix>-daily`), and then remove the
   `signalith_snapshots` mapping.
 
+## A login of their own for the audit records
+
+When several Signalith servers share one OpenSearch, they keep their [audit
+records](audit.md) in the monthly indices `<prefix>_audit-YYYY.MM`. So that whoever holds
+Signalith's OpenSearch login, or a bug that sends requests with it, cannot quietly delete
+or rewrite them (ASVS V7.3.3, NIST 800-53 AU-9), `roles.yml` splits the work between two
+roles:
+
+- `signalith_server`, Signalith's own login, keeps every right on its other indices. On
+  the audit indices it may read (search, count, get, scroll), see and change their settings
+  (write blocks, copies on other nodes, and taking off an ingest pipeline Signalith never
+  sets), restore an archived month (create the index and its `_meta`), and delete a whole
+  month for [retention](retention.md). It may not write, update or delete a record, nor run
+  `_delete_by_query` or `_update_by_query` there.
+- `signalith_audit_writer` may only add records: `_bulk` with `create` into
+  `<prefix>_audit-*`, which makes the month's index from Signalith's template on its first
+  record. It cannot read, delete, or change settings or mappings.
+
+OpenSearch has no permission that only creates: the writer's `indices:data/write/index`
+can also overwrite a record by its id. Each record is chained and signed, so an overwrite
+shows in the [integrity check](audit.md#tamper-evidence); a record can't be deleted.
+
+`roles_mapping.yml` gives `signalith_audit_writer` to `signalith-audit-*` and, while servers
+still share it, to `CN=signalith`:
+
+```yaml
+signalith_audit_writer:
+  users:
+    - "signalith"
+    - "signalith-audit-*"
+```
+
+**With Signalith's certificates** (the Docker quick start, or `signalith
+opensearch-certs` with the `ca` folder it wrote), hand the CA to the cluster
+(see [Handing the CA key to Signalith](#handing-the-ca-key-to-signalith), or `signalith
+cluster opensearch-ca import`). Each server then keeps a second certificate next to its
+`CN=signalith-server-<name>` one, `CN=signalith-audit-<name>`, which it issues, renews and
+loses with it (see [Each server's own OpenSearch
+certificate](servers.md#each-servers-own-opensearch-certificate)), and writes its audit
+records with it. Until then, servers share `CN=signalith`, which has both roles: it can add
+and overwrite records, but not delete one. Once the **OpenSearch sign-in** card on the
+Servers page shows that no server signs in as `CN=signalith`, remove `"signalith"` from
+both mappings and load the security settings again.
+
+**On your own OpenSearch**, where you keep the roles yourself, add the role and change
+`signalith_server` as in `roles.yml` (with the [Security
+API](https://docs.opensearch.org/latest/security/access-control/api/), or in the files and
+`securityadmin.sh`):
+
+```yaml
+signalith_server:
+  cluster_permissions:
+    - "cluster_monitor"
+    - "cluster_composite_ops"
+    - "indices:data/read/scroll*"
+    - "indices:admin/index_template/*"
+  index_permissions:
+    - index_patterns: ["/signalith(?!.*_audit-).*/"]
+      allowed_actions: ["crud", "create_index", "manage"]
+    - index_patterns: ["signalith*_audit-*"]
+      allowed_actions: ["read", "indices:monitor/*", "indices:admin/mappings/get",
+        "indices:admin/settings/update", "indices:admin/refresh*", "indices:admin/forcemerge*",
+        "indices:admin/create", "indices:admin/mapping/put", "indices:admin/delete"]
+
+signalith_audit_writer:
+  cluster_permissions: ["indices:data/write/bulk"]
+  index_permissions:
+    - index_patterns: ["signalith*_audit-*"]
+      allowed_actions: ["indices:data/write/bulk*", "indices:data/write/index",
+        "indices:admin/create", "indices:admin/auto_create", "indices:admin/mapping/auto_put"]
+```
+
+Then give Signalith an audit login: a client certificate from a CA OpenSearch trusts for
+client certificates (its `clientcert_auth_domain`), whose common name you map to
+`signalith_audit_writer` and to nothing else, for example `CN=signalith-audit-siem-a`. Put it
+on each server in `opensearch.audit_cert_file` and `opensearch.audit_key_file`
+(Settings > Server > OpenSearch, or `signalith.yaml`), and restart. Each server may have
+its own. The server's audit records are then written with it, and its own login no longer
+needs the right to. A server without an audit login keeps writing them with its own login,
+as before, and the [Security page](security.md#who-can-change-audit-records) says they are
+not append-only. Signalith has no audit login by password.
+
+**Upgrading.** Once the new `roles.yml` is loaded, Signalith's own login may no longer
+write audit records. A server of an earlier version, or one that has no audit login yet,
+is refused when it writes them; it keeps them on disk (its `audit-spool` folder, up to
+50 MB) and writes them once it may. A server of an earlier version that signs in with its
+own `CN=signalith-server-<name>` certificate keeps them in `audit-spool/refused.ndjson`
+(up to 10 MB, with an `audit.refused` record), which this version writes once upgraded. So
+upgrade every server first, then load the security settings (in Docker, the next `up` does
+so by itself). A server issues itself its audit certificate only once OpenSearch gives it
+`signalith_audit_writer`; until then the Servers page and `signalith cluster opensearch-ca`
+say why, and it writes with its own login.
+
 ## OpenSearch's own audit log
 
 Signalith keeps its own audit log of what people do (see [Audit](audit.md)). OpenSearch
@@ -482,4 +583,7 @@ On OpenSearch installed without Docker, follow OpenSearch's own upgrade steps an
   `SIGNALITH_OPENSEARCH_PASSWORD_FILE`). It sends them over `https://` only, unless the
   OpenSearch is on the same machine. Give that user the `signalith_server` role from
   `roles.yml` rather than an admin role, and `signalith_snapshots` too for
-  [scheduled snapshots](backup.md#scheduled-snapshots).
+  [scheduled snapshots](backup.md#scheduled-snapshots). The audit records' own login is a
+  certificate (see [A login of their own for the audit
+  records](#a-login-of-their-own-for-the-audit-records)); without one, give the user
+  `signalith_audit_writer` too, so it can still add them.

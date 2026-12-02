@@ -753,6 +753,19 @@ file. Then each server that signs in with a certificate from that CA:
 3. only then uses it, without a restart. It is kept in the `opensearch` folder of its
    state folder, and used in place of `opensearch.cert_file` while it is valid.
 
+Next to it, each such server keeps an audit certificate, `CN=signalith-audit-<name>`, in
+the same folder (`audit.pem`), which `roles_mapping.yml` gives only the
+`signalith_audit_writer` role: it may add [audit records](audit.md) and nothing else, and
+the server writes its audit records with it, so `signalith_server` needs no right to change
+or delete one (see [A login of their own for the audit
+records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)). It is issued
+once the server has its own certificate, after the same check (OpenSearch must let it in
+with `signalith_audit_writer` and without `signalith_server`), and renewed and revoked with
+it. While OpenSearch's security settings predate `signalith_audit_writer`, the server keeps
+the audit certificate it was issued aside, tries it again every 10 minutes, and writes its
+audit records with its own certificate meanwhile. With `opensearch.audit_cert_file` set, the
+cluster issues it none.
+
 Each server renews its own certificate 30 days before it expires. A server that no
 longer has the cluster key can't renew, so its access to OpenSearch ends when its
 certificate expires, or at once with a revocation list (below). A server that signs in with a user name and password, or with a
@@ -766,7 +779,7 @@ it tries again every 10 minutes.
 
 The **OpenSearch sign-in** card on the Servers page shows who each server signs in as.
 Once none uses `CN=signalith`, it suggests removing `"signalith"` from the
-`signalith_server` users in `roles_mapping.yml` (in Docker,
+`signalith_server` and `signalith_audit_writer` users in `roles_mapping.yml` (in Docker,
 `deploy/docker/opensearch/security/roles_mapping.yml`), then loading the security
 settings again, so the shared certificate opens nothing any more.
 
@@ -779,12 +792,14 @@ certificates, but keep the cluster key as safe as OpenSearch's admin certificate
 `GET /api/cluster/opensearch-identity` answers what the card shows: `ca` (the
 fingerprint, who handed it over and when, and how many certificates are `revoked`;
 `null` when the cluster keeps none) and `servers`, each with its `identity` (`cn` or
-`user`, `not_after`, `managed`, `shared`, `problem` and `crl`).
+`user`, `not_after`, `managed`, `shared`, `problem` and `crl`, and for its audit records
+`audit_cn`, `audit_not_after`, `audit_managed` and `audit_problem`; no `audit_cn` when
+they are written with the sign-in above).
 
 ### Ending a server's OpenSearch access at once
 
 A certificate stays valid until it expires, up to 90 days. To end a server's access
-sooner, Signalith revokes its certificates: removing a server does so, and so does
+sooner, Signalith revokes its certificates, its audit certificate included: removing a server does so, and so does
 `signalith cluster opensearch-ca revoke <server>`. The cluster then issues that server
 no certificate again unless it joins anew.
 

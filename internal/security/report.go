@@ -237,6 +237,7 @@ var checks = []def{
 	{"accounts.api_tokens", "accounts", "API tokens", 28, checkAPITokens},
 	{"accounts.opensearch_role", "accounts", "Signalith's OpenSearch account", 14, checkOpenSearchRole},
 	{"accounts.opensearch_crl", "accounts", "OpenSearch's revocation list", 27, checkOpenSearchCRL},
+	{"accounts.audit_writer", "accounts", "Who can change audit records", 29, checkAuditWriter},
 	{"host.account", "host", "Account Signalith runs as", 15, checkAccount},
 	{"host.service", "host", "Service protections", 20, checkService},
 	{"host.files", "host", "File permissions", 9, checkFiles},
