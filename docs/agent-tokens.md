@@ -158,6 +158,10 @@ send itself:
 signalith_token="*(host mismatch)" | stats count by signalith_token, host, signalith_sender
 ```
 
+The built-in detection `sender-host-mismatch` (low) raises a finding for them, at most
+once a day for each token and sending address. For a forwarder that is meant to send
+other computers' events, add an exception for its token.
+
 Search by `signalith_token_id` to find all of a line's events, its computers' included.
 
 **Names a sender can't set.** These fields are Signalith's own. Whatever a sender puts
