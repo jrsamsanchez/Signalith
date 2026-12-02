@@ -284,6 +284,35 @@ type Result struct {
 	Sensor *SensorStatus `json:"-"`
 }
 
+// ErrRefusedForNow is the error RefusedForNow wraps: OpenSearch turned
+// some events away for a reason that may pass (Temporary).
+var ErrRefusedForNow = errors.New("OpenSearch refused events for now")
+
+// RefusedForNow returns an error when OpenSearch turned some of the events
+// away for now (Temporary > 0), such as while its disk is full (a
+// cluster_block_exception) or its write queue is full (429), and nil
+// otherwise. Ingest and IngestEvents return a nil error then, as the other
+// events were stored: a sender that does not resend on its own, such as a
+// poller that keeps a cursor, must treat this as a failed write and read
+// or send the events again later, or they are lost. Events stored with a
+// document ID count as duplicates on that resend.
+func (r *Result) RefusedForNow() error {
+	if r == nil || r.Temporary == 0 {
+		return nil
+	}
+	reason := ""
+	for _, e := range r.Errors {
+		if Temporary(e) {
+			reason = e.Reason
+			break
+		}
+	}
+	if reason == "" {
+		return fmt.Errorf("%w: %d of %d events", ErrRefusedForNow, r.Temporary, r.Received)
+	}
+	return fmt.Errorf("%w: %d of %d events (%s)", ErrRefusedForNow, r.Temporary, r.Received, reason)
+}
+
 // maxResultHosts caps Result.Hosts, and maxHostName the length of a name
 // kept there: they come from the sender.
 const (
