@@ -61,7 +61,15 @@ type agentView struct {
 	// computer was installed again and lost its key, so its row stops
 	// moving until an admin releases the name (POST
 	// /api/agent-hosts/{host}/release). Nil when there was none.
-	NameHeld *agenttokens.HostRefusal `json:"name_held,omitempty"`
+	NameHeld *nameHeldView `json:"name_held,omitempty"`
+}
+
+// nameHeldView is a refused enrollment with the address the held key
+// enrolled from, so an admin can tell a reinstall (same address) from
+// another computer of the line passing for this one before releasing.
+type nameHeldView struct {
+	agenttokens.HostRefusal
+	KeyFrom string `json:"key_from"`
 }
 
 // nameHeldFor is how long a refused enrollment shows on the computer's
@@ -71,7 +79,7 @@ const nameHeldFor = 24 * time.Hour
 
 // nameHeld returns the enrollment refused lately for the computer called
 // name, if any.
-func (s *Server) nameHeld(name string, now time.Time) *agenttokens.HostRefusal {
+func (s *Server) nameHeld(name string, now time.Time) *nameHeldView {
 	n := agentinv.CleanName(name)
 	if n == "" {
 		return nil
@@ -80,8 +88,7 @@ func (s *Server) nameHeld(name string, now time.Time) *agenttokens.HostRefusal {
 	if !ok || k.Refused == nil || now.Sub(k.Refused.At) > nameHeldFor {
 		return nil
 	}
-	f := *k.Refused
-	return &f
+	return &nameHeldView{HostRefusal: *k.Refused, KeyFrom: k.EnrolledFrom}
 }
 
 // agents returns the agent inventory; nil when there is none (tests),

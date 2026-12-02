@@ -309,7 +309,7 @@ func TestAgentNameHeldAfterReinstall(t *testing.T) {
 		t.Fatalf("enroll again: %d %s", code, body)
 	}
 	h := held("andy", "role-password")
-	if h == nil || h["token_name"] != "Web servers" || h["from"] == "" || h["at"] == "" {
+	if h == nil || h["token_name"] != "Web servers" || h["from"] == "" || h["at"] == "" || h["key_from"] != h["from"] {
 		t.Fatalf("name_held: %v", h)
 	}
 	if code, out, raw := call(t, ts, "GET", "/api/agent-hosts", "", "andy", "role-password", nil); code != 200 || !strings.Contains(raw, `"refused"`) || strings.Contains(raw, e.Key[4:]) {

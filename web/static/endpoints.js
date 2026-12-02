@@ -392,6 +392,10 @@ window.sensorText = (function () {
         'Reinstalled? A new install of this computer was refused a key ' + ago(f.at) + ' (' + fmtTime(f.at) + ', from ' + (f.from || 'an unknown address') +
         (f.token_name ? ', line “' + f.token_name + '”' : '') + ') because its name is held by the key it had before. Until the name is released, this row gets no status, updates or certificate changes. ' +
         'If the computer was installed again, release the name: the agent gets a new key within the hour. If it was not, another computer is using this name; leave it held and check that computer.'))),
+      f.key_from && f.from && f.key_from !== f.from
+        ? el('ul', { class: 'ep-agent__why', role: 'list' }, el('li', { 'data-tone': 'danger' }, icon('circle-alert'), el('span', {},
+          'Different address: the held key enrolled from ' + f.key_from + '; this request came from ' + f.from + '. A reinstall usually keeps its address. Check the computer at ' + f.from + ' before you release the name.')))
+        : null,
       can('admin') ? el('div', { class: 'ep-host__links' },
         el('a', { href: '#', onclick: (ev) => { ev.preventDefault(); releaseName(a.name, dlg); } }, icon('key-round'), 'Release name')) : null,
     ];
