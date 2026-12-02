@@ -76,6 +76,10 @@ type DetState struct {
 	LateNode string  `json:"late_node,omitempty"`
 	LateRuns int     `json:"late_runs"`
 	Skipped  Skipped `json:"skipped,omitzero"`
+	// LastLateEvents is how many events that arrived late the last run
+	// looked at, and LateEvents how many all runs have (see lateSince).
+	LastLateEvents int64 `json:"last_late_events,omitempty"`
+	LateEvents     int64 `json:"late_events,omitempty"`
 	// Schedule and Enabled are what the rule said when this server last
 	// saw it: a change of either resets the watermark.
 	Schedule  string    `json:"schedule"`
@@ -523,7 +527,7 @@ func runStateOf(st DetState) RunState {
 		LastError: st.LastError, ErrorKind: st.ErrorKind, TimedOut: st.TimedOut, Capped: st.Capped,
 		Sampled: st.Sampled, SampledOf: st.SampledOf,
 		Lag: st.LagMS, LateRuns: st.LateRuns, LastLate: st.LastLate, LateNode: st.LateNode, Node: st.Node,
-		Since: st.Created,
+		Since: st.Created, LastLateEvents: st.LastLateEvents, LateEvents: st.LateEvents,
 	}
 	if st.Skipped.Count > 0 {
 		sk := st.Skipped

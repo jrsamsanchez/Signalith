@@ -40,7 +40,8 @@ func TestThreatMatchCompilesToTermsFilters(t *testing.T) {
 	for _, want := range []string{
 		`{"terms":{"src":["203.0.113.9"]}}`,
 		`{"prefix":{"src":{"value":"198.51.100."}}}`,
-		`{"terms":{"dest":["evil.example"]}}`,
+		`{"terms":{"dest":["evil.example","evil.example.","EVIL.EXAMPLE","EVIL.EXAMPLE."]}}`,
+		`{"term":{"dest":{"case_insensitive":true,"value":"evil.example"}}}`,
 		`{"terms":{"process_sha256":["` + strings.Repeat("c", 64) + `","` + strings.Repeat("C", 64) + `"]}}`,
 	} {
 		if !strings.Contains(body, want) {
@@ -157,5 +158,62 @@ func TestThreatMatchFileHash(t *testing.T) {
 	}
 	if body := asJSON(fs.bodies[0]); !strings.Contains(body, `{"terms":{"file_sha256":["`+strings.Repeat("c", 64)) {
 		t.Errorf("no file_sha256 filter in %s", body)
+	}
+}
+
+// Indicators match the other ways events write them: any letter case,
+// FQDNs with a trailing dot, IPv6 written out in full, URLs with an
+// upper-case host (DET3-03).
+func TestThreatMatchVariantsAndCase(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	if err := s.Add(context.Background(), []intel.Indicator{
+		{Type: intel.TypeDomain, Value: "Evil-Audit.Example", Source: "x"},
+		{Type: intel.TypeEmail, Value: "Bad@Evil-Audit.example", Source: "x"},
+		{Type: intel.TypeIP, Value: "2001:DB8::BAD", Source: "x"},
+		{Type: intel.TypeURL, Value: "http://evil-audit.example/payload", Source: "x"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{Intel: s}
+	q, _ := query.Parse(`* | threatmatch`)
+	p, err := e.Compile(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := asJSON(p.Body)
+	for _, want := range []string{
+		`{"term":{"query":{"case_insensitive":true,"value":"evil-audit.example"}}}`,
+		`{"term":{"sender":{"case_insensitive":true,"value":"bad@evil-audit.example"}}}`,
+		`"evil-audit.example."`, `"EVIL-AUDIT.EXAMPLE."`,
+		`"2001:db8::bad"`, `"2001:DB8::BAD"`, `"2001:0db8:0000:0000:0000:0000:0000:0bad"`, `"2001:0DB8:0000:0000:0000:0000:0000:0BAD"`,
+		`"http://EVIL-AUDIT.EXAMPLE/payload"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %s in %s", want, body)
+		}
+	}
+	if strings.Contains(body, `{"term":{"url":`) {
+		t.Error("URLs are matched whole, not as domains")
+	}
+}
+
+// Case-insensitive clauses stop before OpenSearch's clause limit.
+func TestThreatMatchCaseClausesAreCapped(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	var inds []intel.Indicator
+	for i := range 2000 {
+		inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: fmt.Sprintf("d%d.example", i), Source: "big"})
+	}
+	if err := s.Add(context.Background(), inds); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := query.Parse(`* | threatmatch`)
+	p, err := (&Engine{Intel: s}).Compile(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := asJSON(p.Body)
+	if n := strings.Count(body, `{"term":`) + strings.Count(body, `{"terms":`); n > maxIntelClauses {
+		t.Errorf("%d clauses, over %d", n, maxIntelClauses)
 	}
 }

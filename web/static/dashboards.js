@@ -511,6 +511,7 @@
 
   async function showDashboard(id) {
     dash.current = id;
+    clearFailed();
     closeEditor();
     renderMenu();
     const custom = id !== 'posture';
@@ -562,6 +563,7 @@
     delete body.dataset.stale;
     body.setAttribute('aria-busy', 'false');
     put(body, el('div', { class: 'card' }, errorState(title, text, retry())));
+    clearFailed();
     dash.updated = 0;
     dash.failed = null;
     renderStamp();
@@ -569,12 +571,32 @@
 
   // refreshFailed keeps the numbers on screen when a refresh fails and says
   // so beside the Refresh button.
+  // The numbers stay dimmed, the range picker goes back to the range they
+  // are from, and a banner at the top says what failed.
   function refreshFailed(e) {
     const body = $('db-body');
     delete body.dataset.stale;
+    body.dataset.failed = '';
     body.setAttribute('aria-busy', 'false');
     dash.failed = e.message || 'unknown error';
+    const wanted = dash.range;
+    if (dash.shownRange && dash.shownRange !== dash.range) {
+      setRange(dash.shownRange);
+      setHeader(dash.current);
+      try { localStorage.setItem('signalith.dashRange', dash.range); } catch (_) { /* ignore */ }
+    }
+    const at = dash.updated ? new Date(dash.updated).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+    put($('db-failed'), icon('circle-alert'), el('div', {},
+      el('b', {}, wanted !== dash.range ? `Couldn’t load the ${lastRange(wanted)}.` : 'Couldn’t refresh this dashboard.'),
+      el('p', {}, sentence(dash.failed) + (at ? ` These numbers are from ${at}, for the ${lastRange(dash.range)}.` : ''))),
+    el('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: () => { if (wanted !== dash.range) setRange(wanted); reloadDashboard({ busy: true }); } }, icon('refresh-cw'), 'Try again'));
+    $('db-failed').classList.remove('hidden');
     renderStamp();
+  }
+  function clearFailed() {
+    delete $('db-body').dataset.failed;
+    $('db-failed').classList.add('hidden');
+    $('db-failed').replaceChildren();
   }
 
   // reloadDashboard reruns the current dashboard. opts.busy dims the old
@@ -586,7 +608,9 @@
 
   function markUpdated() {
     dash.updated = Date.now();
+    dash.shownRange = dash.range;
     dash.failed = null;
+    clearFailed();
     const body = $('db-body');
     delete body.dataset.stale;
     body.setAttribute('aria-busy', 'false');
@@ -621,7 +645,7 @@
     if (!dash.updated) { t.textContent = ''; return; }
     $('db-every').classList.toggle('hidden', !live || !dash.updated);
     t.textContent = live ? `· updated ${sinceText(dash.updated)} ·` : `Updated ${sinceText(dash.updated)}`;
-    t.title = new Date(dash.updated).toLocaleString();
+    t.title = fmtTime(dash.updated);
   }
 
   // ---------- time range ----------
@@ -908,7 +932,9 @@
     const total = rowTotals(res).reduce((a, v) => a + v, 0);
     let content;
     if (err) content = errorState('Couldn’t count events', err, retry());
-    else if (!res || !total) content = emptyState('database', 'No events in this period', 'Check the Health page to confirm data is arriving.', smallButton('Open Health', null, () => showPage('health')), null, typeof samplePointer === 'function' ? samplePointer() : null);
+    else if (!res || !total) content = pageAllowed('health')
+      ? emptyState('database', 'No events in this period', 'Check the Health page to confirm data is arriving.', smallButton('Open Health', null, () => showPage('health')), null, typeof samplePointer === 'function' ? samplePointer() : null)
+      : emptyState('database', 'No events in this period', 'Try a longer range. If data should be arriving, ask ' + (inTenant() ? 'your provider.' : 'an admin.'));
     else {
       const dr = (rep.drills || {}).events_by_datamodel;
       content = columnChart(res, {
@@ -931,7 +957,7 @@
     items.forEach((it) => { it.title = `${plural(it.value, 'event', 'events')}. ${DRILL_HINT}.`; });
     let content;
     if (err) content = errorState('Couldn’t count events', err, retry());
-    else if (!items.length) content = emptyState('database', 'No events in this period', 'Check the Health page to confirm data is arriving.');
+    else if (!items.length) content = emptyState('database', 'No events in this period', pageAllowed('health') ? 'Check the Health page to confirm data is arriving.' : 'Try a longer range.');
     else content = rankList(items);
     return card({ title: 'Events by source type', sub: err ? '' : plural(names.length, 'source type', 'source types'), actions: [searchButton(q.events_by_sourcetype, '-' + rep.range)] }, content);
   }

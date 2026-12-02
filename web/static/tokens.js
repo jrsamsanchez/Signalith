@@ -67,7 +67,7 @@
     if (!isFinite(d)) return '';
     return d.toLocaleDateString(undefined, sameYear(d) ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
   }
-  const full = (t) => new Date(t).toLocaleString();
+  const full = (t) => fmtTime(t);
 
   function lastUsed(x) {
     if (!x.last_used_at) return el('span', { class: 'tk-muted' }, 'Never');

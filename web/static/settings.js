@@ -556,8 +556,8 @@
     }
     box.replaceChildren(...parts);
   }
-  const sumDay = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  const sumTime = (t) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const sumDay = (t) => fmtDay(t);
+  const sumTime = (t) => fmtTime(t, { seconds: false });
   // summaryState says how one model's summaries are doing. A first build
   // works forward from the oldest day, so far behind means still building.
   function summaryState(m) {
@@ -600,7 +600,7 @@
     }
     if (t.ca_sha256) rows.push([t.own_ca ? 'Signalith’s CA (SHA-256)' : 'Certificate authority (SHA-256)', el('span', { class: 'mono st-fp' }, t.ca_sha256)]);
     if (t.own_ca && t.ca_scope) {
-      const made = t.ca_made ? ', made ' + new Date(t.ca_made).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      const made = t.ca_made ? ', made ' + fmtDay(t.ca_made) : '';
       rows.push(['Certificate authority', el('span', {}, cap(CA_SCOPE[t.ca_scope] || t.ca_scope) + made + '. ', securityLink('Change it on the Security page'), '.')]);
     }
     const lead = t.mode === 'off'
@@ -1037,7 +1037,7 @@
       const who = f.source.by
         ? `Changed ${elsewhere ? 'on ' + f.source.node : 'here'} by ${f.source.by}`
         : elsewhere ? 'Changed on ' + f.source.node : 'Changed here';
-      const when = f.source.at ? el('span', { class: 'age', title: new Date(f.source.at).toLocaleString() }, ago(f.source.at)) : null;
+      const when = f.source.at ? el('span', { class: 'age', title: timeTitle(f.source.at) }, ago(f.source.at)) : null;
       const reset = ro || (d && d.kind === 'reset') ? null : el('button', {
         type: 'button', class: 'link-btn st-reset',
         'aria-label': `Reset ${noun(f.label)} to the ${f.reset_to && f.reset_to.source === 'file' ? SOURCE_FILE : 'default'} value`,
@@ -1120,7 +1120,7 @@
   // changed there; with Reset, which takes it back to its default.
   function sharedSource(f, ro, d) {
     const src = f.source;
-    const when = src.at ? el('span', { class: 'age', title: new Date(src.at).toLocaleString() }, ago(src.at)) : null;
+    const when = src.at ? el('span', { class: 'age', title: timeTitle(src.at) }, ago(src.at)) : null;
     let text;
     if (f.applied_from) {
       // An environment variable sets it again only when it changes.
@@ -1566,7 +1566,7 @@
       ['Version', a.version || 'unknown'],
       ['Platform', (a.platform || '') + (a.container ? ', in a container' : '')],
     ];
-    if (a.started) facts.push(['Running for', el('span', { title: 'Since ' + new Date(a.started).toLocaleString() }, uptime(a.uptime_seconds || 0))]);
+    if (a.started) facts.push(['Running for', el('span', { title: 'Since ' + fmtTime(a.started) }, uptime(a.uptime_seconds || 0))]);
     const kv = (rows) => el('dl', { class: 'kv st-kv' }, ...rows.flatMap(([k, val]) => [el('dt', {}, k), el('dd', {}, val)]));
     const pathRow = (p) => [p.label, el('span', { class: 'st-path' }, el('span', { class: 'mono' }, p.path || 'none'),
       p.source && p.source.kind === 'env' ? el('span', { class: 'st-path__note' }, icon('lock', 'icon--xs'), 'Set by ', el('code', {}, p.source.env)) : null)];
@@ -1890,7 +1890,7 @@
     const f = S.fields[key];
     return !!(f && f.source.kind === 'page' && f.source.at && Date.parse(f.source.at) > Date.parse(at));
   }
-  const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const pageAt = (addr) => String(addr).replace(/\/+$/, '') + '/#settings';
 
   function restartBanner() {

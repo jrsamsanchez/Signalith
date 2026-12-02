@@ -178,7 +178,18 @@ func RiskEvents(d *Detection, row map[string]any, key string, a *assets.Store, n
 			continue
 		}
 		val := strings.TrimSpace(fmt.Sprint(v))
-		if val == "" || val == "-" || seen[o.Type+"\x00"+strings.ToLower(val)] {
+		if val == "" || val == "-" {
+			continue
+		}
+		// A user or host the lists know by several names is filed under
+		// one, so its risk adds up in one place (the event's own fields
+		// keep the name it was seen as).
+		if a != nil {
+			if k, _, ok := a.RiskKey(o.Type, val); ok {
+				val = k
+			}
+		}
+		if seen[o.Type+"\x00"+strings.ToLower(val)] {
 			continue
 		}
 		seen[o.Type+"\x00"+strings.ToLower(val)] = true

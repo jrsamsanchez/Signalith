@@ -543,9 +543,9 @@ func TestSSONextCheckedAtCallback(t *testing.T) {
 	}
 }
 
-// With two-step sign-in required of everyone and Check two-step sign-in
-// on, only an ID token whose amr shows a second factor lets someone in
-// (AUTH-209).
+// With two-step sign-in required of everyone (or of admins, for an
+// admin) and Check two-step sign-in on, only an ID token whose amr shows
+// a second factor lets someone in (AUTH-209, SH-16).
 func TestSSORequiresSecondFactorFromProvider(t *testing.T) {
 	p := oidctest.New(t)
 	base := map[string]any{"preferred_username": "dana", "email": "dana@corp.example.com", "email_verified": true, "groups": []any{"/soc"}}
@@ -567,7 +567,12 @@ func TestSSORequiresSecondFactorFromProvider(t *testing.T) {
 		{name: "amr from userinfo only", mode: "everyone", check: true, claims: map[string]any{"groups": nil},
 			userinfo: map[string]any{"groups": []any{"/soc"}, "amr": []any{"mfa"}}, want: "mfa"},
 		{name: "check off", mode: "everyone", check: false},
-		{name: "admins only", mode: "admins", check: true},
+		// With admins required, only admins must show one (SH-16).
+		{name: "admins, analyst", mode: "admins", check: true},
+		{name: "admins, admin without", mode: "admins", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}}, want: "mfa"},
+		{name: "admins, admin with", mode: "admins", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}, "amr": []any{"mfa"}}},
+		{name: "admins, check off", mode: "admins", check: false, claims: map[string]any{"groups": []any{"/soc-admins"}}},
+		{name: "off", mode: "off", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ts, s := newSSOServer(t, p, func(o *config.OIDC) { o.RequireMFA = tc.check })

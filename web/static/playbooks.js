@@ -227,7 +227,7 @@
         el('div', { class: 'pb-run__title' }, r.urgency ? sevBadge(r.urgency) : null,
           el('button', { type: 'button', class: 'pb-run__finding', title: 'Open the finding', onclick: () => openFinding(r.finding_id) }, r.finding_title || r.finding_id)),
         el('div', { class: 'pb-run__sub' }, el('span', {}, r.playbook_name), el('span', { class: 'dotsep', 'aria-hidden': 'true' }),
-          el('span', { title: fmtTime(r.created) }, ago(r.created)), r.case_id ? el('span', { class: 'dotsep', 'aria-hidden': 'true' }) : null,
+          el('span', { title: timeTitle(r.created) }, ago(r.created)), r.case_id ? el('span', { class: 'dotsep', 'aria-hidden': 'true' }) : null,
           r.case_id ? el('a', { href: '#cases', onclick: (ev) => { ev.preventDefault(); openCase(r.case_id); } }, r.case_id) : null)),
       el('div', { class: 'pb-run__state' }, statusBadge(r.status), el('p', { class: 'pb-run__detail', title: detail }, detail)));
   }
@@ -765,7 +765,7 @@
           el('div', { class: 'pb-run__main' },
             el('div', { class: 'pb-run__title' }, el('span', { class: 'pb-run__what' }, `${x.detection_title || x.detection_id}: ${matchText(x.match)}`)),
             el('div', { class: 'pb-run__sub' }, `Proposed by ${x.by}`, el('span', { class: 'dotsep', 'aria-hidden': 'true' }),
-              el('span', { title: fmtTime(x.decided || x.created) }, ago(x.decided || x.created)))),
+              el('span', { title: timeTitle(x.decided || x.created) }, ago(x.decided || x.created)))),
           el('div', { class: 'pb-run__state' }, (x.status === 'declined' ? el('span', { class: 'badge' }, 'Declined') : statusBadge(x.status)), el('p', { class: 'pb-run__detail', title: who }, who)));
       })));
   }
@@ -805,7 +805,7 @@
           el('div', { class: 'pb-run__main' },
             el('div', { class: 'pb-run__title' }, el('span', { class: 'pb-run__what' }, a.what || r.playbook_name)),
             el('div', { class: 'pb-run__sub' }, el('button', { type: 'button', class: 'pb-run__finding pb-run__finding--sub', onclick: () => openFinding(r.finding_id) }, r.finding_title || r.finding_id),
-              el('span', { class: 'dotsep', 'aria-hidden': 'true' }), el('span', { title: fmtTime(a.decided || r.updated) }, ago(a.decided || r.updated)))),
+              el('span', { class: 'dotsep', 'aria-hidden': 'true' }), el('span', { title: timeTitle(a.decided || r.updated) }, ago(a.decided || r.updated)))),
           el('div', { class: 'pb-run__state' }, statusBadge(decision), el('p', { class: 'pb-run__detail', title: who }, who)));
       })));
   }

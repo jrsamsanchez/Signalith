@@ -247,6 +247,7 @@ var Registry = []Setting{
 		Placeholder: "24h", EmptyMeans: "24h"},
 	{Key: "auth.keep_signed_in", Scope: ScopeCluster, Section: "general", Label: "Offer Keep me signed in", Type: TypeBool,
 		Help: "Lets people tick Keep me signed in on the sign-in page, so they are not signed out for being idle (they still are after Sign in again after). " +
+			"It never applies to admins, who are always signed out after Sign out after without use. " +
 			"Turn it off to sign everyone out after Sign out after without use; sessions kept signed in before that stay so until they end."},
 	{Key: "auth.mfa_required", Scope: ScopeCluster, Section: "general", Label: "Require two-step sign-in", Type: TypeChoice,
 		Help: "Who must enter a code from an authenticator app after their password. Everyone can turn it on for themselves from the account menu either way. " +
@@ -616,7 +617,7 @@ var Registry = []Setting{
 		Help:        "The sign-in page's button.",
 		Placeholder: "Sign in with Okta", EmptyMeans: "Sign in with and the provider's name"},
 	{Key: "auth.oidc.require_mfa", Scope: ScopeCluster, Section: "sso", Label: "Check two-step sign-in", Type: TypeBool,
-		Help: "When Require two-step sign-in is Everyone, lets in only people whose ID token shows a second factor: its amr claim names mfa, or two or more ways of signing in. " +
+		Help: "When Require two-step sign-in is Everyone, lets in only people whose ID token shows a second factor: its amr claim names mfa, or two or more ways of signing in. With Admins, it checks admins only. " +
 			"Turn it on once the provider asks Signalith's users for a second factor and sends amr (Microsoft Entra ID and Okta do; Keycloak with its AMR mapper; Google does not). " +
 			"Off, the provider alone decides. Upgrade every server first."},
 	{Key: "auth.saml.enabled", Scope: ScopeCluster, Section: "sso", Label: "SAML single sign-on", Type: TypeBool,
@@ -651,7 +652,7 @@ var Registry = []Setting{
 		Help:        "The sign-in page's button.",
 		Placeholder: "Sign in with AD FS", EmptyMeans: "Sign in with and the provider's name"},
 	{Key: "auth.saml.mfa_context", Scope: ScopeCluster, Section: "sso", Label: "Two-step sign-in context", Type: TypeText,
-		Help: "When Require two-step sign-in is Everyone, asks the provider for this authentication context and lets in only people whose assertion names it " +
+		Help: "When Require two-step sign-in is Everyone or Admins, asks the provider for this authentication context and lets in only people whose assertion names it (with Admins, only admins must) " +
 			"(its AuthnContextClassRef, or Microsoft's authnmethodsreferences attribute). AD FS: http://schemas.microsoft.com/claims/multipleauthn. " +
 			"Empty, the provider alone decides. Upgrade every server first.",
 		Placeholder: "http://schemas.microsoft.com/claims/multipleauthn", EmptyMeans: "none asked for"},

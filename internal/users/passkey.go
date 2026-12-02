@@ -334,6 +334,8 @@ func (s *Store) UsePasskey(ctx context.Context, name string, id []byte, use Pass
 			return nil, false, ErrPasskeyCloned
 		}
 		k.SignCount, k.BackupState, k.LastUsed = use.SignCount, use.BackupState, now
+		// A passkey accepted starts the wrong codes in a row again.
+		next.Failures = 0
 		used = k.clone()
 		return next, false, nil
 	})

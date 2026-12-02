@@ -55,7 +55,7 @@
   // attribute such as disabled can be left out by its value.
   const h = (tag, attrs = {}, ...kids) => el(tag, Object.fromEntries(Object.entries(attrs).filter(([, v]) => v != null && v !== false)), ...kids);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const timeText = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const timeText = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
   pageHooks.push((name) => {
     if (name !== 'servers') return;
