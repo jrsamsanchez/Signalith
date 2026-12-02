@@ -43,7 +43,7 @@ func newRespondServer(t *testing.T) (*httptest.Server, *Server, *respond.Memory,
 		srv = s
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -67,10 +67,10 @@ func TestRespondFlow(t *testing.T) {
 	// Only admins see and change the settings.
 	cfg := `{"actions":[{"name":"block-ip","label":"Block IP on the firewall","kind":"http","target":"ip","allow_loopback":true,
 		"url":"` + fwURL + `/api/alias/add/{{.ip}}","body":"{\"address\": \"{{.ip}}\"}","headers":[{"name":"X-Api-Key","value":"fw-key-0001"}]}]}`
-	if code, _ := doAs(t, ts, "andy", "role-password", "PUT", "/api/respond/config", cfg); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "PUT", "/api/respond/config", cfg); code != 403 {
 		t.Errorf("analyst PUT config = %d", code)
 	}
-	if code, _ := doAs(t, ts, "andy", "role-password", "GET", "/api/respond/config", ""); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "GET", "/api/respond/config", ""); code != 403 {
 		t.Errorf("analyst GET config = %d", code)
 	}
 	code, body := do(t, ts, "PUT", "/api/respond/config", cfg, true)
@@ -96,22 +96,22 @@ func TestRespondFlow(t *testing.T) {
 	}
 
 	// Analysts list actions without settings, and run them.
-	code, body = doAs(t, ts, "andy", "role-password", "GET", "/api/respond/actions", "")
+	code, body = doAs(t, ts, "andy", "role-password-long", "GET", "/api/respond/actions", "")
 	if code != 200 || len(body["actions"].([]any)) != 1 || strings.Contains(mustJSON(body), fwURL) {
 		t.Errorf("actions = %d %v", code, body)
 	}
-	if code, _ := doAs(t, ts, "vera", "role-password", "POST", "/api/respond/run", `{"action":"block-ip","target":"203.0.113.7","reason":"x"}`); code != 403 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "POST", "/api/respond/run", `{"action":"block-ip","target":"203.0.113.7","reason":"x"}`); code != 403 {
 		t.Errorf("viewer run = %d", code)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "POST", "/api/respond/run", `{"action":"block-ip","target":"203.0.113.7","finding_id":"F-1","case_id":"CASE-1"}`)
+	code, body = doAs(t, ts, "andy", "role-password-long", "POST", "/api/respond/run", `{"action":"block-ip","target":"203.0.113.7","finding_id":"F-1","case_id":"CASE-1"}`)
 	if code != 400 || body["field"] != "reason" || hits.Load() != 0 {
 		t.Errorf("no reason = %d %v", code, body)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "POST", "/api/respond/run", `{"action":"block-ip","target":"203.0.113.7","finding_id":"F-1","case_id":"CASE-404","reason":"x"}`)
+	code, body = doAs(t, ts, "andy", "role-password-long", "POST", "/api/respond/run", `{"action":"block-ip","target":"203.0.113.7","finding_id":"F-1","case_id":"CASE-404","reason":"x"}`)
 	if code != 400 || body["field"] != "case_id" {
 		t.Errorf("missing case = %d %v", code, body)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "POST", "/api/respond/run",
+	code, body = doAs(t, ts, "andy", "role-password-long", "POST", "/api/respond/run",
 		`{"action":"block-ip","target":"203.0.113.7","finding_id":"F-1","case_id":"CASE-1","reason":"Brute force from this IP"}`)
 	if code != 200 || body["status"] != "succeeded" || body["actor"] != "andy" || hits.Load() != 1 {
 		t.Fatalf("run = %d %v", code, body)
@@ -130,7 +130,7 @@ func TestRespondFlow(t *testing.T) {
 	if runs, _ := audit.List(ctx, respond.Filter{}); len(runs) != 1 || runs[0].FindingID != "F-1" {
 		t.Errorf("audit %+v", runs)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "GET", "/api/respond/runs?case_id=CASE-1", "")
+	code, body = doAs(t, ts, "andy", "role-password-long", "GET", "/api/respond/runs?case_id=CASE-1", "")
 	if code != 200 || len(body["runs"].([]any)) != 1 {
 		t.Errorf("runs = %d %v", code, body)
 	}
@@ -159,11 +159,11 @@ func TestRespondRateLimit(t *testing.T) {
 		t.Fatalf("PUT = %d %v", code, body)
 	}
 	for i := range respond.RunsPerMinute {
-		if code, body := doAs(t, ts, "andy", "role-password", "POST", "/api/respond/run", `{"action":"note","target":"10.1.1.1"}`); code != 200 {
+		if code, body := doAs(t, ts, "andy", "role-password-long", "POST", "/api/respond/run", `{"action":"note","target":"10.1.1.1"}`); code != 200 {
 			t.Fatalf("run %d = %d %v", i, code, body)
 		}
 	}
-	code, body := doAs(t, ts, "andy", "role-password", "POST", "/api/respond/run", `{"action":"note","target":"10.1.1.1"}`)
+	code, body := doAs(t, ts, "andy", "role-password-long", "POST", "/api/respond/run", `{"action":"note","target":"10.1.1.1"}`)
 	if code != http.StatusTooManyRequests || body["code"] != "rate_limited" {
 		t.Errorf("over the limit = %d %v", code, body)
 	}

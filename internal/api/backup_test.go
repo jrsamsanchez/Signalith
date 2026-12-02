@@ -39,7 +39,7 @@ func TestHealthBackups(t *testing.T) {
 	if sn, _ := b["snapshots"].(map[string]any); sn["state"] != "late" || sn["policy"] != "signalith-daily" {
 		t.Errorf("snapshots = %v", b["snapshots"])
 	}
-	_, body = doAs(t, ts, "vera", "role-password", "GET", "/api/health", "")
+	_, body = doAs(t, ts, "vera", "role-password-long", "GET", "/api/health", "")
 	if _, ok := body["backup"]; ok {
 		t.Error("a viewer sees the backups")
 	}

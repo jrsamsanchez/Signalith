@@ -151,7 +151,7 @@
     const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Password' });
     const gen = el('p', { class: 'hint u-pw-note' }, icon('info'), 'Signalith makes one up and shows it to you once.');
     const set = el('div', { class: 'u-pw-set hidden' },
-      field('Password', pass, 'At least 8 characters, not a common or easily guessed password.'),
+      field('Password', pass, 'At least 15 characters, not a common or easily guessed password.'),
       withMustChange ? el('label', { class: 'check' }, must, 'Ask them to choose their own at first sign-in') : null);
     const sync = () => {
       seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
@@ -169,7 +169,7 @@
       value: () => (mode === 'set' ? pass.value : ''),
       mustChange: () => mode === 'generate' || must.checked,
       check() {
-        if (mode === 'set' && pass.value.length < 8) { markField(pass, 'enter at least 8 characters'); pass.focus(); return false; }
+        if (mode === 'set' && pass.value.length < 15) { markField(pass, 'enter at least 15 characters'); pass.focus(); return false; }
         return true;
       },
       init() { seg.setAttribute('aria-labelledby', prefix + '-pw-label'); },
@@ -1324,7 +1324,7 @@
       modalHead('u-pw-dialog', 'Change your password', 'Other browsers signed in as you are signed out.', close),
       el('div', { class: 'modal__body' }, err,
         field('Current password', cur),
-        field('New password', next, 'At least 8 characters, not a common or easily guessed password.'),
+        field('New password', next, 'At least 15 characters, not a common or easily guessed password.'),
         field('New password again', again)),
       footer(cancelButton(d), submit));
     form.addEventListener('submit', async (ev) => {
@@ -1332,7 +1332,7 @@
       err.classList.add('hidden');
       clearFields(form);
       if (!cur.value) { markField(cur, 'enter your current password'); cur.focus(); return; }
-      if (next.value.length < 8) { markField(next, 'enter at least 8 characters'); next.focus(); return; }
+      if (next.value.length < 15) { markField(next, 'enter at least 15 characters'); next.focus(); return; }
       if (again.value !== next.value) { markField(again, 'the two new passwords are not the same'); again.focus(); return; }
       const restore = busy(submit, 'Changing…');
       try {

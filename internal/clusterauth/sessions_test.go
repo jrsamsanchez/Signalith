@@ -331,7 +331,7 @@ func TestSessionLimitAndHousekeeping(t *testing.T) {
 	clk.Advance(8 * 24 * time.Hour)
 	newBob := a.signIn("bob", true)
 	cat := a.signIn("cat", true)
-	if _, err := a.store.SetPassword(ctx, "cat", "a-new-password", false); err != nil {
+	if _, err := a.store.SetPassword(ctx, "cat", "a-new-password-chosen", false); err != nil {
 		t.Fatal(err)
 	}
 	newCat := a.signIn("cat", true)

@@ -44,13 +44,13 @@ func TestPasswordNormalization(t *testing.T) {
 		t.Error("a hash made before normalization no longer matches")
 	}
 
-	// The rules check the normalized password: full-width 12345678 is
-	// the common password or sequence it looks like.
-	if err := CheckNewPassword("", "ｐａｓｓｗｏｒｄ１"); err != ErrCommonPassword {
-		t.Errorf("full-width password1: %v", err)
+	// The rules check the normalized password: full-width password1234567
+	// and abcdefghijklmno are the common password or sequence they look like.
+	if err := CheckNewPassword("", "ｐａｓｓｗｏｒｄ１２３４５６７"); err != ErrCommonPassword {
+		t.Errorf("full-width password1234567: %v", err)
 	}
-	if err := CheckNewPassword("", "１２３４５６７８"); err != ErrSequencePassword {
-		t.Errorf("full-width 12345678: %v", err)
+	if err := CheckNewPassword("", "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏ"); err != ErrSequencePassword {
+		t.Errorf("full-width abcdefghijklmno: %v", err)
 	}
 }
 

@@ -310,7 +310,7 @@ func TestUserChangesApplyOnEveryServer(t *testing.T) {
 	c := newMemberCluster(t, nil)
 	admin, _ := c.a.signIn("admin", "s3cret-pass")
 	c.a.addUser(admin, "jlee", "first-password-1", users.Analyst)
-	c.a.addUser(admin, "kim", "k-password-one", users.Analyst)
+	c.a.addUser(admin, "kim", "k-password-one-long", users.Analyst)
 	c.b.cycle()
 	jlee, code := c.b.signIn("jlee", "first-password-1")
 	if jlee == nil {
@@ -319,7 +319,7 @@ func TestUserChangesApplyOnEveryServer(t *testing.T) {
 	if got := c.b.basic("jlee", "first-password-1"); got != http.StatusOK {
 		t.Fatalf("Basic on B: %d", got)
 	}
-	if got := c.b.basic("kim", "k-password-one"); got != http.StatusOK {
+	if got := c.b.basic("kim", "k-password-one-long"); got != http.StatusOK {
 		t.Fatalf("Basic for kim on B: %d", got)
 	}
 	if code, out, _ := c.a.call("PUT", "/api/users/jlee", `{"disabled":true}`, admin, nil); code != http.StatusOK {
@@ -333,11 +333,11 @@ func TestUserChangesApplyOnEveryServer(t *testing.T) {
 		t.Errorf("jlee's remembered Basic credentials on B: %d", got)
 	}
 	// V24: a password reset on A.
-	if code, out, _ := c.a.call("POST", "/api/users/kim/password", `{"password":"k-password-two"}`, admin, nil); code != http.StatusOK {
+	if code, out, _ := c.a.call("POST", "/api/users/kim/password", `{"password":"k-password-two-long"}`, admin, nil); code != http.StatusOK {
 		t.Fatalf("reset on A: %d %v", code, out)
 	}
 	c.b.cycle()
-	if got := c.b.basic("kim", "k-password-one"); got != http.StatusUnauthorized {
+	if got := c.b.basic("kim", "k-password-one-long"); got != http.StatusUnauthorized {
 		t.Errorf("kim's old Basic credentials on B: %d", got)
 	}
 }
@@ -535,8 +535,8 @@ func TestLockoutsAcrossServers(t *testing.T) {
 	c := newMemberCluster(t, nil)
 	admin, _ := c.a.signIn("admin", "s3cret-pass")
 	c.a.addUser(admin, "jlee", "first-password-1", users.Analyst)
-	c.a.addUser(admin, "kim", "k-password-one", users.Analyst)
-	c.a.addUser(admin, "pat", "p-password-one", users.Analyst)
+	c.a.addUser(admin, "kim", "k-password-one-long", users.Analyst)
+	c.a.addUser(admin, "pat", "p-password-one-long", users.Analyst)
 	c.b.cycle()
 	for i := 1; i <= 5; i++ {
 		if _, code := c.a.signIn("jlee", "wrong"); code != http.StatusUnauthorized {
@@ -557,14 +557,14 @@ func TestLockoutsAcrossServers(t *testing.T) {
 		_, code := c.b.signIn("jlee", "first-password-1")
 		return code == http.StatusTooManyRequests
 	})
-	if ck, code := c.b.signIn("kim", "k-password-one"); ck == nil {
+	if ck, code := c.b.signIn("kim", "k-password-one-long"); ck == nil {
 		t.Fatalf("kim on B: %d", code)
 	}
 	// The address: 15 guesses at made-up accounts (30 halved).
 	for i := 0; i < 15; i++ {
 		c.a.signIn(fmt.Sprint("nobody", i), "guess")
 	}
-	if _, code := c.a.signIn("kim", "k-password-one"); code != http.StatusTooManyRequests {
+	if _, code := c.a.signIn("kim", "k-password-one-long"); code != http.StatusTooManyRequests {
 		t.Fatalf("kim on A after the address was locked: %d", code)
 	}
 	// Polled without signing in: a sign-in that got through would make
@@ -575,12 +575,12 @@ func TestLockoutsAcrossServers(t *testing.T) {
 		a.Done()
 		return err != nil
 	})
-	if _, code := c.b.signIn("pat", "p-password-one"); code != http.StatusTooManyRequests {
+	if _, code := c.b.signIn("pat", "p-password-one-long"); code != http.StatusTooManyRequests {
 		t.Errorf("pat on B after the address was locked on A: %d", code)
 	}
 	// kim signed in on B from this address before, so B still lets her
 	// in: a locked address keeps out only those it does not know.
-	if ck, code := c.b.signIn("kim", "k-password-one"); ck == nil {
+	if ck, code := c.b.signIn("kim", "k-password-one-long"); ck == nil {
 		t.Errorf("kim on B, where she signed in from the address before: %d", code)
 	}
 	c.clk.Advance(16 * time.Minute)

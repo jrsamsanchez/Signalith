@@ -15,7 +15,7 @@ import (
 // turning them off or on.
 func TestUserActionsForSSOAdmin(t *testing.T) {
 	ts, s := newSSOSessionServer(t)
-	if _, err := s.Users.Create(t.Context(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password"}); err != nil {
+	if _, err := s.Users.Create(t.Context(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password-long"}); err != nil {
 		t.Fatal(err)
 	}
 	c := ssoSession(t, s, "sam", users.Admin)

@@ -85,7 +85,7 @@ func TestDisableSticksAcrossSharedFile(t *testing.T) {
 // working there.
 func TestDeleteSticksAcrossSharedFile(t *testing.T) {
 	a, b, path := sharedStores(t, "boss", "mallory", "carol")
-	if !b.CheckPassword("mallory", "temporary-pass") {
+	if !b.CheckPassword("mallory", "temporary-passphrase") {
 		t.Fatal("mallory's password should work at first")
 	}
 	if _, err := a.Delete(context.Background(), "mallory"); err != nil {
@@ -97,7 +97,7 @@ func TestDeleteSticksAcrossSharedFile(t *testing.T) {
 	if _, err := b.SetPassword(context.Background(), "carol", "another-password", false); err != nil {
 		t.Fatal(err)
 	}
-	if b.CheckPassword("mallory", "temporary-pass") {
+	if b.CheckPassword("mallory", "temporary-passphrase") {
 		t.Error("the other server still accepts the deleted user's password")
 	}
 	if _, err := b.Update(context.Background(), "mallory", Change{}); !errors.Is(err, ErrNotFound) {

@@ -838,7 +838,7 @@
     if (cSubmit.disabled) return;
     const current = temporary || cCurrent.value;
     if (!current) { changeError('Enter your temporary password.', '', cCurrent); return; }
-    if (cNew.value.length < 8) { changeError('Use at least 8 characters.', '', cNew); return; }
+    if (cNew.value.length < 15) { changeError('Use at least 15 characters.', '', cNew); return; }
     if (cNew.value !== cAgain.value) { changeError('The two new passwords don’t match.', 'Type the same password in both boxes.', cAgain); return; }
     if (cNew.value === current) { changeError('Choose a password that is different from the temporary one.', '', cNew); return; }
     cSubmit.disabled = true;

@@ -50,12 +50,12 @@ func TestAgentsAreListedWithWhyTheyNeedANewConfiguration(t *testing.T) {
 		}
 	}
 	// Viewers do not see the agents.
-	if code, _ := doAs(t, ts, "vera", "role-password", "GET", "/api/agents", ""); code != http.StatusForbidden {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "GET", "/api/agents", ""); code != http.StatusForbidden {
 		t.Errorf("viewer: %d", code)
 	}
 	agents := func() (map[string]map[string]any, map[string]any) {
 		t.Helper()
-		code, out := doAs(t, ts, "andy", "role-password", "GET", "/api/agents", "")
+		code, out := doAs(t, ts, "andy", "role-password-long", "GET", "/api/agents", "")
 		if code != http.StatusOK {
 			t.Fatalf("analyst: %d %v", code, out)
 		}
@@ -159,7 +159,7 @@ func TestAgentSetUpDuringACASwitchIsFineAfterIt(t *testing.T) {
 	}
 	needs := func() []any {
 		t.Helper()
-		code, out := doAs(t, ts, "andy", "role-password", "GET", "/api/agents", "")
+		code, out := doAs(t, ts, "andy", "role-password-long", "GET", "/api/agents", "")
 		if code != http.StatusOK {
 			t.Fatalf("agents: %d %v", code, out)
 		}

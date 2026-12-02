@@ -114,7 +114,7 @@ func TestBaselinesUnlearn(t *testing.T) {
 	}
 	// Only admins.
 	ts2, _ := newRoleServer(t)
-	if code, _ := doAs(t, ts2, "andy", "role-password", "POST", path, `{"entity":"alice","value":"BR"}`); code != http.StatusForbidden {
+	if code, _ := doAs(t, ts2, "andy", "role-password-long", "POST", path, `{"entity":"alice","value":"BR"}`); code != http.StatusForbidden {
 		t.Errorf("analyst: %d", code)
 	}
 }

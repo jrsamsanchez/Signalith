@@ -248,7 +248,8 @@ var Registry = []Setting{
 	{Key: "auth.keep_signed_in", Scope: ScopeCluster, Section: "general", Label: "Offer Keep me signed in", Type: TypeBool,
 		Help: "Lets people tick Keep me signed in on the sign-in page, so they are not signed out for being idle (they still are after Sign in again after). " +
 			"It never applies to admins, who are always signed out after Sign out after without use. " +
-			"Turn it off to sign everyone out after Sign out after without use; sessions kept signed in before that stay so until they end."},
+			"Off by default: NIST SP 800-63B and OWASP ASVS ask for a new sign-in after an hour without use when an account is protected by more than a password. " +
+			"Turned off, everyone is signed out after Sign out after without use; sessions kept signed in before that stay so until Sign in again after."},
 	{Key: "auth.mfa_required", Scope: ScopeCluster, Section: "general", Label: "Require two-step sign-in", Type: TypeChoice,
 		Help: "Who must enter a code from an authenticator app after their password. Everyone can turn it on for themselves from the account menu either way. " +
 			"Someone who has not set it up is asked to right after they sign in. Signing in with a password over the API (HTTP Basic) stops working for them: use an API token instead. " +
@@ -951,6 +952,8 @@ func (c *Config) Value(key string) any {
 		return c.LeaderEligible()
 	case "detections.spread":
 		return c.Detections.SpreadOn()
+	case "auth.keep_signed_in":
+		return c.KeepSignedInOn()
 	case "opensearch.monthly_indices":
 		return c.OpenSearch.MonthlyOn()
 	}

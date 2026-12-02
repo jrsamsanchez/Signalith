@@ -384,12 +384,12 @@ func TestIntelFeedsForViewers(t *testing.T) {
 				Interval: time.Hour, MaxAge: 24 * time.Hour, Weight: 1, Enabled: true, Username: "svc-signalith", Password: "pw-secret"},
 		}}
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
 	for _, path := range []string{"/api/intel/feeds", "/api/intel"} {
-		code, _, raw := call(t, ts, "GET", path, "", "vera", "role-password", nil)
+		code, _, raw := call(t, ts, "GET", path, "", "vera", "role-password-long", nil)
 		if code != 200 || !strings.Contains(raw, "https://feeds.example.com/list.txt?…") {
 			t.Errorf("viewer %s = %d %s", path, code, raw)
 		}
@@ -404,7 +404,7 @@ func TestIntelFeedsForViewers(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/api/intel/feeds/test", "/api/intel/taxii/collections"} {
-		code, out := doAs(t, ts, "vera", "role-password", "POST", path, `{"url":"http://10.0.0.1/"}`)
+		code, out := doAs(t, ts, "vera", "role-password-long", "POST", path, `{"url":"http://10.0.0.1/"}`)
 		if code != http.StatusForbidden || out["code"] != "forbidden" {
 			t.Errorf("viewer POST %s = %d %v", path, code, out)
 		}

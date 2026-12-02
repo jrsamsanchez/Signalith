@@ -21,9 +21,10 @@ import (
 // SecLists (see NOTICE), made with .github/scripts/common-passwords.py:
 // about 100,000 of the most common passwords, less those the check finds
 // through another entry (password1 through password, p@ssw0rd through
-// password). Entries shorter than MinPasswordLength are there to be found
-// as what is left of a password after folding and stripping
-// (commonForms).
+// password). Entries shorter than minKeptPasswordLength, the minimum when
+// the list was made, are there to be found as what is left of a password
+// after folding and stripping (commonForms); since the minimum became
+// MinPasswordLength, longer entries are found that way too.
 //
 //go:embed common-passwords.txt.gz
 var commonPasswordList []byte
@@ -110,9 +111,15 @@ var (
 // never checked again: this is for new ones only.
 func CheckNewPassword(username, pw string) error {
 	pw = NormalizePassword(pw)
-	if err := checkLength(pw); err != nil {
+	if err := checkLength(pw, MinPasswordLength); err != nil {
 		return err
 	}
+	return checkRules(username, pw)
+}
+
+// checkRules is CheckNewPassword without the length rules, for pw
+// already normalized.
+func checkRules(username, pw string) error {
 	lower := strings.ToLower(pw)
 	// The narrower rules come first, so the reason given is the most
 	// telling one: 12345678 is a sequence before it is common.
@@ -135,11 +142,11 @@ func CheckNewPassword(username, pw string) error {
 // characters: well past the 64 NIST SP 800-63B asks for, in any script.
 const MaxPasswordLength = 256
 
-// checkLength refuses a password that is too short or too long.
-func checkLength(pw string) error {
+// checkLength refuses a password shorter than minimum or too long.
+func checkLength(pw string, minimum int) error {
 	n := len([]rune(pw))
-	if n < MinPasswordLength {
-		return fmt.Errorf("password must be at least %d characters", MinPasswordLength)
+	if n < minimum {
+		return fmt.Errorf("password must be at least %d characters", minimum)
 	}
 	if n > MaxPasswordLength {
 		return fmt.Errorf("password must be at most %d characters", MaxPasswordLength)
