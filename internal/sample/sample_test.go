@@ -287,7 +287,8 @@ func anyMatch(d *Data, q *query.Query, indicators map[string]bool) bool {
 		}
 		doc := e.Document()
 		// The origin the loader stamps on the stored event.
-		for k, v := range map[string]string{ingest.IntakeField: e.Origin.Intake, ingest.TokenPurposeField: e.Origin.Purpose} {
+		for k, v := range map[string]string{ingest.IntakeField: e.Origin.Intake, ingest.TokenPurposeField: e.Origin.Purpose,
+			ingest.TokenField: e.Origin.TokenName, ingest.TokenIDField: e.Origin.TokenID, ingest.SenderField: e.Origin.Sender} {
 			if v != "" {
 				doc[k] = v
 			}

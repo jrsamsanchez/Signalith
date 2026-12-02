@@ -555,10 +555,12 @@ func (g *gen) agentSilent() {
 // own; Signalith marks it (SH-18).
 func (g *gen) hostMismatch() {
 	t := g.day(1, 3, 12)
-	g.b.emit(ingest.Event{Time: t, Model: "Other", Origin: ingest.Origin{Intake: ingest.IntakeAgent}, Fields: map[string]any{
-		"sourcetype": "linux:auth", "host": "db-01", "signalith_sender": "198.51.100.23",
-		ingest.TokenField: "Linux web servers" + ingest.HostMismatch,
-		"message":         "db-01 sshd[811]: Accepted publickey for backup from 198.51.100.23 port 52114 ssh2",
+	// The origin fields are reserved: the sample carries them in Origin,
+	// which the pipeline stamps on sample events.
+	g.b.emit(ingest.Event{Time: t, Model: "Other", Origin: ingest.Origin{Intake: ingest.IntakeAgent,
+		TokenName: "Linux web servers" + ingest.HostMismatch, Sender: "198.51.100.23"}, Fields: map[string]any{
+		"sourcetype": "linux:auth", "host": "db-01",
+		"message": "db-01 sshd[811]: Accepted publickey for backup from 198.51.100.23 port 52114 ssh2",
 	}})
 	g.story(Story{
 		ID:    "host-mismatch",
