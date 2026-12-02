@@ -194,8 +194,12 @@
     const said = el('span', { class: 'sr-only', role: 'status' });
     const label = el('span', {}, 'Copy');
     const copy = el('button', { type: 'button', class: 'btn btn--secondary u-secret__copy' }, icon('copy'), label);
+    let copied = false;
+    const guard = shownOnce(d, () => copied, 'the password');
+    box.addEventListener('copy', () => { copied = true; });
     copy.addEventListener('click', async () => {
       const ok = await copyText(password, box);
+      if (ok) copied = true;
       copy.querySelector('use').setAttribute('href', ok ? '#i-check' : '#i-circle-alert');
       label.textContent = ok ? 'Copied' : 'Select and copy';
       said.textContent = ok ? 'Copied to the clipboard.' : 'Couldn’t copy. Select the password and press Ctrl+C.';
@@ -208,8 +212,8 @@
     // A stray click outside must not lose a password shown only once.
     d.onclick = null;
     fill(d,
-      modalHead('u-dialog', title, `Give it to ${who}. They choose their own password when they first sign in.`, () => d.close()),
-      el('div', { class: 'modal__body' },
+      modalHead('u-dialog', title, `Give it to ${who}. They choose their own password when they first sign in.`, guard.tryClose),
+      el('div', { class: 'modal__body' }, guard.warn,
         el('div', { class: 'u-secret' }, box, copy),
         el('p', { class: 'hint' }, icon('eye-off'), note || 'This is the only time it is shown.'), said),
       footer(done));
@@ -1616,12 +1620,12 @@
       modalHead('u-mfa-dialog', 'Set up two-step sign-in', 'It takes a minute.', close),
       el('div', { class: 'modal__body' }, err,
         el('ol', { class: 'mfa-steps' },
-          el('li', {}, el('b', {}, 'Scan the QR code'), ' with an authenticator app, such as Microsoft Authenticator, Google Authenticator or 1Password.',
+          el('li', {}, el('p', { class: 'mfa-steps__lead' }, el('b', {}, 'Scan the QR code'), ' with an authenticator app, such as Microsoft Authenticator, Google Authenticator or 1Password.'),
             el('div', { class: 'mfa-qr' }, img, wait),
             el('details', { class: 'mfa-manual' }, el('summary', {}, 'Can’t scan it? Type this key instead'),
               el('div', { class: 'mfa-key' }, key, copy),
               el('p', { class: 'hint' }, 'Choose a time-based key. The app shows Signalith with your username.'))),
-          el('li', {}, el('b', {}, 'Enter the 6-digit code'), ' the app shows.', code))),
+          el('li', {}, el('p', { class: 'mfa-steps__lead' }, el('b', {}, 'Enter the 6-digit code'), ' the app shows.'), code))),
       footer(cancelButton(d), submit));
     let secret = '';
     async function load() {
@@ -1661,7 +1665,7 @@
         showAlert(err, 'Two-step sign-in was not turned on.', sentence(e.message));
         return;
       }
-      mfaCodesView(d, res.recovery_codes || [], st.on ? 'Your app is set up' : 'Two-step sign-in is on');
+      mfaCodesView(d, res.recovery_codes || [], st.on ? 'Your app is set up' : 'Two-step sign-in is on', st.on);
       refreshMe();
     });
     // Closing before the code stops the set-up, so no half-made key stays.
@@ -1671,7 +1675,7 @@
     await load();
   }
 
-  function mfaCodesView(d, codes, title) {
+  function mfaCodesView(d, codes, title, renewed) {
     d.onclose = null;
     // A stray click outside must not lose codes shown only once.
     d.onclick = null;
@@ -1690,9 +1694,13 @@
     const saved = el('input', { type: 'checkbox', id: 'u-mfa-saved' });
     const done = el('button', { type: 'button', class: 'btn btn--primary', disabled: '', onclick: () => d.close() }, 'Done');
     saved.addEventListener('change', () => { done.disabled = !saved.checked; });
+    // The X and Escape ask first too, unless the box is ticked (UI-ACC-07),
+    // and the codes leave the page once the dialog closes (UI-ACC-08).
+    const guard = shownOnce(d, () => saved.checked, 'your recovery codes');
+    d.addEventListener('close', () => { if (!d.open) fill(d); }, { once: true });
     fill(d,
-      modalHead('u-mfa-dialog', title, 'If you lose your passkey or phone, each recovery code signs you in once. Keep them somewhere safe, such as a password manager. This is the only time they are shown. Your older recovery codes no longer work.', () => d.close()),
-      el('div', { class: 'modal__body' },
+      modalHead('u-mfa-dialog', title, 'If you lose your passkey or phone, each recovery code signs you in once. Keep them somewhere safe, such as a password manager. This is the only time they are shown.' + (renewed ? ' Your older recovery codes no longer work.' : ''), guard.tryClose),
+      el('div', { class: 'modal__body' }, guard.warn,
         el('ul', { class: 'mfa-codes', 'aria-label': 'Recovery codes' }, ...codes.map((c) => el('li', {}, c))),
         el('div', { class: 'mfa-codes__actions' }, copy, download),
         el('label', { class: 'check' }, saved, 'I saved my recovery codes')),
@@ -1725,7 +1733,7 @@
         showAlert(err, renew ? 'No new recovery codes were made.' : 'The app is still on.', sentence(e.message));
         return;
       }
-      if (renew) { mfaCodesView(d, res.recovery_codes || [], 'New recovery codes'); return; }
+      if (renew) { mfaCodesView(d, res.recovery_codes || [], 'New recovery codes', true); return; }
       toast(keysLeft ? 'Your passkeys still sign you in.' : st.required ? 'Set it up again now: your admin requires it.' : 'Your password alone signs you in now.', null,
         { title: keysLeft ? 'Authenticator app turned off' : 'Two-step sign-in is off' });
       refreshMe();

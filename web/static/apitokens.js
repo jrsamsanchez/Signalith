@@ -280,10 +280,18 @@
     const cmd = `claude mcp add signalith -e SIGNALITH_URL=${origin} -e SIGNALITH_TOKEN=${t.token} -- signalith mcp`;
     const tok = copyBox('at-secret', 'The new token', t.token, 2);
     const ex = copyBox('at-command', 'Command for Claude Code', cmd, 3);
+    let copied = false;
+    const guard = shownOnce(d, () => copied, 'the token');
+    // A stray click outside must not lose a token shown only once.
+    d.onclick = null;
+    for (const b of [tok, ex]) {
+      b.copy.addEventListener('click', () => { copied = true; });
+      b.box.addEventListener('copy', () => { copied = true; });
+    }
     fill(d,
       modalHead('at-dialog', 'Copy your new token', `For “${t.name}”, as ${(t.role_label || t.role || '').toLowerCase()}` +
-        (t.expires ? `, until ${new Date(t.expires).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.` : ', with no expiry.'), close),
-      el('div', { class: 'modal__body' },
+        (t.expires ? `, until ${new Date(t.expires).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}.` : ', with no expiry.'), guard.tryClose),
+      el('div', { class: 'modal__body' }, guard.warn,
         tok.box,
         el('div', { class: 'alert', 'data-tone': 'warning', role: 'status' }, icon('triangle-alert'),
           el('div', {}, el('b', {}, 'You won’t see this token again.'),

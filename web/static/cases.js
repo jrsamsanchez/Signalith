@@ -165,6 +165,23 @@ function modalHead(id, title, desc, onClose) {
     el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm modal__close', 'aria-label': 'Close', onclick: onClose }, icon('x')));
 }
 const formAlert = () => el('div', { class: 'alert hidden', 'data-tone': 'danger', role: 'alert' });
+// shownOnce guards a dialog that shows a secret only once (a password,
+// a token, recovery codes): Escape and its X close it only once kept()
+// says the secret was kept, or after a warning, on a second try. warn is
+// the warning, for the dialog's body; tryClose is for its X (UI-ACC-07).
+function shownOnce(d, kept, what) {
+  const warn = el('div', { class: 'alert hidden', 'data-tone': 'danger', role: 'alert' }, icon('triangle-alert'),
+    el('div', {}, el('b', {}, `Close without saving ${what}?`), el('p', {}, 'You won’t see it again. Press Escape or the close button again to close anyway.')));
+  let warned = false;
+  const tryClose = () => {
+    if (kept() || warned) { d.close(); return; }
+    warned = true;
+    warn.classList.remove('hidden');
+  };
+  d.oncancel = (ev) => { ev.preventDefault(); tryClose(); };
+  d.addEventListener('close', () => { d.oncancel = null; }, { once: true });
+  return { warn, tryClose };
+}
 function showAlert(box, title, text) {
   fill(box, icon('circle-alert'), el('div', {}, el('b', {}, title), text ? el('p', {}, text) : null));
   box.classList.remove('hidden');
