@@ -23,6 +23,13 @@ echo "ok: no Ingress and no agent Service by default"
 if render --set ingress.enabled=true >/dev/null 2>&1; then fail "an Ingress without hosts renders"; fi
 echo "ok: an Ingress needs a host"
 
+if render --set ingress.enabled=true --set 'ingress.hosts[0].host=siem.example.com' >/dev/null 2>&1; then
+  fail "an Ingress without tls renders"
+fi
+render --set ingress.enabled=true --set 'ingress.hosts[0].host=siem.example.com' \
+  --set ingress.allowPlainHTTP=true | grep -q '^kind: Ingress' || fail "allowPlainHTTP: no Ingress"
+echo "ok: an Ingress needs tls unless allowPlainHTTP is set (SH-24)"
+
 set -- --set ingress.enabled=true --set ingress.className=nginx \
   --set 'ingress.hosts[0].host=siem.example.com' \
   --set 'ingress.tls[0].secretName=siem-tls' --set 'ingress.tls[0].hosts[0]=siem.example.com' \

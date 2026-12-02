@@ -128,8 +128,10 @@ ingress:
   does this for ingress-nginx, and other controllers ignore it. Traefik uses HTTPS by
   itself, since the Service's port is named `https`. For other controllers, see their
   documentation for HTTPS to the backend (such as `haproxy.org/server-ssl: "true"`). The
-  controller then serves its own certificate, from `ingress.tls`, to browsers. Without
-  `ingress.tls` it may serve the sign-in page over plain HTTP, and the install notes warn.
+  controller then serves its own certificate, from `ingress.tls`, to browsers. The chart
+  refuses to render an Ingress without `ingress.tls`, so the sign-in page is never served
+  over plain HTTP by mistake. When a load balancer in front of the controller already
+  serves HTTPS, set `ingress.allowPlainHTTP: true`.
 - **Plain HTTP inside the cluster** is possible but not recommended: with
   `server.config.server.tls.mode: off`, Signalith speaks plain HTTP on the web port **and**
   the agent port, so agents' events and tokens would cross the cluster unencrypted. Keep

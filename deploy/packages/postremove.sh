@@ -13,7 +13,16 @@ case "$1" in
   remove|purge|0)
     # Tells postinstall.sh, if the package is installed again, to start
     # the service the removal stopped.
-    if [ -d /var/lib/signalith ]; then : > /var/lib/signalith/.package-removed; fi
+    # The service account owns /var/lib/signalith, so a link planted there
+    # must not redirect this root write (SH-23): the marker is made as a
+    # new file (mktemp never follows links) and renamed into place, which
+    # replaces a link instead of writing through it.
+    state=/var/lib/signalith
+    if [ -d "$state" ] && [ ! -L "$state" ]; then
+      if t=$(mktemp "$state/.package-removed.XXXXXX" 2>/dev/null); then
+        mv -fT "$t" "$state/.package-removed" 2>/dev/null || rm -f "$t"
+      fi
+    fi
     echo "Signalith was removed. Its config (/etc/signalith) and data (/var/lib/signalith) were kept." ;;
 esac
 exit 0
