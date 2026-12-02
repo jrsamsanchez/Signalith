@@ -1135,9 +1135,24 @@ function withCode(text) {
   return parts;
 }
 
+function showVersion(v) {
+  if (/^v\d+\.\d+\.\d+$/.test(v || '')) docsRef = v;
+  if (!v) return;
+  $('user-menu-version').textContent = v;
+  $('about-version').textContent = 'Version ' + v;
+  $('about-version').classList.remove('hidden');
+}
+
 // renderHealthCard draws the card from an api/health reply. The Health page
 // passes its own replies here too, so the card and the page never disagree.
 function renderHealthCard(h) {
+  if (h.tenant) {
+    // A tenant's users get no word on the provider's server (api/health
+    // gives them the version only), so there is no card to show.
+    $('health-card').classList.add('hidden');
+    showVersion(h.version);
+    return;
+  }
   const os = h.opensearch || {};
   const ing = h.ingest || {};
   const warnings = h.warnings || [];
@@ -1147,7 +1162,6 @@ function renderHealthCard(h) {
   // events, the servers' red problems or config warnings change the card.
   let state = '';
   let title = 'Healthy';
-  if (/^v\d+\.\d+\.\d+$/.test(h.version || '')) docsRef = h.version;
   if (!os.status || os.status === 'red' || os.status === 'unreachable' || os.status === 'refused') {
     // Too busy is amber, as on the Health page, unless something is down.
     state = os.status === 'refused' && os.problem === 'busy' && !banners.length ? 'warn' : 'down';
@@ -1171,11 +1185,7 @@ function renderHealthCard(h) {
   card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, ...warnings].filter(Boolean).join('\n'));
   card.setAttribute('aria-label', `Health: ${title}, ${osTitle(os)}, ${meta.join(', ')}`);
   card.classList.remove('hidden');
-  if (h.version) {
-    $('user-menu-version').textContent = h.version;
-    $('about-version').textContent = 'Version ' + h.version;
-    $('about-version').classList.remove('hidden');
-  }
+  showVersion(h.version);
   clusterBanner.list = banners;
   meReady.then(renderClusterBanner);
   renderSecurityCount(h.security);
@@ -1438,6 +1448,9 @@ function renderQuery(box, text, opts = {}) {
 }
 
 const queryBox = $('query');
+// linkQuery is the query a link filled in, until the analyst edits it
+// (searchFromLink).
+let linkQuery = null;
 let queryErrorAt = null;
 function renderEditor() {
   renderQuery($('query-hl'), queryBox.value, { lines: true, errorAt: queryErrorAt });
@@ -1669,7 +1682,7 @@ function acceptSuggestion(i) {
 queryBox.addEventListener('keydown', (ev) => {
   const enter = ev.key === 'Enter' && !ev.isComposing && !ev.altKey;
   if (enter && !ev.shiftKey && (ev.ctrlKey || ev.metaKey || !(suggestions.length && suggestPicked))) {
-    ev.preventDefault(); suggestions = []; renderSuggestions(); runSearch({ writeLookups: true }); return;
+    ev.preventDefault(); suggestions = []; renderSuggestions(); runSearch({ writeLookups: mayWriteLookups() }); return;
   }
   if (!suggestions.length) return;
   if (ev.key === 'ArrowDown') { ev.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestions.length; suggestPicked = true; renderSuggestions(); }
@@ -1684,6 +1697,7 @@ queryBox.addEventListener('blur', () => setTimeout(() => { suggestions = []; ren
 
 let parseTimer = null;
 function onQueryInput() {
+  if (linkQuery !== null && queryBox.value !== linkQuery) linkQuery = null;
   clearQueryError();
   hideExplanation();
   saveDraft();
@@ -1954,7 +1968,7 @@ async function runSearch(opts) {
     if (searchAbort === abort) searchAbort = null;
   }
 }
-$('run').addEventListener('click', () => runSearch({ writeLookups: true }));
+$('run').addEventListener('click', () => runSearch({ writeLookups: mayWriteLookups() }));
 function stopSearch() {
   if (searchAbort) searchAbort.abort();
 }
@@ -1973,6 +1987,7 @@ function searchLink(query, e) {
   if (e) p.set('earliest', e);
   return '#search?' + p;
 }
+const mayWriteLookups = () => linkQuery === null || queryBox.value !== linkQuery;
 function searchFromLink(query) {
   const p = new URLSearchParams(query);
   const q = (p.get('q') || '').slice(0, 20000);
@@ -1984,13 +1999,21 @@ function searchFromLink(query) {
     pickedTime = e;
     try { localStorage.setItem('signalith.time', e); } catch (_) { /* ignore */ }
   }
+  // The linked query is not kept as this browser's draft, so a reload
+  // does not turn it into the analyst's own query.
+  let draft = null;
+  try { draft = localStorage.getItem('signalith.query'); } catch (_) { /* ignore */ }
   setQuery(q);
+  try { if (draft == null) localStorage.removeItem('signalith.query'); else localStorage.setItem('signalith.query', draft); } catch (_) { /* ignore */ }
+  linkQuery = queryBox.value;
   syncTimePicker();
   // A link fills the search but does not run it: a link from someone
   // else should not start a heavy search, or a lookup at an outside
-  // provider, before the analyst has read the query.
+  // provider, before the analyst has read the query. Nor does pressing
+  // Search write the lookups its outputlookup names until the analyst
+  // edits the query and makes it their own (mayWriteLookups).
   $('run').focus();
-  toast('Opened from a link. Read the query, then press Search to run it.', null, { title: 'Search not run yet' });
+  toast('Opened from a link. Read the query, then press Search to run it. Lookups it would write are not written unless you edit it first.', null, { title: 'Search not run yet' });
 }
 $('time').addEventListener('change', () => {
   const v = $('time').value;
