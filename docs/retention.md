@@ -117,13 +117,25 @@ move to cold storage within 30 days, keeps its events of a month in one index,
 shard. The rest of a busy month is stored by day, so the page can list a month and
 some days of it. Retention treats a month as a day that ends on the month's last day:
 
-- the current month is never deleted, compacted or moved;
+- the current month is never compacted or moved, and only the disk guard deletes it:
+  once its newest event is older than **Min days**, as it would those days one by one.
+  It first blocks writes to the index and checks again, and keeps it (writable) if an
+  event arrived meanwhile;
 - **Keep** deletes a month once its last day is more than `keep_days` days old, so
   with 90 days, October goes at the start of February. A month can stay up to a month
   longer than its days would one by one;
 - **Compact after**, **Move to cold storage after**, the size caps and the disk guard
   count a month's age from its last day too;
 - the archive holds a month as one file, restored as one index.
+
+The page counts the days a month really holds, from its oldest event to its newest
+(read from OpenSearch every few minutes), so a model that started sending mid-month,
+or sends rarely, shows only those days. The compliance evidence counts a month's age
+from its last day too, so events kept by this rule are not reported as overdue.
+
+While most of the data sits in this month's indices, the disk guard can free little
+until the month ends. Close to the guard's limit, the page warns when that is so. Add
+disk space, or turn the setting off so new months are stored by day.
 
 Where days must go exactly on time, set a size cap on the category, or turn the setting
 off (in the OpenSearch card of the Settings page); policies of 30 days or fewer are

@@ -396,6 +396,11 @@ func (s *Server) complianceSnapshot(ctx context.Context, r *http.Request) *compl
 					if d, err := time.Parse(time.DateOnly, c.OldestDay); err == nil && (rt.Oldest.IsZero() || d.Before(rt.Oldest)) {
 						rt.Oldest = d
 					}
+					// A month stored as one index counts its age from its
+					// last day.
+					if d, err := time.Parse(time.DateOnly, cmp.Or(c.AgeFromDay, c.OldestDay)); err == nil && (rt.AgeFrom.IsZero() || d.Before(rt.AgeFrom)) {
+						rt.AgeFrom = d
+					}
 				}
 			}
 			snap.Retention = rt

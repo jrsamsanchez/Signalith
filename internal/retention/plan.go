@@ -89,6 +89,10 @@ type Decision struct {
 	// uuid and primary (the primary shards' size) are for the archive.
 	uuid    string
 	primary int64
+	// guardBefore is set when the disk guard deletes this month's index of
+	// events: the run deletes it only if a fresh read shows its newest
+	// event dated before that day.
+	guardBefore time.Time
 }
 
 // Changes reports whether the decision does something to the index.
@@ -135,11 +139,15 @@ type GuardStatus struct {
 	// NeedBytes is how much must go to get under the limit after the
 	// policies' own deletions; CanFreeBytes is what every day the guard
 	// may delete holds on that disk; PlannedBytes is what it deletes.
-	NeedBytes    int64  `json:"need_bytes,omitempty"`
-	CanFreeBytes int64  `json:"can_free_bytes,omitempty"`
-	PlannedBytes int64  `json:"planned_bytes,omitempty"`
-	PlannedDays  int    `json:"planned_days,omitempty"`
-	Message      string `json:"message"`
+	NeedBytes    int64 `json:"need_bytes,omitempty"`
+	CanFreeBytes int64 `json:"can_free_bytes,omitempty"`
+	PlannedBytes int64 `json:"planned_bytes,omitempty"`
+	PlannedDays  int   `json:"planned_days,omitempty"`
+	// MonthBytes is what this month's indices of data models stored by
+	// month hold on that disk that the guard cannot delete yet: it
+	// deletes one only once its newest events are older than MinDays.
+	MonthBytes int64  `json:"month_bytes,omitempty"`
+	Message    string `json:"message"`
 }
 
 // FloodPercent is the disk use at which OpenSearch makes indices
@@ -255,6 +263,9 @@ type Snapshot struct {
 	// Cold is what OpenSearch says about cold storage; nil when it could
 	// not be read, and then nothing moves to or from cold storage.
 	Cold *ColdState
+	// Ranges are when the events of monthly event indices happened, for
+	// those it could be read of (see EventRanger).
+	Ranges map[string]EventRange
 }
 
 // archivedCopy returns how many documents of this very index the archive
@@ -310,7 +321,8 @@ func startOfDay(t time.Time) time.Time {
 //   - max_size_gb: while a category is over its cap, its oldest days are
 //     deleted.
 //   - Disk guard: while the disk is over the limit, the oldest days of any
-//     category are deleted, sparing the last min_days days.
+//     category are deleted, sparing the last min_days days. This month's
+//     index of events goes too once its newest event is older than that.
 //   - compact_after_days: kept days older than that are compacted once.
 //
 // A deleted day is archived first when its category's policy says so and
@@ -328,12 +340,17 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 		Decision
 		dayT time.Time
 		info IndexInfo
+		// thisMonth is set on this month's index of events, and newestAge
+		// is how many days ago its newest event happened (-1 when not
+		// known): the disk guard may delete it once that is past min_days.
+		thisMonth bool
+		newestAge int
 	}
 	var ents []*entry
 	var unavailable []string
 	for _, ix := range snap.Indices {
 		cat, day, ok := ParseIndex(snap.Prefix, ix.Name)
-		e := &entry{Decision: Decision{Index: ix.Name, Bytes: ix.Bytes, Docs: ix.Docs, uuid: ix.UUID, primary: ix.PrimaryBytes}, dayT: day, info: ix}
+		e := &entry{Decision: Decision{Index: ix.Name, Bytes: ix.Bytes, Docs: ix.Docs, uuid: ix.UUID, primary: ix.PrimaryBytes}, dayT: day, info: ix, newestAge: -1}
 		if !ok {
 			e.Action, e.Reason = ActionSkip, "Not a Signalith daily index; left alone"
 			ents = append(ents, e)
@@ -363,6 +380,12 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 		case monthly && !ix.Unavailable && e.age <= 0 && !(ix.RestoredUntil != "" && ix.RestoredUntil >= todayKey):
 			e.age = 0
 			e.Reason = map[bool]string{true: "This month's records", false: "This month's events"}[records]
+			if events {
+				e.thisMonth = true
+				if r, ok := snap.Ranges[ix.Name]; ok && !r.Newest.IsZero() {
+					e.newestAge = int(today.Sub(startOfDay(r.Newest)).Hours() / 24)
+				}
+			}
 		case ix.Unavailable:
 			// Its size and events are unknown, and deleting it now would
 			// lose what is on the missing shard.
@@ -529,11 +552,6 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 	default:
 		d := snap.Disk
 		plan.Guard.Percent = roundPercent(d.Percent())
-		if d.Percent() <= float64(g.MaxDiskPercent) {
-			plan.Guard.State = GuardOK
-			plan.Guard.Message = fmt.Sprintf("Disk %.0f%% used; the guard acts above %d%%.", d.Percent(), g.MaxDiskPercent)
-			break
-		}
 		// What deleting an index frees on the full disk: on a cluster of
 		// several nodes, only its shards on that node count.
 		freed := func(e *entry) int64 {
@@ -544,6 +562,43 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 				return snap.NodeBytes[e.Index]
 			}
 			return e.Bytes
+		}
+		// This month's index of events is no day like the others: the
+		// guard deletes it only once its newest events are older than
+		// min_days, so it never takes the last days.
+		monthOK := func(e *entry) bool {
+			return e.thisMonth && e.newestAge > g.MinDays && e.newestAge >= 1 && e.Action == ActionKeep && !e.restored && !e.hold && !e.cold
+		}
+		guardable := func(e *entry) bool {
+			return (deletable(e) && e.age > g.MinDays || monthOK(e)) && freed(e) > 0
+		}
+		var reach int64
+		for _, e := range ents {
+			switch {
+			case guardable(e):
+				reach += freed(e)
+			case e.thisMonth && e.Action == ActionKeep && !e.hold && !e.restored:
+				plan.Guard.MonthBytes += freed(e)
+			}
+		}
+		// The rest of this month's events, which the guard cannot reach
+		// yet, for the messages.
+		monthNote := ""
+		if plan.Guard.MonthBytes > 0 {
+			monthNote = fmt.Sprintf(" %s more are in this month's indices of data models stored by month, which the guard deletes only once their newest events are more than %s old.",
+				sizeString(plan.Guard.MonthBytes), days(g.MinDays))
+		}
+		if d.Percent() <= float64(g.MaxDiskPercent) {
+			plan.Guard.State = GuardOK
+			plan.Guard.Message = fmt.Sprintf("Disk %.0f%% used; the guard acts above %d%%.", d.Percent(), g.MaxDiskPercent)
+			// Close to the limit, with most data out of the guard's reach
+			// this month: say so before the disk fills.
+			if d.Percent() >= float64(g.MaxDiskPercent-10) && plan.Guard.MonthBytes > reach {
+				plan.Notes = append(plan.Notes, fmt.Sprintf("Disk %.0f%% used, close to the %d%% disk guard, but the guard could free only %s now.%s "+
+					"Add disk space, or store data models by day: turn off Store quiet data models by month (opensearch.monthly_indices).",
+					d.Percent(), g.MaxDiskPercent, sizeString(reach), monthNote))
+			}
+			break
 		}
 		used := d.Used()
 		for _, e := range ents {
@@ -562,7 +617,7 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 		var cands []*entry
 		var can int64
 		for _, e := range ents {
-			if deletable(e) && e.age > g.MinDays && freed(e) > 0 {
+			if guardable(e) {
 				cands = append(cands, e)
 				can += freed(e)
 			}
@@ -593,6 +648,10 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 			}
 			e.Action, e.Rule, e.Source = ActionDelete, RuleGuard, s.GuardSource
 			e.Reason = fmt.Sprintf("Disk %.0f%% used, above the %d%% disk guard", d.Percent(), g.MaxDiskPercent)
+			if e.thisMonth {
+				e.guardBefore = today.AddDate(0, 0, -g.MinDays)
+				e.Reason += fmt.Sprintf("; this month's events, the newest %s ago", days(e.newestAge))
+			}
 			target -= freed(e)
 			plan.Guard.PlannedBytes += freed(e)
 			plan.Guard.PlannedDays++
@@ -608,16 +667,16 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 				d.Percent(), g.MaxDiskPercent, oldestDays(plan.Guard.PlannedDays), verb)
 		case len(cands) == 0:
 			plan.Guard.State = GuardShort
-			plan.Guard.Message = fmt.Sprintf("%s Only the last %s are left, which the guard never deletes. Add disk space or keep less.",
-				head, days(g.MinDays))
+			plan.Guard.Message = fmt.Sprintf("%s Only the last %s are left, which the guard never deletes.%s Add disk space or keep less.",
+				head, days(g.MinDays), monthNote)
 		case plan.Guard.PlannedDays > 0:
 			plan.Guard.State = GuardShort
-			plan.Guard.Message = fmt.Sprintf("%s Every day the guard may delete holds only %s of the %s it needs, so it deletes only %s, enough to keep the disk below %d%%, where OpenSearch stops taking events. Add disk space or keep less.",
-				head, sizeString(can), sizeString(need), oldestDays(plan.Guard.PlannedDays), FloodPercent)
+			plan.Guard.Message = fmt.Sprintf("%s Every day the guard may delete holds only %s of the %s it needs, so it deletes only %s, enough to keep the disk below %d%%, where OpenSearch stops taking events.%s Add disk space or keep less.",
+				head, sizeString(can), sizeString(need), oldestDays(plan.Guard.PlannedDays), FloodPercent, monthNote)
 		default:
 			plan.Guard.State = GuardShort
-			plan.Guard.Message = fmt.Sprintf("%s Every day the guard may delete holds only %s of the %s it needs, so it deletes nothing. Add disk space, keep less, or look for other files on that disk.",
-				head, sizeString(can), sizeString(need))
+			plan.Guard.Message = fmt.Sprintf("%s Every day the guard may delete holds only %s of the %s it needs, so it deletes nothing.%s Add disk space, keep less, or look for other files on that disk.",
+				head, sizeString(can), sizeString(need), monthNote)
 		}
 		if plan.Guard.State == GuardShort {
 			plan.Notes = append(plan.Notes, plan.Guard.Message)
