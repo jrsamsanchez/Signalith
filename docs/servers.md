@@ -242,7 +242,11 @@ showing them as they were last seen instead of marking them all as not answering
 
 If the server that runs the jobs stops while the disk is full, nobody can take the
 jobs over until OpenSearch takes writes again. So the other servers check whether it
-still answers at its address for the other servers (`server.node_url`). Once it has
+still answers at its address for the other servers (`server.node_url`): they ask its
+`/livez` for that server by node id, so a server that is hung (its computer still
+accepts connections, but nothing answers) counts as gone, and so does an answer from
+another server behind the same address (a load balancer). A certificate the asking
+server can't check counts as an answer. Once it has
 not answered for 30 seconds, one server that may run the jobs (the one with the
 lowest node id of those up, whose files are the same) runs the disk guard in its
 place. It writes nothing to the cluster's records, and stops as soon as writes work

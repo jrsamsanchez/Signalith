@@ -6,6 +6,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -244,4 +245,23 @@ func joinHousekeep(ctx context.Context, rt *shared.Runtime, tokens *clusterjoin.
 	} else if n > 0 {
 		log.Info(fmt.Sprintf("deleted %d requests to join that no server came back for", n))
 	}
+}
+
+// nodeRoots are the certificate authorities a server trusts at the other
+// servers' node URLs: the system's, the cluster's shared one and this
+// server's own (certs, nil without HTTPS).
+func (r *runner) nodeRoots(certs *tlsauto.Manager) *x509.CertPool {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if certs != nil {
+		pool.AppendCertsFromPEM(certs.AgentCAPEM())
+	}
+	if r.sharedContent != nil && r.sharedContent.tls != nil {
+		if b, ok := r.sharedContent.tls.tls.Get(); ok && b.CACertPEM != "" {
+			pool.AppendCertsFromPEM([]byte(b.CACertPEM))
+		}
+	}
+	return pool
 }
