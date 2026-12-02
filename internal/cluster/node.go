@@ -107,12 +107,13 @@ type Settings struct {
 	// heartbeat and the Servers page; nil has none. It must not call the
 	// node, and must not wait.
 	Problems func() []string
-	// Probe, when set, reports whether a server answers at its node URL
-	// (nil when it does), such as DialProbe. While OpenSearch refuses
-	// writes nobody can write a heartbeat, so it is how this server tells
-	// whether the server that holds the background jobs is gone, and
-	// should run the disk guard in its place; nil never does.
-	Probe func(ctx context.Context, nodeURL string) error
+	// Probe, when set, reports whether the server with node id nodeID
+	// answers at its node URL (nil when it does), such as HTTPProbe.
+	// While OpenSearch refuses writes nobody can write a heartbeat, so it
+	// is how this server tells whether the server that holds the
+	// background jobs is gone, and should run the disk guard in its
+	// place; nil never does.
+	Probe func(ctx context.Context, nodeID, nodeURL string) error
 }
 
 // SharedStatus is how a server uses the shared configuration in
