@@ -119,16 +119,16 @@ func TestIngestBodyIDsDependOnToken(t *testing.T) {
 func TestFieldTypeClashIsReported(t *testing.T) {
 	var b fieldBudget
 	const ix, day = "sig-other-2026.10.11", "2026.10.11"
-	b.limitTo(ix, day, "", "token:first", map[string]any{"foo": int64(1), "bar": "text"}, 1000, false)
-	b.limitTo(ix, day, "", "token:other", map[string]any{"foo": "12", "bar": int64(3)}, 1000, false)
+	b.limitTo(ix, day, "", "token:first", map[string]any{"foo": int64(1), "bar": "text"}, 1000, false, nil)
+	b.limitTo(ix, day, "", "token:other", map[string]any{"foo": "12", "bar": int64(3)}, 1000, false, nil)
 	if c := b.takeClashes(); len(c) != 0 {
 		t.Fatalf("values that fit were reported: %+v", c)
 	}
 	f := map[string]any{"foo": "not a number"}
-	if n := b.limitTo(ix, day, "", "token:other", f, 1000, false); n != 0 || f["foo"] == nil {
+	if n := b.limitTo(ix, day, "", "token:other", f, 1000, false, nil); n != 0 || f["foo"] == nil {
 		t.Fatalf("the value was dropped (%d): %v", n, f)
 	}
-	b.limitTo(ix, day, "", "token:third", map[string]any{"foo": "again"}, 1000, false)
+	b.limitTo(ix, day, "", "token:third", map[string]any{"foo": "again"}, 1000, false, nil)
 	c := b.takeClashes()
 	if len(c) != 1 || c[0] != (TypeClash{Index: ix, Field: "foo", First: "token:first", Sender: "token:other"}) {
 		t.Fatalf("clashes = %+v", c)

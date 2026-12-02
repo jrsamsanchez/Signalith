@@ -41,7 +41,7 @@ curl https://siem.example.com:7779/services/collector/event \
 
 | Route | What it takes |
 |---|---|
-| `POST /services/collector/event` (also `/services/collector` and `/event/1.0`) | JSON objects one after another, each with `event` (text or an object) and optionally `time` (epoch seconds, or milliseconds), `host`, `source`, `sourcetype`, `index` and `fields` |
+| `POST /services/collector/event` (also `/services/collector` and `/event/1.0`) | JSON objects one after another, each with `event` (text or an object) and optionally `time` (epoch seconds, or milliseconds or microseconds), `host`, `source`, `sourcetype`, `index` and `fields` |
 | `POST /services/collector/raw` | lines of text, one event per line; `host`, `source`, `sourcetype` and `index` in the query string |
 | `GET /services/collector/health` | `{"text":"HEC is healthy","code":17}` while the intake is on |
 
@@ -55,7 +55,9 @@ The usual [ingest limits](sending-data.md#ingest-limits) apply: up to 16 MB per 
 (after unpacking gzip), 200,000 events, and 1 MB per event. Senders share the server
 fairly with every other agent, by token. When the server is busy or OpenSearch is down,
 the answer is 503 with `Retry-After`, and senders send again; a request sent again is not
-stored twice.
+stored twice (with the exceptions in [Ingest limits](sending-data.md#ingest-limits): an
+event without a `time` first sent before UTC midnight and sent again more than 30 minutes
+after it, or one sent again after its day rolled over to a new part).
 
 ## What the events become
 

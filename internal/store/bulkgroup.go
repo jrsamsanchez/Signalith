@@ -61,6 +61,9 @@ type BulkGroup struct {
 	send  func(context.Context, []byte) ([]BulkItemError, error)
 	limit func(context.Context) (int, error)
 	slots chan struct{}
+	// versions reads documents' versions (Client.MGetVersions); nil for
+	// a group made without a client.
+	versions func(context.Context, []Ref) (map[Ref]Version, error)
 
 	mu       sync.Mutex
 	maxBytes int
@@ -84,7 +87,17 @@ type bulkCall struct {
 func NewBulkGroup(c *Client, inFlight int) *BulkGroup {
 	g := newBulkGroup(c.sendBulk, inFlight, DefaultBulkGroupBytes)
 	g.limit = c.MaxContentLength
+	g.versions = c.MGetVersions
 	return g
+}
+
+// MGetVersions reads documents' versions through the group's client, as
+// Client.MGetVersions does, outside the joined bulk requests.
+func (g *BulkGroup) MGetVersions(ctx context.Context, refs []Ref) (map[Ref]Version, error) {
+	if g.versions == nil {
+		return nil, errors.New("store: this bulk group cannot read documents")
+	}
+	return g.versions(ctx, refs)
 }
 
 func newBulkGroup(send func(context.Context, []byte) ([]BulkItemError, error), inFlight, maxBytes int) *BulkGroup {

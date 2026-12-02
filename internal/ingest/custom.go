@@ -58,6 +58,7 @@ func finishCustom(ev Event, r map[string]any, now time.Time) Event {
 	}
 	if ev.Time.IsZero() {
 		ev.Time = recordTime(r, now, ev.Fields)
+		ev.arrival = ev.Time.Equal(now)
 	}
 	if _, ok := ev.Fields["message"]; !ok {
 		raw, _ := json.Marshal(r)

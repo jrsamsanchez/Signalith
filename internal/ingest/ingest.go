@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -62,6 +63,9 @@ type Event struct {
 	// Sensor is what a sensor's status line says (tag sensor.status), for
 	// the agent inventory; it is not stored with the event.
 	Sensor *SensorStatus
+	// arrival is set when the record had no time of its own that could be
+	// read, so Time is when it was received (see sentBeforeMidnight).
+	arrival bool
 }
 
 // DefaultMaxEventAge is how old an event's own time may be and still be
@@ -435,6 +439,9 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	res := &Result{Received: len(events)}
 	docs := make([]store.IndexedDoc, 0, len(events))
 	var reserved []string
+	// arrived are the positions of the events with a document ID filed
+	// under the time they arrived (see sentBeforeMidnight).
+	var arrived []int
 	ctxOrigin := OriginFrom(ctx)
 	enrolled := cachedEnrolled(enrolledFrom(ctx))
 	// Linux program starts, joined from their audit records, are stored
@@ -486,19 +493,20 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			intakes[i] = -1
 			ev.Origin.stamp(ev.Fields)
 		}
-		arrived := recv
+		arrivedAt := recv
 		if a := ev.Arrived; !a.IsZero() && a.Before(recv) && TimeUsable(a, recv, p.maxAge()) {
-			arrived = a
+			arrivedAt = a
 		}
+		atArrival := ev.arrival
 		ev.Received = time.Time{}
 		if ev.Time.IsZero() {
-			ev.Time = arrived
+			ev.Time, atArrival = arrivedAt, true
 		} else if !TimeUsable(ev.Time, recv, p.maxAge()) {
 			ev.DeviceTime = ev.Time
-			ev.Time = arrived
+			ev.Time, atArrival = arrivedAt, true
 		}
-		if d := ev.Time.Sub(arrived); d > receivedMark || d < -receivedMark {
-			ev.Received = arrived
+		if d := ev.Time.Sub(arrivedAt); d > receivedMark || d < -receivedMark {
+			ev.Received = arrivedAt
 		}
 		if !ev.DeviceTime.IsZero() {
 			res.Retimed++
@@ -523,7 +531,15 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			}
 			full[index] = isFull
 		}
-		n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull)
+		var lost map[string]any
+		n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull, func(k string, v any) {
+			if lost == nil {
+				lost = map[string]any{}
+			}
+			lost[k] = v
+		})
+		// The values of fields left out stay in the raw event (ING3-03).
+		keepDropped(ev.Fields, lost)
 		res.FieldsDropped += n
 		if total := ev.DroppedFields + int64(n); total > 0 {
 			ev.Fields["dropped_fields"] = total
@@ -533,7 +549,11 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			doc.ID = ids[i]
 		}
 		docs = append(docs, doc)
+		if atArrival && doc.ID != "" {
+			arrived = append(arrived, i)
+		}
 	}
+	p.sentBeforeMidnight(ctx, prefix, recv, events, docs, arrived)
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
@@ -627,6 +647,61 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	return res, nil
 }
 
+// resendWindow is how long after UTC midnight a resent event filed under
+// the time it arrived is looked for in the previous day's index.
+const resendWindow = 30 * time.Minute
+
+// versionReader reads documents' versions (store.Client and
+// store.BulkGroup).
+type versionReader interface {
+	MGetVersions(ctx context.Context, refs []store.Ref) (map[store.Ref]store.Version, error)
+}
+
+// sentBeforeMidnight keeps a resend from being stored twice when its
+// index changed with the date (ING3-06). An event with no usable time of
+// its own is filed under the time it arrived, so a request first sent
+// just before UTC midnight and sent again just after (Fluent Bit and HEC
+// senders do after a 503) would go to the next day's index, where its
+// document ID is new. In the first resendWindow of a day, the events at
+// arrived (positions in events and docs) are looked for, by ID, in the
+// index they would have gone to before midnight; one found there is
+// written to that index instead, where OpenSearch refuses it as a
+// duplicate. Nothing changes when the store cannot read documents or the
+// read fails: the event is written as before.
+func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc, arrived []int) {
+	midnight := recv.UTC().Truncate(24 * time.Hour)
+	if len(arrived) == 0 || recv.Sub(midnight) >= resendWindow {
+		return
+	}
+	vr, ok := p.Store.(versionReader)
+	if !ok {
+		return
+	}
+	before := midnight.Add(-time.Nanosecond)
+	refs := make([]store.Ref, 0, len(arrived))
+	at := make([]int, 0, len(arrived))
+	for _, i := range arrived {
+		prev := p.Rollover.IndexFor(prefix, events[i].Model, before)
+		if prev == docs[i].Index {
+			continue // a monthly index: the same either side of midnight
+		}
+		refs = append(refs, store.Ref{Index: prev, ID: docs[i].ID})
+		at = append(at, i)
+	}
+	if len(refs) == 0 {
+		return
+	}
+	found, err := vr.MGetVersions(ctx, refs)
+	if err != nil {
+		return
+	}
+	for j, r := range refs {
+		if _, ok := found[r]; ok {
+			docs[at[j]].Index = r.Index
+		}
+	}
+}
+
 // storedSensor returns the last sensor status line among the events that
 // were stored (errs are the ones that were not). Which line is newest
 // goes by the order they came, never by the time a line gives itself: a
@@ -691,10 +766,12 @@ func retryable(errs []store.BulkItemError, events []Event, docs []store.IndexedD
 			continue
 		}
 		ev := &events[e.Pos]
-		n := onlyKnown(ev.Fields)
+		lost := map[string]any{}
+		n := onlyKnown(ev.Fields, func(k string, v any) { lost[k] = v })
 		if n == 0 {
 			continue // nothing to leave out; the rejection stands
 		}
+		keepDropped(ev.Fields, lost)
 		prev, _ := ev.Fields["dropped_fields"].(int64)
 		ev.Fields["dropped_fields"] = prev + int64(n)
 		removed += n
@@ -978,6 +1055,7 @@ func Normalize(tag string, r map[string]any, now time.Time) Event {
 	}
 	if ev.Time.IsZero() {
 		ev.Time = recordTime(r, now, ev.Fields)
+		ev.arrival = ev.Time.Equal(now)
 	}
 	if _, ok := ev.Fields["message"]; !ok {
 		raw, _ := json.Marshal(r)
@@ -1046,49 +1124,131 @@ func parseGeneric(r map[string]any) Event {
 }
 
 // recordTime reads Fluent Bit's "date" key, or "@timestamp" when a record
-// has no usable date (JSON sent by a script or another shipper), as epoch
-// seconds or an ISO string, falling back to now. Like every event time, it
-// is then kept within ingest's window (see TimeUsable).
+// has no usable date (JSON sent by a script or another shipper): epoch
+// seconds, milliseconds or microseconds, as a number or a string, or a
+// string in one of timeLayouts or recordLayouts, falling back to now.
+// Like every event time, it is then kept within ingest's window (see
+// TimeUsable).
 //
 // A string with no time zone, such as "2026-10-30 12:00:00", could be in
 // any zone, so it is treated as a syslog line's is: the event takes the
 // collector's time (Fluent Bit's date) or when it arrived, and fields
-// gets the time as written in DeviceClockField (ING-214).
+// gets the time as written in DeviceClockField (ING-214). A time that
+// cannot be read at all is kept there as it was sent (ING3-04), so the
+// event's own time is never lost.
 func recordTime(r map[string]any, now time.Time, fields map[string]any) time.Time {
 	for _, k := range []string{"date", "@timestamp"} {
 		if t, ok := timeValue(r[k]); ok {
 			return t
 		}
 	}
+	if fields == nil {
+		return now.UTC()
+	}
+	if _, set := fields[DeviceClockField]; set {
+		return now.UTC()
+	}
 	for _, k := range []string{"date", "@timestamp"} {
-		if s, ok := r[k].(string); ok && fields != nil {
+		if s, ok := r[k].(string); ok {
 			if t, ok := zonelessTime(s); ok {
-				if _, set := fields[DeviceClockField]; !set {
-					fields[DeviceClockField] = FormatDeviceClock(t)
-				}
-				break
+				fields[DeviceClockField] = FormatDeviceClock(t)
+				return now.UTC()
 			}
+		}
+	}
+	for _, k := range []string{"date", "@timestamp"} {
+		if s, ok := keptValue(r[k]); ok {
+			fields[DeviceClockField] = truncateUTF8(strings.TrimSpace(s), maxDeviceClockLen)
+			break
 		}
 	}
 	return now.UTC()
 }
 
-// timeValue reads a record's time: epoch seconds as a number, or a string
-// in one of timeLayouts.
+// maxDeviceClockLen caps a time kept as sent in DeviceClockField.
+const maxDeviceClockLen = 256
+
+// timeValue reads a record's time: epoch seconds, milliseconds or
+// microseconds as a number or a numeric string (see epochTime), or a
+// string in one of timeLayouts or recordLayouts. Any other number is
+// read as seconds, as before, so the event is retimed with that time in
+// device_time.
 func timeValue(v any) (time.Time, bool) {
 	switch d := v.(type) {
 	case float64:
-		sec := int64(d)
-		return time.Unix(sec, int64((d-float64(sec))*1e9)).UTC(), true
+		return numberTime(d)
 	case json.Number:
 		if f, err := d.Float64(); err == nil {
-			sec := int64(f)
-			return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+			return numberTime(f)
 		}
 	case string:
-		return parseTime(d)
+		if t, ok := parseTime(d); ok {
+			return t, true
+		}
+		s := strings.TrimSpace(d)
+		if f, err := strconv.ParseFloat(s, 64); err == nil && s != "" && (s[0] >= '0' && s[0] <= '9') {
+			return epochTime(f)
+		}
+		for _, l := range recordLayouts {
+			t, err := time.Parse(l, s)
+			if err != nil {
+				continue
+			}
+			if strings.HasSuffix(l, "MST") && !knownZone(t) {
+				return time.Time{}, false
+			}
+			return t.UTC(), true
+		}
 	}
 	return time.Time{}, false
+}
+
+// numberTime reads a number as epochTime does, and any other number but
+// NaN as epoch seconds.
+func numberTime(f float64) (time.Time, bool) {
+	if t, ok := epochTime(f); ok {
+		return t, true
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return time.Time{}, false
+	}
+	sec := int64(f)
+	return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+}
+
+// epochTime reads an epoch time by its size, as senders mean it: seconds
+// up to the year 2286 (1e10), milliseconds from 1e11 to 1e13 and
+// microseconds from 1e14 to 1e16, each with a fraction for finer times. A
+// number between those, zero or less, NaN or an infinity is no time: read
+// as seconds, a time in milliseconds was the year 57879.
+func epochTime(f float64) (time.Time, bool) {
+	switch {
+	case math.IsNaN(f) || f <= 0:
+		return time.Time{}, false
+	case f <= 1e10:
+		sec := int64(f)
+		return time.Unix(sec, int64((f-float64(sec))*1e9)).UTC(), true
+	case f >= 1e11 && f <= 1e13:
+		ms := int64(f)
+		return time.UnixMilli(ms).Add(time.Duration((f - float64(ms)) * 1e6)).UTC(), true
+	case f >= 1e14 && f <= 1e16:
+		us := int64(f)
+		return time.UnixMicro(us).Add(time.Duration((f - float64(us)) * 1e3)).UTC(), true
+	}
+	return time.Time{}, false
+}
+
+// recordLayouts are further ways JSON senders write a record's time:
+// offsets without a colon (Java and .NET loggers), a space before the
+// time with Z or an offset, Apache's common log format and RFC 1123 (HTTP
+// dates). A fraction of a second after the seconds is read too.
+var recordLayouts = []string{
+	"2006-01-02T15:04:05Z0700",
+	"2006-01-02 15:04:05Z07:00",
+	"2006-01-02 15:04:05Z0700",
+	"02/Jan/2006:15:04:05 -0700",
+	time.RFC1123Z,
+	time.RFC1123,
 }
 
 var timeLayouts = []string{
