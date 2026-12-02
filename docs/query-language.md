@@ -293,7 +293,7 @@ at. It understands:
 | from 10.0.0.5, to web1, on dc01, by alice, port 22, user bob | field filters; `not`/`except` negates |
 | powershell, cmd, certutil, mimikatz.exe, spawned by winword | `process_name`, `parent_process_name` |
 | containing mimikatz, "quoted text" | `process=*...*` for processes, text search otherwise |
-| last 4 hours, past 7 days, today, yesterday, this week | `earliest=` and `latest=` |
+| last 4 hours, past 7 days, today, yesterday, this week, on november 1, in october, since monday, before 2026-11-01, between november 1 and november 3 | `earliest=` and `latest=` (a date without a year is the latest one that is not after today) |
 | how many, distinct users, total bytes, average bytes | `stats count`, `dc()`, `sum()`, `avg()` |
 | median bytes, 95th percentile of duration, standard deviation of bytes | `median()`, `perc95()`, `stdev()` |
 | per user, by source ip, for each host | `by ...` |
