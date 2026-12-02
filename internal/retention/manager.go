@@ -156,7 +156,7 @@ type Manager struct {
 	// leftBlocks holds the blocks liftMonthBlocks left as someone set
 	// them, so each is logged once.
 	leftBlocks sync.Map
-	hist              HistorySink
+	hist       HistorySink
 	// job is held by a run or a restore, so they never overlap. It is
 	// released through release, which hands it to a queued run.
 	job sync.Mutex
