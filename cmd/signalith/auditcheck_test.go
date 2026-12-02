@@ -19,8 +19,9 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
-// The hourly check reports records removed once they are found missing in
-// two checks in a row, and only once while they stay missing (SH-04).
+// The audit check reports records removed once it finds them still
+// missing when it checks again, and only once while they stay missing,
+// however old they are (SH-04).
 func TestHourlyAuditCheckReportsRemovals(t *testing.T) {
 	fake := ostest.New(t)
 	dir := t.TempDir()
@@ -31,7 +32,7 @@ func TestHourlyAuditCheckReportsRemovals(t *testing.T) {
 	cl := store.New(store.Config{URL: fake.URL})
 	prefix := c.OpenSearch.IndexPrefix
 	sink := audit.NewSink(audit.SinkOptions{Dir: filepath.Join(dir, "spool"), NodeID: "n1", Server: "a", Client: cl, Prefix: prefix})
-	start := time.Now().Add(-2 * time.Hour)
+	start := time.Now().Add(-3 * 24 * time.Hour)
 	for i := range 5 {
 		sink.Add(audit.Event{Time: start.Add(time.Duration(i) * time.Minute), Message: "x.y: record", Fields: map[string]string{"i": strings.Repeat("a", i)}})
 	}
@@ -61,17 +62,24 @@ func TestHourlyAuditCheckReportsRemovals(t *testing.T) {
 
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
+	auditConfirmAfter = 0
+	defer func() { auditConfirmAfter = 10 * time.Minute }()
 	st := &auditCheckState{}
 	tampers := func() int { return strings.Count(logs.String(), "audit.tamper:") }
-	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, time.Now())
-	if n := tampers(); n != 0 {
-		t.Fatalf("reported after one check: %s", logs.String())
-	}
+	// The first run reads 35 days, and checks again before it reports.
 	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, time.Now())
 	if n := tampers(); n != 1 || !strings.Contains(logs.String(), "removed=1") || !strings.Contains(logs.String(), "audit=true") {
-		t.Fatalf("after two checks: %s", logs.String())
+		t.Fatalf("after the first check: %s", logs.String())
 	}
-	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, time.Now())
+	// An hourly run reads 25 hours: the older problem is neither reported
+	// again nor forgotten.
+	hourly := time.Now()
+	if hourly.UTC().Hour() == 0 {
+		hourly = hourly.Add(time.Hour)
+	}
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, hourly)
+	daily := time.Now().UTC().Truncate(24 * time.Hour).Add(24*time.Hour + 30*time.Minute)
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, daily)
 	if n := tampers(); n != 1 {
 		t.Fatalf("reported again: %s", logs.String())
 	}
