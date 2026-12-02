@@ -87,6 +87,12 @@ EOF
   eksctl utils associate-iam-oidc-provider --cluster $NAME --approve >/dev/null
   eksctl get nodegroup --cluster $NAME 2>/dev/null | grep -q nodes || eksctl create nodegroup -f "$DIR/cluster.yaml"
   eksctl create addon -f "$DIR/cluster.yaml" 2>/dev/null || true
+  # Without kube-proxy no Service address works, DNS included. eksctl
+  # skips the rest of the add-ons once one exists, so check each.
+  for a in kube-proxy coredns; do
+    aws eks describe-addon --cluster-name $NAME --addon-name $a >/dev/null 2>&1 || aws eks create-addon --cluster-name $NAME --addon-name $a >/dev/null
+    aws eks wait addon-active --cluster-name $NAME --addon-name $a
+  done
   eksctl utils write-kubeconfig --cluster $NAME >/dev/null
   # Volumes encrypted at rest, the default for every claim.
   kubectl apply -f - <<EOF
@@ -108,6 +114,9 @@ opensearch() {
   vpc=$(aws eks describe-cluster --name $NAME --query cluster.resourcesVpcConfig.vpcId --output text)
   csg=$(aws eks describe-cluster --name $NAME --query cluster.resourcesVpcConfig.clusterSecurityGroupId --output text)
   if ! aws opensearch describe-domain --domain-name sig-test >/dev/null 2>&1; then
+    # A domain in a VPC needs OpenSearch's service-linked role, once per account.
+    aws iam get-role --role-name AWSServiceRoleForAmazonOpenSearchService >/dev/null 2>&1 ||
+      aws iam create-service-linked-role --aws-service-name opensearchservice.amazonaws.com >/dev/null
     # 2.17 is the 2.x version Signalith is tested with; otherwise the newest 2.x.
     ver=$(aws opensearch list-versions --query 'Versions[?starts_with(@, `OpenSearch_2.`)]' --output text | tr '\t' '\n' | sort -V)
     echo "$ver" | grep -qx OpenSearch_2.17 && ver=OpenSearch_2.17 || ver=$(echo "$ver" | tail -1)
