@@ -110,7 +110,7 @@ func (b *KeyringBody) dropCopies(nodeID string) (during string, err error) {
 // ErrNotWithdrawn refuses to take a server back out of the keyring for
 // a join that failed: the keyring lists it with another node key, or it
 // did not come in with a join token.
-var ErrNotWithdrawn = errors.New("the keyring lists this server with another node key, or not as joined with a token")
+var ErrNotWithdrawn = errors.New("the keyring lists this server with another node key, or not as joined with this token")
 
 // WithdrawJoin takes the server nodeID, with the node key nodePub
 // (base64, as the keyring keeps it), back out of the keyring when its
@@ -118,8 +118,11 @@ var ErrNotWithdrawn = errors.New("the keyring lists this server with another nod
 // failed before it wrote anything): only an entry a join added. It is
 // not recorded as removed, since it never ran as a member: it may join
 // again with a new token. found is false when the keyring does not list
-// it (nothing to take back).
-func (rt *Runtime) WithdrawJoin(ctx context.Context, nodeID, nodePub string) (found bool, err error) {
+// it (nothing to take back). tokenID is the join token the withdrawal
+// names: only the entry that token's join added is taken back, so an
+// old withdrawal replayed after the server joined again with a new token
+// (same node id and key) is refused.
+func (rt *Runtime) WithdrawJoin(ctx context.Context, nodeID, nodePub, tokenID string) (found bool, err error) {
 	if err := rt.Writable(); err != nil {
 		return false, err
 	}
@@ -129,7 +132,9 @@ func (rt *Runtime) WithdrawJoin(ctx context.Context, nodeID, nodePub string) (fo
 		switch {
 		case !ok:
 			return errAbsent
-		case m.AddedBy != AddedByJoin || subtle.ConstantTimeCompare([]byte(m.NodePub), []byte(nodePub)) != 1:
+		case m.AddedBy != AddedByJoin || m.AddedWith == "" || tokenID == "" ||
+			subtle.ConstantTimeCompare([]byte(m.AddedWith), []byte(tokenID)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(m.NodePub), []byte(nodePub)) != 1:
 			return ErrNotWithdrawn
 		case len(b.Members) == 1:
 			return ErrLastMember

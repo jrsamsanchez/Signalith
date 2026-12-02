@@ -510,7 +510,8 @@ func (d *Deps) bundle(ctx context.Context, req *Request, p Parsed, cb *shared.Cl
 	}
 	nodePub := base64.StdEncoding.EncodeToString(p.NodePub)
 	m := shared.KeyringMember{Name: req.Name, NodePub: nodePub, Fingerprint: shared.Fingerprint(p.NodePub),
-		AddedAt: d.now().Format(time.RFC3339Nano), AddedBy: shared.AddedByJoin}
+		AddedAt: d.now().Format(time.RFC3339Nano), AddedBy: shared.AddedByJoin,
+		AddedWith: req.TokenID}
 	// The keyring is written again on a passing OpenSearch failure: the
 	// token is used already.
 	var err2 error

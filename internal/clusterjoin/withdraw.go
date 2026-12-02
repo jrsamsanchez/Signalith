@@ -153,7 +153,7 @@ func Withdraw(ctx context.Context, d Deps, req *WithdrawRequest) error {
 	if !CheckWithdrawProof(c.Secret, raw, req.TokenID, p.Nonce, p.NodePub, p.Proof) {
 		return &RefusedError{Reason: ErrProof}
 	}
-	found, err := d.RT.WithdrawJoin(ctx, req.NodeID, base64.StdEncoding.EncodeToString(p.NodePub))
+	found, err := d.RT.WithdrawJoin(ctx, req.NodeID, base64.StdEncoding.EncodeToString(p.NodePub), req.TokenID)
 	switch {
 	case errors.Is(err, shared.ErrNotWithdrawn), errors.Is(err, shared.ErrLastMember):
 		return &RefusedError{Reason: err}

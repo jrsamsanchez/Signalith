@@ -117,6 +117,15 @@ func TestWithdraw(t *testing.T) {
 		t.Errorf("the bundle counts %d servers, want 2", b2.Servers)
 	}
 
+	// A copy of the first withdrawal, replayed within the window after
+	// the rejoin (same node id and key, old token): refused, and the
+	// rejoined server stays listed with its certificates.
+	replay, _ := NewWithdraw(tok, req.NodeID, nk.Public(), b.KID, b.ClusterKey)
+	refused("the old withdrawal replayed after a rejoin", replay)
+	if len(revoked) != 1 {
+		t.Errorf("the replay revoked %v", revoked)
+	}
+
 	// Too late: a join is taken back only within WithdrawWithin.
 	e.advance(WithdrawWithin + time.Minute)
 	w, _ = NewWithdraw(tok2, req2.NodeID, nk2.Public(), b2.KID, b2.ClusterKey)
@@ -149,10 +158,23 @@ func TestWithdrawOnlyJoined(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.WithdrawJoin(ctx, "n_siem-d", nk.PublicText()); !errors.Is(err, shared.ErrNotWithdrawn) {
+	if _, err := a.WithdrawJoin(ctx, "n_siem-d", nk.PublicText(), "t_any"); !errors.Is(err, shared.ErrNotWithdrawn) {
 		t.Errorf("approved server: %v", err)
 	}
-	if found, err := a.WithdrawJoin(ctx, "n_none", nk.PublicText()); found || err != nil {
+	// Nor a joined server whose entry predates AddedWith.
+	if _, err := a.Keyring().Mutate(ctx, "test", func(b *shared.KeyringBody) error {
+		b.Members["n_siem-e"] = shared.KeyringMember{Name: "siem-e", NodePub: nk.PublicText(), AddedBy: shared.AddedByJoin}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.WithdrawJoin(ctx, "n_siem-e", nk.PublicText(), ""); !errors.Is(err, shared.ErrNotWithdrawn) {
+		t.Errorf("joined before AddedWith, no token: %v", err)
+	}
+	if _, err := a.WithdrawJoin(ctx, "n_siem-e", nk.PublicText(), "t_any"); !errors.Is(err, shared.ErrNotWithdrawn) {
+		t.Errorf("joined before AddedWith: %v", err)
+	}
+	if found, err := a.WithdrawJoin(ctx, "n_none", nk.PublicText(), "t_any"); found || err != nil {
 		t.Errorf("unlisted server: %v %v", found, err)
 	}
 }
