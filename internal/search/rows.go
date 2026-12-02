@@ -790,6 +790,17 @@ func (m *matcher) compare(e *query.Compare, v any, r Row) bool {
 			return compareOp(e.Op, compareValues(v, w))
 		}
 	}
+	if e.Field == IndexField && (e.Op == "=" || e.Op == "!=") {
+		// An event of a month stored as one index matches the day
+		// patterns of its own day, as the pushed-down query does.
+		if day := dayName(fmt.Sprint(v), r["_time"]); day != "" {
+			eq := m.equals(v, e.Value) || m.equals(day, e.Value)
+			if e.Exact {
+				eq = compareValues(v, e.Value) == 0 || compareValues(day, e.Value) == 0
+			}
+			return eq == (e.Op == "=")
+		}
+	}
 	switch {
 	case e.Exact && e.Op == "=":
 		return compareValues(v, e.Value) == 0
