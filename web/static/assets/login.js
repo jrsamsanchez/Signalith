@@ -386,8 +386,12 @@
     if (me.must_change_password) { showChange(me, typed); return; }
     if (me.must_setup_mfa) { showSetup(me); return; }
     if (typeof me.recovery_codes_left === 'number') {
-      // The app says how many recovery codes are left.
-      try { sessionStorage.setItem('signalith.recovery-left', String(me.recovery_codes_left)); } catch (_) { /* storage may be blocked */ }
+      // The app says how many recovery codes are left. The note names
+      // the user, since the app reads it before it removes what another
+      // user left in this browser.
+      try {
+        sessionStorage.setItem('signalith.recovery-left', JSON.stringify({ user: me.username || me.user || '', left: me.recovery_codes_left }));
+      } catch (_) { /* storage may be blocked */ }
     }
     location.replace(nextPath());
   }

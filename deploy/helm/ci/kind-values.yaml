@@ -10,6 +10,12 @@ server:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
   persistence: { size: 1Gi }
+  # The smoke test signs in as the built-in admin with a password over
+  # HTTP Basic, which two-step sign-in for admins (the chart's default)
+  # refuses.
+  config:
+    auth:
+      mfa_required: "off"
 scanner:
   enabled: true
   resources:

@@ -247,6 +247,7 @@ var Registry = []Setting{
 		Placeholder: "24h", EmptyMeans: "24h"},
 	{Key: "auth.keep_signed_in", Scope: ScopeCluster, Section: "general", Label: "Offer Keep me signed in", Type: TypeBool,
 		Help: "Lets people tick Keep me signed in on the sign-in page, so they are not signed out for being idle (they still are after Sign in again after). " +
+			"It never applies to admins, who are always signed out after Sign out after without use. " +
 			"Turn it off to sign everyone out after Sign out after without use; sessions kept signed in before that stay so until they end."},
 	{Key: "auth.mfa_required", Scope: ScopeCluster, Section: "general", Label: "Require two-step sign-in", Type: TypeChoice,
 		Help: "Who must enter a code from an authenticator app after their password. Everyone can turn it on for themselves from the account menu either way. " +
@@ -258,11 +259,12 @@ var Registry = []Setting{
 		Help:        "The name of the servers that share this OpenSearch, shown at the top of the Servers page. Every server shows the same name.",
 		Placeholder: "SOC", EmptyMeans: "the name the first server gave it"},
 	{Key: "ingest.max_event_age", Scope: ScopeCluster, Section: "general", Label: "Oldest event time", Type: TypeDuration,
-		Help:        "Events from agents and syslog that say they are older than this are filed under the time they arrived, with their own time kept in device_time. Raise it to load old logs.",
+		Help: "Events from agents and syslog that say they are older than this are filed under the time they arrived, with their own time kept in device_time. Raise it to load old logs. " +
+			"It is held below Compact after and Move to cold storage after on the Data retention page, since those days take no more writes.",
 		Placeholder: "30d", EmptyMeans: "7d, or the shortest retention period when that is shorter"},
 	{Key: "ingest.hec", Scope: ScopeCluster, Section: "general", Label: "Splunk HEC senders", Type: TypeBool,
 		Help: "Accept events from senders built for Splunk's HTTP Event Collector (HEC), such as Splunk logging libraries and the OpenTelemetry Collector's splunk_hec exporter, " +
-			"at /services/collector on the agent port, over HTTPS only. Each sender uses an agent token, sent as Authorization: Splunk <token>."},
+			"at /services/collector on the agent port, over HTTPS only. Each sender uses an agent token made with no purpose (New token under Agent tokens) or for an OpenTelemetry Collector, sent as Authorization: Splunk <token>."},
 	{Key: "ingest.url_query", Scope: ScopeCluster, Section: "general", Label: "Query strings in web addresses", Type: TypeChoice,
 		Help: "The part of a web address after the ? can carry tokens, session IDs and passwords. As web requests are stored (from a network sensor, a web server's log or an IDS alert), " +
 			"Hide values keeps the parameter names (?user=REDACTED&token=REDACTED), and Remove keeps only the address up to the ?, in the url, uri_query and http_referrer fields and the raw event. " +
@@ -448,8 +450,9 @@ var Registry = []Setting{
 		Help:        "Address for syslog over TLS, the one a new install turns on. It uses the same certificate as HTTPS: Signalith's own, or your own certificate files.",
 		Placeholder: "0.0.0.0:6514", EmptyMeans: "off"},
 	{Key: "syslog.allow", Scope: ScopeCluster, Section: "syslog", Label: "Allowed senders", Type: TypeList, Restart: true,
-		Help:        "IP addresses or ranges, such as 10.0.0.0/8, that may send syslog. Others are dropped and counted.",
-		Placeholder: "10.0.0.0/8", EmptyMeans: "any sender", check: checkAddressList, problem: listProblem("syslog.allow")},
+		Help: "IP addresses or ranges, such as 10.0.0.0/8, that may send syslog. Others are dropped and counted. " +
+			"Empty takes only private (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7), loopback and link-local addresses (not 100.64.0.0/10, used by carrier-grade NAT and Tailscale); 0.0.0.0/0 and ::/0 take every sender.",
+		Placeholder: "10.0.0.0/8", EmptyMeans: "private, loopback and link-local senders only", check: checkAddressList, problem: listProblem("syslog.allow")},
 	{Key: "syslog.proxy_protocol", Scope: ScopeServer, Section: "syslog", Label: "PROXY protocol from load balancers", Type: TypeBool, Restart: true,
 		Help: "Accept a PROXY protocol header (v1 or v2) on the TCP and TLS addresses from the trusted reverse proxies, so a load balancer in front still lets Signalith see each device's address for Allowed senders, limits and the host field. UDP is not affected.",
 		Env:  "SIGNALITH_SYSLOG_PROXY_PROTOCOL"},
@@ -616,7 +619,7 @@ var Registry = []Setting{
 		Help:        "The sign-in page's button.",
 		Placeholder: "Sign in with Okta", EmptyMeans: "Sign in with and the provider's name"},
 	{Key: "auth.oidc.require_mfa", Scope: ScopeCluster, Section: "sso", Label: "Check two-step sign-in", Type: TypeBool,
-		Help: "When Require two-step sign-in is Everyone, lets in only people whose ID token shows a second factor: its amr claim names mfa, or two or more ways of signing in. " +
+		Help: "When Require two-step sign-in is Everyone, lets in only people whose ID token shows a second factor: its amr claim names mfa, or two or more ways of signing in. With Admins, it checks admins only. " +
 			"Turn it on once the provider asks Signalith's users for a second factor and sends amr (Microsoft Entra ID and Okta do; Keycloak with its AMR mapper; Google does not). " +
 			"Off, the provider alone decides. Upgrade every server first."},
 	{Key: "auth.saml.enabled", Scope: ScopeCluster, Section: "sso", Label: "SAML single sign-on", Type: TypeBool,
@@ -651,7 +654,7 @@ var Registry = []Setting{
 		Help:        "The sign-in page's button.",
 		Placeholder: "Sign in with AD FS", EmptyMeans: "Sign in with and the provider's name"},
 	{Key: "auth.saml.mfa_context", Scope: ScopeCluster, Section: "sso", Label: "Two-step sign-in context", Type: TypeText,
-		Help: "When Require two-step sign-in is Everyone, asks the provider for this authentication context and lets in only people whose assertion names it " +
+		Help: "When Require two-step sign-in is Everyone or Admins, asks the provider for this authentication context and lets in only people whose assertion names it (with Admins, only admins must) " +
 			"(its AuthnContextClassRef, or Microsoft's authnmethodsreferences attribute). AD FS: http://schemas.microsoft.com/claims/multipleauthn. " +
 			"Empty, the provider alone decides. Upgrade every server first.",
 		Placeholder: "http://schemas.microsoft.com/claims/multipleauthn", EmptyMeans: "none asked for"},

@@ -28,7 +28,8 @@ var (
 	// fbService are the [SERVICE] settings allowed. No log file, pid
 	// file, parsers, plugins, HTTP server or hot reload.
 	fbService = keys("flush", "grace", "log_level", "storage.path", "storage.sync", "storage.checksum",
-		"storage.max_chunks_up", "storage.backlog.mem_limit", "daemon")
+		"storage.max_chunks_up", "storage.backlog.mem_limit", "daemon",
+		"scheduler.base", "scheduler.cap")
 	fbInputs = map[string]map[string]bool{
 		"tail": keys("tag", "path", "path_key", "exclude_path", "db", "db.sync", "db.locking", "read_from_head",
 			"skip_long_lines", "skip_empty_lines", "buffer_chunk_size", "buffer_max_size", "mem_buf_limit",

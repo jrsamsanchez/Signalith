@@ -154,11 +154,45 @@ func TestKeepSignedInCanBeTurnedOff(t *testing.T) {
 	}
 }
 
+// Keep me signed in keeps a user's session through idle periods, but
+// never an admin's, which still ends after the idle timeout (SH-15).
+func TestKeepSignedInIsNotForAdmins(t *testing.T) {
+	ts, s := newUsersServer(t, nil)
+	ctx := context.Background()
+	if _, err := s.Users.Create(ctx, users.NewUser{Username: "kim", Role: users.Viewer, Password: "orchid-lantern-42"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Users.Create(ctx, users.NewUser{Username: "ada", Role: users.Admin, Password: "copper-meadow-77"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		user, pass string
+		kept       bool
+	}{
+		{"kim", "orchid-lantern-42", true},
+		{"ada", "copper-meadow-77", false},
+		{"admin", adminPass, false},
+	} {
+		resp := send(t, "POST", ts.URL+"/api/login", `{"username":"`+c.user+`","password":"`+c.pass+`","remember":true}`, nil)
+		ck := sessionFrom(t, resp)
+		if (ck.MaxAge > 0) != c.kept {
+			t.Errorf("%s: cookie max-age %d, kept %v", c.user, ck.MaxAge, c.kept)
+		}
+		if _, list, raw := listSessions(t, ts.URL, ck); len(list) != 1 || list[0].Remember != c.kept {
+			t.Errorf("%s: sessions %s, kept %v", c.user, raw, c.kept)
+		}
+	}
+}
+
 // A session kept signed in before auth.keep_signed_in was turned off is
 // renewed by a password change (shared users) without a lasting cookie.
 func TestRenewedSessionFollowsKeepSignedIn(t *testing.T) {
 	c := newMemberCluster(t, nil)
-	code, _, resp := c.a.call("POST", "/api/login", `{"username":"admin","password":"s3cret-pass","remember":true}`, nil, nil)
+	admin, _ := c.a.signIn("admin", "s3cret-pass")
+	if code, out, _ := c.a.call("POST", "/api/users", `{"username":"jlee","password":"first-password-1","role":"analyst"}`, admin, nil); code != http.StatusCreated {
+		t.Fatalf("add jlee: %d %v", code, out)
+	}
+	code, _, resp := c.a.call("POST", "/api/login", `{"username":"jlee","password":"first-password-1","remember":true}`, nil, nil)
 	var kept *http.Cookie
 	for _, ck := range resp.Cookies() {
 		if ck.Name == sessionCookie && ck.Value != "" {
@@ -170,7 +204,7 @@ func TestRenewedSessionFollowsKeepSignedIn(t *testing.T) {
 	}
 	off := false
 	c.a.srv.Config.Auth.KeepSignedIn = &off
-	code, out, resp := c.a.call("POST", "/api/me/password", `{"current_password":"s3cret-pass","new_password":"another-boss-pass"}`, kept, nil)
+	code, out, resp := c.a.call("POST", "/api/me/password", `{"current_password":"first-password-1","new_password":"another-analyst-pass"}`, kept, nil)
 	if code != http.StatusOK {
 		t.Fatalf("change: %d %v", code, out)
 	}

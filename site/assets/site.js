@@ -213,8 +213,9 @@ document.querySelectorAll('.copy').forEach((b) => b.addEventListener('click', as
     const s = getSelection(); s.removeAllRanges(); s.addRange(r); return;
   }
   const use = b.querySelector('use');
+  const label = b.dataset.label || (b.dataset.label = b.getAttribute('aria-label'));
   b.classList.add('is-done'); use.setAttribute('href', '#i-check'); b.setAttribute('aria-label', 'Copied');
-  setTimeout(() => { b.classList.remove('is-done'); use.setAttribute('href', '#i-copy'); b.setAttribute('aria-label', 'Copy'); }, 1600);
+  setTimeout(() => { b.classList.remove('is-done'); use.setAttribute('href', '#i-copy'); b.setAttribute('aria-label', label); }, 1600);
 }));
 
 // Hero floor: a field of event noise with one lit bar, the signal ----------------

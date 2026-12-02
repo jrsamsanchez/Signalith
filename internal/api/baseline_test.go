@@ -31,7 +31,7 @@ func TestSessionMaxAgeIsLive(t *testing.T) {
 func TestWeakNewPasswordsAreRefused(t *testing.T) {
 	ts, _ := newUsersServer(t, nil)
 	for body, want := range map[string]string{
-		`{"username":"dana","role":"viewer","password":"password1"}`:     "on a list of commonly used passwords; choose another",
+		`{"username":"dana","role":"viewer","password":"password1"}`:     "is a commonly used one",
 		`{"username":"dana","role":"viewer","password":"dana-is-here"}`:  "contains the username",
 		`{"username":"dana","role":"viewer","password":"Signalith2026"}`: "signalith",
 	} {

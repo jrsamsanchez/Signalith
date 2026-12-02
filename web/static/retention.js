@@ -653,7 +653,7 @@ function rtActivity(ov) {
     const ix = [...a.indices].sort();
     const title = ix.length > 1 ? `${ix[0]} to ${ix[ix.length - 1]}` : ix[0] || '';
     return el('tr', failed ? { 'data-failed': '' } : {},
-      el('td', { class: 'rt-a-when' }, el('span', { class: 'age', title: fmtTime(a.time) }, ago(a.time))),
+      el('td', { class: 'rt-a-when' }, el('span', { class: 'age', title: timeTitle(a.time) }, ago(a.time))),
       el('td', { class: 'rt-a-what' }, el('span', failed ? { class: 'rt-act', 'data-failed': '' } : { class: 'rt-act' }, icon(failed ? 'circle-alert' : ic, 'icon--sm'),
         failed ? RT_FAILED[a.action] || 'Failed' : n > 1 ? `${label} ${rtDays(n)}` : label),
       el('span', { class: 'rt-sub', title }, what)),

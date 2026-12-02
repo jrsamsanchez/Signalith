@@ -182,11 +182,11 @@ const serverPanels = [];
       head = el('span', { class: 'sv-state' }, pulse, 'Stopped ', ageSpan('stopped', seenAgo));
       sub = el('div', { class: 'sv-sub' }, 'Leaves this list 7 days after it stopped');
     } else if (s.state === 'offline' && seenAgo != null) {
-      sub = el('div', { class: 'sv-sub', title: s.offline_since ? new Date(s.offline_since).toLocaleString() : '' }, ageSpan('seen', seenAgo));
+      sub = el('div', { class: 'sv-sub', title: s.offline_since ? fmtTime(s.offline_since) : '' }, ageSpan('seen', seenAgo));
     } else if (s.state === 'down') {
       sub = el('div', { class: 'sv-sub' }, 'Receives nothing and tries again every 30 seconds');
     } else if ((s.state === 'ready' || s.state === 'unreachable' || s.state === 'refused') && s.uptime_seconds != null) {
-      sub = el('div', { class: 'sv-sub', title: s.started_at ? 'Started ' + new Date(s.started_at).toLocaleString() : '' }, ageSpan('up', s.uptime_seconds));
+      sub = el('div', { class: 'sv-sub', title: s.started_at ? 'Started ' + fmtTime(s.started_at) : '' }, ageSpan('up', s.uptime_seconds));
     }
     const clock = clockOff(s);
     return el('td', { 'data-col': 'status' }, head, sub,
@@ -498,7 +498,7 @@ const serverPanels = [];
     ({ sh, part }) => {
       const last = sh.restart && sh.restart.last;
       if (!last) return null;
-      const when = el('span', { title: new Date(last.at).toLocaleString() }, ago(last.at));
+      const when = el('span', { title: timeTitle(last.at) }, ago(last.at));
       return part('Last restart', el('p', { class: 'sv-panel__text' + (last.ok ? '' : ' sv-bad') }, last.ok ? 'Restarted with the saved settings, ' : (last.rolled_back ? 'Went back to its previous settings, ' : 'Failed, '), when,
         last.ok ? '.' : ': ' + (last.error || 'no reason given')));
     },

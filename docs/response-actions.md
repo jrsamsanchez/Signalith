@@ -325,7 +325,7 @@ response:
   scripts_dir: /var/lib/signalith/scripts          # or SIGNALITH_RESPONSE_SCRIPTS_DIR
 ```
 
-`signalith rotate-master` re-encrypts the file with the rest.
+`signalith secrets rotate-master` re-encrypts the file with the rest.
 
 **Several servers**: each server reads its own `response.yaml` and its own scripts
 folder, and an action runs on whichever server handled the analyst's request. Copy

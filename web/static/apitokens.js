@@ -45,7 +45,7 @@
     if (!isFinite(d)) return '';
     return d.toLocaleDateString(undefined, sameYear(d) ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
   }
-  const full = (t) => new Date(t).toLocaleString();
+  const full = (t) => fmtTime(t);
   const status = (state, label) => el('span', { class: 'tk-status', 'data-state': state }, label);
   // EXPIRY are the lifetimes the create dialog offers; 0 is never.
   const EXPIRY = [[30, '30 days'], [90, '90 days'], [180, '180 days'], [365, '1 year'], [0, 'Never (not recommended)']];

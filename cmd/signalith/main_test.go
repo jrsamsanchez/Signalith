@@ -303,6 +303,10 @@ func TestInitNamesBuiltinAdminSignalithadmin(t *testing.T) {
 	if !c.CheckPassword("signalithadmin", "first-password") || c.CheckPassword("admin", "first-password") {
 		t.Error("the first password should sign in as signalithadmin only")
 	}
+	// A new install requires two-step sign-in of admins (SH-05).
+	if c.MFARequiredMode() != "admins" {
+		t.Errorf("auth.mfa_required %q, want admins", c.MFARequiredMode())
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
