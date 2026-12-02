@@ -5,11 +5,14 @@ package dashboards
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/query"
@@ -25,6 +28,18 @@ type Executor interface {
 // DefaultConcurrency is how many panels run at once, so a large dashboard
 // cannot flood OpenSearch.
 const DefaultConcurrency = 4
+
+// A panel's reply is held whole in memory until it is written, so what
+// panels send back is capped as written out (SH-01): one panel sends at
+// most MaxPanelBytes, and all of a dashboard's panels together at most
+// MaxRunBytes. Rows past the cap are dropped and the result is marked
+// truncated; a chart or table on a dashboard needs far less.
+const (
+	MaxPanelBytes = 4 << 20
+	MaxRunBytes   = 16 << 20
+	// maxValueBytes caps a single value panel's number, as written out.
+	maxValueBytes = 4 << 10
+)
 
 // Runner runs dashboard panels.
 type Runner struct {
@@ -63,6 +78,8 @@ func (r *Runner) Run(ctx context.Context, panels []Panel, timeRange string) []Pa
 		n = DefaultConcurrency
 	}
 	out := make([]PanelResult, len(panels))
+	budget := new(atomic.Int64)
+	budget.Store(MaxRunBytes)
 	sem := make(chan struct{}, n)
 	var wg sync.WaitGroup
 	for i, p := range panels {
@@ -71,7 +88,7 @@ func (r *Runner) Run(ctx context.Context, panels []Panel, timeRange string) []Pa
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			out[i] = r.RunPanel(ctx, p, timeRange)
+			out[i] = r.runPanel(ctx, p, timeRange, budget)
 			out[i].Index = i
 		}()
 	}
@@ -80,7 +97,14 @@ func (r *Runner) Run(ctx context.Context, panels []Panel, timeRange string) []Pa
 }
 
 // RunPanel runs one panel. Errors, including panics, end up in the result.
-func (r *Runner) RunPanel(ctx context.Context, p Panel, timeRange string) (res PanelResult) {
+func (r *Runner) RunPanel(ctx context.Context, p Panel, timeRange string) PanelResult {
+	budget := new(atomic.Int64)
+	budget.Store(MaxPanelBytes)
+	return r.runPanel(ctx, p, timeRange, budget)
+}
+
+// runPanel runs one panel, whose reply takes its size from budget.
+func (r *Runner) runPanel(ctx context.Context, p Panel, timeRange string, budget *atomic.Int64) (res PanelResult) {
 	defer func() {
 		if v := recover(); v != nil {
 			res = PanelResult{Error: fmt.Sprintf("panel failed: %v", v)}
@@ -114,16 +138,74 @@ func (r *Runner) RunPanel(ctx context.Context, p Panel, timeRange string) (res P
 	}
 	if p.Viz == VizSingle {
 		res.Field, res.Value = SingleValue(cur, p.Field)
+		res.Value = capValue(res.Value)
 		if p.Compare {
 			res.Previous, res.CompareNote = r.previous(cctx, q, earliest, p.Field)
+			res.Previous = capValue(res.Previous)
 		}
 	}
 	if len(cur.Rows) > max {
-		cur.Rows = cur.Rows[:max]
+		// A copy, so the rows past max can be freed now.
+		cur.Rows = slices.Clone(cur.Rows[:max])
 		cur.Truncated = true
 	}
+	capRows(cur, budget)
 	res.Result = cur
 	return res
+}
+
+// capRows drops the rows of res that would take its reply past
+// MaxPanelBytes, or past what is left of budget, as written out, and
+// takes what the rest use from budget.
+func capRows(res *search.Result, budget *atomic.Int64) {
+	head := *res
+	head.Rows = nil
+	hb, _ := json.Marshal(&head)
+	sizes := make([]int64, 0, len(res.Rows))
+	for _, row := range res.Rows {
+		b, err := json.Marshal(row)
+		if err != nil {
+			break
+		}
+		sizes = append(sizes, int64(len(b))+1)
+	}
+	// fit is how many rows fit in limit, and the bytes they and the
+	// rest of the result take.
+	fit := func(limit int64) (int, int64) {
+		used := int64(len(hb))
+		for i, n := range sizes {
+			if used+n > limit {
+				return i, used
+			}
+			used += n
+		}
+		return len(sizes), used
+	}
+	var keep int
+	for {
+		left := budget.Load()
+		var used int64
+		keep, used = fit(min(left, MaxPanelBytes))
+		if used > left {
+			used = left
+		}
+		if budget.CompareAndSwap(left, left-used) {
+			break
+		}
+	}
+	if keep < len(res.Rows) {
+		res.Rows = slices.Clone(res.Rows[:keep])
+		res.Truncated = true
+	}
+}
+
+// capValue keeps a single value panel's value only if it is small enough
+// to show.
+func capValue(v any) any {
+	if b, err := json.Marshal(v); err == nil && len(b) > maxValueBytes {
+		return "(value too large to show)"
+	}
+	return v
 }
 
 // previous runs the query again over the period just before this one.

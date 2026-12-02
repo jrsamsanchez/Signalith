@@ -50,6 +50,10 @@ func TestTemporaryAtListsEveryEventRefusedForNow(t *testing.T) {
 	if res.Temporary != 30 || !slices.Equal(res.TemporaryAt, at) || len(res.Errors) >= 30 {
 		t.Errorf("temporary %d at %v, %d errors listed", res.Temporary, res.TemporaryAt, len(res.Errors))
 	}
+	// Counted as refused for now, not as failed (ING3-08).
+	if s := p.Stats(); s.Failed != 0 || s.RefusedForNow != 30 || s.Indexed != 40 {
+		t.Errorf("stats %+v", s)
+	}
 
 	p.Store = &refusingBulk{at: []int{1}, status: http.StatusBadRequest, typ: "mapper_parsing_exception"}
 	res, err = p.IngestEvents(context.Background(), events[:3])
@@ -58,6 +62,9 @@ func TestTemporaryAtListsEveryEventRefusedForNow(t *testing.T) {
 	}
 	if res.Rejected != 1 || res.Temporary != 0 || len(res.TemporaryAt) != 0 {
 		t.Errorf("a refusal for good: %+v", res)
+	}
+	if s := p.Stats(); s.Failed != 1 || s.RefusedForNow != 30 {
+		t.Errorf("stats after a refusal for good %+v", s)
 	}
 }
 

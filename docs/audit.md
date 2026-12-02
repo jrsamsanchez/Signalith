@@ -87,6 +87,7 @@ action and what its line holds:
 | `intel.indicator_add`, `intel.indicator_delete` | An indicator added by hand or deleted | the value (`target`), its `type`, `source`, `weight`, `expires`, `tags` and `indicator` ID |
 | `intel.indicator_upload` | Indicators uploaded from a file | how many, how many of each type, and the first 20 values |
 | `intel.feed_add`, `intel.feed_change`, `intel.feed_delete` | A feed added (on the page or from the catalog), changed or deleted | the `feed`, its `url`, `kind`, `collection`, `format`, `type`, `interval`, `max_age`, `weight` and `enabled`; a change also lists its `changes` with old and new values; a deletion how many indicators went with it |
+| `lookups.replace` | The asset or identity list replaced with an uploaded file (they set asset priority and risk) | the list (`target`: `assets` or `identities`) and how many `entries` it now has |
 | `intel.feed_test`, `intel.feed_refresh` | A feed tested, or downloaded now by hand | the feed or its `url`, and how many indicators it found |
 
 A feed's `url` is logged without its user name, password and query string, which can hold

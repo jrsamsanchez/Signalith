@@ -178,8 +178,18 @@ type Pipeline struct {
 type Stats struct {
 	Received atomic.Int64
 	Indexed  atomic.Int64
-	Failed   atomic.Int64
-	LastSeen atomic.Int64 // unix seconds
+	// Failed counts events not stored for a reason that does not pass,
+	// such as a value the index's mapping refuses or a request OpenSearch
+	// refused for good (another 4xx): sending them again does not help.
+	Failed atomic.Int64
+	// RefusedForNow counts events not stored for a reason that may pass
+	// (Temporary, TemporaryError): OpenSearch's disk was full, it was too
+	// busy or it did not answer. Their senders are told to send them again
+	// (503, or a syslog spool or poller that keeps them), so most are
+	// stored later and then counted in Indexed; an event sent again and
+	// refused again is counted again.
+	RefusedForNow atomic.Int64
+	LastSeen      atomic.Int64 // unix seconds
 	// LastIndexed is when an event was last stored (unix seconds).
 	LastIndexed atomic.Int64
 	// Retimed counts events whose own time was too old or too far ahead,
@@ -197,6 +207,7 @@ type Snapshot struct {
 	Received      int64     `json:"received"`
 	Indexed       int64     `json:"indexed"`
 	Failed        int64     `json:"failed"`
+	RefusedForNow int64     `json:"refused_for_now"`
 	Retimed       int64     `json:"retimed"`
 	FieldsDropped int64     `json:"fields_dropped"`
 	LastSeen      time.Time `json:"last_seen,omitzero"`
@@ -209,6 +220,7 @@ func (p *Pipeline) Stats() Snapshot {
 		Received:      p.stats.Received.Load(),
 		Indexed:       p.stats.Indexed.Load(),
 		Failed:        p.stats.Failed.Load(),
+		RefusedForNow: p.stats.RefusedForNow.Load(),
 		Retimed:       p.stats.Retimed.Load(),
 		FieldsDropped: p.stats.FieldsDropped.Load(),
 	}
@@ -217,6 +229,20 @@ func (p *Pipeline) Stats() Snapshot {
 	}
 	s.LastIndexed = p.LastIndexed()
 	return s
+}
+
+// notStored counts n events that were not written because a write failed
+// with err: as refused for now when err may pass (TemporaryError), so
+// their senders send them again, and as failed otherwise.
+func (p *Pipeline) notStored(n int, err error) {
+	if n <= 0 {
+		return
+	}
+	if TemporaryError(err) {
+		p.stats.RefusedForNow.Add(int64(n))
+	} else {
+		p.stats.Failed.Add(int64(n))
+	}
 }
 
 // LastIndexed returns when this pipeline last stored an event, zero
@@ -370,7 +396,7 @@ func (p *Pipeline) Ingest(ctx context.Context, tag string, records []map[string]
 		}
 		res, err := p.write(ctx, events, nil)
 		if err != nil {
-			p.stats.Failed.Add(int64(len(records) - end))
+			p.notStored(len(records)-end, err)
 			return nil, err
 		}
 		total.add(res)
@@ -523,7 +549,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
 	if err != nil {
-		p.stats.Failed.Add(int64(len(docs)))
+		p.notStored(len(docs), err)
 		countFailed(intakes)
 		return nil, err
 	}
@@ -584,7 +610,8 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	if res.Indexed > 0 {
 		p.stats.LastIndexed.Store(p.now().Unix())
 	}
-	p.stats.Failed.Add(int64(res.Rejected))
+	p.stats.Failed.Add(int64(res.Rejected - res.Temporary))
+	p.stats.RefusedForNow.Add(int64(res.Temporary))
 	p.stats.Retimed.Add(int64(res.Retimed))
 	p.stats.FieldsDropped.Add(int64(res.FieldsDropped))
 	if tooOld > 0 {

@@ -594,6 +594,7 @@ const leaveGuards = [];
 
 // showPage opens a page and loads its data. opts.replace keeps the
 // current history entry instead of adding one.
+const OWN_QUERY = new Set(['cases', 'findings', 'search', 'dashboards']);
 function showPage(name, opts = {}) {
   if (!$('page-' + name)) return;
   if (!pageAllowed(name)) {
@@ -622,7 +623,9 @@ function showPage(name, opts = {}) {
   const fromDrawer = narrow.matches && appEl.hasAttribute('data-nav-open');
   setNavOpen(false);
   if (fromDrawer) $('crumb-page').focus({ preventScroll: true });
-  if (location.hash !== '#' + name) {
+  // Pages that keep what is open in the address (#cases?id=…) keep it.
+  const ownQuery = OWN_QUERY.has(name) && location.hash.startsWith('#' + name + '?');
+  if (location.hash !== '#' + name && !ownQuery) {
     try { history[opts.replace || hashSource ? 'replaceState' : 'pushState'](null, '', '#' + name); } catch (_) { /* sandboxed */ }
   }
   hashSource = false;
@@ -645,6 +648,16 @@ let hashSource = false;
 let pageQuery = '';
 let hashNotebook = null;
 let hashCase = '';
+// copyLink copies the address of something on a page (#findings?id=…),
+// which opens it for anyone who signs in and may see it.
+function copyLink(hash) {
+  const url = location.href.split('#')[0] + hash;
+  const shown = () => { if (typeof toast === 'function') toast(url, null, { title: 'Copy this link' }); };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(url).then(() => { if (typeof toast === 'function') toast('Link copied.'); }, shown);
+  } else shown();
+}
+
 function pageFromHash() {
   let name = location.hash.slice(1);
   let query = '';
@@ -1924,6 +1937,33 @@ queryBox.addEventListener('keydown', (ev) => {
     stopSearch();
   }
 });
+
+// A search as a link: #search?q=…&earliest=-24h fills in the search.
+// Opening one only reads: lookups the query writes are not written.
+function searchLink(query, e) {
+  const p = new URLSearchParams({ q: query || '*' });
+  if (e) p.set('earliest', e);
+  return '#search?' + p;
+}
+function searchFromLink(query) {
+  const p = new URLSearchParams(query);
+  const q = (p.get('q') || '').slice(0, 20000);
+  if (!q) return;
+  const e = p.get('earliest');
+  const sel = $('time');
+  if (e != null && e !== QUERY_TIME && [...sel.options].some((o) => o.value === e)) {
+    sel.value = e;
+    pickedTime = e;
+    try { localStorage.setItem('signalith.time', e); } catch (_) { /* ignore */ }
+  }
+  setQuery(q);
+  syncTimePicker();
+  // A link fills the search but does not run it: a link from someone
+  // else should not start a heavy search, or a lookup at an outside
+  // provider, before the analyst has read the query.
+  $('run').focus();
+  toast('Opened from a link. Read the query, then press Search to run it.', null, { title: 'Search not run yet' });
+}
 $('time').addEventListener('change', () => {
   const v = $('time').value;
   if (v === QUERY_TIME) return;
@@ -2094,6 +2134,9 @@ function renderResult() {
   } else if (res.ranked) {
     stats.push(el('span', { class: 'badge hide-sm', title: 'There were more groups than the server keeps, so OpenSearch ranked them and returned the top ones. With several shards, counts of groups near the cut can be slightly low.' }, 'Ranked'));
   }
+  stats.push(el('button', {
+    type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Copy a link that opens this search with its time range', 'aria-label': 'Copy a link to this search', onclick: () => copyLink(searchLink(lastSearch.query, lastSearch.earliest)),
+  }, icon('link')));
   if ((res.rows || []).length) {
     stats.push(el('button', {
       type: 'button', class: 'btn btn--ghost btn--icon btn--sm', title: 'Download as CSV', 'aria-label': 'Download results as CSV', onclick: exportResults,
@@ -5001,6 +5044,9 @@ function healthPageRender(h) {
   const received = ing.received || 0;
   const indexed = ing.indexed || 0;
   const failed = ing.failed || 0;
+  // Refused for now (OpenSearch full, busy or not answering): the senders
+  // send them again, so most are stored later. Not counted as failed.
+  const refused = ing.refused_for_now || 0;
   const lastAgo = ing.last_seen ? ago(ing.last_seen) : '';
   const sl = h.syslog || {};
   // Re-render only when something visible changed, so focus and hover survive the refresh.
@@ -5018,7 +5064,7 @@ function healthPageRender(h) {
   else if (status === 'refused' && os.problem === 'blocked') alerts.push(healthPageAlert('danger', 'circle-alert', osProblem(os.problem)[2], 'New events, findings and detection runs fail until this is fixed; searches still work.'));
   else if (status === 'refused') alerts.push(healthPageAlert('danger', 'circle-alert', osProblem(os.problem)[2], 'Searches and new events fail until this is fixed.'));
   else if (status === 'red') alerts.push(healthPageAlert('danger', 'circle-alert', 'OpenSearch is red.', 'Some data cannot be searched or stored until it recovers.'));
-  if (failed) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(failed)} ${failed === 1 ? 'event' : 'events'} could not be stored.`, 'Counted since the server started. OpenSearch rejected them or did not answer.'));
+  if (failed) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(failed)} ${failed === 1 ? 'event' : 'events'} could not be stored.`, 'Counted since the server started. OpenSearch refused them for a reason that does not pass, such as a value the index cannot take, so sending them again does not help.'));
   if (sl.dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.dropped)} syslog ${sl.dropped === 1 ? 'message was' : 'messages were'} dropped.`, 'Counted since the server started. They arrived faster than OpenSearch could store them.'));
   if (sl.udp_kernel_dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.udp_kernel_dropped)} syslog UDP ${sl.udp_kernel_dropped === 1 ? 'message was' : 'messages were'} lost before Signalith could read ${sl.udp_kernel_dropped === 1 ? 'it' : 'them'}.`, 'The operating system dropped them because they came faster than the server reads UDP. Send at high rates over TCP or TLS, which slow the sender down instead of losing messages.'));
   // The servers' red problems, as on every page.
@@ -5048,7 +5094,7 @@ function healthPageRender(h) {
   const kpis = el('div', { class: 'kpis hp-kpis' },
     healthPageKpi('inbox', 'Events received', healthPageNum(received), 'Since the server started'),
     healthPageKpi('database', 'Indexed', healthPageNum(indexed), received ? Math.floor((indexed / received) * 1000) / 10 + '% of received' : 'Stored in OpenSearch'),
-    healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : 'None since start', failed ? 'warning' : ''),
+    healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : refused ? `None lost; ${healthPageNum(refused)} refused for now` : 'None since start', failed ? 'warning' : ''),
     healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? fmtTime(ing.last_seen) : 'No events since start'));
 
   const osRow = {
@@ -5070,6 +5116,7 @@ function healthPageRender(h) {
   // Events kept, but adjusted: say so, so it is never silent.
   const adjusted = [];
   if (ing.retimed) adjusted.push(`${healthPageNum(ing.retimed)} ${ing.retimed === 1 ? 'event was' : 'events were'} dated too far back or ahead and filed under the time ${ing.retimed === 1 ? 'it' : 'they'} arrived (search device_time=* to find them).`);
+  if (refused) adjusted.push(`OpenSearch refused ${healthPageNum(refused)} ${refused === 1 ? 'event' : 'events'} for now (its disk was full, it was too busy or it did not answer); their senders were told to send them again, and those stored since count as indexed.`);
   if (ing.fields_dropped) adjusted.push(`${healthPageNum(ing.fields_dropped)} ${ing.fields_dropped === 1 ? 'field was' : 'fields were'} not indexed: invalid names, too many fields, or too many new field names in a day (search dropped_fields>0; the values stay in _raw).`);
   if (adjusted.length) ingRow[2] = [].concat(ingRow[2], ' ', adjusted.join(' '));
   // Which hosts and log types send, and which stopped: the Data sources page.
