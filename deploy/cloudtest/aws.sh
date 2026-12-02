@@ -23,6 +23,10 @@ umask 077
 REGION=${REGION:-us-east-1}
 NAME=signalith-test
 VER=${VER:-0.4.2}
+# Free-plan AWS accounts allow only free-tier instance types: use
+# NODE_TYPE=m7i-flex.large there.
+NODE_TYPE=${NODE_TYPE:-t3.large}
+OS_TYPE=${OS_TYPE:-t3.medium.search}
 DIR=$HOME/signalith-cloudtest
 BIN=$DIR/bin
 RES=$DIR/results.txt
@@ -70,7 +74,7 @@ addons:
   - { name: kube-proxy }
 managedNodeGroups:
   - name: nodes
-    instanceType: t3.large
+    instanceType: $NODE_TYPE
     desiredCapacity: 3
     privateNetworking: true
     volumeEncrypted: true
@@ -116,7 +120,7 @@ opensearch() {
     master=$(openssl rand -base64 24 | tr -d '/+=')A1!
     umask 077; printf '%s' "$master" >"$DIR/master-password"
     aws opensearch create-domain --domain-name sig-test --engine-version "$ver" \
-      --cluster-config InstanceType=t3.medium.search,InstanceCount=2,ZoneAwarenessEnabled=true,ZoneAwarenessConfig={AvailabilityZoneCount=2} \
+      --cluster-config InstanceType=$OS_TYPE,InstanceCount=2,ZoneAwarenessEnabled=true,ZoneAwarenessConfig={AvailabilityZoneCount=2} \
       --ebs-options EBSEnabled=true,VolumeType=gp3,VolumeSize=20 \
       --vpc-options SubnetIds=$subnets,SecurityGroupIds=$sg \
       --encryption-at-rest-options Enabled=true --node-to-node-encryption-options Enabled=true \
