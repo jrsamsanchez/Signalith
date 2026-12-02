@@ -277,15 +277,15 @@ func propClashes(name string, have map[string]string) bool {
 
 // flattenProps flattens an index's mapping properties to dotted names
 // and their types; an object without properties is "object".
-func flattenProps(prefix string, props map[string]any, out map[string]string) {
+func flattenProps(parent string, props map[string]any, out map[string]string) {
 	for name, v := range props {
 		m, ok := v.(map[string]any)
 		if !ok {
 			continue
 		}
 		full := name
-		if prefix != "" {
-			full = prefix + "." + name
+		if parent != "" {
+			full = parent + "." + name
 		}
 		if sub, ok := m["properties"].(map[string]any); ok {
 			flattenProps(full, sub, out)
