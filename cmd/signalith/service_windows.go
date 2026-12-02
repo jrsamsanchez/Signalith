@@ -299,18 +299,19 @@ func installService(m *mgr.Mgr, path string) error {
 		}
 	}
 	access := serviceAccess(abs)
-	// Never Windows' own folders, a program's, a user's profile or the
-	// rest of ProgramData, whatever signalith.yaml or the Settings page
-	// names: the service may change the Settings page's file, and could
-	// otherwise be given what it needs to run code as SYSTEM. Access given
-	// before is left as it is.
-	limits := windowsGrantLimits(exe, filepath.Dir(abs))
+	// Only in Signalith's own folders and those set in the service's
+	// environment in the registry, which only administrators can change,
+	// whatever signalith.yaml or the Settings page names: the service may
+	// change the Settings page's file (and could change signalith.yaml
+	// before this version), and could otherwise be given what it needs to
+	// run code as SYSTEM. Access given before is left as it is.
+	limits := windowsGrantLimits(exe, filepath.Dir(abs), adminFolders(os.Getenv))
 	refused := func(path string, err error, fix string) bool {
 		var r *refusedError
 		if !errors.As(err, &r) {
 			return false
 		}
-		fmt.Printf("Warning: %s was not given access to %s, since %s. Move it to a folder of its own (such as on another disk), or give the access yourself if you are sure: %s\n", serviceAccount, path, r.why, fix)
+		fmt.Printf("Warning: %s was not given access to %s, since %s. If the service needs it, move it into %s, or give the access yourself once you have checked it is the folder or file you expect: %s\n", serviceAccount, path, r.why, filepath.Dir(abs), fix)
 		return true
 	}
 	for _, dir := range access.write {
