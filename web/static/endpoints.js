@@ -150,7 +150,10 @@ window.sensorText = (function () {
     return el('div', { class: 'card' }, el('div', { class: 'empty' },
       el('span', { class: 'empty__icon' }, icon('laptop')),
       el('div', { class: 'empty__title' }, 'No endpoints yet'),
-      el('p', { class: 'empty__text' }, 'Install osquery on a Windows, Linux or Mac host and run the setup script from Add data. The host shows up here within a minute.'),
+      // Add data is for admins, so the others are told who can do it (UI-ACC-15).
+      el('p', { class: 'empty__text' }, can('admin')
+        ? 'Install osquery on a Windows, Linux or Mac host and run the setup script from Add data. The host shows up here within a minute.'
+        : 'Hosts show up here once an admin sets up osquery on them from Add data. Ask a Signalith admin.'),
       can('admin') ? el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--primary btn--sm', type: 'button', onclick: openOsquerySetup }, icon('plus'), 'Add endpoints')) : null));
   }
 

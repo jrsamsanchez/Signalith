@@ -1054,6 +1054,8 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 .mfa-steps > li { position: relative; display: grid; gap: 12px; padding-left: 36px; color: var(--text-2); line-height: 1.5; counter-increment: mfa; }
 .mfa-steps > li::before { content: counter(mfa); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 600 var(--fs-sm)/1 var(--font-sans); color: var(--accent); background: var(--accent-soft); }
 .mfa-steps > li > b { color: var(--text); font-weight: 600; }
+.mfa-steps__lead { margin: 0; }
+.mfa-steps__lead > b { color: var(--text); font-weight: 600; }
 .mfa-qr { display: grid; place-items: center; width: 192px; height: 192px; padding: 8px; border-radius: var(--r-lg); background: #fff; box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
 .mfa-qr img { display: block; width: 176px; height: 176px; image-rendering: pixelated; }
 .mfa-qr__wait { color: #5b6275; font-size: var(--fs-sm); }
@@ -3755,7 +3757,9 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
   #page-users .u-table td[data-col="act"] { flex: none; }
   #page-users .u-table td[data-col="role"] { order: 2; margin-left: 44px; }
   #page-users .u-table td[data-col="status"] { order: 3; }
-  #page-users .u-table td[data-col="last"] { order: 4; color: var(--text-3); }
+  /* last sign-in always on its own line under role and status, so a row
+     with a long status lays out like the others (UI-ACC-17) */
+  #page-users .u-table td[data-col="last"] { order: 4; flex-basis: 100%; margin-left: 44px; color: var(--text-3); }
   #page-users .u-table td[data-col="last"]::before { content: "Last sign-in: "; }
   #page-users .u-table td[data-col="source"] { display: none; }
   #page-users .u-user__src { display: inline; }

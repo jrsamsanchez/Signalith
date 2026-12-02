@@ -3496,7 +3496,9 @@ function agentTokClusterCA() {
       $('agent-token-help').after(line);
     }
     const fp = t.ca_sha256.split(':').slice(0, 8).join(':') + '…';
-    fill(line, 'Agents trust the cluster’s certificate authority (fingerprint ', el('span', { class: 'mono', title: t.ca_sha256 }, fp), '); one file works for every server.');
+    // One span, so the hint's flex layout keeps it a single flowing line
+    // on phones, not three columns (UI-ACC-11).
+    fill(line, el('span', {}, 'Agents trust the cluster’s certificate authority (fingerprint ', el('span', { class: 'mono', title: t.ca_sha256 }, fp), '); one file works for every server.'));
   });
 }
 
