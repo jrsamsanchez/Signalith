@@ -173,7 +173,16 @@ Each event keeps its own time unless that is older than `ingest.max_event_age` (
 by default, or the shortest retention period if shorter) or more than an hour ahead. Then it is filed
 under the time it arrived and its own time is kept in `device_time`, so a wrong clock or
 a forged date cannot create indices for other days. Search `device_time=*` to find these
-events.
+events. Days that are compacted or moved to cold storage take no more writes, so
+`ingest.max_event_age` is held below the shortest **Compact after** and **Move to cold
+storage after** on the Data retention page, whatever it is set to; rather than refuse such
+a policy, Signalith files the older events under their arrival. An event for a day whose
+index takes no more writes for another reason (someone set `index.blocks.write` or
+`index.blocks.read_only` on it) is filed under its arrival the same way, and counted in
+`retimed`. OpenSearch's flood-stage block (`read_only_allow_delete`, a full disk), which
+it lifts by itself, and a block on the index of the arrival day itself (with monthly
+indices this month's, which retention may block for a moment), make senders send events
+again later.
 
 Within that window the sender's time is the event's time, so a sender can date an event
 days back or up to an hour ahead. When that time is more than 30 seconds (5 minutes before the release after 0.4.2) from
@@ -342,11 +351,23 @@ most recent senders.
 Syslog devices do not send a message again, so Signalith keeps what it cannot write.
 When OpenSearch cannot be reached, does not answer in time, is too busy (429), blocks
 writes (such as `cluster_block_exception` when its disk is full) or fails with a 5xx
-error, the batch goes to a spool on this server's disk: the private folder
-`syslog-spool` in the state folder. Signalith writes the spooled batches again, oldest
-first, as soon as OpenSearch takes writes, trying again after a second and then waiting
-longer each time, up to a minute. While OpenSearch refuses them, new batches go straight
-to the spool, so the receiver never waits for OpenSearch and keeps reading from devices.
+error, the batch, or the events in it OpenSearch refused for now, goes to a spool on this
+server's disk: the private folder `syslog-spool` in the state folder. Signalith writes the
+spooled batches again, oldest first, as soon as OpenSearch takes writes, trying again after
+a second and then waiting longer each time, up to a minute. While OpenSearch refuses whole
+writes (it is down, say), new batches go straight to the spool, so the receiver never waits
+for OpenSearch and keeps reading from devices. Events kept in the spool keep when they
+arrived (`signalith_received`) and their `dropped_fields`.
+
+A spooled event that OpenSearch refuses for now while it takes the others never holds
+back the newer batches: they are written after it. When it has been refused, for a
+reason about the event (such as the shard limit for its day's new index), in 20 replays
+while OpenSearch took other events, the first at least a day before, it is taken out of
+the spool, logged and counted as `spool_gave_up` (and in `write_failed`). Refusals
+because of OpenSearch's load (too busy, a 5xx error, a full disk or another block on the
+whole cluster) never count, nor do replays while OpenSearch takes nothing, as during an
+outage, however long that lasts, so a sender flooding OpenSearch cannot make the spool
+give up on other devices' events.
 The spool survives a restart: a server that starts with batches in it writes them once
 OpenSearch is ready. Each event gets its own document ID before its first write and keeps
 it in the spool, so a batch written again is stored once, even one OpenSearch stored but
@@ -371,6 +392,6 @@ When a batch does not fit, the oldest batches in the spool are dropped to make r
 counted. The **Health** page shows how many events were spooled, written from the spool
 and dropped because it was full, and how much it holds, and warns when it has dropped
 events or is more than half full; `/api/health` has them under `syslog` (`spooled`,
-`replayed`, `spool_dropped`, `spool_events`, `spool_bytes` and `spool_max_bytes`). With
+`replayed`, `spool_dropped`, `spool_gave_up`, `spool_events`, `spool_bytes` and `spool_max_bytes`). With
 several servers, each spools the syslog it receives on its own disk, and writes it
 itself.

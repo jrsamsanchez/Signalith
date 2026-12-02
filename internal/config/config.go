@@ -1030,7 +1030,8 @@ type Ingest struct {
 	// ones more than an hour ahead, are filed under the time they arrived,
 	// with their own time kept in device_time. Empty means 7 days, or the
 	// shortest retention period when that is shorter. Raise it to load old
-	// logs.
+	// logs. Either way it is held below the shortest compact_after_days and
+	// cold_after_days (retention.Settings.CapEventAge).
 	MaxEventAge string `yaml:"max_event_age,omitempty"`
 	// URLQuery is what happens to the query strings of web addresses
 	// (the part after ?, which can carry tokens and passwords) as

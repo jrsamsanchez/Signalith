@@ -259,7 +259,8 @@ var Registry = []Setting{
 		Help:        "The name of the servers that share this OpenSearch, shown at the top of the Servers page. Every server shows the same name.",
 		Placeholder: "SOC", EmptyMeans: "the name the first server gave it"},
 	{Key: "ingest.max_event_age", Scope: ScopeCluster, Section: "general", Label: "Oldest event time", Type: TypeDuration,
-		Help:        "Events from agents and syslog that say they are older than this are filed under the time they arrived, with their own time kept in device_time. Raise it to load old logs.",
+		Help: "Events from agents and syslog that say they are older than this are filed under the time they arrived, with their own time kept in device_time. Raise it to load old logs. " +
+			"It is held below Compact after and Move to cold storage after on the Data retention page, since those days take no more writes.",
 		Placeholder: "30d", EmptyMeans: "7d, or the shortest retention period when that is shorter"},
 	{Key: "ingest.hec", Scope: ScopeCluster, Section: "general", Label: "Splunk HEC senders", Type: TypeBool,
 		Help: "Accept events from senders built for Splunk's HTTP Event Collector (HEC), such as Splunk logging libraries and the OpenTelemetry Collector's splunk_hec exporter, " +
