@@ -110,7 +110,9 @@ Windows PowerShell 5.1 and PowerShell 7. It downloads
 from your server, checks its SHA-256, and runs it with `-Join`: it installs the program
 (downloaded from a Windows server of the cluster, or the one the .msi installed), sets up
 the service and its folder permissions, runs `signalith join`, opens the firewall for the
-web, agent and syslog ports, and starts the service.
+web, agent and syslog ports on domain and private networks
+([public networks](install-packages.md#firewall-rules-and-public-networks)), and starts the
+service.
 
 When your server runs Linux, install the [.msi](install-packages.md) of the same version on
 the new computer first, then run the line, or run it from the .msi's folder yourself:

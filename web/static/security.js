@@ -29,17 +29,10 @@
   // ---------- words ----------
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const needs = (n) => (n === 1 ? '1 needs attention' : `${n} need attention`);
-  const DAY = { day: 'numeric', month: 'short', year: 'numeric' };
-  const dayText = (t) => new Date(t).toLocaleDateString('en-GB', DAY);
-  const fullTime = (t) => new Date(t).toLocaleString('en-GB', { ...DAY, hour: '2-digit', minute: '2-digit' });
-  function agoText(t) {
-    const s = (Date.now() - new Date(t).getTime()) / 1000;
-    if (!isFinite(s)) return '';
-    if (s < 45) return 'just now';
-    if (s < 3600) return plural(Math.max(1, Math.round(s / 60)), 'minute', 'minutes') + ' ago';
-    if (s < 86400) return plural(Math.floor(s / 3600), 'hour', 'hours') + ' ago';
-    return plural(Math.floor(s / 86400), 'day', 'days') + ' ago';
-  }
+  const dayText = (t) => fmtDay(t);
+  const fullTime = (t) => `${fmtTime(t, { seconds: false })} ${zoneName(t)}`;
+  // agoText is the shared short relative time (5m ago), as on every page.
+  const agoText = ago;
   // timeEl is a relative time that the ticker keeps current, with the
   // full time as its tooltip.
   const timeEl = (t) => el('time', { datetime: new Date(t).toISOString(), title: fullTime(t), 'data-ago': String(t) }, agoText(t));

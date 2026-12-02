@@ -574,7 +574,7 @@ function nbTable(r) {
   const shown = 10;
   const body = (list) => list.map((row) => el('tr', {}, ...cols.map((k) => {
     const v = row[k];
-    const text = v == null ? '' : k === '_time' || k === 'first_seen' || k === 'last_seen' ? fmtTime(v) : fmtValue(v);
+    const text = v == null ? '' : k === '_time' || timeCol(k) ? fmtTime(v) : fmtValue(v);
     return el('td', { class: nums.has(k) ? 'num' : '', title: text, 'data-label': k }, text);
   })));
   const tbody = el('tbody', {}, ...body(rows.slice(0, shown)));

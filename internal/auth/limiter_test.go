@@ -6,6 +6,7 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -571,5 +572,93 @@ func TestFailureSlowStarted(t *testing.T) {
 	}
 	if started != 1 {
 		t.Errorf("%d failures started the slow-down, want 1", started)
+	}
+}
+
+// Past MaxInARow failures in a row for an account, from any addresses,
+// strangers wait MaxSlow after each failure however old the others are,
+// so guesses no longer come back to full speed every hour; the real
+// user's browser is not held to it, and a sign-in ends it (SH-06).
+func TestLimiterFailuresInARow(t *testing.T) {
+	c := &clock{time.Now()}
+	l := NewLimiter()
+	l.Now = c.now
+	var locks []string
+	l.OnLock = func(scope, key string, until time.Time) { locks = append(locks, scope) }
+	stranger := func(i int) Client { return addr(fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255)) }
+	guess := func(from func(int) Client, d time.Duration) int {
+		n := 0
+		for i, end := 0, c.t.Add(d); c.t.Before(end); i++ {
+			a, err := l.Begin(from(i), "admin")
+			if err != nil {
+				var rf *Refusal
+				errors.As(err, &rf)
+				c.t = c.t.Add(rf.Wait)
+				continue
+			}
+			f := a.Fail()
+			n++
+			if f.InARow == l.MaxInARow && (!f.SlowStarted || f.Slowed != l.MaxSlow) {
+				t.Fatalf("failure %d: %+v", f.InARow, f)
+			}
+		}
+		return n
+	}
+	// The first day: the hourly slow-down, then once MaxInARow is
+	// reached, one guess every MaxSlow.
+	first := guess(stranger, 24*time.Hour)
+	if limit := l.MaxInARow + int(24*time.Hour/l.MaxSlow); first > limit {
+		t.Errorf("%d guesses on the first day, want at most %d", first, limit)
+	}
+	second := guess(stranger, 24*time.Hour)
+	if limit := int(24*time.Hour/l.MaxSlow) + 1; second > limit {
+		t.Errorf("%d guesses on the second day, want at most %d", second, limit)
+	}
+	if !slices.Contains(locks, ScopeSlow) {
+		t.Error("the other servers were not told")
+	}
+	// A browser that signed in before is not slowed down by it.
+	if ok, rf := allowed(l, Client{Address: "192.0.2.1", Browser: "own"}, "admin"); !ok {
+		t.Errorf("the user's own browser was refused: %+v", rf)
+	}
+	// Another account is not slowed down by it.
+	if ok, _ := allowed(l, addr("192.0.2.2"), "vera"); !ok {
+		t.Error("another account was slowed down")
+	}
+	// A sign-in ends it.
+	c.t = c.t.Add(l.MaxSlow)
+	succeed(t, l, Client{Address: "192.0.2.1", Browser: "own"}, "admin")
+	c.t = c.t.Add(time.Hour)
+	if f := fail(t, l, addr("192.0.2.3"), "admin"); f.InARow != 1 || f.LockedOut() {
+		t.Errorf("after a sign-in: %+v", f)
+	}
+	// So does a day without a failure.
+	for i := range l.MaxInARow {
+		c.t = c.t.Add(time.Hour / time.Duration(l.MaxPerAccount))
+		fail(t, l, Client{Address: "192.0.2.1", Browser: fmt.Sprint("b", i)}, "admin")
+	}
+	if ok, rf := allowed(l, addr("192.0.2.4"), "admin"); ok || rf.Reason != ReasonSlowed {
+		t.Errorf("past MaxInARow: %v %+v", ok, rf)
+	}
+	c.t = c.t.Add(l.InARowFor)
+	if ok, rf := allowed(l, addr("192.0.2.4"), "admin"); !ok {
+		t.Errorf("a day later: %+v", rf)
+	}
+}
+
+// Servers of a cluster each take their share of MaxInARow.
+func TestLimiterFailuresInARowShared(t *testing.T) {
+	c := &clock{time.Now()}
+	l := NewLimiter()
+	l.Now, l.MaxPerAccount = c.now, 1000
+	l.Divisor = func() int { return 4 }
+	for i := range 25 {
+		c.t = c.t.Add(time.Second)
+		if f := fail(t, l, addr(fmt.Sprintf("10.9.0.%d", i)), "admin"); f.LockedOut() != (i == 24) {
+			t.Fatalf("failure %d: %+v", i+1, f)
+		}
+	}
+	if ok, rf := allowed(l, addr("10.9.1.1"), "admin"); ok || rf.Reason != ReasonSlowed {
+		t.Errorf("past a quarter of MaxInARow: %v %+v", ok, rf)
 	}
 }

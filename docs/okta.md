@@ -16,7 +16,9 @@ looked, oldest first, in pages of up to 1,000.
 
 The server that runs the background jobs does the reading, and keeps its place in the
 log in OpenSearch, so a restart or another server taking over carries on where it left
-off. An event read twice is stored once. Events usually arrive within a minute or two of
+off. An event read twice is stored once. When OpenSearch refuses events for now (its disk
+is full or it is too busy), the place is kept and the same page is read again the next
+minute, so nothing is skipped. Events usually arrive within a minute or two of
 happening. Okta keeps them for 90 days, so Signalith catches up after being off for less
 than that; one round reads at most 20 pages, so a long gap is read over a few minutes,
 leaving room in your organization's rate limit for its other apps.
@@ -166,7 +168,8 @@ page like any other rules.
 ## When nothing arrives
 
 - **Look at the Add data page.** Choose **Okta**: below the steps it says how far the
-  System Log has been read, and the last error Okta gave.
+  System Log has been read, and the last error: one Okta gave, or OpenSearch refusing the
+  events (the Health page says why).
 - **Test the settings.** **Test** in Settings names what is wrong: a client ID Okta
   doesn't know, a key that isn't the app's (or the app not set to **Public key / Private
   key**), the `okta.logs.read` scope not granted, or no admin role that can read the

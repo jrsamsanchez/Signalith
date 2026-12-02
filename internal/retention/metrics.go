@@ -28,6 +28,9 @@ type MetricsView struct {
 	// DiskPercent is how full the fullest OpenSearch data disk is; -1
 	// when unknown.
 	DiskPercent float64
+	// MonthBlocksLifted counts the write blocks left on this month's
+	// indices of events that runs on this server lifted since it started.
+	MonthBlocksLifted int64
 }
 
 // Metrics reads what GET /metrics says about retention. It asks
@@ -49,6 +52,7 @@ func (m *Manager) Metrics(ctx context.Context) MetricsView {
 		v.LastRun, v.LastRunErrors = run.Finished, len(run.Errors)
 	}
 	_, v.GuardPausedRun = m.guardPause()
+	v.MonthBlocksLifted = m.monthBlocksLifted.Load()
 	if m.Cluster != nil {
 		if d, err := m.Cluster.Disk(ctx); err == nil && d != nil {
 			v.DiskPercent = d.Percent()

@@ -45,8 +45,11 @@ func TestPasswordNormalization(t *testing.T) {
 	}
 
 	// The rules check the normalized password: full-width 12345678 is
-	// the common password it looks like.
-	if err := CheckNewPassword("", "１２３４５６７８"); err != ErrCommonPassword {
+	// the common password or sequence it looks like.
+	if err := CheckNewPassword("", "ｐａｓｓｗｏｒｄ１"); err != ErrCommonPassword {
+		t.Errorf("full-width password1: %v", err)
+	}
+	if err := CheckNewPassword("", "１２３４５６７８"); err != ErrSequencePassword {
 		t.Errorf("full-width 12345678: %v", err)
 	}
 }

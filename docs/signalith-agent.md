@@ -34,7 +34,8 @@ ARM (arm64):
 | Amazon Linux | 2023 |
 
 The computer needs systemd, `curl`, and outbound HTTPS to Signalith's agent port (7779 by
-default), to `packages.fluentbit.io` and, for osquery, to `pkg.osquery.io`.
+default), to `packages.fluentbit.io` and, for osquery, to `pkg.osquery.io`. Without
+access to those two, see [Computers without internet access](#computers-without-internet-access).
 
 On **Windows**: Windows 10 or 11 and Windows Server 2016 or later on 64-bit x86, or
 Windows 11 on ARM (from 0.4.0), with
@@ -260,7 +261,9 @@ sudo tail -n 50 /var/lib/signalith-agent/agent.log     # the agent's and osquery
 ### All of them
 
 When Signalith cannot be reached, the agent keeps running the configuration it has and
-Fluent Bit keeps events in its buffer until Signalith is back. The buffer holds at most
+Fluent Bit keeps events in its buffer until Signalith is back. It tries again after a
+random wait of 5 seconds up to a minute, so the buffer starts to drain within about a
+minute of Signalith coming back. The buffer holds at most
 1 GB on disk (4 GB on a network sensor); past that, the oldest events are dropped rather
 than filling the computer's disk.
 
@@ -466,6 +469,24 @@ To see what the server hands out, run `signalith agent-programs status` on it.
 
 ## Computers without internet access
 
+On Linux, download Fluent Bit's package for the computer's system and processor (a `.deb`
+on Ubuntu and Debian, a `.rpm` on the others) from
+[Fluent Bit's site](https://docs.fluentbit.io/manual/installation/downloads/linux) or
+`packages.fluentbit.io` on a computer that has internet access, note its SHA-256
+(`sha256sum <file>`), copy it to the computer and add to the line:
+
+```sh
+--fluent-bit-pkg /root/fluent-bit_4.0.3_amd64.deb --fluent-bit-sha256 <its SHA-256>
+```
+
+For osquery, download its package from [osquery's site](https://osquery.io/downloads) and
+add `--osquery-pkg <path> --osquery-sha256 <its SHA-256>` (this installs osquery, as
+`--osquery` does). The script installs a package file only when its SHA-256 is the one
+the line gives, and adds no publisher's repository then. The package's dependencies come
+from the computer's own repositories, so it needs those (a local mirror will do). On a
+run again, give the same options, or newer packages to upgrade: without them the script
+adds the publisher's repository as usual.
+
 On Windows, download `fluent-bit-<version>-win64.zip` (the version is at the top of the
 script) from [Fluent Bit's site](https://docs.fluentbit.io/manual/installation/downloads/windows),
 copy it to the computer and add `-FluentBitZip <path to the zip>` (and
@@ -490,7 +511,7 @@ sudo sh /usr/local/lib/signalith-agent/install.sh --uninstall
 On Windows, in an elevated PowerShell:
 
 ```powershell
-& 'C:\Program Files\Signalith Agent\install.ps1' -Uninstall
+powershell -ExecutionPolicy Bypass -File 'C:\Program Files\Signalith Agent\install.ps1' -Uninstall
 ```
 
 On macOS:
@@ -499,7 +520,7 @@ On macOS:
 sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 ```
 
-Then revoke the line's token in **Settings > Agent tokens** if no other computer uses it.
+Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
 ## When something goes wrong
 

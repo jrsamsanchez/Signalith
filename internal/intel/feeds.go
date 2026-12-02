@@ -179,7 +179,10 @@ type Feeds struct {
 	localETag []byte
 	// gen changes whenever a feed's settings do, so a download that was
 	// running meanwhile throws its result away.
-	gen    map[string]int
+	gen map[string]int
+	// done is the gen of each feed's last finished download, so a kick
+	// for a change that the schedule already downloaded does nothing.
+	done   map[string]int
 	runCtx context.Context // set while Start runs
 	// kicked counts downloads started by kick, which Start waits for.
 	kicked sync.WaitGroup
@@ -664,14 +667,7 @@ func (f *Feeds) RunDue(ctx context.Context) {
 		if !fd.Enabled || fd.Problem != "" {
 			continue
 		}
-		st := f.stateFor(fd.Name)
-		if st.Running {
-			continue
-		}
-		if st.NextRun.IsZero() && !st.LastAttempt.IsZero() {
-			st.NextRun = st.LastAttempt.Add(fd.Interval)
-		}
-		if st.NextRun.IsZero() || !now.Before(st.NextRun) {
+		if st := f.stateFor(fd.Name); !st.Running && isDue(st, fd, now) {
 			due = append(due, fd.Name)
 		}
 	}
@@ -685,12 +681,29 @@ func (f *Feeds) RunDue(ctx context.Context) {
 	}
 }
 
-// refreshAndLog downloads a feed on the schedule.
+// isDue reports whether a feed's next download is due at now; the caller
+// holds f.mu.
+func isDue(st *FeedStatus, fd Feed, now time.Time) bool {
+	if st.NextRun.IsZero() && !st.LastAttempt.IsZero() {
+		st.NextRun = st.LastAttempt.Add(fd.Interval)
+	}
+	return st.NextRun.IsZero() || !now.Before(st.NextRun)
+}
+
+// refreshAndLog downloads a feed on the schedule: only if it is still
+// due, since a kick for the same change may have downloaded it since it
+// was found due.
 func (f *Feeds) refreshAndLog(ctx context.Context, name string) {
+	f.refreshFor(ctx, name, refreshScheduled)
+}
+
+// refreshFor downloads a feed for the schedule (when) and logs a
+// failure.
+func (f *Feeds) refreshFor(ctx context.Context, name string, when refreshWhen) {
 	if !f.allowed() {
 		return
 	}
-	_, err := f.Refresh(ctx, name)
+	_, err := f.refresh(ctx, name, when)
 	if err != nil && !errors.Is(err, ErrFeedRunning) && !errors.Is(err, ErrFeedChanged) && !errors.Is(err, ErrUnknownFeed) && !errors.Is(err, ErrFeedOff) {
 		f.log().Warn("threat intel feed download failed", "feed", name, "err", err)
 	}
@@ -702,8 +715,8 @@ func (f *Feeds) kick(name string) {
 	if f.runCtx == nil {
 		return
 	}
-	ctx := f.runCtx
-	f.kicked.Go(func() { f.refreshAndLog(ctx, name) })
+	ctx, when := f.runCtx, refreshWhen(f.gen[name])
+	f.kicked.Go(func() { f.refreshFor(ctx, name, when) })
 }
 
 // Fingerprint is a hash of every feed's settings, without secrets, so
@@ -763,6 +776,23 @@ var ErrFeedOff = errors.New("this feed is turned off; turn it on to download it"
 
 // Refresh downloads one feed now and replaces its indicators.
 func (f *Feeds) Refresh(ctx context.Context, name string) (FeedStatus, error) {
+	return f.refresh(ctx, name, refreshNow)
+}
+
+// refreshWhen says when refresh downloads: now, when the feed is due
+// (refreshScheduled), or, for a kick, unless a download of the feed's settings
+// at that gen (refreshWhen(gen), from 0) has already finished.
+type refreshWhen int
+
+const (
+	refreshNow       refreshWhen = -1
+	refreshScheduled refreshWhen = -2
+)
+
+// refresh downloads a feed when when says, which it checks under the
+// same lock that marks the feed running: the schedule and a kick for one
+// change can both find it to do, and only the first downloads.
+func (f *Feeds) refresh(ctx context.Context, name string, when refreshWhen) (FeedStatus, error) {
 	f.mu.Lock()
 	fd, ok := f.get(name)
 	if !ok {
@@ -784,6 +814,11 @@ func (f *Feeds) Refresh(ctx context.Context, name string) (FeedStatus, error) {
 		cur := *st
 		f.mu.Unlock()
 		return cur, ErrFeedRunning
+	}
+	if d, ok := f.done[name]; when == refreshScheduled && !isDue(st, fd, f.now()) || when >= 0 && ok && d == int(when) {
+		cur := *st
+		f.mu.Unlock()
+		return cur, nil
 	}
 	st.Running = true
 	gen := f.gen[name]
@@ -807,6 +842,10 @@ func (f *Feeds) Refresh(ctx context.Context, name string) (FeedStatus, error) {
 		st.NextRun = time.Time{} // download again with the new settings
 		return *st, ErrFeedChanged
 	}
+	if f.done == nil {
+		f.done = map[string]int{}
+	}
+	f.done[name] = gen
 	st.LastAttempt = start
 	st.DurationMS = f.now().Sub(start).Milliseconds()
 	if err != nil {

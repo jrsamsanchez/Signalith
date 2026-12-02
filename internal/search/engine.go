@@ -523,7 +523,9 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 		timeRange["gte"] = toDateMathIn(earliest, loc)
 	}
 	if q.Latest != "" {
-		timeRange["lte"] = toDateMathIn(q.Latest, loc)
+		// Latest is exclusive, as in Splunk: an event stamped at the end
+		// of one detection window falls in the next one only (DET3-05).
+		timeRange["lt"] = toDateMathIn(q.Latest, loc)
 	}
 	if len(timeRange) > 0 && loc != time.UTC {
 		timeRange["time_zone"] = loc.String()

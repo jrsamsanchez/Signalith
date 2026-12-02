@@ -215,7 +215,13 @@ func (s *Scanner) writeEvents(ctx context.Context, sc *Scan, hosts []*Host, at t
 	}
 	ctx = ingest.WithOrigin(ctx, ingest.Origin{Intake: ingest.IntakeScanner})
 	for i := 0; i < len(evs); i += eventBatch {
-		if _, err := s.Events.IngestEvents(ctx, evs[i:min(i+eventBatch, len(evs))]); err != nil {
+		res, err := s.Events.IngestEvents(ctx, evs[i:min(i+eventBatch, len(evs))])
+		if err == nil {
+			// Refused for now (a full disk, a full write queue): said, as
+			// any other failed write is.
+			err = res.RefusedForNow()
+		}
+		if err != nil {
 			return err
 		}
 	}

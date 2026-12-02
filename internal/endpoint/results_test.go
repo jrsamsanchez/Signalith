@@ -208,3 +208,30 @@ func TestSettingsValidate(t *testing.T) {
 		}
 	}
 }
+
+// Each event has a document ID that is the same when the host sends the
+// batch again, differs for identical lines in one batch and for another
+// host, so a resend after a 503 is stored once (ING3-01).
+func TestParseResultsDocumentIDs(t *testing.T) {
+	now := time.Now().UTC()
+	line := `{"name":"signalith_software","unixTime":1760356800,"diffResults":{"added":[{"name":"openssl","version":"3.0.2"},{"name":"curl","version":"8.5.0"}],"removed":[]}}`
+	ids := func(n *Node) []string {
+		var out []string
+		for _, ev := range ParseResults(n, lines(t, line, line), now).Events {
+			out = append(out, ev.ID)
+		}
+		return out
+	}
+	n1 := &Node{ID: "n1", Hostname: "web1", Platform: Linux}
+	a, again, other := ids(n1), ids(n1), ids(&Node{ID: "n2", Hostname: "web1", Platform: Linux})
+	if len(a) != 4 || strings.Join(a, ",") != strings.Join(again, ",") {
+		t.Fatalf("ids %v, again %v", a, again)
+	}
+	seen := map[string]bool{}
+	for i, id := range a {
+		if id == "" || seen[id] || id == other[i] {
+			t.Errorf("id %d %q (other host %q) in %v", i, id, other[i], a)
+		}
+		seen[id] = true
+	}
+}

@@ -44,6 +44,13 @@ import (
 //     renew or take the lease. The holder keeps it, frozen, as long as a
 //     read shows it unchanged, and runs only the jobs that free space
 //     (delete-only emergency mode).
+//   - If that holder is gone meanwhile (the lease has stood unchanged for
+//     the takeover time, and Rescue says the holder does not answer at its
+//     address and this server is the one to stand in), a standby runs the
+//     delete-only jobs in its place without taking the lease: nothing can
+//     be written, the lease keeps its holder and epoch, and once writes
+//     work again the standby stops them and takes the lease over as usual,
+//     with a new epoch.
 
 // Job is a background job that runs only on the server holding the lease.
 type Job struct {
@@ -118,6 +125,12 @@ type Lease struct {
 	// OnTakeover is called with the node id of the server this one took
 	// the jobs over from, because that server stopped renewing the lease.
 	OnTakeover func(from string)
+	// Rescue, when set, is asked while OpenSearch refuses writes and the
+	// lease has named another holder (or this server's previous process)
+	// unchanged for the takeover time: whether this server should run the
+	// delete-only jobs in that holder's place because it is gone, and why
+	// not otherwise. Nil never does.
+	Rescue func(doc LeaseDoc) (bool, string)
 
 	// stepMu lets one write to the lease happen at a time.
 	stepMu sync.Mutex
@@ -155,6 +168,25 @@ type Lease struct {
 	fenceStop chan struct{}
 	// released is closed when the graceful release in progress ends.
 	released chan struct{}
+	// rescue is set while this server, not holding the lease, runs the
+	// delete-only jobs for a frozen holder that is gone; rescueWhy says
+	// why it does not, while writes are refused.
+	rescue    *rescueRun
+	rescueWhy string
+}
+
+// rescueRun is the delete-only jobs a standby runs in place of a frozen
+// holder that is gone (see Lease.Rescue).
+type rescueRun struct {
+	// ver and doc are the lease as it stood when the rescue started; it
+	// goes on only while a read shows it unchanged.
+	ver store.Version
+	doc LeaseDoc
+	// confirmed is when the last read that showed it unchanged was sent.
+	confirmed     time.Duration
+	confirmedWall time.Time
+	run           *runSet
+	stop          chan struct{}
 }
 
 // observation is the lease as a server that does not hold it last saw it.
@@ -163,8 +195,11 @@ type observation struct {
 	found bool
 	ver   store.Version
 	doc   LeaseDoc
-	// since is when this version was first seen, on the monotonic clock.
+	// since is when this version was first seen, on the monotonic clock,
+	// counted again from now while writes are refused; first is when it
+	// was first seen, whatever happened since.
 	since time.Duration
+	first time.Duration
 	// mayCreate is for a missing lease: nobody can still be holding one,
 	// so it is made at once rather than after the takeover time.
 	mayCreate bool
@@ -306,11 +341,21 @@ func (l *Lease) Holding() bool {
 }
 
 // Frozen reports whether this server holds the lease in delete-only
-// emergency mode.
+// emergency mode, or runs the delete-only jobs in place of a frozen holder
+// that is gone: either way nothing can be written.
 func (l *Lease) Frozen() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.state == frozen
+	return l.state == frozen || l.rescueValidLocked()
+}
+
+// Rescuing reports whether this server runs the delete-only jobs in place
+// of a frozen holder that is gone (see Lease.Rescue). It does not hold the
+// lease meanwhile: Valid and Holding say false.
+func (l *Lease) Rescuing() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rescueValidLocked()
 }
 
 // Epoch returns the epoch of the lease this server holds, or 0.
@@ -328,6 +373,10 @@ func (l *Lease) Epoch() int64 {
 // names this process and its epoch.
 func (l *Lease) Check(ctx context.Context) error {
 	l.mu.Lock()
+	if l.state == standby && l.rescue != nil {
+		l.mu.Unlock()
+		return l.checkRescue(ctx)
+	}
 	valid, epoch := l.validLocked(), l.doc.Epoch
 	l.mu.Unlock()
 	if !valid {
@@ -494,6 +543,7 @@ func (l *Lease) renewFrozen(ctx context.Context, c *store.Client, index string) 
 // when it may.
 func (l *Lease) watch(ctx context.Context, c *store.Client, index string) time.Duration {
 	rctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	sent, sentWall := l.Clock.Mono(), l.Clock.Now()
 	src, ver, found, err := c.Get(rctx, index, leaseID)
 	cancel()
 	now := l.Clock.Mono()
@@ -518,7 +568,7 @@ func (l *Lease) watch(ctx context.Context, c *store.Client, index string) time.D
 	}
 	fresh := !l.obs.seen || l.obs.found != found || !l.obs.ver.Same(ver)
 	if fresh {
-		l.obs = observation{seen: true, found: found, ver: ver, doc: doc, since: now}
+		l.obs = observation{seen: true, found: found, ver: ver, doc: doc, since: now, first: now}
 	} else if refused && found && doc.Holder != "" {
 		// Nobody can renew a lease while OpenSearch refuses writes: the
 		// holder gets the whole takeover time once they work again.
@@ -559,6 +609,9 @@ func (l *Lease) watch(ctx context.Context, c *store.Client, index string) time.D
 	l.mu.Unlock()
 	if logDefer {
 		l.Log.Info("this server leaves the background jobs to another server", "why", deferWhy)
+	}
+	if l.rescueStep(refused, found, ver, doc, obs, ok && !deferTo, why, sent, sentWall) {
+		return l.Timing.Watch
 	}
 	if !ok || deferTo {
 		return l.Timing.Watch
@@ -738,6 +791,7 @@ func (l *Lease) take(ctx context.Context, c *store.Client, index string, ver sto
 // gainLocked starts holding the lease, and its fence timer. The caller
 // holds l.mu.
 func (l *Lease) gainLocked(ver store.Version, doc LeaseDoc, sent time.Duration, sentWall time.Time) {
+	l.stopRescueLocked("this server takes the background jobs over")
 	l.state, l.ver, l.doc, l.lastGood, l.lastGoodWall, l.lastErr, l.cannot = holding, ver, doc, sent, sentWall, "", ""
 	l.seen = true
 	stop := make(chan struct{})
@@ -756,7 +810,8 @@ func (l *Lease) standbyLocked(ver store.Version, doc LeaseDoc) {
 		close(l.fenceStop)
 		l.fenceStop = nil
 	}
-	l.obs = observation{seen: true, found: true, ver: ver, doc: doc, since: l.Clock.Mono()}
+	now := l.Clock.Mono()
+	l.obs = observation{seen: true, found: true, ver: ver, doc: doc, since: now, first: now}
 }
 
 // startLocked starts the jobs under the current epoch, once jobs
@@ -817,6 +872,8 @@ func (l *Lease) changed() {
 func (l *Lease) SetJobs(jobs []Job) {
 	l.mu.Lock()
 	l.jobs = jobs
+	// A rescue starts again with the new jobs at the next look.
+	l.stopRescueLocked("its jobs are started again")
 	rs := l.run
 	if rs == nil || l.state == releasing {
 		l.mu.Unlock()
@@ -856,6 +913,7 @@ func (l *Lease) ReleaseTo(reason, prefer string) {
 	l.mu.Lock()
 	switch l.state {
 	case standby:
+		l.stopRescueLocked(reason)
 		l.mu.Unlock()
 		l.waitDraining()
 		return
@@ -929,6 +987,7 @@ func (l *Lease) ReleaseTo(reason, prefer string) {
 // this server's identity may be the real holder.
 func (l *Lease) Abandon(why string) {
 	l.mu.Lock()
+	l.stopRescueLocked(why)
 	l.loseLocked(why)
 	l.mu.Unlock()
 	l.waitDraining()
@@ -938,23 +997,34 @@ func (l *Lease) Abandon(why string) {
 func (l *Lease) Reset() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.stopRescueLocked("it uses another OpenSearch")
 	l.obs = observation{}
 	l.seen = false
-	l.cannot, l.lastErr = "", ""
+	l.cannot, l.lastErr, l.rescueWhy = "", "", ""
 }
 
 // LeaseView is the job lease as this server knows it.
 type LeaseView struct {
 	// Seen is true once this server has read or written the lease.
-	Seen       bool
-	Found      bool
-	Doc        LeaseDoc
-	State      string // standby, holding, frozen or releasing
-	Mine       bool
-	Valid      bool
-	Unchanged  time.Duration // how long it was seen unchanged, for a server that does not hold it
+	Seen      bool
+	Found     bool
+	Doc       LeaseDoc
+	State     string // standby, holding, frozen or releasing
+	Mine      bool
+	Valid     bool
+	Unchanged time.Duration // how long it was seen unchanged, for a server that does not hold it
+	// Unheard is how long the lease has stood unchanged whatever happened
+	// meanwhile (Unchanged counts again from now while writes are
+	// refused): how long its holder has not been heard from through it.
+	Unheard    time.Duration
 	CannotTake string
 	Err        string
+	// Rescuing is true while this server runs the delete-only jobs in
+	// place of a frozen holder that is gone; RescueWhy says why it does
+	// not, while OpenSearch refuses writes and another server holds the
+	// lease.
+	Rescuing  bool
+	RescueWhy string
 }
 
 // View returns the lease as this server last saw or wrote it.
@@ -967,8 +1037,10 @@ func (l *Lease) View() LeaseView {
 		return v
 	}
 	v.Seen, v.Found, v.Doc = l.obs.seen, l.obs.found, l.obs.doc
+	v.Rescuing, v.RescueWhy = l.rescueValidLocked(), l.rescueWhy
 	if l.obs.seen {
 		v.Unchanged = l.Clock.Mono() - l.obs.since
+		v.Unheard = l.Clock.Mono() - l.obs.first
 	}
 	return v
 }

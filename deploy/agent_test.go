@@ -445,3 +445,91 @@ func TestAgentScriptDryRunOsquery(t *testing.T) {
 		})
 	}
 }
+
+// Without internet access, --fluent-bit-pkg and --osquery-pkg install
+// package files already on the computer, and only with the SHA-256 the
+// line gives (INS3-05): no publisher's repository is added.
+func TestAgentScriptPackageFiles(t *testing.T) {
+	for _, c := range []struct {
+		id, version, ext, install string
+	}{
+		{"ubuntu", "24.04", "deb", "would run: env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /"},
+		{"rocky", "9.4", "rpm", "would run: dnf install -y /"},
+	} {
+		t.Run(c.id, func(t *testing.T) {
+			m := newAgentMachine(t)
+			m.os(c.id, c.version)
+			mustWrite(t, filepath.Join(m.dir, "bin", "dnf"), "#!/bin/sh\nexit 0\n", 0o755)
+			pkgFile := func(name, body string) (string, string) {
+				p := filepath.Join(m.dir, "pkgs", name+"."+c.ext)
+				mustWrite(t, p, body, 0o644)
+				sum := sha256.Sum256([]byte(body))
+				return p, hex.EncodeToString(sum[:])
+			}
+			fb, fbSHA := pkgFile("fluent-bit_5.2.1", "fluent bit package")
+			oq, oqSHA := pkgFile("osquery_5.19.0", "osquery package")
+			other := ".rpm"
+			if c.ext == "rpm" {
+				other = ".deb"
+			}
+			wrongExt, _ := pkgFile("x", "x")
+			wrongExt = strings.TrimSuffix(wrongExt, "."+c.ext) + other
+			mustWrite(t, wrongExt, "x", 0o644)
+
+			for name, r := range map[string]struct {
+				args []string
+				says string
+			}{
+				"no sha":        {[]string{"--fluent-bit-pkg", fb}, "--fluent-bit-pkg needs --fluent-bit-sha256"},
+				"sha alone":     {[]string{"--osquery-sha256", oqSHA}, "--osquery-sha256 needs --osquery-pkg"},
+				"bad sha":       {[]string{"--fluent-bit-pkg", fb, "--fluent-bit-sha256", "zz"}, "64 hexadecimal"},
+				"other sha":     {[]string{"--fluent-bit-pkg", fb, "--fluent-bit-sha256", oqSHA}, "not the one the line gives, so it was not installed"},
+				"osquery sha":   {[]string{"--osquery-pkg", oq, "--osquery-sha256", fbSHA}, "not the one the line gives"},
+				"no file":       {[]string{"--fluent-bit-pkg", fb + ".gone." + c.ext, "--fluent-bit-sha256", fbSHA}, "there is no such file"},
+				"wrong manager": {[]string{"--fluent-bit-pkg", wrongExt, "--fluent-bit-sha256", fbSHA}, "is not a ." + c.ext + " package"},
+			} {
+				root := filepath.Join(m.dir, "refused-"+strings.ReplaceAll(name, " ", "-"))
+				out, err := m.run(t, testToken, nil, append(m.line(root), r.args...)...)
+				if err == nil || !strings.Contains(out, r.says) {
+					t.Errorf("%s: %v\n%s", name, err, out)
+				}
+				if entries, _ := os.ReadDir(root); len(entries) != 0 {
+					t.Errorf("%s: the script wrote %v before stopping", name, entries)
+				}
+			}
+
+			root := filepath.Join(m.dir, "root")
+			out, err := m.run(t, testToken, nil, append(m.line(root), "--fluent-bit-pkg", fb, "--fluent-bit-sha256", strings.ToUpper(fbSHA),
+				"--osquery-pkg", oq, "--osquery-sha256", oqSHA)...)
+			if err != nil {
+				t.Fatalf("dry run: %v\n%s", err, out)
+			}
+			for _, want := range []string{fb + ": Fluent Bit's package, with the SHA-256 the line gives", oq + ": osquery's package, with the SHA-256 the line gives",
+				"/fluent-bit." + c.ext + "\n", "/osquery." + c.ext + "\n", "installed fluent-bit from its package file", "installed osquery from its package file",
+				"would run: systemctl mask --now fluent-bit.service", "would run: systemctl mask --now osqueryd.service",
+				"would run: systemctl enable signalith-osquery.service"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("output has no %q:\n%s", want, out)
+				}
+			}
+			if strings.Count(out, c.install) != 2 {
+				t.Errorf("not installed from the files:\n%s", out)
+			}
+			if strings.Contains(out, "packages.fluentbit.io") || strings.Contains(out, "pkg.osquery.io") {
+				t.Errorf("a publisher's repository was used:\n%s", out)
+			}
+			for _, d := range []string{"etc/apt", "etc/yum.repos.d", "etc/pki"} {
+				if _, err := os.Stat(filepath.Join(root, d)); err == nil {
+					t.Errorf("%s written", d)
+				}
+			}
+			if got := readFile(t, filepath.Join(root, "etc/signalith-agent/agent.conf")); !strings.Contains(got, "\nOSQUERY=yes\n") {
+				t.Errorf("agent.conf:\n%s", got)
+			}
+			out, err = m.run(t, "", nil, "--uninstall", "--dry-run", root)
+			if err != nil || !strings.Contains(out, "removed the packages osquery fluent-bit") {
+				t.Errorf("uninstall: %v\n%s", err, out)
+			}
+		})
+	}
+}

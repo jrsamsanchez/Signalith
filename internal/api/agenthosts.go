@@ -50,7 +50,8 @@ func (s *Server) agentHostName(r *http.Request, who agenttokens.Identity) (name 
 // host is not the computer that sent them are marked
 // (ingest.HostMismatch, ING-03).
 func (s *Server) agentOrigin(r *http.Request, intake string, who agenttokens.Identity) context.Context {
-	return ingest.WithEnrolled(s.withOrigin(r, intake, who), s.tokens().Enrolled)
+	t := s.tokens()
+	return ingest.WithEnrolled(s.withOrigin(r, intake, who), ingest.Enrolled{Exact: t.Enrolled, Short: t.EnrolledShort})
 }
 
 // agentSender is the address an agent's request body counts against in
@@ -66,12 +67,14 @@ func (s *Server) agentSender(r *http.Request) netip.Addr {
 }
 
 // purposeFits reports whether an agent token made for its purpose may
-// send to intake (ING-03): an OpenTelemetry Collector's token sends only
-// OTLP, and a token made for Fluent Bit (Linux, Windows, a network sensor,
-// the Signalith Agent) or for osquery does not. Fluent Bit's route takes
-// no OpenTelemetry or osquery token. A shared token, one made with no
-// purpose, and the Splunk HEC route, which any sender may use, are not
-// limited.
+// send to intake (ING-03): an OpenTelemetry Collector's token sends OTLP,
+// and a token made for Fluent Bit (Linux, Windows, a network sensor, the
+// Signalith Agent) or for osquery does not. Fluent Bit's route takes no
+// OpenTelemetry or osquery token. The Splunk HEC route, where a sender
+// names any source type and host, takes only an OpenTelemetry Collector's
+// token (its splunk_hec exporter; OTLP already lets it send any event) of
+// the purpose tokens (SH-19). A shared token and one made with no purpose
+// are not limited.
 func purposeFits(intake string, who agenttokens.Identity) bool {
 	if who.Legacy || who.Purpose == "" {
 		return true
@@ -81,6 +84,8 @@ func purposeFits(intake string, who agenttokens.Identity) bool {
 		return who.Purpose == agenttokens.PurposeOTel
 	case ingest.IntakeAgent:
 		return who.Purpose != agenttokens.PurposeOTel && who.Purpose != agenttokens.PurposeOsquery
+	case ingest.IntakeHEC:
+		return who.Purpose == agenttokens.PurposeOTel
 	}
 	return true
 }
@@ -90,6 +95,10 @@ const codePurposeMismatch = "purpose_mismatch"
 
 // purposeRefused is the answer to a token purposeFits refuses.
 func purposeRefused(intake string, who agenttokens.Identity) string {
+	if intake == ingest.IntakeHEC {
+		return "This agent token was made for " + who.Purpose + " agents and cannot send to the Splunk HEC intake. " +
+			"For HEC senders, make a token with no purpose (New token under Agent tokens on the Add data page), or use an OpenTelemetry Collector's token."
+	}
 	return "This agent token was made for " + who.Purpose + " agents and cannot send to the " + intake +
 		" intake. On the Add data page, get a configuration for this agent, with a token made for it."
 }

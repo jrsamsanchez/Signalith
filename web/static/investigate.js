@@ -50,7 +50,7 @@ function aiTriageChip(f) {
 function findingFirstPass(f) {
   const a = f.ai_triage;
   if (!a) return null;
-  const when = el('span', { title: fmtTime(a.at) }, ago(a.at));
+  const when = el('span', { title: timeTitle(a.at) }, ago(a.at));
   if (a.error) {
     return el('section', { class: 'section ai-pass' },
       el('h3', { class: 'section-title' }, 'AI first pass'),
@@ -298,7 +298,7 @@ function invRefreshFinding(id) {
   }
 }
 
-const invTimeFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const invTimeFmt = { format: (d) => fmtTime(d, { seconds: false }) };
 function invTime(t) {
   const d = new Date(t);
   return isNaN(d) ? t : invTimeFmt.format(d);

@@ -207,6 +207,7 @@ func hstsHost(hostport string) bool {
 // index.html.
 func staticFiles(fsys fs.FS, index bool) http.Handler {
 	files := http.FileServerFS(fsys)
+	gz := &gzipFiles{fsys: fsys}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := strings.ToLower(r.URL.EscapedPath())
 		p := r.URL.Path
@@ -214,6 +215,9 @@ func staticFiles(fsys fs.FS, index bool) http.Handler {
 			strings.Contains(p, "\\") || slices.Contains(strings.Split(p, "/"), "..") ||
 			(strings.HasSuffix(p, "/") && !(index && p == "/")) {
 			http.NotFound(w, r)
+			return
+		}
+		if gz.serve(w, r, p) {
 			return
 		}
 		files.ServeHTTP(w, r)

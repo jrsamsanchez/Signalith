@@ -352,6 +352,12 @@ type Retention struct {
 	// none; OldestRead says it could be read.
 	Oldest     time.Time
 	OldestRead bool
+	// AgeFrom is the earliest day retention counts the age of stored
+	// events from: a quiet data model's events of a month are stored as
+	// one index, deleted once the month's last day is older than KeepDays,
+	// so they may be older than Oldest suggests is allowed. Zero counts
+	// from Oldest.
+	AgeFrom time.Time
 	// Longer names the event categories with their own policy that keeps
 	// data longer than the default, and findings and investigations when
 	// they are kept forever, with how long.

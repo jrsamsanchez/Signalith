@@ -27,8 +27,10 @@ const (
 
 // Reader reads the findings each pass of the dispatcher or the playbooks
 // runner looks at: those raised since the last pass that finished, less
-// Window, and never more than CatchUp before now. Before any pass has
-// finished on this server, that is the last CatchUp. A rule or playbook
+// Window, and never more than CatchUp before now. Raised counts from when
+// a finding was actually raised (see findings.Finding.Raised), so one a
+// catch-up run raises for a slot hours back is still read (DET3-02).
+// Before any pass has finished on this server, that is the last CatchUp. A rule or playbook
 // still skips findings raised before it was turned on, and each finding
 // goes to a channel, or starts a playbook, at most once, so reading a
 // finding again does nothing.
@@ -49,7 +51,7 @@ func (rd *Reader) Read(ctx context.Context, fs findings.Store, now time.Time) (l
 		since = d
 	}
 	rd.mu.Unlock()
-	list, total, err := fs.Search(ctx, findings.Filter{Since: since, Limit: maxFindings})
+	list, total, err := fs.Search(ctx, findings.Filter{RaisedSince: since, Limit: maxFindings})
 	if err != nil {
 		return nil, false, err
 	}
