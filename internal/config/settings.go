@@ -786,7 +786,7 @@ var Excluded = map[string]Exclusion{
 
 	// Only the file can let this server restore plain archives that no
 	// key authenticates, never a page or the shared settings.
-	"retention.allow_unauthenticated_archives": {ScopeServer, "It lets this server restore plain archives that no key authenticates, so only signalith.yaml can turn it on, for as long as such archives are restored. See docs/retention.md."},
+	"retention.allow_unauthenticated_archives": {ScopeServer, "It lets this server restore archives that no key authenticates, so only signalith.yaml can turn it on, for as long as such archives are restored. See docs/retention.md."},
 }
 
 // ScopeOf returns the scope of a setting of Config, on the page or not,

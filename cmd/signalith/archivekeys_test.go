@@ -257,3 +257,104 @@ func TestArchiveManifestForgery(t *testing.T) {
 		t.Error("a forged archive read")
 	}
 }
+
+// TestArchivePlainManifestAuthenticated checks that, with archive
+// encryption off, a plain archive whose manifest has no MAC is refused
+// unless it was in the folder when this version first started (SH-32),
+// and that a list from an earlier version gets the plain archives.
+func TestArchivePlainManifestAuthenticated(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SIGNALITH_STATE_DIR", filepath.Join(dir, "state"))
+	off := config.Default()
+	no := false
+	off.Retention.EncryptArchives = &no
+	folder := filepath.Join(dir, "archive")
+	mem := retention.NewMemory()
+	write := func(a *retention.Archive, index string) retention.Manifest {
+		t.Helper()
+		mem.AddIndex(index, 1, retention.Doc{ID: "a", Source: []byte(`{"user":"alice"}`)})
+		m, err := a.Write(context.Background(), mem, retention.Source{Index: index, Category: "endpoint", Day: index[len(index)-10:]}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *m
+	}
+	// Written by a version before manifests had MACs (no keys).
+	old := write(&retention.Archive{Dir: folder}, "signalith-endpoint-2026.07.01")
+	a := &retention.Archive{Dir: folder}
+	archiveCrypto(a, off, nil)
+	if err := a.Verify(old); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("a plain archive without a MAC, not listed: %v", err)
+	}
+	// New plain archives have a MAC and read.
+	p := write(a, "signalith-endpoint-2026.07.02")
+	if len(p.MAC) != 1 {
+		t.Fatalf("a plain archive's MACs %q", p.MAC)
+	}
+	if err := a.Verify(p); err != nil {
+		t.Errorf("a plain archive with a MAC: %v", err)
+	}
+	// Stripping its MAC does not make it read.
+	stripped := p
+	stripped.MAC = nil
+	if err := a.Verify(stripped); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("a plain archive whose MAC was removed: %v", err)
+	}
+
+	// The list an earlier version wrote (format 1) covers encrypted
+	// archives only; this version adds the plain ones there now.
+	file := legacyArchivesFile(off, folder)
+	v1 := legacyArchiveList{Format: 1, Dir: folder, Manifests: map[string]string{"signalith-endpoint-2026.06.30": "abc"}}
+	b, err := json.Marshal(v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordLegacyArchives(a, off); err != nil {
+		t.Fatal(err)
+	}
+	l, err := readLegacyList(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Format != legacyListFormat || l.Manifests["signalith-endpoint-2026.06.30"] != "abc" || len(l.Plain) != 1 || l.Plain[old.ID] == "" {
+		t.Errorf("upgraded list: %+v", l)
+	}
+	if err := a.Verify(old); err != nil {
+		t.Errorf("a plain archive from before MACs, listed at the upgrade: %v", err)
+	}
+	// A listed manifest that names another day is refused.
+	moved := old
+	moved.Day = "2026-01-01"
+	if err := a.Verify(moved); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("a listed plain manifest naming another day: %v", err)
+	}
+	// A plain archive without a MAC added after the upgrade is refused:
+	// the list is made once.
+	late := write(&retention.Archive{Dir: folder}, "signalith-endpoint-2026.07.03")
+	if err := recordLegacyArchives(a, off); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Verify(late); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("a plain archive without a MAC added after the upgrade: %v", err)
+	}
+	// The override reads it.
+	over := *off
+	over.Retention.AllowUnauthenticatedArchives = true
+	ao := &retention.Archive{Dir: folder}
+	archiveCrypto(ao, &over, nil)
+	if err := ao.Verify(late); err != nil {
+		t.Errorf("with the override: %v", err)
+	}
+	// With encryption on, listed plain archives still need a MAC.
+	on := &retention.Archive{Dir: folder}
+	archiveCrypto(on, config.Default(), nil)
+	if err := on.Verify(old); !errors.Is(err, retention.ErrUnauthenticated) {
+		t.Errorf("a listed plain archive, encryption on: %v", err)
+	}
+}

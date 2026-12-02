@@ -19,6 +19,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/config"
 	"github.com/jrsamsanchez/signalith/internal/retention"
 	"github.com/jrsamsanchez/signalith/internal/secrets"
+	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"github.com/jrsamsanchez/signalith/internal/shared"
 )
 
@@ -56,12 +57,17 @@ func archiveCrypto(a *retention.Archive, c *config.Config, cluster func() *secre
 		}
 		return archivecrypt.Unseal(r, secrets.Chain(openers...))
 	}
-	// Manifests are authenticated with the same keys, so that a manifest
-	// cannot be rewritten to call an encrypted archive plain.
+	// Manifests are authenticated with the same keys, encrypted or not, so
+	// that a manifest cannot be rewritten to call an encrypted archive
+	// plain, and a plain archive cannot be put in the folder by someone
+	// without the keys (SH-32).
 	encrypt := c.ArchiveEncryption()
 	a.MAC = func(msg []byte) ([]string, error) {
+		// The master key is made if there is none yet, as Seal does when
+		// archives are encrypted: a manifest without a MAC would not read
+		// back.
 		var macs []string
-		tag, err := keys.MAC(manifestMACField, msg)
+		tag, err := keys.MACOrCreate(manifestMACField, msg)
 		switch {
 		case err == nil:
 			macs = append(macs, tag)
@@ -73,6 +79,9 @@ func archiveCrypto(a *retention.Archive, c *config.Config, cluster func() *secre
 			if k := cluster(); k != nil {
 				macs = append(macs, k.MAC(manifestMACField, msg))
 			}
+		}
+		if len(macs) == 0 {
+			return nil, err
 		}
 		return macs, nil
 	}
@@ -187,13 +196,32 @@ func archivesNeedKey(c *config.Config, kid, file string) error {
 // archive's ID and checksum. A manifest without a MAC is then accepted
 // only when it is on that list with the same checksum; any other needs
 // retention.allow_unauthenticated_archives.
+//
+// Plain archives without a MAC were accepted until list format 2
+// (SH-32); they are listed the same way, the first time a version with
+// format 2 starts, by the digest of their whole manifest (MACMessage), so
+// not even the day a listed manifest names can change. They read only
+// while archives are not encrypted: while they are, a plain archive needs
+// a MAC or the override, as before.
 
 // legacyArchiveList is the file legacyArchivesFile names.
 type legacyArchiveList struct {
 	Format int    `json:"format"`
 	Dir    string `json:"dir"`
-	// Manifests maps an archive ID to its file's SHA-256.
+	// Manifests maps an encrypted archive's ID to its file's SHA-256.
 	Manifests map[string]string `json:"manifests"`
+	// Plain maps a plain archive's ID to the SHA-256 of its manifest's
+	// MACMessage (format 2).
+	Plain map[string]string `json:"plain,omitempty"`
+}
+
+// legacyListFormat is the format of the list recordLegacyArchives writes.
+const legacyListFormat = 2
+
+// manifestDigest is what a plain archive's manifest is listed by.
+func manifestDigest(m retention.Manifest) string {
+	sum := sha256.Sum256(m.MACMessage())
+	return hex.EncodeToString(sum[:])
 }
 
 // legacyArchivesFile is the list of an archive folder's encrypted
@@ -209,37 +237,71 @@ func legacyArchivesFile(c *config.Config, dir string) string {
 
 // legacyArchive reports whether m is on the list in file.
 func legacyArchive(file string, m retention.Manifest) bool {
-	data, err := os.ReadFile(file)
+	l, err := readLegacyList(file)
 	if err != nil {
 		return false
 	}
-	var l legacyArchiveList
-	if json.Unmarshal(data, &l) != nil {
-		return false
+	if m.Encryption == "" {
+		sum, ok := l.Plain[m.ID]
+		return ok && sum == manifestDigest(m)
 	}
 	sum, ok := l.Manifests[m.ID]
 	return ok && m.SHA256 != "" && sum == m.SHA256
 }
 
-// recordLegacyArchives writes the list of a's encrypted archives without
-// MACs, once: the first time a server of this version starts with this
-// archive folder. Later archives always have MACs.
+func readLegacyList(file string) (legacyArchiveList, error) {
+	var l legacyArchiveList
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return l, err
+	}
+	if err := json.Unmarshal(data, &l); err != nil {
+		return l, err
+	}
+	if l.Format < legacyListFormat {
+		// A format 1 list never covered plain archives.
+		l.Plain = nil
+	}
+	return l, nil
+}
+
+// recordLegacyArchives writes the list of a's archives without MACs,
+// once: the first time a server of this version starts with this archive
+// folder. A list of format 1, written by an earlier version, keeps its
+// encrypted archives and gets the plain ones that are there now. Later
+// archives always have MACs.
 func recordLegacyArchives(a *retention.Archive, c *config.Config) error {
 	if a == nil || a.Dir == "" {
 		return nil
 	}
 	file := legacyArchivesFile(c, a.Dir)
-	if _, err := os.Lstat(file); !errors.Is(err, os.ErrNotExist) {
+	prev, err := readLegacyList(file)
+	switch {
+	case err == nil && prev.Format >= legacyListFormat:
+		return nil
+	case err != nil && !errors.Is(err, os.ErrNotExist):
 		return err
 	}
+	upgrade := err == nil
 	list, _, err := a.ListFiles()
 	if err != nil {
 		// Try again at the next start rather than list nothing.
 		return err
 	}
-	l := legacyArchiveList{Format: 1, Dir: a.Dir, Manifests: map[string]string{}}
+	l := legacyArchiveList{Format: legacyListFormat, Dir: a.Dir, Manifests: map[string]string{}, Plain: map[string]string{}}
+	if upgrade {
+		// The encrypted archives stay as they were listed then.
+		l.Dir = prev.Dir
+		for id, sum := range prev.Manifests {
+			l.Manifests[id] = sum
+		}
+	}
 	for _, m := range list {
-		if m.Encryption != "" && len(m.MAC) == 0 {
+		switch {
+		case len(m.MAC) > 0:
+		case m.Encryption == "":
+			l.Plain[m.ID] = manifestDigest(m)
+		case !upgrade:
 			l.Manifests[m.ID] = m.SHA256
 		}
 	}
@@ -249,6 +311,9 @@ func recordLegacyArchives(a *retention.Archive, c *config.Config) error {
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
+	}
+	if upgrade {
+		return securefile.WriteFile(file, append(data, '\n'))
 	}
 	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, os.ErrExist) {
