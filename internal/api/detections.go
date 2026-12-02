@@ -164,6 +164,16 @@ func (s *Server) handleListDetections(w http.ResponseWriter, r *http.Request) {
 		s.exportDetections(w, r, s.Detections.List())
 		return
 	}
+	// ?fields=severity is only each detection's severity, for pages that
+	// colour findings by it: a few KB instead of every definition.
+	if r.URL.Query().Get("fields") == "severity" {
+		sev := map[string]string{}
+		for _, d := range s.Detections.List() {
+			sev[d.ID] = d.Severity
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"severities": sev})
+		return
+	}
 	states, serr := s.Scheduler.StatusCtx(r.Context())
 	ds := s.Detections.List()
 	etags := s.Detections.ETags()

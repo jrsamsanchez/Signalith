@@ -617,7 +617,7 @@ func TestSyslog(t *testing.T) {
 			line: "Syslog over TLS is encrypted, and syslog over UDP is accepted only from this computer."},
 		// Only the listener other computers can reach is named.
 		{name: "loopback UDP, open TCP", extra: "syslog:\n  udp: 127.0.0.1:514\n  tcp: 0.0.0.0:5514\n", state: Attention,
-			line: "Syslog over TCP is accepted from any computer that can reach port 5514, so anyone could send fake events.",
+			line: "Syslog over TCP is accepted from any computer on a private network that can reach port 5514, so any of them could send fake events.",
 			fix: func(t *testing.T, c *Check) {
 				if len(c.Details) != 2 || c.Details[0] != "Syslog over UDP is accepted only from this computer." {
 					t.Errorf("%q", c.Details)
@@ -636,7 +636,7 @@ func TestSyslog(t *testing.T) {
 		{name: "NAT", extra: "syslog:\n  udp: 0.0.0.0:5514\n  public_port: 514\n", set: func(f *Facts) { f.Runtime.SyslogNATed = true }, state: Unknown,
 			line: "Docker hides syslog senders' real addresses here, so Signalith can't limit who sends. Limit who reaches port 514 with this computer's firewall."},
 		{name: "open", extra: "syslog:\n  udp: 0.0.0.0:514\n  tls: 0.0.0.0:6514\n", set: func(f *Facts) { f.Runtime.SyslogSenders = map[string]int{"udp": 3, "tls": 1} },
-			state: Attention, line: "Syslog over UDP is accepted from any computer that can reach port 514, so anyone could send fake events.",
+			state: Attention, line: "Syslog over UDP is accepted from any computer on a private network that can reach port 514, so any of them could send fake events.",
 			fix: func(t *testing.T, c *Check) {
 				if c.Fix.Setting != "syslog.allow" || c.Fix.Docs.File != "security.md" {
 					t.Errorf("%+v", c.Fix)
@@ -645,6 +645,19 @@ func TestSyslog(t *testing.T) {
 					t.Errorf("details %q", c.Details)
 				}
 			}},
+		// An allow list that takes every sender is named, TLS included
+		// (SH-20).
+		{name: "anywhere", extra: "syslog:\n  udp: 0.0.0.0:5514\n  tls: 0.0.0.0:6514\n  public_port: 514\n  allow: [10.0.0.0/8, 0.0.0.0/0]\n",
+			state: Attention, line: "Syslog is accepted from anywhere: Allowed senders holds 0.0.0.0/0, so anyone who can reach ports 514 and 6514 could send fake events.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Setting != "syslog.allow" {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "anywhere over TLS", extra: "syslog:\n  tls: 0.0.0.0:6514\n  allow: [\"::/0\", 0.0.0.0/0]\n", state: Attention,
+			line: "Syslog is accepted from anywhere: Allowed senders holds ::/0 and 0.0.0.0/0, so anyone who can reach port 6514 could send fake events."},
+		{name: "anywhere, loopback only", extra: "syslog:\n  udp: 127.0.0.1:5514\n  allow: [0.0.0.0/0]\n", state: Good,
+			line: "Syslog is accepted only from this computer."},
 	})
 }
 

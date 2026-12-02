@@ -259,6 +259,7 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 	if sy.Enabled {
 		w.Counter("signalith_syslog_messages_received", "Syslog messages accepted from allowed senders.", metrics.L(float64(sy.Received)))
 		w.Counter("signalith_syslog_messages_dropped", "Syslog messages lost because the queue was full or the server was stopping.", metrics.L(float64(sy.Dropped)))
+		w.Counter("signalith_syslog_udp_kernel_dropped", "Syslog UDP messages the operating system dropped before they were read, because the socket's buffer was full (Linux only).", metrics.L(float64(sy.UDPKernelDropped)))
 		w.Counter("signalith_syslog_messages_write_failed", "Syslog messages OpenSearch did not store and the spool did not keep.", metrics.L(float64(sy.WriteFailed)))
 		rb := sy.RejectedBy
 		w.Counter("signalith_syslog_messages_rejected", "Syslog messages and connections turned away, by why.",
@@ -270,6 +271,7 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 		w.Counter("signalith_syslog_spooled", "Syslog messages kept in the spool on disk because OpenSearch refused them for now.", metrics.L(float64(sy.Spooled)))
 		w.Counter("signalith_syslog_replayed", "Syslog messages written from the spool since.", metrics.L(float64(sy.Replayed)))
 		w.Counter("signalith_syslog_spool_dropped", "Syslog messages the spool dropped because it was full.", metrics.L(float64(sy.SpoolDropped)))
+		w.Counter("signalith_syslog_spool_gave_up", "Syslog messages taken out of the spool after OpenSearch kept refusing them for now, for a reason about the message, for a day while it took others.", metrics.L(float64(sy.SpoolGaveUp)))
 		w.Gauge("signalith_syslog_spool_events", "Syslog messages in the spool now.", metrics.L(float64(sy.SpoolEvents)))
 		w.Gauge("signalith_syslog_spool_bytes", "Bytes in the syslog spool now.", metrics.L(float64(sy.SpoolBytes)))
 		w.Gauge("signalith_syslog_spool_max_bytes", "The most bytes the syslog spool holds; 0 when there is no spool.", metrics.L(float64(sy.SpoolMaxBytes)))

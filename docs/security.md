@@ -221,8 +221,11 @@ others count.
   until it is turned on (Add data > Syslog); or plain syslog is accepted only from this
   computer, or only from the addresses in `syslog.allow`. Plain syslog isn't encrypted,
   which is normal for devices that can't use TLS.
-- Needs attention: plain syslog is accepted from any computer that can reach the port.
-  Anyone could send fake events.
+- Needs attention: plain syslog is accepted from any computer on a private network that
+  can reach the port (with `syslog.allow` empty, Signalith takes syslog only from private,
+  loopback and link-local addresses), so any of them could send fake events. Or
+  `syslog.allow` holds `0.0.0.0/0` or `::/0`, so syslog, over TLS too, is accepted from
+  anywhere.
 - Can't tell: in Docker Desktop, every device seems to come from the same address, so
   Signalith can't limit who sends. Limit who reaches the port with this computer's
   firewall instead.

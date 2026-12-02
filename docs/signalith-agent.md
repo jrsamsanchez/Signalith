@@ -34,7 +34,8 @@ ARM (arm64):
 | Amazon Linux | 2023 |
 
 The computer needs systemd, `curl`, and outbound HTTPS to Signalith's agent port (7779 by
-default), to `packages.fluentbit.io` and, for osquery, to `pkg.osquery.io`.
+default), to `packages.fluentbit.io` and, for osquery, to `pkg.osquery.io`. Without
+access to those two, see [Computers without internet access](#computers-without-internet-access).
 
 On **Windows**: Windows 10 or 11 and Windows Server 2016 or later on 64-bit x86, or
 Windows 11 on ARM (from 0.4.0), with
@@ -467,6 +468,24 @@ check later agent programs.
 To see what the server hands out, run `signalith agent-programs status` on it.
 
 ## Computers without internet access
+
+On Linux, download Fluent Bit's package for the computer's system and processor (a `.deb`
+on Ubuntu and Debian, a `.rpm` on the others) from
+[Fluent Bit's site](https://docs.fluentbit.io/manual/installation/downloads/linux) or
+`packages.fluentbit.io` on a computer that has internet access, note its SHA-256
+(`sha256sum <file>`), copy it to the computer and add to the line:
+
+```sh
+--fluent-bit-pkg /root/fluent-bit_4.0.3_amd64.deb --fluent-bit-sha256 <its SHA-256>
+```
+
+For osquery, download its package from [osquery's site](https://osquery.io/downloads) and
+add `--osquery-pkg <path> --osquery-sha256 <its SHA-256>` (this installs osquery, as
+`--osquery` does). The script installs a package file only when its SHA-256 is the one
+the line gives, and adds no publisher's repository then. The package's dependencies come
+from the computer's own repositories, so it needs those (a local mirror will do). On a
+run again, give the same options, or newer packages to upgrade: without them the script
+adds the publisher's repository as usual.
 
 On Windows, download `fluent-bit-<version>-win64.zip` (the version is at the top of the
 script) from [Fluent Bit's site](https://docs.fluentbit.io/manual/installation/downloads/windows),

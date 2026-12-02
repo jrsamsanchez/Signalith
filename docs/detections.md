@@ -163,6 +163,9 @@ Rules of thumb:
 
 ## Events that arrive late
 
+!!! note "Arriving with the next release"
+    Looking at late events is on `main` and comes with the release after 0.4.2.
+
 Some events reach Signalith well after they happened: the buffer an agent sends when
 Signalith or the network comes back after an outage, a laptop that was offline, a slow
 relay. By then the runs whose windows they fall in have run.
@@ -238,7 +241,7 @@ what added its risk: each entry opens the detection that added it, with a link t
 the finding raised with it (or, for a risk-only detection, to the risk event in
 Search). Click an ATT&CK tactic to show only the entries for that tactic. Each user
 or system in the list has a bar for its score, the number of detections and tactics,
-and its asset or identity context. Risk stored under several names of the same user or
+and its asset or identity context. From the release after 0.4.2, risk stored under several names of the same user or
 system, such as risk recorded before the lists named them, shows as one row with
 the other names under it, and its detail lists them under **Also known as**.
 
@@ -1866,6 +1869,7 @@ Imported rules start disabled with a 5 minute schedule and 10 minute lookback.
 | `GET`, `PUT`, `DELETE /api/detections/{id}` | Read, save, delete or revert |
 | `GET /api/detections/{id}/yaml` | Export as YAML |
 | `GET /api/detections?format=yaml` | Export every detection made here as one YAML file, turned off; `&exceptions=true` keeps their exceptions |
+| `GET /api/detections?fields=severity` | Only each detection's severity, as `{"severities": {"<id>": "high", ...}}` |
 | `POST /api/detections/test` | Run an unsaved detection; returns rows and titles, raises nothing |
 | `POST /api/detections/draft` | `{"description": "...", "mode": "auto"}`: draft a detection from plain English (admin). `mode` is `auto` (the AI model when one is set up), `rules` (offline) or `ai`. Returns the draft with its steps, warnings and similar detections; nothing is saved |
 | `POST /api/detections/backtest` | `{"detection": {...}, "window": "30d"}`: what an unsaved detection would have raised over a past window of 1h to 90d (admin; 429 while one of yours runs). Raises nothing |
@@ -1920,7 +1924,7 @@ and the case changes answer 409 with "Someone else changed this ... at the same 
 Try again."; nothing was changed. In `POST /api/findings/bulk` such a finding is listed
 under `failed` and the others are still updated.
 
-`PATCH /api/findings/{id}` and `PATCH /api/cases/{id}` take an optional `expect` object:
+From the release after 0.4.2, `PATCH /api/findings/{id}` and `PATCH /api/cases/{id}` take an optional `expect` object:
 the values the change was based on, by field, such as
 `{"severity": "critical", "expect": {"severity": "medium"}}`. When one of those fields
 has changed since, nothing is saved and the answer is 412 with `"code": "stale"`, the
