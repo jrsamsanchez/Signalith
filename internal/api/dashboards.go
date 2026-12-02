@@ -241,7 +241,7 @@ func (s *Server) handleCreateDashboard(w http.ResponseWriter, r *http.Request) {
 		writeDashboardError(w, err)
 		return
 	}
-	s.Log.Info("dashboard created", "dashboard", d.ID, "by", userOf(r))
+	s.audit(r, "dashboard.create: dashboard created", "target", d.ID, "title", d.Title, "panels", len(d.Panels))
 	writeJSON(w, http.StatusCreated, savedDashboard{Dashboard: &d, ETag: dashboards.ETag(&d)})
 }
 
@@ -267,7 +267,7 @@ func (s *Server) handlePutDashboard(w http.ResponseWriter, r *http.Request) {
 		writeDashboardError(w, err)
 		return
 	}
-	s.Log.Info("dashboard saved", "dashboard", d.ID, "by", userOf(r))
+	s.audit(r, "dashboard.save: dashboard changed", "target", d.ID, "title", d.Title, "panels", len(d.Panels))
 	writeJSON(w, http.StatusOK, savedDashboard{Dashboard: &d, ETag: dashboards.ETag(&d)})
 }
 
@@ -283,7 +283,7 @@ func (s *Server) handleDeleteDashboard(w http.ResponseWriter, r *http.Request) {
 		writeDashboardError(w, err)
 		return
 	}
-	s.Log.Info("dashboard deleted", "dashboard", r.PathValue("id"), "by", userOf(r))
+	s.audit(r, "dashboard.delete: dashboard deleted", "target", r.PathValue("id"))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -308,6 +308,7 @@ func (s *Server) handleAddPanel(w http.ResponseWriter, r *http.Request) {
 		writeDashboardError(w, err)
 		return
 	}
+	s.audit(r, "dashboard.panel_add: panel added to a dashboard", "target", d.ID, "title", d.Title, "panel", p.Title, "panels", len(d.Panels))
 	writeJSON(w, http.StatusOK, savedDashboard{Dashboard: d, ETag: dashboards.ETag(d)})
 }
 

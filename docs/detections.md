@@ -1942,3 +1942,9 @@ has changed since, nothing is saved and the answer is 412 with `"code": "stale"`
 changed, with `expect`, so saving a page opened earlier never undoes a teammate's change.
 When a case's description or resolution is edited, the case history keeps the text it
 replaced (`previous`), and the case page shows it under the edit.
+
+Without `expect`, a change is saved over whatever is there, as before, so existing scripts
+keep working; nothing is lost either way, since the history of the finding or case records
+every field's old value and, for a description or resolution, its old text. A script that
+reads an item, changes it and writes it back should send `expect` with the values it read,
+so it never undoes someone's change made in between.
