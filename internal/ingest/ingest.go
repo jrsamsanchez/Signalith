@@ -554,6 +554,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		}
 	}
 	p.sentBeforeMidnight(ctx, prefix, recv, events, docs, arrived)
+	p.sentBeforeSwitch(ctx, prefix, recv, events, docs)
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
@@ -687,6 +688,44 @@ func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv t
 		}
 		refs = append(refs, store.Ref{Index: prev, ID: docs[i].ID})
 		at = append(at, i)
+	}
+	if len(refs) == 0 {
+		return
+	}
+	found, err := vr.MGetVersions(ctx, refs)
+	if err != nil {
+		return
+	}
+	for j, r := range refs {
+		if _, ok := found[r]; ok {
+			docs[at[j]].Index = r.Index
+		}
+	}
+}
+
+// sentBeforeSwitch keeps a resend from being stored twice when its day
+// moved to a new index between the sends: its next part, or daily
+// indices once its month closed (ING3-06). For SwitchWindow after such a
+// switch, the events going to the new index are looked for, by ID, in
+// the one they went to before (Rollover.Before); one found there is
+// written to that index instead, where OpenSearch refuses it as a
+// duplicate. Nothing changes when the store cannot read documents or the
+// read fails.
+func (p *Pipeline) sentBeforeSwitch(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc) {
+	vr, ok := p.Store.(versionReader)
+	if !ok || p.Rollover == nil {
+		return
+	}
+	var refs []store.Ref
+	var at []int
+	for i := range docs {
+		if docs[i].ID == "" || i >= len(events) {
+			continue
+		}
+		if prev := p.Rollover.Before(prefix, events[i].Model, events[i].Time, docs[i].Index, recv); prev != "" && prev != docs[i].Index {
+			refs = append(refs, store.Ref{Index: prev, ID: docs[i].ID})
+			at = append(at, i)
+		}
 	}
 	if len(refs) == 0 {
 		return

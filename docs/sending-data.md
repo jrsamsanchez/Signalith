@@ -186,8 +186,10 @@ across days as long as its time is its own. An event filed under the time it arr
 time of its own, or one outside the window below) goes to the day it arrived instead: a
 batch first sent just before UTC midnight and sent again within 30 minutes after it is
 still stored once, as Signalith looks for its records in the previous day's index; one
-sent again later than that is stored again in the new day. An event sent again after its
-day [rolled over to a new part](settings.md) is stored again in that part.
+sent again later than that is stored again in the new day. In the same way, a batch sent
+again within 10 minutes after its day [rolled over to a new part](settings.md), or its
+month's index closed and the rest of the month went to daily indices, is looked for in
+the index it went to before; one sent again later than that is stored again.
 
 Each event keeps its own time unless that is older than `ingest.max_event_age` (a week
 by default, or the shortest retention period if shorter) or more than an hour ahead. Then it is filed
@@ -381,9 +383,11 @@ most recent senders.
 UDP has no way to slow a sender down: when messages come faster than the server reads
 them (bursts of tens of thousands a second, or a sustained rate above roughly 10,000 a
 second on a small server), the operating system drops what does not fit in the socket's
-buffer before Signalith sees it. On Linux the Health page counts these as
-`udp_kernel_dropped` (and the `signalith_syslog_udp_kernel_dropped_total` metric); other
-systems do not say. For busy senders, such as firewalls, use TCP or TLS, which make the
+buffer before Signalith sees it. The Health page counts these as `udp_kernel_dropped`
+(and the `signalith_syslog_udp_kernel_dropped_total` metric): on Linux for the syslog
+socket itself; on Windows, which counts only for the whole computer, every UDP message
+received with an error since syslog started, which on a busy syslog server are mostly
+syslog's. macOS and other systems do not say. For busy senders, such as firewalls, use TCP or TLS, which make the
 sender wait instead of losing messages.
 
 ### When OpenSearch is down
