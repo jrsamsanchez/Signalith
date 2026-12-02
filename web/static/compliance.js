@@ -94,7 +94,7 @@
       const sel = f.id === S.fw;
       const b = el('button', {
         class: 'card cp-fw', type: 'button', role: 'tab', id: 'cp-fw-' + f.id, 'aria-selected': String(sel), tabindex: sel ? '0' : '-1',
-        'aria-controls': 'cp-body', 'aria-label': `${f.name} ${f.version}: ${f.score}% evidence coverage, ${c.met} of ${total} mapped controls with evidence${c.external ? `, ${c.external} noted as handled outside` : ''}`,
+        'aria-controls': 'cp-body', 'aria-label': `${f.name} ${f.version} ${f.score}% evidence coverage, ${c.met} of ${total} with evidence${c.external ? `, ${c.external} noted as handled outside` : ''}, ${c.missing ? `${c.missing} ${c.missing === 1 ? 'gap' : 'gaps'}` : 'No gaps in mapped controls'}`,
       },
       el('span', { class: 'cp-fw__name' }, f.name),
       el('span', { class: 'cp-fw__ver' }, f.version),

@@ -499,7 +499,11 @@
       ? el('span', { class: 'st-apply' }, icon('rotate-ccw', 'icon--sm'), 'Applies after a restart')
       : el('span', { class: 'st-apply' }, icon('zap', 'icon--sm'), 'Applies when saved');
     const titleId = 'st-sec-' + sec.id + '-title';
-    return el('section', { class: 'card st-card', id: 'st-sec-' + sec.id, 'aria-labelledby': titleId },
+    // With shared settings a section can show twice (All servers, This
+    // server), so each landmark's name says which.
+    const grp = sec.group && GROUPS.find((x) => x.scope === sec.group);
+    const named = grp ? { 'aria-label': `${sec.title}, ${grp.badge.toLowerCase()}` } : { 'aria-labelledby': titleId };
+    return el('section', { class: 'card st-card', id: 'st-sec-' + sec.id, ...named },
       el('div', { class: 'st-card__head' },
         el('div', { class: 'st-card__heading' }, el('h3', { class: 'st-card__title', id: titleId, tabindex: '-1' }, sec.title),
           sec.help ? el('p', { class: 'st-card__desc' }, sec.help) : null),

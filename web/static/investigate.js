@@ -204,7 +204,7 @@ async function invStream(path, onEvent, signal) {
   if (!resp.ok) {
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 401) toSignIn();
-    const e = new Error(data.error || resp.statusText);
+    const e = new Error(data.error || plainStatus(resp.status));
     e.status = resp.status;
     e.code = data.code;
     throw e;

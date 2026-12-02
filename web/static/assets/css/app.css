@@ -178,6 +178,10 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: var(--track-tight); line-heig
 ul[role="list"], ol[role="list"] { list-style: none; padding: 0; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* A link inside running text is underlined: its colour alone is too close
+   to the muted text around it (WCAG 1.4.1). Nav, buttons and cards keep
+   their own look. */
+:where(p, .hint, .card__sub, .st-hint, .muted, .mt-help, .nt-help, .modal__desc) a:not(.btn):not([role="button"]) { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 code, kbd, samp, pre, .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
@@ -244,6 +248,7 @@ kbd {
 .nav__item > .icon { color: var(--text-3); transition: color var(--t-fast); }
 .nav__item:hover { background: var(--hover); color: var(--text); text-decoration: none; }
 .nav__item:hover > .icon { color: var(--text-2); }
+.nav__item.is-best { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
 .nav__item[aria-current="page"] { color: var(--text); background: var(--accent-soft); }
 .nav__item[aria-current="page"] > .icon { color: var(--accent); }
 .nav__item[aria-current="page"]::before {
@@ -6448,7 +6453,11 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
   transition: box-shadow var(--t-fast), transform var(--t-fast);
 }
 #page-notebooks .nb-card:hover { box-shadow: var(--elev-card), inset 0 0 0 1px var(--accent-ring); }
-#page-notebooks .nb-card:focus-visible { outline: none; box-shadow: var(--elev-card), 0 0 0 3px var(--accent-ring); }
+#page-notebooks .nb-card { position: relative; }
+#page-notebooks .nb-card:has(.nb-card__open:focus-visible) { box-shadow: var(--elev-card), 0 0 0 3px var(--accent-ring); }
+#page-notebooks .nb-card__open { all: unset; cursor: pointer; }
+#page-notebooks .nb-card__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+#page-notebooks .nb-card__open:focus-visible { outline: none; }
 #page-notebooks .nb-card--sk { cursor: default; gap: 10px; }
 #page-notebooks .nb-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #page-notebooks .nb-card__icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); }

@@ -1815,7 +1815,7 @@
           try {
             const r1 = await apiRaw('api/me/passkeys/challenge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
             const opts = await r1.json().catch(() => ({}));
-            if (!r1.ok) { restore(); showAlert(err, 'Your passkey can’t be used here.', sentence(opts.error || r1.statusText)); return; }
+            if (!r1.ok) { restore(); showAlert(err, 'Your passkey can’t be used here.', sentence(opts.error || plainStatus(r1.status))); return; }
             let ans;
             try {
               ans = await PK.get(opts);
@@ -1827,7 +1827,7 @@
             }
             const resp = await apiRaw('api/me/recheck', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passkey: ans }) });
             const res = await resp.json().catch(() => ({}));
-            if (!resp.ok) { restore(); showAlert(err, 'That passkey didn’t work.', sentence(res.error || resp.statusText)); return; }
+            if (!resp.ok) { restore(); showAlert(err, 'That passkey didn’t work.', sentence(res.error || plainStatus(resp.status))); return; }
           } catch (e) {
             restore();
             showAlert(err, 'Signalith couldn’t check it.', sentence(e.message));
@@ -1862,7 +1862,7 @@
             restore();
             if (res.code === 'wrong_password') { markField(pass, 'that password isn’t right'); pass.select(); return; }
             if (res.code === 'mfa_wrong') { markField(code, 'that code isn’t right, or was used already'); code.select(); return; }
-            showAlert(err, 'Signalith couldn’t check it.', sentence(res.error || resp.statusText));
+            showAlert(err, 'Signalith couldn’t check it.', sentence(res.error || plainStatus(resp.status)));
             return;
           }
         } catch (e) {
