@@ -118,7 +118,7 @@ os_call() {
   # spec or on a command line outside it.
   if ! kubectl -n default get pod os-client >/dev/null 2>&1; then
     kubectl -n default create secret generic os-master --from-file=p="$DIR/master-password" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-    kubectl -n default run os-client --restart=Never --image=curlimages/curl:8.15.0 --overrides='{"spec":{"containers":[{"name":"os-client","image":"curlimages/curl:8.15.0","command":["sleep","3600"],"volumeMounts":[{"name":"m","mountPath":"/m","readOnly":true}]}],"volumes":[{"name":"m","secret":{"secretName":"os-master","defaultMode":256}}]}}' >/dev/null
+    kubectl -n default run os-client --restart=Never --image=curlimages/curl:8.15.0 --overrides='{"spec":{"containers":[{"name":"os-client","image":"curlimages/curl:8.15.0","command":["sleep","3600"],"volumeMounts":[{"name":"m","mountPath":"/m","readOnly":true}]}],"volumes":[{"name":"m","secret":{"secretName":"os-master","defaultMode":288}}],"securityContext":{"fsGroup":101}}}' >/dev/null
     kubectl -n default wait pod/os-client --for=condition=Ready --timeout=120s >/dev/null
   fi
   printf '%s' "${3:-}" | kubectl -n default exec -i os-client -- sh -c \
