@@ -23,7 +23,9 @@ import (
 // server then signs in to OpenSearch with a certificate of its own,
 // CN=signalith-server-<name>, which it renews itself. A server that signs
 // in with a password, or with a certificate from elsewhere, keeps doing
-// so.
+// so. Next to it, each such server keeps an audit certificate,
+// CN=signalith-audit-<name>, that may only add audit records
+// (auditwriter.go), unless opensearch.audit_cert_file names one.
 
 // osIdentityPoll is how often a server looks for a certificate authority
 // handed over and at its certificate; a change of the osca document
@@ -39,8 +41,11 @@ func (r *runner) osIdentity(ctx context.Context, in *instance, c *config.Config)
 		return nil
 	}
 	conn := func() store.Config { return c.OpenSearchConnection() }
+	auditCert, auditKey := c.ManagedOpenSearchAuditFiles()
+	ownAudit, _ := c.OpenSearchAuditFiles()
 	id := clusterpki.NewIdentity(clusterpki.Options{
 		OSCA: ct.osca, Name: r.node.Name(), NodeID: r.node.ID(), Conn: conn,
+		AuditCertFile: auditCert, AuditKeyFile: auditKey, OwnAuditCert: ownAudit,
 		ImportDir: filepath.Join(c.StateDir(), ospki.ImportDir), CRLFile: c.OpenSearchCRLFile(),
 		Writable: rt.Writable, Flush: rt.FlushCacheBody, Log: r.log,
 	})

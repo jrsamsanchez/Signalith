@@ -542,6 +542,15 @@ type OpenSearch struct {
 	// presents to OpenSearch, for certificate sign-in.
 	CertFile string `yaml:"cert_file,omitempty"`
 	KeyFile  string `yaml:"key_file,omitempty"`
+	// AuditCertFile and AuditKeyFile are a client certificate and key
+	// whose OpenSearch user may only add audit records (the
+	// signalith_audit_writer role): Signalith writes its audit records
+	// with them, so its own login needs no right to change or delete
+	// one. Unset, a server whose cluster keeps OpenSearch's certificate
+	// authority gets one from the cluster (internal/clusterpki), and
+	// others write their records with their own login.
+	AuditCertFile string `yaml:"audit_cert_file,omitempty"`
+	AuditKeyFile  string `yaml:"audit_key_file,omitempty"`
 	// CRLFile is the revocation list OpenSearch checks client
 	// certificates against (plugins.security.ssl.http.crl.file_path),
 	// which Signalith keeps when the cluster keeps OpenSearch's
@@ -708,6 +717,16 @@ func (o *OpenSearch) problems(resolve func(string) string) []string {
 	case o.CertFile != "":
 		if _, err := tls.LoadX509KeyPair(resolve(o.CertFile), resolve(o.KeyFile)); err != nil {
 			p = append(p, fmt.Sprintf("opensearch.cert_file and key_file: %v", err))
+		}
+	}
+	switch {
+	case (o.AuditCertFile == "") != (o.AuditKeyFile == ""):
+		p = append(p, "opensearch.audit_cert_file and opensearch.audit_key_file must be set together")
+	case o.AuditCertFile != "" && u.Scheme == "http":
+		p = append(p, "opensearch.audit_cert_file and audit_key_file only apply to an https:// opensearch.url")
+	case o.AuditCertFile != "":
+		if _, err := tls.LoadX509KeyPair(resolve(o.AuditCertFile), resolve(o.AuditKeyFile)); err != nil {
+			p = append(p, fmt.Sprintf("opensearch.audit_cert_file and audit_key_file: %v", err))
 		}
 	}
 	if o.Proxy != "" {
@@ -3224,6 +3243,21 @@ const ManagedOpenSearchDir = "opensearch"
 func (c *Config) ManagedOpenSearchFiles() (cert, key string) {
 	dir := filepath.Join(c.StateDir(), ManagedOpenSearchDir)
 	return filepath.Join(dir, "client.pem"), filepath.Join(dir, "client-key.pem")
+}
+
+// ManagedOpenSearchAuditFiles returns the audit certificate and key the
+// cluster issued this server (CN=signalith-audit-<name>,
+// internal/clusterpki), next to ManagedOpenSearchFiles.
+func (c *Config) ManagedOpenSearchAuditFiles() (cert, key string) {
+	dir := filepath.Join(c.StateDir(), ManagedOpenSearchDir)
+	return filepath.Join(dir, "audit.pem"), filepath.Join(dir, "audit-key.pem")
+}
+
+// OpenSearchAuditFiles returns opensearch.audit_cert_file and
+// audit_key_file, relative to the folder this config file is in; "" when
+// they are not set.
+func (c *Config) OpenSearchAuditFiles() (cert, key string) {
+	return c.resolve(c.OpenSearch.AuditCertFile), c.resolve(c.OpenSearch.AuditKeyFile)
 }
 
 // OpenSearchProblems lists what is wrong with the OpenSearch connection

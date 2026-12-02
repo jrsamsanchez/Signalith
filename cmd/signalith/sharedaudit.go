@@ -112,6 +112,9 @@ func (r *runner) useAudit(ctx context.Context, in *instance, c *config.Config, c
 	r.audit.on.Store(on)
 	prefix := c.OpenSearch.IndexPrefix
 	r.audit.sink.SetTarget(cl, prefix)
+	// Written with the audit login when there is one (auditwriter.go);
+	// cl reads them and fixes the audit indices' settings.
+	r.audit.sink.SetWriter(newAuditWriter(c).bulker)
 	r.audit.sink.SetIdentity(r.node.Name(), r.node.ID())
 	r.audit.sink.SetEnabled(on)
 	if !on {
@@ -559,7 +562,8 @@ func auditImporters(f clustercfg.Files) []shared.Importer {
 		if f.Client != nil {
 			cl, o.Prefix = f.Client()
 			if cl != nil {
-				o.Client = cl
+				// The imported records are added with the audit login.
+				o.Client = auditBulk{Client: cl, w: newAuditWriter(c)}
 			}
 		}
 		return o, cl
