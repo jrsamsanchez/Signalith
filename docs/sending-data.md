@@ -221,6 +221,15 @@ guessed). The same goes for a JSON record's `date` or `@timestamp` and a Windows
 name other than UTC or GMT that the server's own zone doesn't use, such as
 `2026-10-11 09:15:02 XYZ`, is not trusted either: the receive time is used.
 
+A JSON record's `date` or `@timestamp` may be written as RFC 3339 (`2026-10-11T09:15:02Z`,
+`2026-10-11T09:15:02.123+02:00`), with an offset without a colon
+(`2026-10-11T09:15:02.123+0000`, as Java and .NET loggers write it), with a space before
+the time (`2026-10-11 09:15:02Z`, `2026-10-11 09:15:02 +0200`), in Apache's common log
+format (`11/Oct/2026:09:15:02 +0000`), as RFC 1123 (`Sun, 11 Oct 2026 09:15:02 GMT`), or as
+epoch seconds, milliseconds or microseconds, as a number or a string (`1791710102`,
+`1791710102123`). A time in none of these forms is not lost: the event takes the receive
+time, and the time as sent is kept in `device_clock`.
+
 Field names that senders choose (JSON keys, syslog structured data, CEF extensions) are
 limited so they cannot fill OpenSearch's mapping: at most 200 fields per event, names of
 up to 128 letters, digits and `_ - @ : /` in at most 5 dot-separated parts, and at most
@@ -232,7 +241,10 @@ day whose index already has 2,100 fields (see [Servers](servers.md#field-names-w
 produces are always kept, so an event is never lost to extra fields. Fields left out are
 counted in the event's `dropped_fields` (search `dropped_fields>0`), their values stay in
 `_raw`, and the Health page and `/api/health` show the totals under `ingest`
-(`retimed`, `fields_dropped`).
+(`retimed`, `fields_dropped`). When the record has its own message, the fields left out
+are added to the end of `_raw` as `name=value` pairs (up to 64 KB of them), so
+a search for the value or `extract` still finds them. A name whose only fault is a space, such as
+`User Name`, is stored with `_` instead (`User_Name`) when no field of that name exists.
 
 A few field names belong to Signalith, which sets them itself: `@timestamp`, `datamodel`,
 `device_time`, `dropped_fields` and the sample-data marker `signalith_sample`. When a
