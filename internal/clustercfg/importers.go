@@ -360,10 +360,11 @@ func importUsers(ctx context.Context, a *clusterauth.Docs, f Files, by string) e
 		}
 	}
 	// The built-in admin's two-step sign-in, unless the cluster's has one
-	// already.
+	// already. A set-up started and not yet confirmed comes too: an admin
+	// who scanned the QR code just before the move confirms it after.
 	if m, err := users.ReadFileBuiltinMFA(c.UsersFile()); err != nil {
 		return err
-	} else if m.On() {
+	} else if m != nil && (m.On() || m.Pending) {
 		if err := ub.ChangeBuiltinMFA(ctx, by, func(cur *users.MFA) (*users.MFA, bool, error) {
 			if cur != nil {
 				return nil, false, users.ErrNoChange

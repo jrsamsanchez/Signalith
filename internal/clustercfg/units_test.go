@@ -246,6 +246,25 @@ func TestImportBuiltinMFA(t *testing.T) {
 	}
 }
 
+// A set-up of the built-in admin's two-step sign-in that was started in
+// users.json and not yet confirmed is imported too, so the code from the
+// app confirms it after the move.
+func TestImportBuiltinMFAPending(t *testing.T) {
+	o := newOS(t)
+	dir := t.TempDir()
+	c := authConfig(t, dir, "")
+	secrets.SetDefault(secrets.NewKeyring(dir))
+	m := &users.MFA{Secret: "JBSWY3DPEHPK3PXP", Pending: true, Since: time.Now().UTC()}
+	if err := users.WriteFileMFA(c.UsersFile(), map[string]users.Record{}, nil, m); err != nil {
+		t.Fatal(err)
+	}
+	a := newAuthMember(t, o, "siem-a", dir, c, nil)
+	got := (&clusterauth.UsersBackend{Docs: a.auth}).BuiltinMFA()
+	if got == nil || !got.Pending || got.On() || got.Secret != m.Secret {
+		t.Fatalf("the built-in admin's pending set-up: %+v", got)
+	}
+}
+
 // Passwords and keys are never kept unsealed: without a cluster key they
 // are refused.
 func TestSealingWithAndWithoutAKey(t *testing.T) {
