@@ -1030,7 +1030,8 @@ type Ingest struct {
 	// ones more than an hour ahead, are filed under the time they arrived,
 	// with their own time kept in device_time. Empty means 7 days, or the
 	// shortest retention period when that is shorter. Raise it to load old
-	// logs.
+	// logs. Either way it is held below the shortest compact_after_days and
+	// cold_after_days (retention.Settings.CapEventAge).
 	MaxEventAge string `yaml:"max_event_age,omitempty"`
 	// URLQuery is what happens to the query strings of web addresses
 	// (the part after ?, which can carry tokens and passwords) as
@@ -1087,7 +1088,8 @@ type Syslog struct {
 	// tls_key when set, else the one Signalith makes itself.
 	TLS string `yaml:"tls"`
 	// Allow lists the sender IP addresses or CIDRs that may send syslog.
-	// Empty allows any sender.
+	// Empty allows only private, loopback and link-local senders
+	// (syslog.LocalSender); 0.0.0.0/0 and ::/0 allow every sender.
 	Allow []string `yaml:"allow"`
 	// PublicPort is the port devices send UDP and TCP syslog to, when it
 	// is not the one Signalith listens on: Docker or a firewall forwards
@@ -3383,7 +3385,8 @@ uses the web UI's certificate). Plain syslog on UDP or TCP port 514 is
 unencrypted and can be forged, so it is off unless udp or tcp is set, such
 as 0.0.0.0:514 (Add data > Syslog turns it on). An empty address turns
 that listener off. allow limits who may send, as IPs or CIDRs such as
-10.0.0.0/8; empty allows any sender.`,
+10.0.0.0/8; empty allows only private, loopback and link-local senders, and
+0.0.0.0/0 and ::/0 allow every sender.`,
 }
 
 const header = `# Signalith configuration.
@@ -3445,7 +3448,8 @@ const header = `# Signalith configuration.
 # syslog.udp, .tcp   plain, unencrypted syslog for devices that cannot use TLS, e.g.
 #                    0.0.0.0:514 (empty = off, the default for a new install;
 #                    SIGNALITH_SYSLOG_UDP / _TCP override, "off" turns off)
-# syslog.allow       sender IPs or CIDRs allowed to send syslog (empty = any sender)
+# syslog.allow       sender IPs or CIDRs allowed to send syslog (empty = private,
+#                    loopback and link-local senders only; 0.0.0.0/0 = every sender)
 # syslog.public_port port devices send to, if forwarded to another (Docker: 514 -> 5514)
 # syslog.spool_mb    most disk space, in MB, for syslog events kept while OpenSearch
 #                    refuses them for now (default 1024); when full, the oldest are dropped

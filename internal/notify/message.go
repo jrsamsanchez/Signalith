@@ -5,6 +5,7 @@ package notify
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -119,8 +120,12 @@ func FindingsLink(publicURL string) string {
 	return publicURL + "/#findings"
 }
 
-// NewMessage returns the message about a finding.
+// NewMessage returns the message about a finding. A link to the Findings
+// page (FindingsLink) is made to open this finding.
 func NewMessage(f *findings.Finding, link string) Message {
+	if id := clean(f.ID, 100); id != "" && strings.HasSuffix(link, "/#findings") {
+		link += "?id=" + url.QueryEscape(id)
+	}
 	m := Message{
 		Kind: KindFinding, FindingID: clean(f.ID, 100), Title: clean(f.Title, maxTitle),
 		Urgency: clean(f.EffectiveUrgency(), 20), Severity: clean(f.Severity, 20), DetectionID: clean(f.DetectionID, 200),

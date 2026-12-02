@@ -636,7 +636,7 @@ func cmdValidate(args []string) error {
 		fmt.Printf("%d ticketing connections (Jira or ServiceNow), set on Settings > Ticketing.\n", len(s.Connections))
 	}
 	if s := syslogSummary(c); s != "" {
-		allow := "any sender"
+		allow := "private, loopback and link-local senders only"
 		if len(c.Syslog.Allow) > 0 {
 			allow = strings.Join(c.Syslog.Allow, ", ")
 		}
@@ -1410,7 +1410,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		r.sharedContent.holdRetention(ret)
 	}
 	r.useAudit(ctx, in, c, cl, ret)
-	maxAge := c.MaxEventAge(retentionKeepDays(ret))
+	maxAge := eventAge(c, ret)
 	// The ingest slots and the memory for batches arriving are the whole
 	// server's: every tenant's pipeline shares them (see ingest.Limits).
 	ingestLimits := ingest.NewLimits(c.Ingest.MaxConcurrent, ingest.DefaultMaxReceiving)
@@ -1464,7 +1464,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		for _, l := range receiver.Stats().Listeners {
 			addrs = append(addrs, l.Protocol, l.Address)
 		}
-		allow := "any sender"
+		allow := "private, loopback and link-local senders only"
 		if len(c.Syslog.Allow) > 0 {
 			allow = strings.Join(c.Syslog.Allow, ", ")
 		}
@@ -2244,7 +2244,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			"another server that shares its OpenSearch does. The Data retention and feed settings are read-only here")
 	}
 	if r.node != nil {
-		ret.Leader = func() (bool, string) { return r.node.RunsJobs(), r.node.JobHolder() }
+		// RunsGuard: while OpenSearch refuses writes, a server may run the
+		// disk guard in place of a job holder that is gone.
+		ret.Leader = func() (bool, string) { return r.node.RunsGuard(), r.node.JobHolder() }
 		ret.Fence = r.node.Check
 		snaps.Allowed, snaps.Fence = r.node.RunsJobs, r.node.Check
 		// The scheduler, the feeds and the notifications ask before each
@@ -2374,6 +2376,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			Busy:        jobsBusy(ret, r.shared),
 			DetTenants:  r.detPrints.all,
 			DetReleased: r.detPrints.released,
+			// While OpenSearch refuses writes, whether the job holder still
+			// runs is told by its node URL.
+			Probe: cluster.DialProbe,
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {
@@ -2748,11 +2753,14 @@ func byMonth(c *config.Config, ret *retention.Manager, rt *shared.Runtime) func(
 	}
 }
 
-// retentionKeepDays is the shortest time any event category is kept, in
-// days (0: forever), as the settings stand when the server starts.
-func retentionKeepDays(ret *retention.Manager) int {
+// eventAge is how old an event's own time may be and still be its event
+// time, as the retention settings stand when the server starts:
+// ingest.max_event_age (or its default for the shortest keep_days), held
+// below the days after which any category compacts or moves days to cold
+// storage (retention.Settings.CapEventAge).
+func eventAge(c *config.Config, ret *retention.Manager) time.Duration {
 	s, _ := ret.Settings()
-	return s.ShortestKeepDays()
+	return s.CapEventAge(c.MaxEventAge(s.ShortestKeepDays()))
 }
 
 // intelFeeds converts the feeds in signalith.yaml; the config is already

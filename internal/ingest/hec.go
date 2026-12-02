@@ -125,6 +125,12 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 	if n == 0 {
 		return total, nil
 	}
+	// The token that sent the request is part of the seed, as for agent
+	// bodies, so two tokens sending the same bytes are never taken for
+	// one resend.
+	if id := OriginFrom(ctx).TokenID; id != "" {
+		seedTag = "token\x00" + id + "\x00" + seedTag
+	}
 	seed := bodySeed(seedTag, body)
 	batch := make([]Event, 0, min(n, batchEvents))
 	ids := make([]string, 0, cap(batch))
@@ -135,7 +141,7 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 		clear(batch)
 		batch, ids, size = batch[:0], ids[:0], 0
 		if err != nil {
-			p.stats.Failed.Add(int64(n - done))
+			p.notStored(n-done, err)
 			return err
 		}
 		total.add(res)

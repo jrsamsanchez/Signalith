@@ -107,6 +107,12 @@ type Settings struct {
 	// heartbeat and the Servers page; nil has none. It must not call the
 	// node, and must not wait.
 	Problems func() []string
+	// Probe, when set, reports whether a server answers at its node URL
+	// (nil when it does), such as DialProbe. While OpenSearch refuses
+	// writes nobody can write a heartbeat, so it is how this server tells
+	// whether the server that holds the background jobs is gone, and
+	// should run the disk guard in its place; nil never does.
+	Probe func(ctx context.Context, nodeURL string) error
 }
 
 // SharedStatus is how a server uses the shared configuration in
@@ -191,6 +197,10 @@ type Node struct {
 	copyAt   time.Duration
 	// writesRefused is true while OpenSearch refuses writes (a full disk).
 	writesRefused bool
+	// probeNext is when the other servers' node URLs are probed next
+	// while writes are refused, and probing true while a round runs.
+	probeNext time.Duration
+	probing   bool
 	// lastContact is when OpenSearch last answered a heartbeat or a read,
 	// and lastRead when the other servers were last read, on the
 	// monotonic clock; contacted is false until OpenSearch first answered.
@@ -256,6 +266,13 @@ type member struct {
 	// and readySince when its state turned ready (see maybeYield).
 	since      time.Duration
 	readySince time.Duration
+	// silent is true when the last probe of its node URL went unanswered,
+	// and silentSince when the first such probe since the last one that
+	// was answered was sent; probed is true once a probe came back.
+	// Probes run only while OpenSearch refuses writes.
+	silent      bool
+	silentSince time.Duration
+	probed      bool
 }
 
 // New returns the node for an open state folder. Start starts it.
@@ -293,6 +310,7 @@ func New(o Options) *Node {
 		WritesRefused: n.refusingWrites,
 		OnChange:      n.poke,
 		OnTakeover:    n.tookOver,
+		Rescue:        n.mayRescue,
 	}
 	return n
 }
@@ -642,6 +660,7 @@ func (n *Node) tick(ctx context.Context) time.Duration {
 		n.observe(ctx, c, prefix)
 		n.maybeYield()
 	}
+	n.maybeProbe(ctx)
 	// Give the lease up when this server may no longer hold it, or should
 	// leave it to a server whose clock is right.
 	if n.lease.Holding() {
@@ -666,6 +685,9 @@ func (n *Node) tick(ctx context.Context) time.Duration {
 	next := min(n.hb.next, n.offsetNext, n.fpNext)
 	if n.probation {
 		next = min(next, n.probationEnd)
+	}
+	if n.writesRefused && n.settings.Probe != nil && !n.probing {
+		next = min(next, n.probeNext)
 	}
 	return max(next-now, 10*time.Millisecond)
 }
@@ -1443,7 +1465,8 @@ func (n *Node) observe(ctx context.Context, c *store.Client, prefix string) {
 			if hb.State == StateReady && (m.hb.State != StateReady || hb.BootID != m.hb.BootID || hb.Version != m.hb.Version) {
 				m.readySince = now
 			}
-			m.hb, m.ver, m.since = hb, d.Version, now
+			// Heard from: whatever its node URL said before.
+			m.hb, m.ver, m.since, m.silent = hb, d.Version, now, false
 		case gap && hb.State != StateStopped:
 			m.since = now
 		}
@@ -1508,6 +1531,11 @@ func (n *Node) housekeeping(ctx context.Context) {
 
 // RunsJobs reports whether this server runs the background jobs now.
 func (n *Node) RunsJobs() bool { return n.lease.Valid() }
+
+// RunsGuard reports whether this server runs the delete-only background
+// jobs (the retention disk guard): as the holder of the job lease, or in
+// place of a frozen holder that is gone while OpenSearch refuses writes.
+func (n *Node) RunsGuard() bool { return n.lease.Valid() || n.lease.Rescuing() }
 
 // Check is the fence before a step that changes data: it confirms that
 // this server still runs the background jobs.
@@ -1851,7 +1879,7 @@ func (n *Node) warningsLocked(st Status, view LeaseView, notWhy string) []Warnin
 			"This server goes on and the copy stops by itself. Before you start the copy again, give it its own identity: run signalith cluster new-identity on it while it is stopped.", where)})
 	}
 	if n.writesRefused {
-		text, banner := fullDiskWarning(st.Jobs)
+		text, banner := fullDiskWarning(st.Jobs, n.guardViewLocked(view))
 		w = append(w, Warning{Level: "red", Text: text, Banner: banner})
 	}
 	// This server cannot use OpenSearch: what it knows of the others is
@@ -1954,15 +1982,38 @@ func (n *Node) localWarningsLocked(st Status) []Warning {
 // about it, and what an admin can do; and briefly, for every page. Only
 // the holder knows whether its disk guard is on, or has days left it may
 // delete, so the short form claims nothing about freeing space.
-func fullDiskWarning(jobs JobsStatus) (text, banner string) {
+//
+// A holder that has not been heard from for the takeover time may be gone:
+// nobody can renew the lease while writes are refused, so the text says so
+// rather than that it runs the guard, and names the server that stands in
+// for it (g.Rescuing, this one) or why this one does not.
+func fullDiskWarning(jobs JobsStatus, g guardView) (text, banner string) {
 	head := "OpenSearch's disk is full, so it refuses new events. "
-	if jobs.Holder == "" {
+	const after = "New events are stored again by themselves after that; agents keep theirs until then. To make room sooner, give OpenSearch more disk."
+	const guard = "unless it was turned off on the Data retention page, it deletes the oldest days until there is room. "
+	holder := cmp.Or(jobs.HolderName, "the server that holds the background jobs")
+	switch {
+	case jobs.Holder == "":
 		return head + "No server runs the disk guard right now, so nothing frees space by itself. Give OpenSearch more disk, or start a server that runs the background jobs.",
 			head + "No server is deleting old days to free space."
+	case g.Rescuing:
+		return head + fmt.Sprintf("%s, which holds the background jobs, has not been heard from for %s and seems to have stopped, so %s runs the retention disk guard in its place: %s%s",
+				holder, seconds(g.Unheard), g.SelfName, guard, after),
+			strings.TrimSpace(head)
+	case g.Mine || g.Unheard == 0 || g.Answers:
+		return head + fmt.Sprintf("%s keeps only the retention disk guard running: %s%s", holder, guard, after),
+			strings.TrimSpace(head)
 	}
-	return head + fmt.Sprintf("%s keeps only the retention disk guard running: unless it was turned off on the Data retention page, it deletes the oldest days until there is room. "+
-			"New events are stored again by themselves after that; agents keep theirs until then. To make room sooner, give OpenSearch more disk.", jobs.HolderName),
-		strings.TrimSpace(head)
+	text = head + fmt.Sprintf("%s holds the background jobs, but has not been heard from for %s (nobody can renew the job lease while writes are refused)", holder, seconds(g.Unheard))
+	if g.Silent {
+		text += " and it does not answer at its address"
+	}
+	text += ". If it still runs, it keeps only the retention disk guard running; if it stopped, nothing deletes old days unless another server stands in for it. "
+	if g.Why != "" {
+		text += fmt.Sprintf("%s does not, because %s. ", g.SelfName, g.Why)
+	}
+	return text + fmt.Sprintf("Start %s again or give OpenSearch more disk.", holder),
+		head + fmt.Sprintf("%s, which runs the disk guard, has not been heard from for %s.", holder, seconds(g.Unheard))
 }
 
 // Banners returns the red problems for a banner on every page, briefly.

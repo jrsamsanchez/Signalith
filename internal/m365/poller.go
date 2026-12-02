@@ -310,7 +310,16 @@ func (p *Poller) readWindow(ctx context.Context, c *Client, ct string, start, en
 			return records, fmt.Errorf("read content %s: %w", b.ContentID, err)
 		}
 		if len(recs) > 0 {
-			if _, err := p.Ingest(ctx, ingest.O365Tag, recs); err != nil {
+			res, err := p.Ingest(ctx, ingest.O365Tag, recs)
+			if err == nil {
+				// Records OpenSearch refused for now (a full disk, a full
+				// write queue) are not stored: the blob is not marked read
+				// and the window is read again next round, where the
+				// records stored from it count as duplicates (each has a
+				// document ID from its Id).
+				err = res.RefusedForNow()
+			}
+			if err != nil {
 				return records, fmt.Errorf("store records: %w", err)
 			}
 		}

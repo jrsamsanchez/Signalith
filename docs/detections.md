@@ -1869,6 +1869,7 @@ Imported rules start disabled with a 5 minute schedule and 10 minute lookback.
 | `GET`, `PUT`, `DELETE /api/detections/{id}` | Read, save, delete or revert |
 | `GET /api/detections/{id}/yaml` | Export as YAML |
 | `GET /api/detections?format=yaml` | Export every detection made here as one YAML file, turned off; `&exceptions=true` keeps their exceptions |
+| `GET /api/detections?fields=severity` | Only each detection's severity, as `{"severities": {"<id>": "high", ...}}` |
 | `POST /api/detections/test` | Run an unsaved detection; returns rows and titles, raises nothing |
 | `POST /api/detections/draft` | `{"description": "...", "mode": "auto"}`: draft a detection from plain English (admin). `mode` is `auto` (the AI model when one is set up), `rules` (offline) or `ai`. Returns the draft with its steps, warnings and similar detections; nothing is saved |
 | `POST /api/detections/backtest` | `{"detection": {...}, "window": "30d"}`: what an unsaved detection would have raised over a past window of 1h to 90d (admin; 429 while one of yours runs). Raises nothing |

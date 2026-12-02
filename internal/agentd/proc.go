@@ -36,6 +36,8 @@ type proc struct {
 	changed func()
 	// out gets what the collector writes.
 	out io.Writer
+	// onLine, when set, is given each line the collector writes.
+	onLine func(string)
 
 	mu       sync.Mutex
 	spec     *procSpec
@@ -289,6 +291,9 @@ func (p *proc) copyLines(r io.Reader) {
 			continue
 		}
 		p.tail.add(line)
+		if p.onLine != nil {
+			p.onLine(line)
+		}
 		fmt.Fprintf(p.out, "[%s] %s\n", p.name, line)
 	}
 	// Whatever is left after a line too long to keep.

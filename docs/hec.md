@@ -15,9 +15,12 @@ The HEC intake is off until an admin turns it on:
 
 1. Open **Settings > Server**, find the **General** card, and turn on **Splunk HEC senders**, then **Save**. It
    applies at once, on every server.
-2. Open **Add data**, make an [agent token](agent-tokens.md) for the senders (any
-   purpose; a token per group of senders makes them easy to tell apart and revoke), and
-   copy it.
+2. Open **Add data**, and under **Agent tokens** make a token with **New token** (a token
+   with no purpose; a token per group of senders makes them easy to tell apart and
+   revoke), and copy it. An OpenTelemetry Collector's `splunk_hec` exporter can also use
+   the token made for it on **Add data** (purpose `otel`). Tokens made for other agents
+   on **Add data** (Linux, Windows, osquery, a network sensor or the Signalith Agent) are
+   refused on HEC with `403`, since HEC lets a sender name any source type and host.
 3. Point the sender at this server's **agent port** over HTTPS, with the token:
    - URL: `https://<server>:7779/services/collector/event` (or `/services/collector/raw`)
    - Header: `Authorization: Splunk <token>` (`Bearer <token>` works too)
@@ -81,8 +84,13 @@ in its events.
 
 ## Security
 
-- HEC is off by default, and takes only [agent tokens](agent-tokens.md): revoke a token
+- HEC is off by default, and takes only [agent tokens](agent-tokens.md) made with no
+  purpose or for an OpenTelemetry Collector (`otel`), and a shared token: revoke a token
   and its senders are refused at once.
+  **Upgrading:** before this was enforced, HEC took a token of any purpose. A sender that
+  used a token made for another agent (Linux, Windows, osquery, a network sensor or the
+  Signalith Agent) is now refused with `403`, logged and named on the **Health** page;
+  give it a token with no purpose. OpenTelemetry Collectors keep working.
 - Only HTTPS: while Signalith serves HTTPS, a plain-HTTP request is refused, whatever
   the setting for older agents on plain HTTP says. (With HTTPS off behind a reverse
   proxy, the proxy serves HTTPS.) A token in the query string (`?token=`) is refused, since addresses end

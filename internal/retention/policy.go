@@ -515,6 +515,42 @@ func (s Settings) ShortestKeepDays() int {
 	return out
 }
 
+// ShortestWritableDays returns the fewest days after which any event
+// category's days take no more writes: its compact_after_days (a
+// compacted day is made read-only) or cold_after_days (a day in cold
+// storage is a read-only snapshot). 0 when no category compacts or moves
+// days to cold storage.
+func (s Settings) ShortestWritableDays() int {
+	out := 0
+	for _, c := range Categories() {
+		if c.Kind != KindEvents {
+			continue
+		}
+		p, _ := s.For(c.ID)
+		for _, d := range []int{p.CompactAfterDays, p.ColdAfterDays} {
+			if d > 0 && (out == 0 || d < out) {
+				out = d
+			}
+		}
+	}
+	return out
+}
+
+// CapEventAge returns maxAge (ingest.max_event_age as it stands), or
+// ShortestWritableDays when that is shorter. Rather than refuse a policy
+// that compacts or moves days to cold storage sooner than
+// ingest.max_event_age (or refuse ingest.max_event_age), the event age is
+// held below it, as it is held below the shortest keep_days: an event
+// dated on a day that takes no more writes is filed under the time it
+// arrived, with its own time in device_time, from the start, instead of
+// after OpenSearch refused it.
+func (s Settings) CapEventAge(maxAge time.Duration) time.Duration {
+	if d := time.Duration(s.ShortestWritableDays()) * 24 * time.Hour; d > 0 && d < maxAge {
+		return d
+	}
+	return maxAge
+}
+
 func (s Settings) clone() Settings {
 	out := s
 	out.Policies = maps.Clone(s.Policies)

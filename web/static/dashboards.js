@@ -511,6 +511,7 @@
 
   async function showDashboard(id) {
     dash.current = id;
+    dashHash();
     clearFailed();
     closeEditor();
     renderMenu();
@@ -664,8 +665,8 @@
   async function loadSeverities() {
     if (dash.sevsAt && Date.now() - dash.sevsAt < 5 * 60e3) return;
     try {
-      const res = await api('api/detections');
-      dash.sevs = Object.fromEntries((res.detections || []).map((d) => [d.id, d.severity]));
+      const res = await api('api/detections?fields=severity');
+      dash.sevs = res.severities || {};
       dash.sevsAt = Date.now();
     } catch (_) { /* the severity glyphs are optional */ }
   }
@@ -1726,17 +1727,36 @@
     });
   }
 
+  // dashHash keeps the open dashboard in the address, so it can be
+  // bookmarked or shared, and remembers it for next time.
+  function dashHash() {
+    if (currentPage !== 'dashboards') return;
+    const want = dash.current && dash.current !== 'posture' ? '#dashboards?id=' + encodeURIComponent(dash.current) : '#dashboards';
+    if (location.hash !== want) {
+      try { history.replaceState(null, '', want); } catch (_) { /* sandboxed */ }
+    }
+    try { localStorage.setItem('signalith.dash', dash.current || 'posture'); } catch (_) { /* storage may be blocked */ }
+  }
+
   let dashReady = null;
   pageHooks.push((name) => {
     if (name !== 'dashboards') {
       closeEditor();
       return;
     }
+    // A link to a dashboard (#dashboards?id=…&range=7d) opens it; without
+    // one, the dashboard opened last.
+    const link = new URLSearchParams(typeof pageQuery === 'string' ? pageQuery : '');
+    if (typeof pageQuery === 'string') pageQuery = '';
+    const linkId = (link.get('id') || '').slice(0, 200);
+    if (!/^\d{1,4}[mhdw]$/.test(link.get('range') || '')) link.delete('range');
     if (!dash.loaded) {
       dash.loaded = true;
       try {
-        const r = localStorage.getItem('signalith.dashRange');
+        const r = link.get('range') || localStorage.getItem('signalith.dashRange');
         if (r) setRange(r);
+        const last = linkId || localStorage.getItem('signalith.dash');
+        if (last) dash.current = last;
         // dashRefresh is the interval in seconds; before the switch, 0 also meant off.
         const a = localStorage.getItem('signalith.dashAuto');
         const every = Number(localStorage.getItem('signalith.dashRefresh'));
@@ -1745,7 +1765,11 @@
       } catch (_) { /* ignore */ }
       setAutoRefresh();
       dashReady = loadDashboardList().then(() => showDashboard(dash.current));
+    } else if (linkId && linkId !== dash.current) {
+      if (link.get('range')) setRange(link.get('range'));
+      dashReady = (dash.list.some((d) => d.id === linkId) ? Promise.resolve() : loadDashboardList()).then(() => showDashboard(dash.list.some((d) => d.id === linkId) ? linkId : 'posture'));
     } else {
+      dashHash();
       dashReady = reloadDashboard();
     }
   });

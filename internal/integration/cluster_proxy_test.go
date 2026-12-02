@@ -133,13 +133,15 @@ func TestClusterProxySyslog(t *testing.T) {
 	port := freePort(t)
 	s := startProxied(t, h, "siem-a", port)
 
-	c := viaBalancer(t, port, "203.0.113.7")
+	// A private address: with syslog.allow empty, only private, loopback
+	// and link-local senders are taken.
+	c := viaBalancer(t, port, "10.20.30.7")
 	fmt.Fprint(c, "<13>Oct 14 20:30:00 fw1 app: through the balancer\n")
 	defer c.Close()
 	waitUntil(t, 20*time.Second, "the device listed as a syslog sender", func() bool {
 		sl, _ := s.health(t, "")["syslog"].(map[string]any)
 		senders, _ := sl["senders"].([]any)
-		return len(senders) == 1 && senders[0].(map[string]any)["address"] == "203.0.113.7"
+		return len(senders) == 1 && senders[0].(map[string]any)["address"] == "10.20.30.7"
 	})
 
 	// A header from anyone else is refused and counted.

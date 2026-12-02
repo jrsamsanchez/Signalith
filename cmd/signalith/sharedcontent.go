@@ -438,7 +438,7 @@ func (l *liveMaxAge) update(s *retention.Settings) {
 		s = &cur
 	}
 	l.mu.Lock()
-	d := l.c.MaxEventAge(s.ShortestKeepDays())
+	d := s.CapEventAge(l.c.MaxEventAge(s.ShortestKeepDays()))
 	same := d == l.last
 	l.last = d
 	l.mu.Unlock()

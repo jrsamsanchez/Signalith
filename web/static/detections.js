@@ -17,9 +17,22 @@ function onPageShown(name) {
   // opens it again.
   appEl.removeAttribute('data-inspect');
   if (name === 'findings') {
-    if (pageQuery) { readFindingsHash(pageQuery); pageQuery = ''; }
+    if (pageQuery) {
+      readFindingsHash(pageQuery);
+      // A link to one finding (#findings?id=…, as Copy link and alerts
+      // write it) opens it.
+      const id = (new URLSearchParams(pageQuery).get('id') || '').slice(0, 200);
+      pageQuery = '';
+      if (id) showFinding(id, { focus: false });
+    }
     loadFindings();
     if (!findingViews) loadFindingViews();
+  }
+  if (name === 'search' && pageQuery) {
+    const q = pageQuery;
+    pageQuery = '';
+    searchFromLink(q);
+    try { history.replaceState(null, '', '#search'); } catch (_) { /* sandboxed */ }
   }
   if (name === 'detections') loadDetections();
   if (name === 'coverage') loadCoverage();
@@ -198,6 +211,7 @@ function dxInspectorBar(o) {
     el('span', { class: 'mono dx-insp-id', title: o.id }, o.id),
     o.index >= 0 ? el('span', { class: 'dx-insp-pos' }, `${o.index + 1} of ${o.count}`) : null,
     el('span', { class: 'spacer' }),
+    o.link ? dxBtn('ghost', '', () => copyLink(o.link), { sm: true, icon: 'link', title: `Copy a link to this ${o.noun}`, action: 'link' }) : null,
     dxBtn('ghost', '', () => o.step(-1), { sm: true, icon: 'chevron-up', title: `Previous ${o.noun} (K)`, disabled: !(o.index > 0), action: 'prev' }),
     dxBtn('ghost', '', () => o.step(1), { sm: true, icon: 'chevron-down', title: `Next ${o.noun} (J)`, disabled: !(o.count > 0 && o.index < o.count - 1), action: 'next' }),
     dxBtn('ghost', '', o.close, { sm: true, icon: 'x', title: 'Close details' }));
@@ -462,6 +476,7 @@ function findingsQuery() {
 function writeFindingsHash() {
   if (currentPage !== 'findings') return;
   const p = findingsState();
+  if (openFinding) p.set('id', openFinding);
   const hash = '#findings' + (p.size ? '?' + p : '');
   if (location.hash !== hash) {
     try { history.replaceState(null, '', hash); } catch (_) { /* sandboxed */ }
@@ -1084,7 +1099,7 @@ function syncFindingBar() {
   if (!bar || !openFinding) return;
   bar.replaceWith(dxInspectorBar({
     id: openFinding, index: findingsList.findIndex((f) => f.id === openFinding), count: findingsList.length,
-    noun: 'finding', step: stepFinding, close: () => closeFindingInspector(),
+    noun: 'finding', step: stepFinding, close: () => closeFindingInspector(), link: '#findings?id=' + encodeURIComponent(openFinding),
   }));
 }
 function closeFindingInspector(opts = {}) {
@@ -1097,6 +1112,7 @@ function closeFindingInspector(opts = {}) {
   $('f-detail').hidden = true;
   $('f-split').classList.add('split--solo');
   markRows('f-list', null);
+  writeFindingsHash();
   if (was && !opts.keepState) {
     const b = $('f-list').querySelector(`tr[data-id="${CSS.escape(was)}"] .dx-rowlink`);
     if (b) b.focus();
@@ -1108,6 +1124,7 @@ async function showFinding(id, opts = {}) {
   openFinding = id;
   fnd.closed = false;
   markRows('f-list', id);
+  writeFindingsHash();
   const box = $('f-detail');
   box.hidden = false;
   $('f-split').classList.remove('split--solo');
@@ -1117,7 +1134,7 @@ async function showFinding(id, opts = {}) {
   const known = findingsList.find((f) => f.id === id);
   const bar = () => dxInspectorBar({
     id, index: findingsList.findIndex((f) => f.id === id), count: findingsList.length,
-    noun: 'finding', step: stepFinding, close: () => closeFindingInspector(),
+    noun: 'finding', step: stepFinding, close: () => closeFindingInspector(), link: '#findings?id=' + encodeURIComponent(id),
   });
   dxRedraw(box, 'fd-title', () => fill(box, bar(),
     el('div', { class: 'inspector__head', 'aria-busy': 'true' },
