@@ -923,6 +923,19 @@ key_add() {
   got=$(GNUPGHOME=$tmp/gnupg gpg --batch --show-keys --with-colons "$tmp/key" 2>/dev/null |
     awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }')
   [ "$got" = "$3" ] || fail "$1's signing key downloaded from $2 is not the one this script pins ($3), so its repository was not added." "Run the line again later; if it keeps failing, the key changed: update Signalith, or tell us."
+  # A publisher that lets its key expire keeps signing with it, and the
+  # package manager then refuses the repository halfway through the
+  # install. Stop here instead, with the reason, while nothing is changed.
+  expires=$(GNUPGHOME=$tmp/gnupg gpg --batch --show-keys --with-colons "$tmp/key" 2>/dev/null |
+    awk -F: '$1 == "pub" { print $7; exit }')
+  case "$expires" in
+    '' | *[!0-9]*) ;;
+    *)
+      if [ "$expires" -le "$(date +%s)" ]; then
+        fail "$1's signing key ($3) expired on $(date -u -d "@$expires" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "$expires"), and the publisher has not renewed it yet, so its repository cannot be used." "Run the line again once the publisher renews the key (it keeps the same fingerprint), or run it with --docker."
+      fi
+      ;;
+  esac
   head -n 1 "$tmp/key" | grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK-----' ||
     fail "$1's signing key from $2 is not a text (armoured) key."
   case "$4" in

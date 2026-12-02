@@ -22,6 +22,29 @@ fpr() {
   gpg --batch --with-colons --show-keys "$1" 2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } p && $1 == "fpr" { print $10; p = 0 }'
 }
 
+# expiry warns when key file $1 (in $tmp) has expired or expires within
+# 30 days, so a publisher's lapsing key shows up here before it turns into
+# a refused repository in sensor-install.
+expiry() {
+  [ -n "${1:-}" ] || return 0
+  exp=$(gpg --batch --with-colons --show-keys "$tmp/$1" 2>/dev/null | awk -F: '$1 == "pub" { print $7; exit }')
+  case "$exp" in '' | *[!0-9]*) echo "  ✓ no expiry date"; return 0 ;; esac
+  now=$(date +%s)
+  when=$(date -u -d "@$exp" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "$exp")
+  # Expiry only warns: sensor-install already fails on an expired key, and
+  # failing here too would skip this job's other sensor tests until the
+  # publisher renews it.
+  if [ "$exp" -le "$now" ]; then
+    echo "  ! expired on $when: the publisher has not renewed it"
+    echo "::warning::$name signing key expired on $when; sensor installs from that repository fail until the publisher renews it"
+  elif [ "$exp" -le $((now + 30 * 86400)) ]; then
+    echo "  ! expires on $when (within 30 days)"
+    echo "::warning::$name signing key expires on $when"
+  else
+    echo "  ✓ valid until $when"
+  fi
+}
+
 check() {
   name=$1 var=$2 got=$3
   want=$(pin "$var")
@@ -34,6 +57,7 @@ check() {
     failed=1
   elif printf '%s\n' "$got" | grep -qx "$want"; then
     echo "  ✓ matches"
+    expiry "${4:-}"
   else
     echo "  ✗ does not match: the publisher changed its key"
     failed=1
@@ -45,12 +69,12 @@ key() {
   fpr "$tmp/$1"
 }
 
-check "Fluent Bit (packages.fluentbit.io)" KEY_FPR_FLUENTBIT "$(key fluentbit https://packages.fluentbit.io/fluentbit.key)"
+check "Fluent Bit (packages.fluentbit.io)" KEY_FPR_FLUENTBIT "$(key fluentbit https://packages.fluentbit.io/fluentbit.key)" fluentbit
 check "Zeek (openSUSE Build Service, security:zeek)" KEY_FPR_ZEEK_OBS \
-  "$(key zeek 'https://download.opensuse.org/repositories/security:zeek/xUbuntu_24.04/Release.key')"
+  "$(key zeek 'https://download.opensuse.org/repositories/security:zeek/xUbuntu_24.04/Release.key')" zeek
 # Launchpad says which key signs the PPA, independently of a key server.
 check "Suricata (OISF PPA)" KEY_FPR_OISF_PPA \
   "$(curl -fsSL --retry 3 https://api.launchpad.net/1.0/~oisf/+archive/ubuntu/suricata-stable | jq -r .signing_key_fingerprint)"
 check "Suricata (OISF COPR)" KEY_FPR_OISF_COPR \
-  "$(key copr 'https://download.copr.fedorainfracloud.org/results/@oisf/suricata-8.0/pubkey.gpg')"
+  "$(key copr 'https://download.copr.fedorainfracloud.org/results/@oisf/suricata-8.0/pubkey.gpg')" copr
 exit "$failed"
