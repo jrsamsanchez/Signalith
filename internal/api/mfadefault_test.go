@@ -39,10 +39,10 @@ func TestMFARequiredOfAdminsWhenLeftOut(t *testing.T) {
 		s.Config = cfg
 		s.Log = slog.New(slog.NewTextHandler(logs, nil))
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password-long-enough"})
 	})
 	// Others are not asked.
-	if code, _ := doAs(t, ts, "andy", "role-password", "GET", "/api/findings", ""); code != http.StatusOK {
+	if code, _ := doAs(t, ts, "andy", "role-password-long-enough", "GET", "/api/findings", ""); code != http.StatusOK {
 		t.Errorf("analyst over Basic = %d", code)
 	}
 	// The admin's password still works, for setting it up first.
