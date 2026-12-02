@@ -280,7 +280,10 @@ test_aos() {
 
 guardduty() {
   say "GuardDuty: input transformer and custom parser"
-  det=$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text)
+  if ! det=$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text 2>"$DIR/gd-error.txt"); then
+    echo "NOT RUN: GuardDuty is not allowed in this account ($(grep -o 'service control policy\|AccessDenied[A-Za-z]*' "$DIR/gd-error.txt" | head -1))" | tee -a "$RES"
+    return 0
+  fi
   if [ "$det" = None ]; then det=$(aws guardduty create-detector --enable --tags purpose=signalith-test --query DetectorId --output text); touch "$DIR/made-detector"; fi
   aws logs create-log-group --log-group-name /aws/events/signalith-guardduty 2>/dev/null || true
   aws logs put-retention-policy --log-group-name /aws/events/signalith-guardduty --retention-in-days 1
