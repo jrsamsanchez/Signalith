@@ -48,10 +48,10 @@ type SAML struct {
 	CreateUsers *bool `yaml:"create_users,omitempty"`
 	// ButtonLabel is the sign-in page's button.
 	ButtonLabel string `yaml:"button_label,omitempty"`
-	// MFAContext, with auth.mfa_required set to everyone, is the
+	// MFAContext, with auth.mfa_required set to everyone or admins, is the
 	// authentication context class asked for (RequestedAuthnContext) and
-	// required of the assertion, such as AD FS's multipleauthn
-	// (AUTH-209).
+	// required of the assertion (of an admin's, with admins), such as
+	// AD FS's multipleauthn (AUTH-209, SH-16).
 	MFAContext string `yaml:"mfa_context,omitempty"`
 }
 

@@ -236,6 +236,9 @@ func (s *Server) handleSensorConfig(w http.ResponseWriter, r *http.Request) {
 		certs = nil
 	}
 	opts := s.sensorAgentOptions(server, layout, v.Get("zeek") != "false", v.Get("suricata") != "false", v.Get("protocols") == "true", certs)
+	// A sensor installed before the retry schedule checks its updates
+	// against a list without it, and would refuse them all.
+	opts.NoRetrySchedule = v.Get("retry") != "true"
 	a, err := agents.Generate(opts)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)

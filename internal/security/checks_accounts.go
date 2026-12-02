@@ -91,6 +91,9 @@ func checkBuiltinUse(f *Facts) *Check {
 	if u.LocalAdmins > 0 {
 		n := u.LocalAdmins
 		when := " It has never signed in."
+		if u.BuiltinSignInUnknown {
+			when = ""
+		}
 		if last != nil {
 			when = " It last signed in " + ago(f.Now, *last) + "."
 		}
@@ -99,11 +102,14 @@ func checkBuiltinUse(f *Facts) *Check {
 			Fix: &Fix{Steps: []string{turnOff}, Page: &PageLink{ID: "users", Label: "Open Users"}, Docs: doc(docUsersBuiltin)}}
 	}
 	if u.Others > 0 || u.OtherAdmins > 0 {
-		when := "The built-in admin has never signed in."
-		if last != nil {
-			when = "The built-in admin last signed in " + ago(f.Now, *last) + "."
+		when := " The built-in admin has never signed in."
+		if u.BuiltinSignInUnknown {
+			when = ""
 		}
-		c := &Check{State: Good, Line: "People sign in with their own accounts. " + when}
+		if last != nil {
+			when = " The built-in admin last signed in " + ago(f.Now, *last) + "."
+		}
+		c := &Check{State: Good, Line: "People sign in with their own accounts." + when}
 		if u.OtherAdmins > 0 {
 			// Directory and single sign-on admins' roles can change outside
 			// Signalith, so they don't let the built-in admin be turned off.

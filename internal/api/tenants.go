@@ -4,6 +4,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -273,7 +274,7 @@ func (s *Server) activeTenant(p *principal, session string) (active, lost string
 func (s *Server) routeTenants(api *router) {
 	api.viewer("GET /api/tenants", s.handleListTenants)
 	// Switching reads another customer's data: analysts and admins.
-	api.analyst("POST /api/tenants/switch", s.handleSwitchTenant)
+	api.add(route{Pattern: "POST /api/tenants/switch", Role: users.Analyst, SwitchesTenant: true}, http.HandlerFunc(s.handleSwitchTenant))
 	api.sensitive("POST /api/tenants", s.handleAddTenant)
 	api.sensitive("PATCH /api/tenants/{id}", s.handleChangeTenant)
 }
@@ -463,4 +464,32 @@ func (s *Server) handleSwitchTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "tenants.switch: switched tenant", "from", p.Active, "to", id)
 	writeJSON(w, http.StatusOK, map[string]any{"active": id})
+}
+
+// tenantHeader names the tenant a page was loaded for. The web app sends
+// it with every request once it knows (from api/me).
+const tenantHeader = "X-Signalith-Tenant"
+
+// tenantChanged refuses a request from a page loaded for another tenant
+// than the one the session works in now, as when the user switched
+// tenants in another tab (WF3-02): otherwise that page would read and
+// write the other tenant's data while it still shows the first one's
+// name. It answers 409 tenant_changed and reports true. Requests without
+// the header (API clients, scripts) are not checked; nor, by their route
+// flags, are the switch itself and the user's own routes.
+func (s *Server) tenantChanged(w http.ResponseWriter, r *http.Request, p *principal) bool {
+	want := strings.TrimSpace(r.Header.Get(tenantHeader))
+	if want == "" {
+		return false
+	}
+	active := cmp.Or(p.Active, tenants.Default)
+	if want == active {
+		return false
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error":  "You switched tenants in another tab, so this page shows a different tenant than you now work in. Nothing was done here: reload the page to continue.",
+		"code":   "tenant_changed",
+		"active": active,
+	})
+	return true
 }

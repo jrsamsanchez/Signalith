@@ -1,0 +1,458 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cluster
+
+import (
+	"context"
+	"errors"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/cluster/ostest"
+	"github.com/jrsamsanchez/signalith/internal/retention"
+)
+
+// flag is a bool the test changes while leases read it.
+type flag struct{ v atomic.Bool }
+
+func (f *flag) set(v bool) { f.v.Store(v) }
+func (f *flag) get() bool  { return f.v.Load() }
+
+// rescuer makes n a standby that may stand in for a frozen holder: refused
+// says whether OpenSearch refuses its writes, and gone whether Rescue
+// says the holder is gone.
+func rescuer(n *simNode) (refused, gone *flag) {
+	refused, gone = &flag{}, &flag{}
+	n.l.WritesRefused = refused.get
+	n.l.Rescue = func(LeaseDoc) (bool, string) {
+		if gone.get() {
+			return true, ""
+		}
+		return false, "siem-a still answers at https://siem-a:8443"
+	}
+	return refused, gone
+}
+
+// The holder dies while OpenSearch refuses writes: once the lease has
+// stood unchanged for the takeover time and Rescue says the holder is
+// gone, a standby runs the disk guard in its place without touching the
+// lease, its fence check passes, and the guard deletes. Once writes work
+// again, it stops, and takes the lease over with a new epoch.
+func TestStandbyRunsTheGuardForAGoneFrozenHolder(t *testing.T) {
+	s := newSim(t)
+	a, b := s.add("n_a", nil), s.add("n_b", nil)
+	aGuard, bNormal, bGuard := &probe{}, &probe{}, &probe{}
+	a.l.SetJobs([]Job{aGuard.job("retention", true)})
+	b.l.SetJobs([]Job{bNormal.job("detections", false), bGuard.job("retention", true)})
+	refused, gone := rescuer(b)
+	s.run(time.Second)
+	if !a.l.Holding() {
+		t.Fatal("a does not hold the lease")
+	}
+	s.os.Block(true)
+	refused.set(true)
+	s.run(15 * time.Second)
+	if !a.l.Frozen() {
+		t.Fatalf("a not frozen: %+v", a.l.View())
+	}
+	// a crashes; b cannot tell yet that it is gone.
+	a.paused = true
+	s.run(time.Minute)
+	if b.l.Rescuing() || b.l.Frozen() {
+		t.Fatal("b stands in for a holder that answers")
+	}
+	if err := b.l.Check(context.Background()); err == nil {
+		t.Fatal("b passes the fence check")
+	}
+	if v := b.l.View(); v.Unheard < time.Minute || v.RescueWhy == "" || v.Unchanged > 5*time.Second {
+		t.Errorf("view %+v", v)
+	}
+	// Now Rescue says a is gone.
+	gone.set(true)
+	s.run(3 * time.Second)
+	if !b.l.Rescuing() || !b.l.Frozen() || b.l.Holding() || b.l.Valid() || b.l.Epoch() != 0 {
+		t.Fatalf("b does not stand in: %+v", b.l.View())
+	}
+	eventually(t, "b's guard", func() bool { _, r := bGuard.state(); return r == 1 })
+	if st, _ := bNormal.state(); st != 0 {
+		t.Error("b started a job that is not an emergency job")
+	}
+	if d := s.lease(); d.Holder != "n_a" || d.Epoch != 1 {
+		t.Fatalf("the lease moved: %+v", d)
+	}
+	if err := b.l.Check(context.Background()); err != nil {
+		t.Fatalf("fence check while standing in: %v", err)
+	}
+	mem, m, oldest, newest := guardFixture(t, b.l.Check)
+	run, err := m.Run(context.Background(), retention.TriggerGuard, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, kept := mem.Index(oldest); kept || run.Deleted == 0 {
+		t.Errorf("the guard did not delete the oldest day: %v", mem.Calls)
+	}
+	if _, _, kept := mem.Index(newest); !kept {
+		t.Error("the guard deleted the newest day")
+	}
+	// It goes on as long as the lease stays unchanged.
+	s.run(3 * time.Minute)
+	if !b.l.Rescuing() {
+		t.Fatal("the rescue stopped")
+	}
+	// Writes work again: b stops at once, then takes the lease over as
+	// usual, after the takeover time and with a new epoch.
+	s.os.Block(false)
+	refused.set(false)
+	s.run(3 * time.Second)
+	if b.l.Rescuing() {
+		t.Fatal("still standing in once writes work")
+	}
+	eventually(t, "b's guard to stop", func() bool { _, r := bGuard.state(); return r == 0 })
+	if b.l.Holding() {
+		t.Fatal("b took the lease without waiting the takeover time")
+	}
+	s.run(time.Minute)
+	if d := s.lease(); d.Holder != "n_b" || d.Epoch != 2 || !b.l.Valid() {
+		t.Fatalf("after writes came back: %+v", d)
+	}
+	eventually(t, "b's jobs", func() bool { _, n := bNormal.state(); _, g := bGuard.state(); return n == 1 && g == 1 })
+}
+
+// A standby stands in only after the lease stood unchanged for the
+// takeover time, counted from the holder's last renewal it saw, however
+// soon Rescue says the holder is gone.
+func TestRescueWaitsTheTakeoverTime(t *testing.T) {
+	s := newSim(t)
+	a, b := s.add("n_a", nil), s.add("n_b", nil)
+	refused, gone := rescuer(b)
+	gone.set(true)
+	s.run(25 * time.Second) // a renewed at 0, 10 and 20 seconds.
+	s.os.Block(true)
+	refused.set(true)
+	a.paused = true
+	s.run(20 * time.Second) // 45 seconds: 25 since the last renewal.
+	if b.l.Rescuing() {
+		t.Fatal("stood in before the takeover time")
+	}
+	s.run(10 * time.Second)
+	if !b.l.Rescuing() {
+		t.Fatalf("did not stand in after the takeover time: %+v", b.l.View())
+	}
+}
+
+// A rescue stops when Rescue no longer says the holder is gone, and when
+// this server cannot confirm the lease for the fence time (it stopped
+// reading it): its fence check fails from then on.
+func TestRescueStops(t *testing.T) {
+	s := newSim(t)
+	a, b := s.add("n_a", nil), s.add("n_b", nil)
+	guard := &probe{}
+	b.l.SetJobs([]Job{guard.job("retention", true)})
+	refused, gone := rescuer(b)
+	s.run(time.Second)
+	s.os.Block(true)
+	refused.set(true)
+	a.paused = true
+	gone.set(true)
+	s.run(45 * time.Second)
+	if !b.l.Rescuing() {
+		t.Fatal("no rescue")
+	}
+	eventually(t, "the guard", func() bool { _, r := guard.state(); return r == 1 })
+	gone.set(false)
+	if err := b.l.Check(context.Background()); err == nil {
+		t.Error("fence check passes once the holder answers again")
+	}
+	s.run(3 * time.Second)
+	if b.l.Rescuing() || b.l.View().RescueWhy == "" {
+		t.Fatalf("rescue goes on: %+v", b.l.View())
+	}
+	eventually(t, "the guard to stop", func() bool { _, r := guard.state(); return r == 0 })
+
+	gone.set(true)
+	s.run(3 * time.Second)
+	if !b.l.Rescuing() {
+		t.Fatal("no second rescue")
+	}
+	eventually(t, "the guard again", func() bool { st, r := guard.state(); return st == 2 && r == 1 })
+	// b stops reading the lease (its loop hangs): the fence timer ends
+	// the rescue.
+	b.paused = true
+	s.run(25 * time.Second)
+	eventually(t, "the fence to stop the rescue", func() bool { return !b.l.Rescuing() })
+	eventually(t, "the guard to stop again", func() bool { _, r := guard.state(); return r == 0 })
+	if err := b.l.Check(context.Background()); err == nil {
+		t.Error("fence check passes after the fence time")
+	}
+}
+
+// A server that may not run the jobs, or whose files differ from the
+// holder's, never stands in; nor does anyone while writes work.
+func TestRescueNeedsAServerThatWouldTakeOver(t *testing.T) {
+	s := newSim(t)
+	a, b, c := s.add("n_a", nil), s.add("n_b", nil), s.add("n_c", nil)
+	a.setFP(Fingerprints{Retention: "r1"})
+	b.setFP(Fingerprints{Retention: "r2"})
+	c.setFP(Fingerprints{Retention: "r1"})
+	_, bGone := rescuer(b)
+	cRefused, cGone := rescuer(c)
+	bGone.set(true)
+	cGone.set(true)
+	c.l.Eligible = func() (bool, string) { return false, "detections.scheduler is off on this server" }
+	s.run(time.Second)
+	// Writes still work for b (its WritesRefused says no) and c may not
+	// run the jobs.
+	s.os.Block(true)
+	cRefused.set(true)
+	a.paused = true
+	s.run(time.Minute)
+	if b.l.Rescuing() || c.l.Rescuing() {
+		t.Fatal("stood in")
+	}
+	if why := c.l.View().RescueWhy; why != "detections.scheduler is off on this server" {
+		t.Errorf("c's why: %q", why)
+	}
+	// c may run them now, and its files are a's.
+	c.l.Eligible = func() (bool, string) { return true, "" }
+	s.run(3 * time.Second)
+	if !c.l.Rescuing() {
+		t.Fatalf("c does not stand in: %+v", c.l.View())
+	}
+	// b says writes are refused too, but its files differ.
+	b.l.WritesRefused = func() bool { return true }
+	s.run(3 * time.Second)
+	if b.l.Rescuing() || !strings.Contains(b.l.View().RescueWhy, "differ") {
+		t.Errorf("b: %+v", b.l.View())
+	}
+}
+
+// A frozen holder whose lease ran out here (OpenSearch did not answer a
+// confirming read in time) does not take it back while writes are
+// refused, but runs the disk guard again, without the lease, once the
+// lease stood unchanged for the takeover time.
+func TestLapsedFrozenHolderRunsTheGuardAgain(t *testing.T) {
+	s := newSim(t)
+	a := s.add("n_a", nil)
+	guard := &probe{}
+	a.l.SetJobs([]Job{guard.job("retention", true)})
+	refused, gone := rescuer(a)
+	gone.set(true)
+	s.run(time.Second)
+	s.os.Block(true)
+	refused.set(true)
+	s.run(15 * time.Second)
+	if !a.l.Frozen() || !a.l.Holding() {
+		t.Fatal("not frozen")
+	}
+	// Its loop hangs past the fence time: the lease runs out here.
+	a.paused = true
+	s.run(25 * time.Second)
+	eventually(t, "the lease to run out", func() bool { return !a.l.Holding() })
+	a.paused = false
+	a.next = s.clock.Mono()
+	s.run(10 * time.Second)
+	if a.l.Holding() || a.l.Rescuing() {
+		t.Fatalf("too soon: %+v", a.l.View())
+	}
+	s.run(30 * time.Second)
+	if a.l.Holding() || a.l.Valid() || !a.l.Rescuing() {
+		t.Fatalf("no rescue: %+v", a.l.View())
+	}
+	eventually(t, "the guard", func() bool { st, r := guard.state(); return st == 2 && r == 1 })
+	if d := s.lease(); d.Holder != "n_a" || d.Epoch != 1 {
+		t.Fatalf("lease %+v", d)
+	}
+	// Writes work again: it takes the lease with a new epoch.
+	s.os.Block(false)
+	refused.set(false)
+	s.run(time.Minute)
+	if d := s.lease(); d.Holder != "n_a" || d.Epoch != 2 || !a.l.Valid() || a.l.Rescuing() {
+		t.Fatalf("after writes came back: %+v", d)
+	}
+}
+
+// rescueNode is a node, not started, whose other servers are members:
+// enough for mayRescue and the probes.
+func rescueNode(t *testing.T, id string, probe func(context.Context, string) error) (*Node, *ostest.Clock) {
+	t.Helper()
+	clock := ostest.NewClock(time.Now())
+	n := &Node{local: &Local{Identity: Identity{NodeID: id, Name: "siem-" + strings.TrimPrefix(id, "n_")}, BootID: "boot2", LastBoot: "boot1"},
+		clock: clock, timing: DefaultTiming, members: map[string]*member{}, wake: make(chan struct{}, 1), leaseWake: make(chan struct{}, 1),
+		settings: Settings{Eligible: true, Probe: probe}, hb: heartbeatState{checked: true}, writesRefused: true}
+	n.lease = &Lease{Clock: clock, Timing: DefaultTiming}
+	return n, clock
+}
+
+func (n *Node) addMember(id, url string, eligible bool) {
+	n.members[id] = &member{hb: Heartbeat{NodeID: id, Name: "siem-" + strings.TrimPrefix(id, "n_"), NodeURL: url, State: StateReady, LeaderEligible: eligible}}
+}
+
+// probeAll runs one round of probes, as the node loop does.
+func probeAll(t *testing.T, n *Node) {
+	t.Helper()
+	n.mu.Lock()
+	n.probeNext = 0
+	n.mu.Unlock()
+	n.maybeProbe(context.Background())
+	eventually(t, "the probes", func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return !n.probing
+	})
+}
+
+// Of the servers that would take the jobs over, the one with the lowest
+// node id whose holder has not answered at its address for the takeover
+// time stands in; a server that answers, or whose address is not known,
+// keeps the others from it.
+func TestMayRescue(t *testing.T) {
+	var mu sync.Mutex
+	down := map[string]bool{}
+	probe := func(_ context.Context, url string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if down[url] {
+			return errors.New("connection refused")
+		}
+		return nil
+	}
+	setDown := func(url string, v bool) {
+		mu.Lock()
+		down[url] = v
+		mu.Unlock()
+	}
+	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1", Epoch: 4}
+	n, clock := rescueNode(t, "n_m", probe)
+	n.addMember("n_h", "https://h:8443", true)
+	n.addMember("n_b", "https://b:8443", true) // lower id: up
+	n.addMember("n_z", "https://z:8443", true) // higher id: ignored
+	n.addMember("n_c", "", false)              // lower id, may not run the jobs: ignored
+	n.addMember("n_d", "https://d:8443", true) // lower id, files differ: ignored
+	n.members["n_d"].hb.CannotTakeOver = "its retention policies differ from siem-h's"
+
+	probeAll(t, n)
+	if ok, why := n.mayRescue(holder); ok || !strings.Contains(why, "still answers at https://h:8443") {
+		t.Fatalf("holder answers: %v %q", ok, why)
+	}
+	setDown("https://h:8443", true)
+	probeAll(t, n)
+	clock.Advance(20 * time.Second)
+	probeAll(t, n)
+	if ok, why := n.mayRescue(holder); ok || !strings.Contains(why, "long enough") {
+		t.Fatalf("silent for 20 seconds: %v %q", ok, why)
+	}
+	clock.Advance(15 * time.Second)
+	probeAll(t, n)
+	if ok, why := n.mayRescue(holder); ok || why != "siem-b stands in for siem-h" {
+		t.Fatalf("lower id up: %v %q", ok, why)
+	}
+	g := n.guardViewLocked(LeaseView{Found: true, Doc: holder, Unheard: time.Minute, RescueWhy: "siem-b stands in for siem-h"})
+	if !g.Silent || g.Answers || g.Unheard != time.Minute {
+		t.Errorf("guard view %+v", g)
+	}
+	setDown("https://b:8443", true)
+	probeAll(t, n)
+	clock.Advance(31 * time.Second)
+	probeAll(t, n)
+	if ok, why := n.mayRescue(holder); !ok {
+		t.Fatalf("lower ids gone: %q", why)
+	}
+	// The holder answers again.
+	setDown("https://h:8443", false)
+	probeAll(t, n)
+	if ok, _ := n.mayRescue(holder); ok {
+		t.Fatal("holder answers again")
+	}
+	// Writes work again: what the probes found is forgotten.
+	n.writesRefused = false
+	n.maybeProbe(context.Background())
+	if m := n.members["n_b"]; m.probed || m.silent {
+		t.Errorf("probe state kept: %+v", m)
+	}
+}
+
+func TestMayRescueWithoutAnAddressOrAProbe(t *testing.T) {
+	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1"}
+	n, _ := rescueNode(t, "n_m", func(context.Context, string) error { return nil })
+	n.addMember("n_h", "", true)
+	if ok, why := n.mayRescue(holder); ok || !strings.Contains(why, "server.node_url") {
+		t.Errorf("no address: %v %q", ok, why)
+	}
+	n.settings.Probe = nil
+	if ok, why := n.mayRescue(holder); ok || !strings.Contains(why, "cannot tell") {
+		t.Errorf("no probe: %v %q", ok, why)
+	}
+	// This server's own previous process held it: it is gone.
+	if ok, why := n.mayRescue(LeaseDoc{Holder: "n_m", HolderBoot: "boot1"}); !ok {
+		t.Errorf("own previous process: %q", why)
+	}
+	if ok, why := n.mayRescue(LeaseDoc{Holder: "n_m", HolderBoot: "boot2"}); !ok {
+		t.Errorf("own lease: %q", why)
+	}
+	if ok, _ := n.mayRescue(LeaseDoc{Holder: "n_m", HolderBoot: "other"}); ok {
+		t.Error("another process of this server")
+	}
+	n.settings.Eligible = false
+	if ok, _ := n.mayRescue(LeaseDoc{Holder: "n_m", HolderBoot: "boot1"}); ok {
+		t.Error("a server that may not run the jobs")
+	}
+}
+
+// The full disk warning says when the holder has not been heard from, and
+// who runs the guard in its place, or why this server does not.
+func TestFullDiskWarningForAHolderNotHeardFrom(t *testing.T) {
+	jobs := JobsStatus{Holder: "n_a", HolderName: "siem-a"}
+	// Heard from lately, or it answers at its address: as before.
+	for _, g := range []guardView{{}, {Unheard: 2 * time.Minute, Answers: true}, {Mine: true}} {
+		if text, _ := fullDiskWarning(jobs, g); !strings.Contains(text, "siem-a keeps only the retention disk guard running") {
+			t.Errorf("%+v: %q", g, text)
+		}
+	}
+	text, banner := fullDiskWarning(jobs, guardView{Unheard: 95 * time.Second, Silent: true, SelfName: "siem-b", Why: "siem-c stands in for siem-a"})
+	for _, want := range []string{"has not been heard from for 95 seconds", "does not answer at its address", "siem-b does not, because siem-c stands in for siem-a"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text lacks %q: %q", want, text)
+		}
+	}
+	if strings.Contains(text, "siem-a keeps only") || !strings.Contains(banner, "siem-a, which runs the disk guard, has not been heard from for 95 seconds") {
+		t.Errorf("text %q banner %q", text, banner)
+	}
+	text, _ = fullDiskWarning(jobs, guardView{Rescuing: true, Unheard: 3 * time.Minute, SelfName: "siem-b"})
+	if !strings.Contains(text, "has not been heard from for 3 minutes and seems to have stopped, so siem-b runs the retention disk guard in its place") {
+		t.Errorf("rescuing: %q", text)
+	}
+}
+
+func TestDialProbe(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := DialProbe(ctx, "https://"+addr); err != nil {
+		t.Errorf("listening: %v", err)
+	}
+	ln.Close()
+	if err := DialProbe(ctx, "https://"+addr); err == nil {
+		t.Error("closed port answers")
+	}
+	if err := DialProbe(ctx, "not a url"); err == nil {
+		t.Error("bad address")
+	}
+}

@@ -74,11 +74,13 @@ func (s *Server) routeSAML(api *router) {
 // factor.
 const samlAuthnMethods = "http://schemas.microsoft.com/claims/authnmethodsreferences"
 
-// samlMFAContext is the authentication context a SAML sign-in must show
-// (auth.saml.mfa_context), while auth.mfa_required is everyone; "" for
-// none (AUTH-209).
+// samlMFAContext is the authentication context a SAML sign-in asks the
+// provider for (auth.saml.mfa_context), while auth.mfa_required is
+// admins or everyone; "" for none (AUTH-209). Who must show it depends
+// on the role (ssoNeedsMFA), which is known only from the assertion, so
+// with admins it is asked of everyone and checked for admins (SH-16).
 func samlMFAContext(c *config.Config) string {
-	if c.MFARequiredMode() != "everyone" {
+	if c.MFARequiredMode() == "off" {
 		return ""
 	}
 	return strings.TrimSpace(c.Auth.SAML.MFAContext)
@@ -360,14 +362,21 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	set := c.SAMLSettings()
-	if want := samlMFAContext(c); want != "" && !slices.Contains(a.AuthnContexts, want) && !slices.Contains(a.Values(samlAuthnMethods), want) {
-		s.ssoFail(w, r, "mfa", oidcText(a.NameID), "the SAML assertion does not name the authentication context "+want+" (it names "+
-			oidcText(strings.Join(a.AuthnContexts, " "))+"); have the identity provider ask Signalith's users for a second factor, or empty Two-step sign-in context")
+	want := samlMFAContext(c)
+	shown := want == "" || slices.Contains(a.AuthnContexts, want) || slices.Contains(a.Values(samlAuthnMethods), want)
+	mfaRefusal := "the SAML assertion does not name the authentication context " + want + " (it names " +
+		oidcText(strings.Join(a.AuthnContexts, " ")) + "); have the identity provider ask Signalith's users for a second factor, or empty Two-step sign-in context"
+	if !shown && c.MFARequiredMode() == "everyone" {
+		s.ssoFail(w, r, "mfa", oidcText(a.NameID), mfaRefusal)
 		return
 	}
 	u, matched, code, reason := samlIdentityOf(set, idp.EntityID, a)
 	if code != "" {
 		s.ssoFail(w, r, code, oidcText(a.NameID), reason)
+		return
+	}
+	if !shown && ssoNeedsMFA(c, u.Role) {
+		s.ssoFail(w, r, "mfa", oidcText(a.NameID), mfaRefusal)
 		return
 	}
 	s.signInSSO(w, r, u, set.NewUsers(), st.Next, append([]any{"protocol", "saml", "issuer", idp.EntityID, "groups_matched", strings.Join(matched, ",")},

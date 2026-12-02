@@ -97,6 +97,9 @@ type Change struct {
 	From   string    `json:"from"`
 	To     string    `json:"to"`
 	Time   time.Time `json:"time"`
+	// Previous is the text a description or resolution had before an
+	// edit, so an overwrite can be recovered; From and To stay short.
+	Previous string `json:"previous,omitempty"`
 }
 
 // Filter selects findings.
@@ -117,6 +120,10 @@ type Filter struct {
 	// used to find findings raised from sample entities (hosts, IPs, users).
 	EntityValues []string `json:"entity_values,omitempty"`
 	Since        time.Time
+	// RaisedSince keeps findings raised at or after this time (see
+	// Finding.Raised): a finding a late or catch-up run raised for an
+	// older slot counts from when it was raised, not from its slot.
+	RaisedSince time.Time
 	// UpdatedSince keeps findings changed at or after this time, so
 	// dashboards see old findings closed recently.
 	UpdatedSince time.Time
@@ -162,6 +169,9 @@ type Update struct {
 	Severity    *string `json:"severity,omitempty"`
 	Disposition *string `json:"disposition,omitempty"`
 	Comment     string  `json:"comment,omitempty"`
+	// Expect holds the values the change was based on, by field: when
+	// one has changed since, the change is refused (CheckExpected).
+	Expect map[string]string `json:"expect,omitempty"`
 }
 
 // Validate checks an update's values.
@@ -174,6 +184,11 @@ func (u Update) Validate() error {
 	}
 	if u.Disposition != nil && !slices.Contains(Dispositions, *u.Disposition) {
 		return fmt.Errorf("disposition must be one of %s", strings.Join(Dispositions[1:], ", "))
+	}
+	for k, v := range u.Expect {
+		if !slices.Contains(ExpectFields, k) || len(v) > 20000 {
+			return fmt.Errorf("expect: %q is not a field a change can be based on", k)
+		}
 	}
 	if len(u.Comment) > 10000 {
 		return errors.New("comment is too long")

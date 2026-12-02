@@ -39,6 +39,13 @@
 #   6. Waits until the agent runs Fluent Bit (and osquery) with Signalith's
 #      configuration and Signalith has its status.
 #
+# Without internet access, --fluent-bit-pkg and --osquery-pkg install a
+# .deb or .rpm already on the computer instead of steps 3 and 4's
+# repositories, and only when its SHA-256 is the one --fluent-bit-sha256
+# or --osquery-sha256 gives. The computer still needs Signalith, and its
+# own package repositories (a local mirror will do) for their
+# dependencies.
+#
 # Run it again to repair, or to upgrade Fluent Bit and the agent: it
 # changes only what differs. It keeps a copy of itself in
 # /usr/local/lib/signalith-agent, whose --uninstall removes what it added
@@ -96,6 +103,10 @@ dryrun=''
 uninstall=no
 osquery=no
 take_over=no
+fb_pkg=''
+fb_sha=''
+oq_pkg=''
+oq_sha=''
 
 os_release=${SIGNALITH_AGENT_OS_RELEASE:-/etc/os-release}
 
@@ -119,6 +130,8 @@ usage() {
 Usage: echo '<token>' | sudo sh install.sh --from https://<signalith>:7779
          [--ca-sha256 <hex>] [--next-ca-sha256 <hex>] [--version <v>] --token -
          [--osquery] [--take-over] [--dry-run <folder>]
+         [--fluent-bit-pkg <file> --fluent-bit-sha256 <hex>]
+         [--osquery-pkg <file> --osquery-sha256 <hex>]
        sudo sh install.sh --uninstall
 
   --from              Signalith's address, which the agent sends to.
@@ -136,6 +149,13 @@ Usage: echo '<token>' | sudo sh install.sh --from https://<signalith>:7779
                       when it already runs here, sending somewhere else, say.
                       Without it the script stops before changing anything.
                       --uninstall starts it again.
+  --fluent-bit-pkg    Without internet access: install Fluent Bit from this
+                      .deb or .rpm, downloaded elsewhere from Fluent Bit's
+                      site, instead of from its repository.
+  --fluent-bit-sha256 The package's SHA-256, which must match; required
+                      with --fluent-bit-pkg.
+  --osquery-pkg       The same for osquery (implies --osquery), with
+  --osquery-sha256    its SHA-256.
   --dry-run           Write every file under this folder and print the
                       commands instead of running them.
   --uninstall         Remove what the script added.
@@ -158,6 +178,14 @@ while [ $# -gt 0 ]; do
     --version=*) version=${1#*=}; shift ;;
     --token) need "$1" $#; token=$2; shift 2 ;;
     --token=*) token=${1#*=}; shift ;;
+    --fluent-bit-pkg) need "$1" $#; fb_pkg=$2; shift 2 ;;
+    --fluent-bit-pkg=*) fb_pkg=${1#*=}; shift ;;
+    --fluent-bit-sha256) need "$1" $#; fb_sha=$2; shift 2 ;;
+    --fluent-bit-sha256=*) fb_sha=${1#*=}; shift ;;
+    --osquery-pkg) need "$1" $#; oq_pkg=$2; shift 2 ;;
+    --osquery-pkg=*) oq_pkg=${1#*=}; shift ;;
+    --osquery-sha256) need "$1" $#; oq_sha=$2; shift 2 ;;
+    --osquery-sha256=*) oq_sha=${1#*=}; shift ;;
     --dry-run) need "$1" $#; dryrun=$2; shift 2 ;;
     --dry-run=*) dryrun=${1#*=}; shift ;;
     --uninstall) uninstall=yes; shift ;;
@@ -229,6 +257,18 @@ check_args() {
     *[!a-z2-7]*) fail "The token is not whole: a Signalith agent token is sgl_ and 52 letters and digits." "$again" ;;
   esac
   [ ${#token} -eq 56 ] || fail "The token is not whole: a Signalith agent token is sgl_ and 52 letters and digits." "$again"
+  # A package file is installed only once its SHA-256 is checked.
+  if [ -n "$fb_sha" ] && [ -z "$fb_pkg" ]; then fail "--fluent-bit-sha256 needs --fluent-bit-pkg <file>."; fi
+  if [ -n "$fb_pkg" ]; then
+    [ -n "$fb_sha" ] || fail "--fluent-bit-pkg needs --fluent-bit-sha256 <hex>: the script installs only a package it checked." "Add the package's SHA-256 as Fluent Bit's site lists it (or sha256sum where you downloaded it) with --fluent-bit-sha256."
+    fb_sha=$(hex64 --fluent-bit-sha256 "$fb_sha")
+  fi
+  if [ -n "$oq_sha" ] && [ -z "$oq_pkg" ]; then fail "--osquery-sha256 needs --osquery-pkg <file>."; fi
+  if [ -n "$oq_pkg" ]; then
+    [ -n "$oq_sha" ] || fail "--osquery-pkg needs --osquery-sha256 <hex>: the script installs only a package it checked." "Add the package's SHA-256 as osquery's site lists it (or sha256sum where you downloaded it) with --osquery-sha256."
+    oq_sha=$(hex64 --osquery-sha256 "$oq_sha")
+    osquery=yes
+  fi
 }
 
 # --- Running and writing -----------------------------------------------
@@ -372,6 +412,88 @@ check_machine() {
   for tool in curl sha256sum base64 sed awk; do
     command -v "$tool" >/dev/null 2>&1 || fail "This script needs $tool, which this computer does not have." "sudo apt-get install curl coreutils (or sudo dnf install curl coreutils), then run the line again."
   done
+}
+
+# --- Package files -----------------------------------------------------
+
+fb_file=''
+oq_file=''
+# pkg_file checks package file $3 (--fluent-bit-pkg or --osquery-pkg), for
+# $1 named $2 in the package manager: a .deb or .rpm as this system
+# installs, with the SHA-256 $4. It checks and installs a copy in the
+# script's own folder, so the file cannot change in between, and sets
+# got_file to it.
+got_file=''
+pkg_file() {
+  ext=deb
+  if [ "$pkg" = dnf ]; then ext=rpm; fi
+  case "$3" in
+    *."$ext") ;;
+    *) fail "$3 is not a .$ext package, which $os_name installs." "Download $1's .$ext package for $os_name and $arch." ;;
+  esac
+  if [ ! -f "$3" ] || [ ! -r "$3" ]; then
+    fail "$3: there is no such file." "Copy $1's package to this computer and give its path."
+  fi
+  got_file=$tmp/$2.$ext
+  cp "$3" "$got_file"
+  got=$(sha256sum <"$got_file" | awk '{ print $1 }')
+  [ "$got" = "$4" ] || fail "$3 has the SHA-256 $got, not the one the line gives, so it was not installed." "Download $1 again from its publisher's site and check its SHA-256."
+  if [ -z "$dryrun" ]; then
+    if [ "$ext" = deb ]; then
+      name=$(dpkg-deb -f "$got_file" Package 2>/dev/null) || name=''
+    else
+      name=$(rpm -qp --qf '%{NAME}' "$got_file" 2>/dev/null) || name=''
+    fi
+    [ "$name" = "$2" ] || fail "$3 is not the $2 package (it says ${name:-nothing})." "Download $1's own package."
+  fi
+  ok "$3: $1's package, with the SHA-256 the line gives"
+}
+check_pkgs() {
+  if [ -n "$fb_pkg" ]; then
+    pkg_file "Fluent Bit" fluent-bit "$fb_pkg" "$fb_sha"
+    fb_file=$got_file
+  fi
+  if [ -n "$oq_pkg" ]; then
+    pkg_file osquery osquery "$oq_pkg" "$oq_sha"
+    oq_file=$got_file
+  fi
+}
+
+# pkg_file_add installs package $1 from the checked file $2, its
+# dependencies from the computer's own repositories, or upgrades it to
+# that file's version.
+pkg_file_add() {
+  pname=$1
+  pfile=$2
+  had=no
+  before=''
+  if pkg_has "$pname"; then
+    had=yes
+    before=$(pkg_version "$pname") || before=''
+  fi
+  if [ "$pkg" = dnf ]; then
+    set -- dnf install -y "$pfile"
+  else
+    set -- env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$pfile"
+  fi
+  if ! quiet "$@"; then
+    if [ "$had" = yes ]; then
+      warn "Installing $pname from its package file failed (see above); the version installed keeps running." "Run the line again with a newer package."
+      return 0
+    fi
+    fail "Installing $pname from its package file failed (see above)." "Its dependencies come from this computer's own package repositories: check that it reaches them (a local mirror will do), then run the line again."
+  fi
+  if [ "$had" = no ]; then
+    manifest_add "package $pname"
+    installed="$installed $pname"
+    ok "installed $pname from its package file"
+  elif [ -z "$dryrun" ] && [ "$before" != "$(pkg_version "$pname")" ]; then
+    upgraded="$upgraded $pname"
+    changed="$changed agent"
+    ok "upgraded $pname to $(pkg_version "$pname")"
+  else
+    ok "$pname $before"
+  fi
 }
 
 # --- Signalith ---------------------------------------------------------
@@ -605,6 +727,11 @@ mask_vendor() {
 
 upgraded=''
 fluentbit_install() {
+  if [ -n "$fb_file" ]; then
+    mask_vendor fluent-bit.service
+    pkg_file_add fluent-bit "$fb_file"
+    return 0
+  fi
   fluentbit_repo
   mask_vendor fluent-bit.service
   if pkg_has fluent-bit; then
@@ -659,6 +786,20 @@ osquery_install() {
     return 0
   fi
   osquery=yes
+  if [ -n "$oq_file" ]; then
+    mask_vendor osqueryd.service
+    pkg_file_add osquery "$oq_file"
+  else
+    osquery_install_repo
+  fi
+  if [ -z "$dryrun" ] && [ ! -x "$OSQUERYD" ]; then
+    fail "The osquery package has no $OSQUERYD." "Run the line again without --osquery to install the agent alone."
+  fi
+  osquery_services
+}
+
+# osquery_install_repo installs or upgrades osquery from its repository.
+osquery_install_repo() {
   osquery_repo
   mask_vendor osqueryd.service
   if pkg_has osquery; then
@@ -680,9 +821,11 @@ osquery_install() {
   else
     pkg_add package osquery
   fi
-  if [ -z "$dryrun" ] && [ ! -x "$OSQUERYD" ]; then
-    fail "The osquery package has no $OSQUERYD." "Run the line again without --osquery to install the agent alone."
-  fi
+}
+
+# osquery_services adds the services that run osquery with the agent's
+# flags.
+osquery_services() {
   manifest_add osquery
   put "/etc/systemd/system/$OSQUERY_UNIT" 0644 root:root agent <<UNIT
 # Written by the Signalith Agent install script (deploy/agent/install.sh).
@@ -996,6 +1139,7 @@ fi
 check_args
 say "Signalith Agent: checking this computer"
 check_machine
+check_pkgs
 say ""
 say "Signalith"
 check_ca

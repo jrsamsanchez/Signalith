@@ -59,7 +59,27 @@ const (
 	// HeaderHostKey is the key the computer had, sent to RouteEnroll when
 	// it was installed again with another line's token.
 	HeaderHostKey = "X-Signalith-Host-Key"
+	// HeaderFeatures lists, comma-separated, what this agent allows in
+	// the configuration it is handed that older agents refuse, so the
+	// server hands those only to agents that take them.
+	HeaderFeatures = "X-Signalith-Agent-Features"
+	// FeatureRetrySchedule: Fluent Bit's scheduler.base and
+	// scheduler.cap, how soon it sends again what Signalith did not take.
+	FeatureRetrySchedule = "fluentbit-retry-schedule"
 )
+
+// Features is what this agent sends in HeaderFeatures.
+var Features = []string{FeatureRetrySchedule}
+
+// HasFeature says whether a HeaderFeatures value lists feature.
+func HasFeature(header, feature string) bool {
+	for f := range strings.SplitSeq(header, ",") {
+		if strings.TrimSpace(f) == feature {
+			return true
+		}
+	}
+	return false
+}
 
 // IsHostKey reports whether s has the shape of a computer's key: "sgh_"
 // and 52 characters of lowercase base32.

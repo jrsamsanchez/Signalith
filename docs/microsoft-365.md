@@ -22,7 +22,9 @@ looked:
 
 The server that runs the background jobs does the reading, and keeps its place in each
 log in OpenSearch, so a restart or another server taking over carries on where it left
-off. A record read twice is stored once. Records usually arrive 30 minutes to a few hours
+off. A record read twice is stored once. When OpenSearch refuses records for now (its disk
+is full or it is too busy), the place is kept and the same content is read again at the next
+round (every 5 minutes), so nothing is skipped. Records usually arrive 30 minutes to a few hours
 after they happen: that is Microsoft's delay, not Signalith's. Microsoft keeps them for 7
 days, so Signalith catches up after being off for less than that.
 
@@ -143,7 +145,8 @@ field (`Role`, `AccessRights`): Signalith keeps parameters only in `Parameters{}
 - **Wait.** Microsoft makes records available 30 minutes to a few hours after they
   happen, and a new subscription's first ones may take 12 hours.
 - **Look at the Add data page.** Choose **Microsoft 365**: below the steps it says how far
-  each audit log has been read, and the last error Microsoft gave.
+  each audit log has been read, and the last error: one Microsoft gave, or OpenSearch
+  refusing the records (the Health page says why).
 - **Test the settings.** **Test** in Settings names what is wrong: a wrong or expired
   secret, an app ID or tenant ID Microsoft doesn't know, or an app without
   `ActivityFeed.Read` and admin consent.

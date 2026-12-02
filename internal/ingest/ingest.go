@@ -39,6 +39,16 @@ type Event struct {
 	// the arrival; stored as ReceivedField, so an investigator can tell a
 	// sender's time from the arrival.
 	Received time.Time
+	// Arrived is when the event reached Signalith, when that was before
+	// this write: a syslog event kept in the spool while OpenSearch
+	// refused writes. Zero is now. The event's own time is still judged
+	// against now (see TimeUsable), but Received, and the time an event
+	// without a usable time of its own is filed under, are the arrival.
+	Arrived time.Time
+	// DroppedFields counts the fields an earlier write already left out
+	// of the event (a spooled event); dropped_fields adds them to those
+	// this write leaves out.
+	DroppedFields int64
 	// Origin is where the event came from, when it differs from the
 	// origin of the request (see WithOrigin), as for syslog messages,
 	// whose batches mix devices. It is recorded in the event's
@@ -79,8 +89,12 @@ func TimeUsable(t, recv time.Time, maxAge time.Duration) bool {
 
 // receivedMark is how far an event's own time may be from when it
 // arrived before the arrival is stored with it (Event.Received): more
-// than an agent's usual delay, so most events don't carry it.
-const receivedMark = 5 * time.Minute
+// than an agent's usual delay of a few seconds, so most events don't
+// carry it, and less than the detections' settle delay
+// (detect.DefaultSettle), so an event that does not carry it is stored
+// in time for every detection window it falls in, and one that does is
+// picked up by the first run after it arrived.
+const receivedMark = 30 * time.Second
 
 // Bulker writes documents in bulk.
 type Bulker interface {
@@ -166,7 +180,8 @@ type Stats struct {
 	// LastIndexed is when an event was last stored (unix seconds).
 	LastIndexed atomic.Int64
 	// Retimed counts events whose own time was too old or too far ahead,
-	// so they were filed under the time they arrived.
+	// or named a day whose index takes no more writes (WriteBlocked), so
+	// they were filed under the time they arrived.
 	Retimed atomic.Int64
 	// FieldsDropped counts fields left out of events: invalid names, too
 	// many fields, names over an index's budget, or names Signalith sets
@@ -255,6 +270,9 @@ type Result struct {
 	// rejected for now (all of them, unlike Errors), so a sender that
 	// keeps events, such as syslog's spool, can send just those again.
 	TemporaryAt []int `json:"-"`
+	// BusyAt are those of TemporaryAt refused because OpenSearch was too
+	// busy or its disk full (see Busy), not because of the event.
+	BusyAt []int `json:"-"`
 	// Retimed and FieldsDropped are as in Stats, for this call.
 	Retimed       int `json:"retimed,omitempty"`
 	FieldsDropped int `json:"fields_dropped,omitempty"`
@@ -264,6 +282,35 @@ type Result struct {
 	// Sensor is the last sensor status line among the events that were
 	// stored (in the order they came), nil when there is none.
 	Sensor *SensorStatus `json:"-"`
+}
+
+// ErrRefusedForNow is the error RefusedForNow wraps: OpenSearch turned
+// some events away for a reason that may pass (Temporary).
+var ErrRefusedForNow = errors.New("OpenSearch refused events for now")
+
+// RefusedForNow returns an error when OpenSearch turned some of the events
+// away for now (Temporary > 0), such as while its disk is full (a
+// cluster_block_exception) or its write queue is full (429), and nil
+// otherwise. Ingest and IngestEvents return a nil error then, as the other
+// events were stored: a sender that does not resend on its own, such as a
+// poller that keeps a cursor, must treat this as a failed write and read
+// or send the events again later, or they are lost. Events stored with a
+// document ID count as duplicates on that resend.
+func (r *Result) RefusedForNow() error {
+	if r == nil || r.Temporary == 0 {
+		return nil
+	}
+	reason := ""
+	for _, e := range r.Errors {
+		if Temporary(e) {
+			reason = e.Reason
+			break
+		}
+	}
+	if reason == "" {
+		return fmt.Errorf("%w: %d of %d events", ErrRefusedForNow, r.Temporary, r.Received)
+	}
+	return fmt.Errorf("%w: %d of %d events (%s)", ErrRefusedForNow, r.Temporary, r.Received, reason)
 }
 
 // maxResultHosts caps Result.Hosts, and maxHostName the length of a name
@@ -413,13 +460,19 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			intakes[i] = -1
 			ev.Origin.stamp(ev.Fields)
 		}
+		arrived := recv
+		if a := ev.Arrived; !a.IsZero() && a.Before(recv) && TimeUsable(a, recv, p.maxAge()) {
+			arrived = a
+		}
+		ev.Received = time.Time{}
 		if ev.Time.IsZero() {
-			ev.Time = recv
+			ev.Time = arrived
 		} else if !TimeUsable(ev.Time, recv, p.maxAge()) {
 			ev.DeviceTime = ev.Time
-			ev.Time = recv
-		} else if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark {
-			ev.Received = recv
+			ev.Time = arrived
+		}
+		if d := ev.Time.Sub(arrived); d > receivedMark || d < -receivedMark {
+			ev.Received = arrived
 		}
 		if !ev.DeviceTime.IsZero() {
 			res.Retimed++
@@ -444,9 +497,10 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			}
 			full[index] = isFull
 		}
-		if n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull); n > 0 {
-			ev.Fields["dropped_fields"] = int64(n)
-			res.FieldsDropped += n
+		n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull)
+		res.FieldsDropped += n
+		if total := ev.DroppedFields + int64(n); total > 0 {
+			ev.Fields["dropped_fields"] = total
 		}
 		doc := store.IndexedDoc{Index: index, Doc: ev.Document(), ID: ev.ID}
 		if doc.ID == "" && i < len(ids) {
@@ -463,22 +517,21 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		return nil, err
 	}
 	if retry, pos, removed := retryable(errs, events, docs); len(retry) > 0 {
-		errs = keepOthers(errs, pos)
-		start := time.Now()
-		again, err := p.Store.Bulk(ctx, retry)
-		observeBulk(time.Since(start), err)
-		if err != nil {
-			again = make([]store.BulkItemError, len(retry))
-			for i, d := range retry {
-				again[i] = store.BulkItemError{Index: d.Index, Reason: err.Error(), Pos: i, Status: http.StatusServiceUnavailable}
-			}
-		}
-		for i := range again {
-			// Positions in the retry are positions in events here.
-			again[i].Pos = pos[min(max(again[i].Pos, 0), len(pos)-1)]
-		}
-		errs = append(errs, again...)
+		errs = p.resend(ctx, keepOthers(errs, pos, fieldRejection), retry, pos)
 		res.FieldsDropped += removed
+	}
+	// An event aimed at a day whose index takes no more writes (compacted,
+	// or in cold storage) is filed under its arrival, with its own time
+	// in device_time, as one too old is: sending it again would never
+	// work, and a sender that keeps events refused for now would hold
+	// back everything after it (ING3-02).
+	tooOld := res.Retimed
+	if refile, pos := p.refileBlocked(errs, events, docs, recv, prefix); len(refile) > 0 {
+		errs = p.resend(ctx, keepOthers(errs, pos, func(string) bool { return true }), refile, pos)
+		// Counted with the events refiled for their time (Stats.Retimed).
+		res.Retimed += len(pos)
+		p.warn("refiled", "some events were for a day whose index takes no more writes (compacted, or in cold storage); they were filed under the time they arrived, with their own time in device_time",
+			"events", len(pos), "first", firstWriteBlock(events, pos))
 	}
 	errs, res.Duplicates = store.WithoutConflicts(errs, docs)
 	res.Rejected = len(errs)
@@ -487,10 +540,19 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	res.Sensor = storedSensor(events, errs, recv)
 	limited := 0
 	for _, e := range errs {
-		if Temporary(e) {
+		// A block on the index of the arrival day itself (with monthly
+		// indices, this month's, which retention may block for a moment
+		// before a last check) is not about the event: it is refused
+		// for now, as for OpenSearch's load, and sent again later.
+		atArrival := WriteBlocked(e) && e.Pos >= 0 && e.Pos < len(docs) && e.Pos < len(events) &&
+			docs[e.Pos].Index == p.Rollover.IndexFor(prefix, events[e.Pos].Model, recv)
+		if Temporary(e) || atArrival {
 			res.Temporary++
 			if e.Pos >= 0 && e.Pos < res.Received && !slices.Contains(res.TemporaryAt, e.Pos) {
 				res.TemporaryAt = append(res.TemporaryAt, e.Pos)
+				if Busy(e) || atArrival {
+					res.BusyAt = append(res.BusyAt, e.Pos)
+				}
 			}
 		}
 		if shardLimit(e) {
@@ -514,9 +576,9 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	p.stats.Failed.Add(int64(res.Rejected))
 	p.stats.Retimed.Add(int64(res.Retimed))
 	p.stats.FieldsDropped.Add(int64(res.FieldsDropped))
-	if res.Retimed > 0 {
+	if tooOld > 0 {
 		p.warn("retimed", "some events had a time too old or too far ahead; they were filed under the time they arrived, with their own time in device_time",
-			"events", res.Retimed, "max_event_age", p.maxAge().String(), "max_ahead", MaxEventAhead.String())
+			"events", tooOld, "max_event_age", p.maxAge().String(), "max_ahead", MaxEventAhead.String())
 	}
 	if res.FieldsDropped > 0 {
 		p.warn("fields", "some event fields were not indexed (invalid names, too many fields, or too many new field names for one day); their values stay in the raw event",
@@ -615,14 +677,103 @@ func retryable(errs []store.BulkItemError, events []Event, docs []store.IndexedD
 	return retry, pos, removed
 }
 
+// resend writes docs again, for the events at pos (in the order given),
+// and returns errs with the errors of that write added, their positions
+// those in events. When the write fails as a whole, each document gets
+// the error, as one refused for now.
+func (p *Pipeline) resend(ctx context.Context, errs []store.BulkItemError, docs []store.IndexedDoc, pos []int) []store.BulkItemError {
+	start := time.Now()
+	again, err := p.Store.Bulk(ctx, docs)
+	observeBulk(time.Since(start), err)
+	if err != nil {
+		again = make([]store.BulkItemError, len(docs))
+		for i, d := range docs {
+			again[i] = store.BulkItemError{Index: d.Index, Reason: err.Error(), Pos: i, Status: http.StatusServiceUnavailable}
+		}
+	}
+	for i := range again {
+		// Positions in the resend are positions in events here.
+		again[i].Pos = pos[min(max(again[i].Pos, 0), len(pos)-1)]
+	}
+	return append(errs, again...)
+}
+
+// refileBlocked returns, for events OpenSearch refused because their
+// index takes no more writes (see WriteBlocked), documents that file them
+// under the time they arrived (recv), with their own time as device_time,
+// and their positions in events. docs[pos].Index is changed to the new
+// index. An event already filed under its arrival is left as refused,
+// and write counts it, like a refiled event whose new index is blocked
+// too, as refused for now: that block is not about the event.
+func (p *Pipeline) refileBlocked(errs []store.BulkItemError, events []Event, docs []store.IndexedDoc, recv time.Time, prefix string) ([]store.IndexedDoc, []int) {
+	var refile []store.IndexedDoc
+	var pos []int
+	for _, e := range errs {
+		if !WriteBlocked(e) || e.Pos < 0 || e.Pos >= len(events) || containsInt(pos, e.Pos) {
+			continue
+		}
+		ev := &events[e.Pos]
+		index := p.Rollover.IndexFor(prefix, ev.Model, recv)
+		if index == docs[e.Pos].Index {
+			continue
+		}
+		if ev.DeviceTime.IsZero() {
+			ev.DeviceTime = ev.Time
+		}
+		// The arrival day's index. Retention may block even that for a
+		// moment (with monthly indices it is this month's, blocked before
+		// a last check), so a refusal there is one for now (see write). A
+		// spooled event keeps its arrival in Received.
+		ev.Time, ev.Received = recv, time.Time{}
+		if a := ev.Arrived; !a.IsZero() && recv.Sub(a) > receivedMark {
+			ev.Received = a
+		}
+		docs[e.Pos].Index = index
+		docs[e.Pos].Doc = ev.Document()
+		refile = append(refile, docs[e.Pos])
+		pos = append(pos, e.Pos)
+	}
+	return refile, pos
+}
+
+// firstWriteBlock returns the device time of the first refiled event, for
+// the log.
+func firstWriteBlock(events []Event, pos []int) string {
+	if len(pos) == 0 {
+		return ""
+	}
+	return events[pos[0]].DeviceTime.UTC().Format(time.RFC3339)
+}
+
+// WriteBlocked reports whether OpenSearch refused an event because its
+// index takes no writes for good: index.blocks.write (FORBIDDEN/8, which
+// retention's compaction sets), index.blocks.read_only (FORBIDDEN/5), or
+// a searchable snapshot mounted from cold storage. Unlike the flood-stage
+// block (read_only_allow_delete, FORBIDDEN/12 or TOO_MANY_REQUESTS/12),
+// which OpenSearch lifts once its disk has room, and the blocks on the
+// whole cluster, sending the event again does not help: Temporary is
+// false for it.
+func WriteBlocked(e store.BulkItemError) bool {
+	if e.Type != "cluster_block_exception" {
+		return false
+	}
+	r := e.Reason
+	return strings.Contains(r, "/index write (api)") || strings.Contains(r, "/index read-only (api)") ||
+		strings.Contains(r, "remote index is read-only") || strings.Contains(r, "searchable snapshot")
+}
+
 // Temporary reports whether OpenSearch turned an event away for a reason
 // that may pass, so the sender should send it again later: too busy
 // (429, es_rejected_execution_exception), a write block such as a full
-// disk (cluster_block_exception), no room for the day's new index under
-// the shard limit (see shardLimit), or a failure on its side (5xx).
+// disk (cluster_block_exception, but not a block on the event's index
+// alone, see WriteBlocked), no room for the day's new index under the
+// shard limit (see shardLimit), or a failure on its side (5xx).
 func Temporary(e store.BulkItemError) bool {
 	if shardLimit(e) {
 		return true
+	}
+	if WriteBlocked(e) {
+		return false
 	}
 	switch e.Type {
 	case "cluster_block_exception", "es_rejected_execution_exception", "circuit_breaking_exception",
@@ -632,18 +783,42 @@ func Temporary(e store.BulkItemError) bool {
 	return e.Status == http.StatusTooManyRequests || e.Status >= 500
 }
 
+// Busy reports whether OpenSearch refused an event for now because of
+// its load rather than the event: too busy (429,
+// es_rejected_execution_exception, circuit_breaking_exception), shards
+// unavailable or slow, a failure on its side (5xx), or the flood-stage
+// block of a full disk (read_only_allow_delete, block 12) or another
+// block on the whole cluster (a block on the event's index alone is
+// WriteBlocked, not temporary). Such a
+// refusal says nothing about the event, so a sender keeping events must
+// not give up on it however often it happens. A refusal that is
+// temporary but not Busy, such as the shard limit for a new day's
+// index, is about the event.
+func Busy(e store.BulkItemError) bool {
+	switch e.Type {
+	case "es_rejected_execution_exception", "circuit_breaking_exception", "unavailable_shards_exception",
+		"process_cluster_event_timeout_exception", "timeout_exception":
+		return true
+	case "cluster_block_exception":
+		return !WriteBlocked(e)
+	}
+	return e.Status == http.StatusTooManyRequests || e.Status >= 500
+}
+
 // TemporaryError reports whether a whole write failed for a reason that
 // may pass, as Temporary does for one event: OpenSearch could not be
-// reached or did not answer in time, or it answered 429, a 5xx or a
-// cluster block. A request it refused for good (another 4xx, such as a
-// wrong password) is not.
+// reached or did not answer in time, or it answered 429, a 5xx, a
+// cluster block or 413 (the request was larger than its
+// http.max_content_length: store.BulkGroup splits such requests, and
+// sent again in smaller requests the events are taken). A request it
+// refused for good (another 4xx, such as a wrong password) is not.
 func TemporaryError(err error) bool {
 	if err == nil {
 		return false
 	}
 	var se *store.Error
 	if errors.As(err, &se) {
-		return se.Status == http.StatusTooManyRequests || se.Status >= 500 ||
+		return se.Status == http.StatusTooManyRequests || se.Status >= 500 || se.Status == http.StatusRequestEntityTooLarge ||
 			strings.Contains(se.Body, "cluster_block_exception") || strings.Contains(se.Body, "es_rejected_execution_exception")
 	}
 	return true
@@ -679,10 +854,10 @@ func fieldRejection(errType string) bool {
 }
 
 // keepOthers returns the errors not about the documents at pos.
-func keepOthers(errs []store.BulkItemError, pos []int) []store.BulkItemError {
+func keepOthers(errs []store.BulkItemError, pos []int, retried func(errType string) bool) []store.BulkItemError {
 	var out []store.BulkItemError
 	for _, e := range errs {
-		if !containsInt(pos, e.Pos) || !fieldRejection(e.Type) {
+		if !containsInt(pos, e.Pos) || !retried(e.Type) {
 			out = append(out, e)
 		}
 	}

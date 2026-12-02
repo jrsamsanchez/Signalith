@@ -129,16 +129,24 @@ func Offline(description string, hints nlq.Hints, library []*detect.Detection) (
 	d.Query = q.String()
 	by := byFields(q)
 	summary := !q.Drilldown().Events
+	asked := ""
 	if lookback == "" {
 		lookback = "10m"
 		if summary {
 			lookback = "15m"
 		}
 		dr.step("", "search back %s each run (the default; say \"in 5 minutes\" or \"in an hour\" to change it)", lookback)
+	} else if lb, ok := overlapping(lookback, scheduleFor(lookback)); ok {
+		asked = lookback
+		dr.step(windowPhrase, "search back %s each run: the %s you said and the time since the last run, so activity that spans two runs is still seen whole", lb, lookback)
+		lookback = lb
 	} else {
 		dr.step(windowPhrase, "search back %s each run", lookback)
 	}
-	d.Lookback, d.Schedule = lookback, scheduleFor(lookback)
+	if asked == "" {
+		asked = lookback
+	}
+	d.Lookback, d.Schedule = lookback, scheduleFor(asked)
 	dr.step("", "run every %s", d.Schedule)
 
 	d.MITRE = techniques
@@ -326,6 +334,36 @@ func scheduleFor(lookback string) string {
 		return "15m"
 	default:
 		return "1h"
+	}
+}
+
+// overlapping returns the lookback a detection that runs every schedule
+// needs to see a window of lookback whole: when it runs as often as it
+// looks back or less, the window and the time since the last run, as the
+// built-in and converted threshold rules do. Otherwise a burst that
+// spans two runs is split between them and neither counts it all
+// (DET3-06). ok is false when the lookback already overlaps.
+func overlapping(lookback, schedule string) (string, bool) {
+	lb, err := detect.ParseDuration(lookback)
+	if err != nil {
+		return "", false
+	}
+	every, err := detect.ParseDuration(schedule)
+	if err != nil || every < lb {
+		return "", false
+	}
+	return durationString(lb + every), true
+}
+
+// durationString writes d as a detection duration: 10m, 2h, 90s.
+func durationString(d time.Duration) string {
+	switch {
+	case d%time.Hour == 0:
+		return strconv.Itoa(int(d/time.Hour)) + "h"
+	case d%time.Minute == 0:
+		return strconv.Itoa(int(d/time.Minute)) + "m"
+	default:
+		return strconv.Itoa(int(d/time.Second)) + "s"
 	}
 }
 

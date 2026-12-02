@@ -211,7 +211,7 @@
       el('td', { 'data-col': 'name' }, el('button', { type: 'button', class: 'src-name', onclick: open, title: 'Events per minute and the latest events' },
         el('span', { class: 'src-name__host' }, s.host), el('span', { class: 'src-name__type mono' }, s.sourcetype))),
       el('td', { 'data-col': 'state' }, stateCell(s)),
-      el('td', { 'data-col': 'last', title: new Date(s.last).toLocaleString() }, ago(s.last)),
+      el('td', { 'data-col': 'last', title: timeTitle(s.last) }, ago(s.last)),
       el('td', { 'data-col': 'rate', class: 'num' }, rateText(s)),
       el('td', { 'data-col': 'change' }, changeCell(s)),
       el('td', { 'data-col': 'day', class: 'num' }, n(s.day)));
@@ -229,7 +229,7 @@
     const latest = el('div', { class: 'src-latest', 'aria-busy': 'true' }, dxSkel('80%'), dxSkel('60%'), dxSkel('70%'));
     const facts = dxKv([
       ['Status', stateCell(s)],
-      ['Last event', el('span', { title: new Date(s.last).toLocaleString() }, `${ago(s.last)} · ${new Date(s.last).toLocaleString()}`)],
+      ['Last event', el('span', { title: timeTitle(s.last) }, `${ago(s.last)} · ${fmtTime(s.last)}`)],
       ['Last hour', `${n(s.hour)} events${s.usual != null ? `, usually about ${n(Math.round(s.usual))}` : ''}`],
       ['Last 24 hours', `${n(s.day)} events`],
     ]);
@@ -265,7 +265,7 @@
       latest.removeAttribute('aria-busy');
       const rows = res.rows || [];
       latest.replaceChildren(rows.length ? el('ol', { class: 'src-events' }, ...rows.map((r) => el('li', {},
-        el('time', { class: 'src-events__t mono', datetime: r._time }, new Date(r._time).toLocaleString()),
+        el('time', { class: 'src-events__t mono', datetime: r._time }, fmtTime(r._time)),
         el('code', { class: 'src-events__raw' }, String(r._raw != null ? r._raw : JSON.stringify(r)).slice(0, 600)))))
         : el('p', { class: 'muted' }, 'No events in the last 7 days.'));
     } catch (e) {
