@@ -24,6 +24,8 @@
   const displayName = (u) => u.name || u.username;
   // The tenant whose users this page shows: their names end in @ and its ID.
   const userTenantId = () => (me && (me.tenant || (me.active_tenant && me.active_tenant !== 'default' ? me.active_tenant : ''))) || '';
+  // tenantShown names that tenant as the top bar does.
+  const tenantShown = () => (($('tenant-name') && $('tenant-name').textContent.trim()) || userTenantId());
 
   // field wraps a control with its label and an optional hint.
   function field(label, control, hint, opts = {}) {
@@ -346,7 +348,11 @@
     $('u-dir-on').classList.toggle('hidden', !directory.enabled);
     $('u-toolbar').classList.toggle('hidden', users.length <= 8 && !term);
     const shown = users.filter((u) => !term || [u.username, u.name, u.email, roleLabel(u.role), SOURCE_LABEL[u.source]].join(' ').toLowerCase().includes(term));
-    if (!shown.length) {
+    if (!users.length && !term) {
+      // A new tenant has no users yet, and nothing is filtered.
+      fill($('u-list'), dxEmpty({ icon: 'users', title: userTenantId() ? `No users in ${tenantShown()} yet` : 'No users yet',
+        text: 'Add one for each person who signs in here.', action: can('admin') ? { label: 'Add user', icon: 'plus', run: () => $('u-add') && $('u-add').click() } : null }));
+    } else if (!shown.length) {
       fill($('u-list'), dxEmpty({ icon: 'filter-x', title: 'No users match', text: 'Try part of a name, username or email address.', action: { label: 'Clear', icon: 'x', run: () => { $('u-find').value = ''; renderUsers(); $('u-find').focus(); } } }));
     } else {
       fill($('u-list'), usersTable(shown.map(userRow)));
@@ -360,7 +366,7 @@
     if (dirUsers) bits.push(`${dirUsers} from the directory`);
     let note = null;
     // A tenant's admins have no built-in admin or directory sign-in.
-    if (users.length === 1 && !directory.enabled && !inTenant()) {
+    if (users.length === 1 && !directory.enabled && !userTenantId()) {
       note = el('span', {}, 'Only the built-in admin can sign in. Add a user for each person, or ',
         el('button', { type: 'button', class: 'link-btn', onclick: () => selectTab('directory', true) }, 'set up directory sign-in'), '.');
     } else if (directory.enabled) {
@@ -413,7 +419,7 @@
     const fields = { username, name, email, role, password: pw.input };
     [username, name, email].forEach((n) => n.addEventListener('input', () => clearField(n)));
     const form = el('form', { novalidate: '' },
-      modalHead('u-dialog', 'Add a user', 'They sign in with this username and a password you give them.', close),
+      modalHead('u-dialog', userTenantId() ? `Add a user to ${tenantShown()}` : 'Add a user', 'They sign in with this username and a password you give them.', close),
       el('div', { class: 'modal__body' }, err,
         field('Username', username, userTenantId()
           ? `Used to sign in, with @${userTenantId()} added. Letters, digits, dots, dashes or underscores.`

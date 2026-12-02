@@ -862,6 +862,9 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 .inspector__title { font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; letter-spacing: var(--track-tight); }
 .inspector__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--text-3); font-size: var(--fs-sm); }
 .dotsep { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; }
+.inspector__meta { overflow: hidden; padding: 3px 3px 3px 0; margin: -3px -3px -3px 0; }
+.inspector__meta > .dotted { position: relative; }
+.inspector__meta > .dotted::before { content: ""; position: absolute; left: -6.5px; top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: currentColor; opacity: .6; }
 .inspector .tabs { padding: 0 8px; margin-top: 6px; }
 .inspector__body { flex: 1; min-height: 0; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .inspector__foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; box-shadow: inset 0 1px 0 var(--line-subtle); background: var(--raised); }
@@ -1801,6 +1804,12 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-dashboards .card__head > :first-child { min-width: 0; }
 #page-dashboards .card__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-dashboards .card__actions { flex: none; }
+/* phones: a card with two or more header links puts them under the title,
+   so the title is not cut to a few letters */
+@media (max-width: 480px) {
+  #page-dashboards .card__head:has(.card__actions > .btn:nth-of-type(2)) { flex-wrap: wrap; }
+  #page-dashboards .card__head:has(.card__actions > .btn:nth-of-type(2)) > :first-child { flex: 1 1 100%; }
+}
 #page-dashboards .db-legend-slot { display: flex; align-items: center; margin-right: 8px; }
 #page-dashboards .db-legend-slot:empty { display: none; }
 #page-dashboards .db-card-alert { margin: 12px 16px 0; padding: 8px 10px; font-size: var(--fs-sm); }
@@ -6741,3 +6750,7 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
   #page-sources .src-name { padding-block: 3px; margin-block: -3px; }
   .link-btn { padding-block: 13px; margin-block: -13px; }
 }
+
+/* Settings: which tenant a page is for, when a provider admin works in one */
+.set-scope { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }
+.cp-summary__note { margin: 6px 0 0; color: var(--text-3); font-size: var(--fs-xs); }
