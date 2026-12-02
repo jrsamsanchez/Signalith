@@ -154,8 +154,10 @@ os_call() {
     kubectl -n default run os-client --restart=Never --image=curlimages/curl:8.15.0 --overrides='{"spec":{"containers":[{"name":"os-client","image":"curlimages/curl:8.15.0","command":["sleep","3600"],"volumeMounts":[{"name":"m","mountPath":"/m","readOnly":true}]}],"volumes":[{"name":"m","secret":{"secretName":"os-master","defaultMode":288}}],"securityContext":{"fsGroup":101}}}' >/dev/null
     kubectl -n default wait pod/os-client --for=condition=Ready --timeout=120s >/dev/null
   fi
+  # Amazon OpenSearch Service resets TLS handshakes that offer X25519 key
+  # shares (seen 2026-12 with Policy-Min-TLS-1-2-PFS-2023-10): use P-256.
   printf '%s' "${3:-}" | kubectl -n default exec -i os-client -- sh -c \
-    "curl -sS -u \"admin:\$(cat /m/p)\" -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+--data-binary @-}"
+    "curl -sS --curves prime256v1 -u \"admin:\$(cat /m/p)\" -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+--data-binary @-}"
   echo
 }
 os_done() { kubectl -n default delete pod/os-client secret/os-master --ignore-not-found >/dev/null; }
