@@ -61,6 +61,9 @@ const (
 	// would make a case larger than this is refused; one that shrinks it
 	// is always allowed.
 	MaxBytes = 5 << 20
+	// Headroom is how far past MaxBytes a full case may still grow by
+	// changes that add no timeline entry, such as closing it (WF3-06).
+	Headroom = 1 << 20
 )
 
 // ErrTooBig refuses a change that would grow a case past MaxBytes.
@@ -83,14 +86,22 @@ func GuardSize(change func(c *Case) (bool, error)) func(c *Case) (bool, error) {
 		if len(c.Entries) > 0 || len(c.History) > 0 {
 			before = c.Size()
 		}
+		entries := len(c.Entries)
 		changed, err := change(c)
 		if err != nil || !changed {
 			return changed, err
 		}
-		if after := c.Size(); after > MaxBytes && (before < 0 || after > before) {
-			return false, ErrTooBig
+		after := c.Size()
+		if after <= MaxBytes || (before >= 0 && after <= before) {
+			return changed, nil
 		}
-		return changed, nil
+		// A full case can still be worked: a change that adds nothing to
+		// the timeline (status, owner, severity, a resolution, tasks)
+		// may use the headroom, so the case can always be closed.
+		if len(c.Entries) <= entries && after <= MaxBytes+Headroom {
+			return changed, nil
+		}
+		return false, ErrTooBig
 	}
 }
 
