@@ -106,7 +106,28 @@ func shardError(f shardFailure, failed, total int) error {
 }
 
 // searchStore runs a search request, failing it when any shard failed.
+// A search that failed because it compares a field with text where some
+// indices store the field as a number runs once more with those
+// comparisons limited to the indices that store it as text: on the
+// others it matches nothing, as in Splunk, rather than failing the whole
+// search, and a scheduled detection over such days keeps running.
 func (e *Engine) searchStore(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
+	resp, err := e.searchOnce(ctx, index, body)
+	var qe *QueryError
+	if !errors.As(err, &qe) {
+		return resp, err
+	}
+	q, _ := body["query"].(map[string]any)
+	guarded, ok := e.guardTextComparisons(ctx, index, q)
+	if !ok {
+		return resp, err
+	}
+	// In place, so the later pages of the same search use it too.
+	body["query"] = guarded
+	return e.searchOnce(ctx, index, body)
+}
+
+func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	resp, err := e.Store.Search(ctx, index, body)
 	if err != nil {
 		return nil, storeSearchError(err)

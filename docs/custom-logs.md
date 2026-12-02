@@ -138,7 +138,10 @@ changes how events are stored. Saving, changing and deleting a parser are writte
 
 A field a sender adds is stored as text when its value is text and as a number (a double,
 whole or not) when its value is a JSON number. A number sent as text, such as `"404"`, still
-compares as a number in `status>=400`.
+compares as a number in `status>=400`. Numbers are stored as doubles, so whole numbers above
+2^53 (9,007,199,254,740,992), such as some 64-bit IDs, are rounded: send those as text. A day
+whose first value of a field is a number keeps a later text value of it in the raw event, but
+not as that field.
 
 Field names must be valid Signalith field names, and a parser cannot write the fields
 Signalith sets itself (`datamodel`, `@timestamp`, risk fields and the like). A parser that

@@ -185,9 +185,12 @@ func TestSearchParity(t *testing.T) {
 	}
 }
 
-// A search that fails on some shards fails, never returning the rest as
-// the whole answer (SRCH3-04), and mistakes in a search are the user's
-// to fix, not a server error (SRCH3-08).
+// Text compared with a field that some days store as a number matches
+// nothing on those days, as in Splunk, instead of failing the search
+// (SRCH3-08), so a detection over such days keeps running; a search that
+// still fails on some shards fails, never returning the rest as the whole
+// answer (SRCH3-04); and mistakes in a search are the user's to fix, not
+// a server error (SRCH3-08).
 func TestSearchFailuresAreNotPartial(t *testing.T) {
 	cl, eng, prefix := setup(t)
 	now := time.Now().UTC()
@@ -200,10 +203,20 @@ func TestSearchFailuresAreNotPartial(t *testing.T) {
 		{"@timestamp": day(1), "mixf": 7, "bytes": 3},
 	})
 	base := "index=" + prefix + "-authentication-* earliest=-3d "
+	for q, want := range map[string]int{
+		"(mixf=abc OR mixf=5)": 2, "NOT mixf=abc": 2, "mixf=ab*": 1, "mixf=abc": 1, "mixf=5": 1,
+		"mixf!=abc": 2, "bytes>abc": 0, "NOT bytes=abc": 3,
+	} {
+		if got := countIn(t, eng, "UTC", base+q+" | stats count"); got != want {
+			t.Errorf("%s: %d, want %d", q, got, want)
+		}
+	}
+	// A detection's search over those days runs and finds its event.
+	res, err := eng.Run(context.Background(), base+"mixf=abc | stats count by bytes")
+	if err != nil || len(res.Rows) != 1 {
+		t.Errorf("detection search: %v %v", res, err)
+	}
 	for _, q := range []string{
-		"(mixf=abc OR mixf=5) | stats count",
-		"NOT mixf=abc | stats count",
-		"bytes>abc | stats count",
 		`user=~"(" | stats count`,
 		"| eval z=1 | timechart count",
 	} {
@@ -216,10 +229,6 @@ func TestSearchFailuresAreNotPartial(t *testing.T) {
 		if !errors.As(err, &qe) {
 			t.Errorf("%s: %v %v, want a query error", q, res, err)
 		}
-	}
-	// What works on every shard still runs.
-	if got := countIn(t, eng, "UTC", base+"mixf=5 | stats count"); got != 1 {
-		t.Errorf("mixf=5: %d", got)
 	}
 }
 

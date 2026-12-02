@@ -23,11 +23,35 @@ func textWords(s string, keep bool) []string {
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.' || keep && (r == '*' || r == '?'))
 	}) {
-		if w = strings.Trim(w, "."); w != "" {
-			out = append(out, w)
+		for _, part := range splitDots(w) {
+			if part = strings.Trim(part, "."); part != "" {
+				out = append(out, part)
+			}
 		}
 	}
 	return out
+}
+
+// splitDots splits a word at each dot the raw text's analyzer (Unicode
+// word boundaries) splits at: one not between two letters or between two
+// digits, so ws1.corp is ws1 and corp, while mimikatz.exe and 10.0.1.5
+// stay whole.
+func splitDots(w string) []string {
+	rs := []rune(w)
+	var out []string
+	start := 0
+	for i := 1; i+1 < len(rs); i++ {
+		if rs[i] != '.' {
+			continue
+		}
+		a, b := rs[i-1], rs[i+1]
+		if unicode.IsLetter(a) && unicode.IsLetter(b) || unicode.IsDigit(a) && unicode.IsDigit(b) {
+			continue
+		}
+		out = append(out, string(rs[start:i]))
+		start = i + 1
+	}
+	return append(out, string(rs[start:]))
 }
 
 // textMatch reports whether a value holds the search word term.
