@@ -110,6 +110,12 @@ type Manager struct {
 	// index, so a server that lost the background jobs without knowing
 	// stops before it changes anything.
 	Claim func(ctx context.Context, index, step string) error
+	// Claimed, when set, returns the step last claimed on an index ("" for
+	// none). liftMonthBlocks lifts a write block on this month's index of
+	// events only when a disk guard run claimed it last (not "", which no
+	// run ever touched, nor "thawed", made writable again since), so a
+	// block someone set on purpose stays.
+	Claimed func(ctx context.Context, index string) (string, error)
 	// PruneCaseFiles, when set, deletes the files attached to cases that
 	// no case names any more (package casefiles) and returns how many.
 	// Every run calls it, after deleting resolved and closed cases.
@@ -143,6 +149,13 @@ type Manager struct {
 	// monthBlocksLifted counts write blocks left on this month's indices
 	// of events that runs lifted (see liftMonthBlocks).
 	monthBlocksLifted atomic.Int64
+	// guardBlocked holds this month's indices of events this server
+	// blocked before a delete and did not make writable again, for when
+	// no claim could be written (see Claimed).
+	guardBlocked sync.Map
+	// leftBlocks holds the blocks liftMonthBlocks left as someone set
+	// them, so each is logged once.
+	leftBlocks sync.Map
 	hist              HistorySink
 	// job is held by a run or a restore, so they never overlap. It is
 	// released through release, which hands it to a queued run.
@@ -905,6 +918,18 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 			act.Error = "refused: " + why
 			return act
 		}
+		if !monthSet && !d.writeBlock {
+			// Only OpenSearch's flood-stage block held the index, and it
+			// lifts that on its own once the disk frees up: block it now,
+			// as sealed does, and read its newest event again.
+			set, err := m.resealMonth(ctx, d, today)
+			monthSet = set
+			if err != nil {
+				m.thaw(ctx, d, monthSet)
+				act.Error = err.Error()
+				return act
+			}
+		}
 		d.writesBlocked = true
 	}
 	var err error
@@ -933,6 +958,9 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 		act.Error = err.Error()
 		// Kept after all: it takes events again.
 		m.thaw(ctx, d, monthSet)
+	} else if monthSet {
+		// Gone: an index made under its name later is a new one.
+		m.guardBlocked.Delete(d.Index)
 	}
 	act.Time = m.now()
 	return act
@@ -1024,6 +1052,10 @@ func (m *Manager) thaw(ctx context.Context, d Decision, set bool) {
 	}
 	if err := m.Cluster.BlockWrites(cctx, d.Index, false); err != nil {
 		m.Log.Warn("retention: could not make a kept index writable again", "index", d.Index, "err", err)
+		return
+	}
+	if !d.guardBefore.IsZero() {
+		m.monthThawed(cctx, d.Index)
 	}
 }
 

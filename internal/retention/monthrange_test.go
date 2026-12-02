@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -375,4 +376,115 @@ func TestRunLiftsALeftoverBlockOnThisMonth(t *testing.T) {
 	if got := f.m.Metrics(context.Background()).MonthBlocksLifted; got != 1 {
 		t.Errorf("counted %d after a second run", got)
 	}
+}
+
+// A write block on this month's index that no disk guard run set (the
+// last claim on it is none, or "thawed") stays; one a guard run claimed
+// last, or this server set, is lifted (STO3-06).
+func TestRunLeavesAPurposefulBlockOnThisMonth(t *testing.T) {
+	f := newFixture(t, Config{Days: 90})
+	now := f.m.now()
+	month := monthName("authentication", now)
+	f.mem.AddIndex(month, GB, eventsAt(now.Add(-time.Hour))...)
+	claims := map[string]string{}
+	f.m.Claim = func(_ context.Context, index, step string) error { claims[index] = step; return nil }
+	f.m.Claimed = func(_ context.Context, index string) (string, error) { return claims[index], nil }
+	block := func() { f.mem.SetIndex(month, func(ix *IndexInfo) { ix.WriteBlocked = true }) }
+	blocked := func() bool { info, _, _ := f.mem.Index(month); return info.WriteBlocked }
+	run := func() {
+		t.Helper()
+		if _, err := f.m.Run(context.Background(), TriggerSchedule, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	block()
+	run()
+	if !blocked() {
+		t.Fatal("a block no run claimed was lifted")
+	}
+	claims[month] = ActionDelete
+	run()
+	if blocked() || claims[month] != stepThawed {
+		t.Fatalf("a guard run's block: blocked %v, claim %q", blocked(), claims[month])
+	}
+	block()
+	run()
+	if !blocked() {
+		t.Fatal("a block set after the index was thawed was lifted")
+	}
+	f.m.Claimed = func(context.Context, string) (string, error) { return "", errors.New("down") }
+	f.m.guardBlocked.Store(month, true)
+	run()
+	if blocked() {
+		t.Error("a block this server set was kept")
+	}
+	if got := f.m.Metrics(context.Background()).MonthBlocksLifted; got != 2 {
+		t.Errorf("counted %d", got)
+	}
+}
+
+// Under OpenSearch's flood-stage block the guard cannot block this
+// month's index; once its last check is done it tries again, and if
+// OpenSearch lifted the flood-stage block meanwhile, it blocks the index
+// and reads its newest event again, so an event that landed keeps the
+// index (STO3-06).
+func TestGuardResealsThisMonthAfterTheFloodStage(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		f := newFixture(t, Config{Days: 0})
+		now := f.m.now()
+		quiet := monthName("authentication", now)
+		f.mem.AddIndex(quiet, 600*GB, eventsAt(now.AddDate(0, 0, -10))...)
+		f.mem.DiskTotal = 700 * GB
+		f.mem.SetIndex(quiet, func(ix *IndexInfo) { ix.DiskBlocked = true })
+		fl := &floodLifts{Memory: f.mem, index: quiet}
+		if late {
+			fl.at = now.Add(-time.Minute)
+		}
+		f.m.Cluster = fl
+		run, err := f.m.Run(context.Background(), TriggerGuard, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, _, kept := f.mem.Index(quiet)
+		got := strings.Join(callsOn(f.mem, quiet), ",")
+		switch {
+		case !fl.lifted:
+			t.Fatalf("the flood-stage block was never lifted: %s", got)
+		case !late && (kept || run.Deleted != 1 || got != "refresh,block=true,refresh,delete"):
+			t.Errorf("no late event: calls %s, kept %v, deleted %d", got, kept, run.Deleted)
+		case late && (!kept || info.WriteBlocked || run.Deleted != 0):
+			t.Errorf("late event: calls %s, kept %v, blocked %v, deleted %d", got, kept, info.WriteBlocked, run.Deleted)
+		}
+	}
+}
+
+// floodLifts is a cluster where OpenSearch lifts its flood-stage block on
+// index while the guard reads its newest event, after the guard's block
+// was refused, and an event (at, unless zero) lands in it.
+type floodLifts struct {
+	*Memory
+	index  string
+	at     time.Time
+	armed  bool
+	lifted bool
+}
+
+func (f *floodLifts) BlockWrites(ctx context.Context, index string, block bool) error {
+	err := f.Memory.BlockWrites(ctx, index, block)
+	if err != nil && index == f.index && isFloodStage(err) {
+		f.armed = true
+	}
+	return err
+}
+
+func (f *floodLifts) EventRanges(ctx context.Context, indices []string) (map[string]EventRange, error) {
+	if f.armed && !f.lifted && slices.Contains(indices, f.index) {
+		f.lifted = true
+		f.Memory.SetIndex(f.index, func(ix *IndexInfo) { ix.DiskBlocked = false })
+		if !f.at.IsZero() {
+			f.Memory.AddUnrefreshed(f.index, eventsAt(f.at)...)
+		}
+	}
+	return f.Memory.EventRanges(ctx, indices)
 }
