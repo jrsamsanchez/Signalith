@@ -5020,6 +5020,7 @@ function healthPageRender(h) {
   else if (status === 'red') alerts.push(healthPageAlert('danger', 'circle-alert', 'OpenSearch is red.', 'Some data cannot be searched or stored until it recovers.'));
   if (failed) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(failed)} ${failed === 1 ? 'event' : 'events'} could not be stored.`, 'Counted since the server started. OpenSearch rejected them or did not answer.'));
   if (sl.dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.dropped)} syslog ${sl.dropped === 1 ? 'message was' : 'messages were'} dropped.`, 'Counted since the server started. They arrived faster than OpenSearch could store them.'));
+  if (sl.udp_kernel_dropped) alerts.push(healthPageAlert('warning', 'triangle-alert', `${healthPageNum(sl.udp_kernel_dropped)} syslog UDP ${sl.udp_kernel_dropped === 1 ? 'message was' : 'messages were'} lost before Signalith could read ${sl.udp_kernel_dropped === 1 ? 'it' : 'them'}.`, 'The operating system dropped them because they came faster than the server reads UDP. Send at high rates over TCP or TLS, which slow the sender down instead of losing messages.'));
   // The servers' red problems, as on every page.
   for (const b of h.cluster_banners || []) {
     alerts.push(healthPageAlert('danger', 'circle-alert', b, can('admin')
