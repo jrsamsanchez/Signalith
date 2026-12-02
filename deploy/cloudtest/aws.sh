@@ -182,8 +182,7 @@ aos_user() {
 # The External Secrets Operator, as docs/cloud-secrets.md shows.
 eso() {
   say "External Secrets Operator"
-  helm repo add external-secrets https://charts.external-secrets.io >/dev/null 2>&1 || true
-  helm upgrade --install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace --wait >/dev/null
+  helm upgrade --install external-secrets oci://ghcr.io/external-secrets/charts/external-secrets -n external-secrets --create-namespace --wait >/dev/null
   pol=arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets
   aws iam get-policy --policy-arn $pol >/dev/null 2>&1 || aws iam create-policy --policy-name signalith-test-secrets --policy-document \
     "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"secretsmanager:GetSecretValue\",\"secretsmanager:DescribeSecret\"],\"Resource\":\"arn:aws:secretsmanager:$REGION:$ACCOUNT:secret:signalith/*\"}]}" >/dev/null
