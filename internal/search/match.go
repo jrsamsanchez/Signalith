@@ -78,6 +78,8 @@ func evalDSL(q map[string]any, doc map[string]any) (bool, error) {
 				return evalRegexp(field, pat, doc)
 			}
 			return false, nil
+		case "script":
+			return evalCompareScript(b, doc)
 		case "range":
 			for field, spec := range b {
 				s, _ := spec.(map[string]any)

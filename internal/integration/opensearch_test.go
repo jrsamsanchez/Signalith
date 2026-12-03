@@ -94,6 +94,9 @@ func setup(t *testing.T) (*store.Client, *search.Engine, string) {
 	return cl, eng, prefix
 }
 
+// As the server sets it, once.
+func init() { search.FieldType = ingest.FieldType }
+
 func syslogTime(t time.Time) string { return t.Local().Format("Jan _2 15:04:05") }
 
 // fluentBitLine is a line read by Fluent Bit, with the "date" it sends:

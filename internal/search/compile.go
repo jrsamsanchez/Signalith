@@ -120,7 +120,16 @@ func compareQuery(c *query.Compare) (map[string]any, error) {
 			q = exactQuery(c.Field, c.Value)
 		}
 		if c.Op == "!=" {
-			return boolQuery("must_not", []any{q}), nil
+			if c.Field == IndexField {
+				// Every event has an index; _index takes no exists.
+				return boolQuery("must_not", []any{q}), nil
+			}
+			// f!=v needs f, as in Splunk and in memory; NOT f=v
+			// does not (SRCH3-05).
+			return map[string]any{"bool": map[string]any{
+				"filter":   []any{map[string]any{"exists": map[string]any{"field": storedField(c.Field)}}},
+				"must_not": []any{q},
+			}}, nil
 		}
 		return q, nil
 	case "=~":
@@ -156,6 +165,9 @@ func compareQuery(c *query.Compare) (map[string]any, error) {
 			} else {
 				v = toDateMath(c.Value)
 			}
+		} else if n, ok := parseNumber(c.Value); ok && field != RawField && compareByScript(field) {
+			f, _ := asFloat(n)
+			return compareScript(field, key, f, c.Value), nil
 		}
 		return map[string]any{"range": map[string]any{field: map[string]any{key: v}}}, nil
 	}
@@ -317,14 +329,34 @@ var queryStringReserved = regexp.MustCompile(`[+\-=&|><!(){}\[\]^"~:\\/]`)
 // plainWord is a search word of letters, digits and underscores only.
 var plainWord = regexp.MustCompile(`^[\pL\pN_]+$`)
 
+// dottedWord is a word that the raw text's analyzer keeps whole, dots
+// and underscores in it.
+var dottedWord = regexp.MustCompile(`^[\pL\pN_]+(\.[\pL\pN_]+)+$`)
+
 func textQuery(v string) map[string]any {
 	if strings.ContainsAny(v, " \t") {
 		return map[string]any{"match_phrase": map[string]any{StoredRawField: v}}
+	}
+	if !plainWord.MatchString(v) && !strings.ContainsAny(v, "*?") {
+		// A word with punctuation, such as user=admin or sshd[999], is
+		// its parts in order, not any one of them (INS3-06).
+		q := map[string]any{"match_phrase": map[string]any{StoredRawField: v}}
+		if !dottedWord.MatchString(v) {
+			return q
+		}
+		// A dotted name also matches the start of a longer one, as a
+		// plain word does: 10.0.1 finds 10.0.1.5 (SRCH3-09).
+		w := strings.ToLower(v)
+		return map[string]any{"bool": map[string]any{"should": []any{q,
+			map[string]any{"prefix": map[string]any{StoredRawField: map[string]any{"value": w + "."}}},
+			map[string]any{"prefix": map[string]any{StoredRawField: map[string]any{"value": w + "_"}}},
+		}, "minimum_should_match": 1}}
 	}
 	escaped := queryStringReserved.ReplaceAllString(v, `\$0`)
 	q := map[string]any{"query_string": map[string]any{
 		"query":                  escaped,
 		"default_field":          StoredRawField,
+		"default_operator":       "AND",
 		"analyze_wildcard":       true,
 		"allow_leading_wildcard": true,
 	}}

@@ -2449,6 +2449,7 @@ function renderResult() {
   }
   if (res.time_zone) stats.push(el('span', { class: 'badge hide-sm', title: `Days, weeks, @d and strftime use your browser's time zone, ${res.time_zone}.` }, res.time_zone));
   if (res.sampled) stats.push(el('span', { class: 'badge badge--warning', title: `${(res.matched || 0).toLocaleString()} events matched, but the commands after the search ran over only the newest ${res.sampled.toLocaleString()}, so these results cover only those. Narrow the search, or put stats right after it to count every event.` }, 'Sampled'));
+  if (res.approximate) stats.push(el('span', { class: 'badge badge--warning', title: 'The series were picked from each shard\'s most common values, and some shard had more than it sends, so a series near the cut may be missing. Narrow the search or the time range for exact series.' }, 'Approximate'));
   if (res.truncated) {
     const why = res.ranked
       ? 'There were more groups than the server keeps, so it kept those with the most events (or that rank first in the sort that follows). Narrow the search to see the rest.'

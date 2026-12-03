@@ -125,7 +125,7 @@ func (e *Engine) rankedBuckets(ctx context.Context, p *Plan, keys []string, r ra
 	nextAggs["groups"] = agg
 	body["aggs"] = nextAggs
 	body["track_total_hits"] = false
-	resp, err := e.Store.Search(ctx, p.Index, body)
+	resp, err := e.searchStore(ctx, p.Index, body)
 	if err != nil {
 		return nil, 0, err
 	}

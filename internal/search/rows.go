@@ -255,7 +255,7 @@ func applyCommand(ctx context.Context, res *Result, c query.Command) error {
 	case *query.AddTotals:
 		return applyAddTotals(ctx, res, c)
 	case *query.Timechart:
-		return fmt.Errorf("timechart must come before other commands that change results")
+		return &QueryError{Msg: "timechart must come before other commands that change results"}
 	default:
 		return fmt.Errorf("command %q is not supported here", c.Name())
 	}
@@ -770,10 +770,11 @@ func (m *matcher) eval(e query.Expr, r Row) bool {
 		}
 		return m.compare(e, v, r)
 	case *query.Text:
-		want := m.lowered(e.Value)
 		for _, v := range r {
-			if strings.Contains(strings.ToLower(fmt.Sprint(v)), want) {
-				return true
+			for _, x := range valueList(v) {
+				if x != nil && m.textMatch(fmt.Sprint(x), e.Value) {
+					return true
+				}
 			}
 		}
 	}
