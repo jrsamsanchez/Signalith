@@ -80,7 +80,9 @@ tab, so fix those before you tag.
     ```
 
    It reads the digest the release locked its quick start to, checked against the
-   release's `SHA256SUMS`.
+   release's `SHA256SUMS`. The weekly **Pins** workflow fails until this is done, and
+   also when the osquery the Windows and macOS agent installers pin falls more than one
+   minor version behind.
 
 The first time an image is pushed, check that the package is public: the repository's
 **Packages** list > **signalith** > **Package settings** > **Change visibility** >

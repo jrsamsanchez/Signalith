@@ -1,0 +1,49 @@
+name: Pins
+# Versions pinned by hand that Dependabot does not watch (SH-37, SH-38),
+# checked once a week:
+# - osquery, which the Windows and macOS agent installers pin
+#   (.github/scripts/check-osquery-pin.sh);
+# - the Signalith image the load balancer lab runs
+#   (deploy/docker/docker-compose.cluster.yml), which must be the latest
+#   release. After a release, run .github/scripts/pin-cluster-image.sh
+#   <version> and commit the change (docs/releasing.md).
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osquery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The agent installers' osquery is current
+        run: sh .github/scripts/check-osquery-pin.sh
+
+  cluster-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The load balancer lab runs the latest release
+        run: |
+          latest=$(git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY" |
+            sed -n 's#.*refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
+          [ -n "$latest" ] || { echo "could not list the release tags" >&2; exit 2; }
+          # shellcheck disable=SC2016 # a literal ${SIGNALITH_IMAGE:-...}
+          pins=$(sed -n 's#.*\${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:\([^@}]*\)[@}].*#\1#p' deploy/docker/docker-compose.cluster.yml | sort -u)
+          echo "latest release: $latest; the lab runs: $pins"
+          if [ "$pins" != "$latest" ]; then
+            echo "::error::deploy/docker/docker-compose.cluster.yml runs $pins, not the latest release $latest. Run: .github/scripts/pin-cluster-image.sh $latest"
+            exit 1
+          fi
+          grep -q "signalith:$latest@sha256:[0-9a-f]\{64\}}" deploy/docker/docker-compose.cluster.yml ||
+            { echo "::error::the lab's image is not pinned by digest. Run: .github/scripts/pin-cluster-image.sh $latest"; exit 1; }
