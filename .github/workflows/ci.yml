@@ -616,8 +616,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Shellcheck the setup and end-to-end test scripts
-        run: shellcheck -s bash deploy/lab/lab-setup.sh deploy/lab/lab-e2e.sh
+      - name: Shellcheck the setup, end-to-end and load test scripts
+        run: shellcheck -s bash deploy/lab/lab-setup.sh deploy/lab/lab-e2e.sh deploy/lab/lab-loadtest.sh
       # The lab installs Go only if its tarball matches deploy/lab/go.sha256.
       - name: Pinned Go checksums match what go.dev publishes
         run: |
