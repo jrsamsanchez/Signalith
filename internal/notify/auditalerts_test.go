@@ -355,3 +355,27 @@ func TestAuditAlertsHideTypedNamesThatAreNoAccount(t *testing.T) {
 		t.Errorf("users sent %v, want alice and %q", got, UnknownName)
 	}
 }
+
+// failingSource is an audit source that cannot be read, as OpenSearch
+// refusing reads.
+type failingSource struct{}
+
+func (failingSource) AuditRecords(context.Context, audit.Match, int) ([]AuditRecord, bool, error) {
+	return nil, false, errors.New("opensearch is unavailable")
+}
+
+// The alert about audit records OpenSearch refused, or a tamper sign, goes
+// out from this server's tap even while the audit indices cannot be read
+// (SH-03).
+func TestRefusalAlertWithoutOpenSearch(t *testing.T) {
+	r, tap := auditRig(t, AuditRuleInput{ID: "audit_integrity", Enabled: true, Channels: []string{"aaa"}})
+	r.d.Audit = func() AuditSource { return WithRefusals{Src: failingSource{}, Tap: tap} }
+	e := ev("audit.refused: OpenSearch refused audit records", nil)
+	e.Action = audit.ActionRefused
+	tap.Add(e)
+	r.clock.add(time.Minute)
+	r.pass()
+	if r.sender.count("aaa") != 1 {
+		t.Fatalf("sent %+v", r.sender.sent)
+	}
+}

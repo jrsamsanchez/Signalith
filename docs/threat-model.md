@@ -157,8 +157,8 @@ Each arrow is a boundary where data from the other side is not trusted:
 
 | Threat | What stands in the way |
 | --- | --- |
-| Prompt injection in log text | Log text is fenced with a per-investigation random marker; the model has no tools of its own, only limited read-only searches; it may only suggest containment actions, which a person confirms ([Prompt injection](investigate.md#prompt-injection)) |
-| Sensitive data sent to an AI provider | Use a model on your own network; mask fields, with secret-like fields always masked ([Keeping data private](investigate.md#keeping-data-private)). The MCP server masks nothing: use a model you may send that data to ([AI tools](ai-tools.md#security)) |
+| Prompt injection in log text | Log text is fenced with a per-investigation random marker; the model has no tools of its own, only limited read-only searches; it may only suggest containment actions, which a person confirms; a benign verdict of the AI first pass always carries a caution ([Prompt injection](investigate.md#prompt-injection)) |
+| Sensitive data sent to an AI provider | Use a model on your own network; user names and email addresses are masked by default, and secret-like fields and text always masked ([Keeping data private](investigate.md#keeping-data-private)). The MCP server masks nothing: use a model you may send that data to ([AI tools](ai-tools.md#security)) |
 | An AI tool changing things | The MCP server sends only reads, and its token's role is checked like a person's |
 
 ### Outbound requests and supply chain

@@ -4,6 +4,9 @@
 {{- if not $ing.hosts }}
 {{- fail "ingress.hosts needs at least one host when ingress.enabled is true" }}
 {{- end }}
+{{- if and (not $ing.tls) (not $ing.allowPlainHTTP) }}
+{{- fail "ingress.tls is empty, so the sign-in page would be served over plain HTTP. Add a certificate under ingress.tls, or set ingress.allowPlainHTTP: true if something in front of the controller already serves HTTPS" }}
+{{- end }}
 # The web page and API through an ingress controller. Never the agent
 # port: an Ingress carries HTTP to the web port only, so agents outside
 # the cluster use server.agentService (or a LoadBalancer web Service).

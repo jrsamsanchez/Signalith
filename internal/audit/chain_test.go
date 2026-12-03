@@ -766,3 +766,32 @@ func TestForgeriesWithoutTheKeyShow(t *testing.T) {
 		}
 	})
 }
+
+// A pipeline that drops records makes OpenSearch answer that it stored
+// them, so nothing is refused: the sink checks the audit index for one
+// every HealEvery all the same, takes it off and says so (SH-03).
+func TestDroppingPipelineIsTakenOff(t *testing.T) {
+	fake := ostest.New(t)
+	c := store.New(store.Config{URL: fake.URL})
+	s := newTestSink(t, SinkOptions{NodeID: "n1", Prefix: testPrefix})
+	var tapped []Event
+	s.SetTap(func(ev Event) { tapped = append(tapped, ev) })
+	var healed []string
+	s.SetTarget(&healBulk{bulk: c.Bulk, do: func(method, path string, body any) {
+		if method == "PUT" {
+			healed = append(healed, path)
+		}
+	}}, testPrefix)
+	HealEvery = 0
+	defer func() { HealEvery = 5 * time.Minute }()
+	addN(s, 1, 0)
+	if err := s.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(healed) != 1 || !strings.HasPrefix(healed[0], "/"+IndexName(testPrefix, time.Now())) {
+		t.Fatalf("healed %v", healed)
+	}
+	if len(tapped) == 0 || tapped[len(tapped)-1].Action != ActionTamper {
+		t.Fatalf("tap heard %+v", tapped)
+	}
+}

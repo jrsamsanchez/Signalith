@@ -346,6 +346,43 @@ func TestStatusLateWithoutAnySnapshot(t *testing.T) {
 	}
 }
 
+// A scheduled snapshot whose time is more than a few minutes past and
+// that OpenSearch has not started is overdue: amber, with what
+// OpenSearch's explain says (STO3-12).
+func TestStatusOverdue(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.os.AddRepository("signalith", "fs")
+	if _, err := e.m.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	start := e.now.Add(-24 * time.Hour)
+	next := e.now.Add(-2 * time.Minute)
+	e.os.SMRan("signalith-daily", "SUCCESS", start, 40*time.Second, next)
+	// Just past its time: OpenSearch starts it within a minute or so.
+	if st := e.m.Status(ctx, true); st.State != StateOK || st.Warning() != "" || st.Alert() != "" {
+		t.Fatalf("just due: %+v", st)
+	}
+	e.advance(10 * time.Minute)
+	st := e.m.Status(ctx, true)
+	if st.State != StateOverdue || st.Alert() != "" || !strings.Contains(st.Warning(), "has not started yet") ||
+		!strings.Contains(st.Warning(), next.UTC().Format("2006-01-02 15:04 UTC")) ||
+		!strings.Contains(st.Warning(), "creation is in state CREATION_START") || !strings.Contains(st.Warning(), "latest run is SUCCESS") {
+		t.Fatalf("overdue: %+v", st)
+	}
+	// Once it runs, OpenSearch moves the next time on: no longer overdue.
+	e.os.SMRan("signalith-daily", "SUCCESS", next.Add(9*time.Minute), 40*time.Second, next.Add(24*time.Hour))
+	if st := e.m.Status(ctx, true); st.State != StateOK || st.Warning() != "" {
+		t.Fatalf("after it ran: %+v", st)
+	}
+	// Overdue long enough turns late, which is red.
+	e.os.SMRan("signalith-daily", "SUCCESS", next.Add(9*time.Minute), 40*time.Second, e.now.Add(-time.Hour))
+	e.advance(48 * time.Hour)
+	if st := e.m.Status(ctx, true); st.State != StateLate || st.Alert() == "" || st.Warning() != "" {
+		t.Fatalf("late: %+v", st)
+	}
+}
+
 // TestStatusOneReadAtATime checks that callers asking at once share one
 // read of OpenSearch.
 func TestStatusOneReadAtATime(t *testing.T) {

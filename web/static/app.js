@@ -1282,7 +1282,8 @@ function renderHealthCard(h) {
     // silently stopped is found when it is needed.
     state = 'down';
     title = 'Needs attention';
-  } else if (failed > 0 || warnings.length) {
+  } else if (failed > 0 || warnings.length || (h.backup && h.backup.warning)) {
+    // An overdue scheduled snapshot is amber until it is late.
     state = 'warn';
     title = 'Needs attention';
   }
@@ -1296,7 +1297,7 @@ function renderHealthCard(h) {
   if (failed) meta.push(failed.toLocaleString() + ' failed');
   $('health-meta').textContent = meta.join(' · ');
   const card = $('health-card');
-  card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, ...warnings].filter(Boolean).join('\n'));
+  card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, h.backup && h.backup.warning, ...warnings].filter(Boolean).join('\n'));
   // The name starts with what the card shows, so voice control finds it.
   card.setAttribute('aria-label', `${title}, ${meta.join(', ')}. Health: ${osTitle(os)}`);
   card.classList.remove('hidden');
@@ -2448,6 +2449,7 @@ function renderResult() {
   }
   if (res.time_zone) stats.push(el('span', { class: 'badge hide-sm', title: `Days, weeks, @d and strftime use your browser's time zone, ${res.time_zone}.` }, res.time_zone));
   if (res.sampled) stats.push(el('span', { class: 'badge badge--warning', title: `${(res.matched || 0).toLocaleString()} events matched, but the commands after the search ran over only the newest ${res.sampled.toLocaleString()}, so these results cover only those. Narrow the search, or put stats right after it to count every event.` }, 'Sampled'));
+  if (res.approximate) stats.push(el('span', { class: 'badge badge--warning', title: 'The series were picked from each shard\'s most common values, and some shard had more than it sends, so a series near the cut may be missing. Narrow the search or the time range for exact series.' }, 'Approximate'));
   if (res.truncated) {
     const why = res.ranked
       ? 'There were more groups than the server keeps, so it kept those with the most events (or that rank first in the sort that follows). Narrow the search to see the rest.'
@@ -5401,6 +5403,8 @@ function healthPageRender(h) {
   // Scheduled snapshots late or failing (admins only get h.backup).
   if (h.backup && h.backup.alert) {
     alerts.push(healthPageAlert('danger', 'circle-alert', 'Backups need attention.', el('span', {}, ...withCode(h.backup.alert))));
+  } else if (h.backup && h.backup.warning) {
+    alerts.push(healthPageAlert('warning', 'triangle-alert', 'The scheduled snapshot is overdue.', el('span', {}, ...withCode(h.backup.warning))));
   } else if (healthNoBackups(h.backup)) {
     alerts.push(healthPageAlert('warning', 'triangle-alert', 'Nothing is being backed up.', el('span', {},
       'A lost disk would lose every event, finding and setting. Turn on scheduled snapshots in ',
@@ -5519,6 +5523,7 @@ function healthBackupCard(b) {
     off: ['idle', 'Off', ['OpenSearch takes no snapshots on a schedule. Turn them on in ', settingsLink, '.']],
     ok: ['', 'Healthy', null],
     waiting: ['idle', 'Waiting', null],
+    overdue: ['warn', 'Overdue', null],
     late: ['down', 'Late', null],
     problem: ['down', 'Not working', null],
   };

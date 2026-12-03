@@ -342,6 +342,14 @@ snapshots, and says what to do. While scheduled snapshots are off and the server
 files had no `signalith backup` in 30 days, the Health page shows an amber
 *Nothing is being backed up* item instead.
 
+When the next snapshot's time is more than five minutes past and OpenSearch has not
+started it, the card shows **Overdue** with an amber item that quotes what
+OpenSearch's snapshot management explain says (`GET _plugins/_sm/policies/<policy>/_explain`),
+until the snapshot starts or turns late. OpenSearch 3.9 has been seen to keep its
+snapshot management lock for half an hour after the disk reached the flood stage,
+logging `Cannot acquire lock for snapshot management job` every minute and taking no
+snapshot meanwhile.
+
 ### What OpenSearch needs
 
 **A repository**, registered once with OpenSearch's admin account:

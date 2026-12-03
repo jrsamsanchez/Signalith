@@ -249,6 +249,9 @@ type Result struct {
 	// the search could take: it is how many, the newest, they ran over.
 	// Their rows (counts, groups, filters) cover only those.
 	Sampled int `json:"sampled,omitempty"`
+	// Approximate is set when OpenSearch could not be sure the series
+	// a timechart split by a field shows are those with the most events.
+	Approximate bool `json:"approximate,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -370,6 +373,12 @@ func (e *Engine) Compile(q *query.Query) (*Plan, error) {
 	}
 	p, err := e.compile(q)
 	if err != nil {
+		// A search that does not compile is the user's to fix
+		// (SRCH3-08).
+		var qe *QueryError
+		if !errors.As(err, &qe) {
+			err = &QueryError{Msg: err.Error(), Err: err}
+		}
 		return nil, err
 	}
 	// A subsearch that does not compile fails the search before it runs.
@@ -518,23 +527,12 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 		sum = e.summaryPlan(q, filters, first, earliest, time.Now().UTC())
 	}
 	loc := zoneOf(q.TimeZone)
-	timeRange := map[string]any{}
-	if earliest != "" && earliest != "0" {
-		timeRange["gte"] = toDateMathIn(earliest, loc)
-	}
-	if q.Latest != "" {
-		// Latest is exclusive, as in Splunk: an event stamped at the end
-		// of one detection window falls in the next one only (DET3-05).
-		timeRange["lt"] = toDateMathIn(q.Latest, loc)
-	}
-	if len(timeRange) > 0 && loc != time.UTC {
-		timeRange["time_zone"] = loc.String()
-	}
+	timeRange := searchRange(earliest, q.Latest, loc)
 	switch {
 	case sum != nil:
 		fs = append(fs, sum.timeFilter(), sum.clause())
 	case len(timeRange) > 0:
-		fs = append(fs, map[string]any{"range": map[string]any{TimeField: timeRange}})
+		fs = append(fs, timeRange...)
 	}
 	index, err := e.IndexPattern(q)
 	if err != nil {
@@ -659,7 +657,13 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 				case c.Limit > 0:
 					size = min(c.Limit, maxTimechartSeries)
 				}
-				terms := map[string]any{"field": storedField(c.By), "size": size}
+				// Each shard sends its counts of up to
+				// maxRankedGroups values, not OpenSearch's default
+				// of a few more than size, so the series are the
+				// largest over every index of the range; when a
+				// shard has more values the result says it may not
+				// be (SRCH3-10).
+				terms := map[string]any{"field": storedField(c.By), "size": size, "shard_size": maxRankedGroups}
 				series := map[string]any{"terms": terms}
 				if summed {
 					// A summary row stands for many events: the
@@ -1037,7 +1041,7 @@ func (e *Engine) post(ctx context.Context, res *Result, cmds []query.Command, q 
 
 func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	o := e.opts()
-	resp, err := e.Store.Search(ctx, p.Index, p.Body)
+	resp, err := e.searchStore(ctx, p.Index, p.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -1136,6 +1140,11 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		res.Kind = "timechart"
 		tc := p.transform.(*query.Timechart)
 		if p.split != nil {
+			aggs, _ := resp["aggregations"].(map[string]any)
+			series, _ := aggs["series"].(map[string]any)
+			if errBound, _ := asFloat(fmt.Sprint(series["doc_count_error_upper_bound"])); errBound > 0 {
+				res.Approximate = true
+			}
 			if resp, err = e.timechartSplit(ctx, p, tc, resp); err != nil {
 				return nil, err
 			}
@@ -1176,7 +1185,7 @@ func (e *Engine) allBuckets(ctx context.Context, p *Plan, resp map[string]any, m
 		next["aggs"] = nextAggs
 		next["track_total_hits"] = false
 		var err error
-		resp, err = e.Store.Search(ctx, p.Index, next)
+		resp, err = e.searchStore(ctx, p.Index, next)
 		if err != nil {
 			return nil, false, err
 		}
@@ -1419,4 +1428,38 @@ func timechartRows(resp map[string]any, tc *query.Timechart, summed bool) ([]Row
 		}
 	}
 	return rows, append(cols, series...)
+}
+
+// searchRange is the range filters of a search's earliest= and latest=.
+// latest= is exclusive, as in Splunk: lt, which OpenSearch rounds down,
+// so latest=@d or a date ends at its start, not at the end of its day
+// (SRCH3-02). Times Signalith works out itself, in the search's time zone
+// (epoch seconds, MM/DD/YYYY:HH:MM:SS, weeks, quarters, chained snaps),
+// go as epoch milliseconds in a range of their own: OpenSearch would
+// apply a range's time zone to them again (SRCH3-01). Date math and ISO
+// times OpenSearch reads in the search's time zone.
+func searchRange(earliest, latest string, loc *time.Location) []any {
+	math := map[string]any{}
+	var out []any
+	bound := func(key, v string) {
+		m := toDateMathIn(v, loc)
+		if ms, err := strconv.ParseInt(m, 10, 64); err == nil {
+			out = append(out, map[string]any{"range": map[string]any{TimeField: map[string]any{key: ms, "format": "epoch_millis"}}})
+			return
+		}
+		math[key] = m
+	}
+	if earliest != "" && earliest != "0" {
+		bound("gte", earliest)
+	}
+	if latest != "" {
+		bound("lt", latest)
+	}
+	if len(math) > 0 {
+		if loc != time.UTC {
+			math["time_zone"] = loc.String()
+		}
+		out = append([]any{map[string]any{"range": map[string]any{TimeField: math}}}, out...)
+	}
+	return out
 }

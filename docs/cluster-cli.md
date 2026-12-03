@@ -732,4 +732,6 @@ shared settings (`cache.enc`) and its cluster keys into `retired-<UTC time>` in 
 state folder; `node.id` and `node.key` stay. On the other servers, run it without
 `--to-files`, after `export --to-files` there: it refuses on a server that never
 exported, since that server cannot export any more, unless `-force` is given. It asks first unless `-yes` is given. The retired copy is kept, so going
-forward again is possible. Both are audited.
+forward again is possible. Both are audited. On the first server it also warns about
+the months stored as one index, which 0.4.2 and earlier do not delete (see
+[Going back to the previous version](servers.md#going-back-to-the-previous-version)).

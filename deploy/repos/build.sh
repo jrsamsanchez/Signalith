@@ -45,11 +45,16 @@ for arch in amd64 arm64; do
   (cd "$apt" && apt-ftparchive --arch "$arch" packages pool/main) > "$dir/Packages"
   gzip -9nk "$dir/Packages"
 done
-# Valid-Until: apt refuses a copy of the repository older than 30 days, so
+# Valid-Until: apt refuses a copy of the repository older than 14 days, so
 # whoever could serve an old, signed copy cannot hold clients on an old
-# release. The Website workflow rebuilds the repositories every week.
+# release for longer than that. The Website workflow rebuilds and signs the
+# repositories every week (and after each release), so one failed weekly run
+# still leaves a week to fix it; the Package repositories workflow
+# (install-from-repos.sh) fails once a rebuild is overdue, before apt would.
+# Do not make this shorter than twice the rebuild interval.
 # apt-ftparchive does not write the field itself, so it goes in after Date.
-valid_until=$(LC_ALL=C date -u -d '+30 days' '+%a, %d %b %Y %H:%M:%S UTC')
+built=$(date -u +%s)
+valid_until=$(LC_ALL=C date -u -d "@$((built + 14 * 86400))" '+%a, %d %b %Y %H:%M:%S UTC')
 (cd "$apt/dists/stable" && apt-ftparchive \
   -o APT::FTPArchive::Release::Origin=Signalith \
   -o APT::FTPArchive::Release::Label=Signalith \
@@ -78,7 +83,14 @@ for f in "$rpm"/packages/*.rpm; do
       --addsign "$f" >/dev/null
   fi
 done
-createrepo_c --quiet "$rpm"
+# dnf, yum and zypper have nothing like apt's Valid-Until: they accept any
+# repomd.xml with a good signature, however old. The signed repomd.xml
+# carries the build time as its revision, so its age can be checked
+# (install-from-repos.sh does), and metadata_expire makes dnf and yum fetch
+# it again after 6 hours instead of dnf's 48, so a client is never more than
+# that behind what signalith.io serves. Neither stops a replay of an old,
+# signed copy by whoever controls what the client downloads.
+createrepo_c --quiet --revision "$built" "$rpm"
 sign --armor --detach-sign -o "$rpm/repodata/repomd.xml.asc" "$rpm/repodata/repomd.xml"
 cat > "$rpm/signalith.repo" <<REPO
 [signalith]
@@ -88,6 +100,7 @@ enabled=1
 gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$url/rpm/signalith.asc
+metadata_expire=6h
 REPO
 
 # A page for each folder, which a browser or search engine opening

@@ -25,6 +25,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/clusterarchive"
 	"github.com/jrsamsanchez/signalith/internal/clustercfg"
 	"github.com/jrsamsanchez/signalith/internal/clusterlib"
+	"github.com/jrsamsanchez/signalith/internal/retention"
 	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"github.com/jrsamsanchez/signalith/internal/shared"
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -629,12 +630,43 @@ func (x *clusterCLI) retire(ctx context.Context, dir, server string, yes, force 
 			fmt.Fprintf(x.out, "Moved %s into %s.\n", strings.Join(moved, ", "), filepath.Join(x.c.StateDir(), "retired-"+stamp))
 		}
 		if m != nil {
+			x.warnMonthlyIndices(ctx)
 			fmt.Fprintf(x.out, "Wrote %d files into %s: copy them as its README.txt says, then start the previous version.\n", len(m.Files), absPath(dir))
 		} else {
 			fmt.Fprintln(x.out, "Copy the files this server exported as their README.txt says, then start the previous version.")
 		}
 		return nil
 	})
+}
+
+// warnMonthlyIndices warns about the monthly event indices
+// (<prefix>-<category>-YYYY.MM, shared.LevelMonthlyIndices) in OpenSearch:
+// a version from before them neither searches them nor deletes them, so
+// they stay past retention until deleted by hand (SH-25).
+func (x *clusterCLI) warnMonthlyIndices(ctx context.Context) {
+	names, err := x.cl.ListIndices(ctx, x.prefix()+"-*")
+	if err != nil {
+		fmt.Fprintf(x.errOut, "warning: could not list the indices to look for monthly ones (%v); see \"Going back to the previous version\" in docs/servers.md\n", err)
+		return
+	}
+	var monthly []string
+	for _, n := range names {
+		if retention.EventMonth(x.prefix(), n) {
+			monthly = append(monthly, n)
+		}
+	}
+	if len(monthly) == 0 {
+		return
+	}
+	slices.Sort(monthly)
+	list := monthly
+	if len(list) > 5 {
+		list = append(slices.Clone(list[:5]), fmt.Sprintf("and %d more", len(monthly)-5))
+	}
+	fmt.Fprintf(x.errOut, "warning: OpenSearch holds %d %s of events stored by month: %s. "+
+		"Versions before cluster level %d (0.4.2 and earlier) neither search nor delete them, so retention will not remove them. "+
+		"Delete each one yourself once its month is past retention; see \"Going back to the previous version\" in docs/servers.md.\n",
+		len(monthly), plural(len(monthly), "index", "indices"), strings.Join(list, ", "), shared.LevelMonthlyIndices)
 }
 
 // retireLocal moves this server's copy of the shared settings and its

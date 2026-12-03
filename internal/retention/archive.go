@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
 )
 
 // ArchiveFormat names the archive file format in manifests.
@@ -62,16 +64,16 @@ type Archive struct {
 	// no key of this server authenticates, unless AllowUnauthenticated:
 	// set when archives are encrypted, so a forged plain file with a
 	// manifest that says "not encrypted" cannot stand in for an encrypted
-	// one.
+	// one. Legacy does not apply to plain archives then.
 	//
-	// Encrypted archives need a MAC too once Authenticate is set:
-	// decrypting proves the content is Signalith's, but the file's
-	// encryption does not name its index or day, so without a MAC one
-	// day's file and manifest could be put in place of another's
-	// (CRYPTO-01). Legacy, when set, accepts an encrypted manifest
-	// without a MAC that is known from before manifests had MACs (see
-	// cmd/signalith's legacy archive list); AllowUnauthenticated accepts
-	// any.
+	// Every other manifest needs a MAC too once Authenticate is set.
+	// Decrypting an encrypted archive proves the content is Signalith's,
+	// but the file's encryption does not name its index or day, so without
+	// a MAC one day's file and manifest could be put in place of another's
+	// (CRYPTO-01). A plain archive without a MAC could be anything at all
+	// (SH-32). Legacy, when set, accepts a manifest without a MAC that is
+	// known from before manifests had MACs (see cmd/signalith's legacy
+	// archive list); AllowUnauthenticated accepts any.
 	RequireAuthenticated bool
 	AllowUnauthenticated bool
 	Legacy               func(Manifest) bool
@@ -147,6 +149,22 @@ type Manifest struct {
 	MAC []string `json:"mac,omitempty"`
 }
 
+// MonthSpan reports whether m is the archive of a monthly index (one
+// whose name ends in -YYYY.MM, whose Day is the month's first day) and, if
+// so, returns the month (YYYY-MM) and its first and last days
+// (YYYY-MM-DD). Archives of daily indices return ok false.
+func (m Manifest) MonthSpan() (month, first, last string, ok bool) {
+	_, mo, isMonth := datamodel.SplitMonth(m.Index)
+	if !isMonth {
+		return "", "", "", false
+	}
+	start, err := time.Parse(monthLayout, mo)
+	if err != nil {
+		return "", "", "", false
+	}
+	return start.Format("2006-01"), start.Format(time.DateOnly), monthEnd(start).Format(time.DateOnly), true
+}
+
 // MACMessage is what a manifest's MAC covers: every field a restore or a
 // check relies on, in a fixed form, and not State, which changes as a
 // ManifestStore completes it.
@@ -182,8 +200,19 @@ var ErrUnauthenticated = errors.New("the archive is not encrypted and no key of 
 // before manifests had MACs.
 var ErrUnauthenticatedEncrypted = errors.New("no key of this server authenticates the encrypted archive's manifest")
 
-// checkManifest refuses a manifest that was changed, and a plain archive
-// whose manifest is not authenticated when that is required.
+// ErrUnauthenticatedPlain means a plain archive's manifest is not
+// authenticated by any key of this server, and is not one known from
+// before manifests had MACs, while archives are not encrypted.
+var ErrUnauthenticatedPlain = errors.New("no key of this server authenticates the plain archive's manifest")
+
+// overrideHint tells how to read an archive whose manifest no key
+// authenticates.
+const overrideHint = "set retention.allow_unauthenticated_archives: true in signalith.yaml for as long as you restore it " +
+	"(signalith archive takes -allow-unauthenticated)"
+
+// checkManifest refuses a manifest that was changed, and one that no key
+// of this server authenticates unless it is known from before manifests
+// had MACs or the override is set.
 func (a *Archive) checkManifest(m Manifest) error {
 	ok := false
 	if len(m.MAC) > 0 && a.Authenticate != nil {
@@ -192,19 +221,25 @@ func (a *Archive) checkManifest(m Manifest) error {
 			return fmt.Errorf("its manifest was changed after it was written (%v); restore %s and %s from a backup", err, m.ID+manifestExt, m.File)
 		}
 	}
-	if !ok && m.Encryption != "" && a.Authenticate != nil && !a.AllowUnauthenticated && (a.Legacy == nil || !a.Legacy(m)) {
+	if ok || a.Authenticate == nil || a.AllowUnauthenticated {
+		return nil
+	}
+	switch {
+	case m.Encryption != "":
+		if a.Legacy != nil && a.Legacy(m) {
+			return nil
+		}
 		return fmt.Errorf("%w, so it may name another day than the file holds (or it was written by a server whose keys this one does not have). "+
-			"If you know this archive is genuine (written before this version, and copied in after the upgrade), "+
-			"set retention.allow_unauthenticated_archives: true in signalith.yaml for as long as you restore it "+
-			"(signalith archive takes -allow-unauthenticated)", ErrUnauthenticatedEncrypted)
-	}
-	if !ok && m.Encryption == "" && a.RequireAuthenticated && !a.AllowUnauthenticated {
+			"If you know this archive is genuine (written before this version, and copied in after the upgrade), "+overrideHint, ErrUnauthenticatedEncrypted)
+	case a.RequireAuthenticated:
 		return fmt.Errorf("%w. Archives are encrypted here, so a plain one may have been put in place of an encrypted one. "+
-			"If you know this archive was written plain (before encryption was turned on, or before manifests had MACs), "+
-			"set retention.allow_unauthenticated_archives: true in signalith.yaml for as long as you restore it "+
-			"(signalith archive takes -allow-unauthenticated)", ErrUnauthenticated)
+			"If you know this archive was written plain (before encryption was turned on, or before manifests had MACs), "+overrideHint, ErrUnauthenticated)
+	case a.Legacy != nil && a.Legacy(m):
+		return nil
+	default:
+		return fmt.Errorf("%w, so it may have been put in the archive folder by someone else (or written by a server whose keys this one does not have). "+
+			"If you know this archive is genuine (written before this version, and copied in after the upgrade), "+overrideHint, ErrUnauthenticatedPlain)
 	}
-	return nil
 }
 
 var archiveID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,250}$`)

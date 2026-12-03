@@ -55,16 +55,16 @@ add `-explain` to see the compiled request. `signalith ask "failed logins from
 | `field=val*` | Wildcard match with `*` and `?` |
 | `field=*` | The field has any value |
 | `src=10.0.0.0/8`, `src=fe80::/10` | An IPv4 or IPv6 address range (CIDR) |
-| `field!=value` | Does not match |
+| `field!=value` | Has the field, with another value. Events without the field do not match, as in Splunk; `NOT field=value` matches them too |
 | `field=~"pattern"` | Regular expression ([RE2 syntax](https://github.com/google/re2/wiki/Syntax)), found anywhere in the value unless `^` or `$` anchor it, and case-sensitive unless it starts with `(?i)`. Also works in `where`. Word boundaries (`\b`), `(?m)` and `^`/`$` other than at the ends are refused, since the search runs in OpenSearch |
 | `field>10`, `>=`, `<`, `<=` | Numeric (or text) comparison |
 | `field IN (a, b, c)` | Any of several values. In `eval` and `where` expressions, `field IN ("a", "b")` is `in(field, "a", "b")` |
 | `"a.b"=value`, `"a{}" IN (x, y)` | A field name in quotes, as Splunk writes names with dots or braces |
-| `word` or `"a phrase"` | Text in the raw event (`_raw`). A word matches a whole word, or the start of a name with dots or underscores (`mimikatz` finds `mimikatz.exe`), but not text inside a word: use `*katz*` for that |
+| `word` or `"a phrase"` | Text in the raw event (`_raw`). A word matches a whole word, or the start of a name with dots or underscores (`mimikatz` finds `mimikatz.exe`), but not text inside a word: use `*katz*` for that. A word with punctuation, such as `"user=admin"` or `sshd[999]`, matches its parts in that order |
 | `NOT term`, `( ... )` | Negation and grouping |
 | `[ \| inputlookup owners \| fields user ]` | A subsearch. It runs first, and each of its result rows becomes a term: `field=value` for each of the row's fields (fields that start with `_` are skipped), ANDed within a row, ORed across rows, as in Splunk. A subsearch with no rows matches nothing, so `NOT [ ... ]` keeps everything. A plain event search inside it takes up to `search.max_events` events, the newest, and the result is marked *Sampled* when more match. Rows that repeat the same values count once; it may give at most 1,000 values, so narrow it with `fields`, `dedup` or `head`. A value is matched as it is: a `*` or `?` in an event's value is that character, not a wildcard (the `search` and `query` fields are read as search terms and text, as in Splunk) |
 | `a OR b` | Either. As in SPL, OR binds tighter than the implicit AND, so `x a OR b` means `x AND (a OR b)` |
-| `earliest=-7d@d latest=now` | Time range; overrides the UI time picker |
+| `earliest=-7d@d latest=now` | Time range; overrides the UI time picker. `earliest` is included and `latest` is not, as in Splunk: `earliest=-1d@d latest=@d` is all of yesterday and none of today |
 
 Relative times: `-30s`, `-15m`, `-4h`, `-7d`, `-2w`, `-1mon`, `-1q`, `-1y`, optionally
 snapped with `@d`, `@h`, `@w`, `@mon`, `@q` or `@y`, and chained as in Splunk (`@d-1h`,
@@ -102,7 +102,7 @@ In a regular expression that means `\.` stays `\.`, and a literal backslash is
 | `untable` | `untable host action count` | The reverse of `xyseries`: one row per cell, with the row field, the column's name and its value |
 | `top` | `top limit=10 process_name by host` | Adds `count` and `percent` (to six decimal places, as Splunk gives it). `countfield=` and `percentfield=` rename them, `showcount=f` and `showperc=f` leave them out, and `useother=t` adds a row per group counting the values past the limit, with `OTHER` (or `otherstr=`) as the value. `top 5 user` is `limit=5` |
 | `rare` | `rare limit=10 process_name by host` | Like `top`, least common values first |
-| `search` | `search count>20 user=adm*` | After the first `\|`, filters the rows with the [search syntax](#search) (wildcards, bare words, `OR` binding tighter than the implicit AND). Right after the search it runs in OpenSearch. A query may also start with the word `search`, as copied from Splunk |
+| `search` | `search count>20 user=adm*` | After the first `\|`, filters the rows with the [search syntax](#search) (wildcards, bare words, `OR` binding tighter than the implicit AND). Right after the search it runs in OpenSearch; later, a bare word matches any of a row's values the same way it matches `_raw` (so `stats count by user \| search adm*` works). A query may also start with the word `search`, as copied from Splunk |
 | `where` | `where count > 20 AND users >= 2` | AND binds tighter than OR here, as in most languages. Also takes [expressions](#expressions-eval-and-where): `where len(process) > 1000`, `where bytes_out > bytes_in * 10` |
 | `eval` | `eval kb=round(bytes / 1024, 1), who=lower(user)` | Sets fields from [expressions](#expressions-eval-and-where). Separate several with commas; each sees the ones before it. A result that is null removes the field |
 | `rex` | `rex field=process "-enc(?:odedcommand)? (?<encoded>\S+)"` | Extracts a field for each named group (`(?<name>...)` or `(?P<name>...)`) of an [RE2](https://github.com/google/re2/wiki/Syntax) regular expression. Reads `_raw` unless `field=` names another. `max_match=N` keeps up to N matches as a multivalue field (`0` for all). `mode=sed` changes the field's text with a sed expression instead: `rex field=user mode=sed "s/^CORP\\\\//"` replaces the first match (`g` for all, a number for that match only; `\1` and `&` in the replacement refer to the match), and `y/abc/xyz/` replaces characters one for one |
@@ -231,7 +231,7 @@ In expressions `_time` is seconds since 1970, as in Splunk, so
 | `"text"`, `42`, `1.5e3` | A string (double quotes) or a number |
 | `+ - * / %` | Arithmetic. `+` also joins two strings. Dividing by zero gives null |
 | `.` | Joins values as text, with spaces around it: `user . "@" . domain` |
-| `= != < <= > >=` | Compare numbers as numbers, everything else as case-sensitive text. A multivalue field equals a value when any of its values does |
+| `= != < <= > >=` | Compare numbers as numbers, everything else as case-sensitive text. A multivalue field equals a value when any of its values does. In the search itself, `<` and `>` with a number on a field stored as text (status codes, ports sent as strings) read each value as a number, which is slower than on a number field: narrow the time range or add other terms when comparing over a lot of data |
 | `LIKE` | `user LIKE "adm%"`: `%` is any run of characters, `_` any one character, case-sensitive |
 | `AND`, `OR`, `XOR`, `NOT` (or `!`), `( )` | Combine conditions |
 

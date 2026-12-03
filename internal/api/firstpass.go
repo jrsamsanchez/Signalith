@@ -15,6 +15,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/config"
 	"github.com/jrsamsanchez/signalith/internal/findings"
 	"github.com/jrsamsanchez/signalith/internal/investigate"
+	"github.com/jrsamsanchez/signalith/internal/safelog"
 )
 
 // The AI first pass (assistant.first_pass, off by default): the model
@@ -107,7 +108,7 @@ func (s *Server) firstPass(ctx context.Context, now time.Time, m investigate.Mod
 			break
 		}
 		inv := &investigate.Investigator{Model: m, Search: s.Engine, Findings: s.Findings, Intel: s.Intel,
-			Mask: c.Assistant.MaskFields, Rounds: 1}
+			Mask: c.AssistantMaskFields(), Rounds: 1}
 		rctx, cancel := context.WithTimeout(ctx, c.AssistantInvestigateTimeout())
 		res, err := inv.Run(rctx, f, nil)
 		cancel()
@@ -118,20 +119,36 @@ func (s *Server) firstPass(ctx context.Context, now time.Time, m investigate.Mod
 		var stopped *investigate.StoppedError
 		switch {
 		case errors.As(err, &stopped):
-			note.Error = "Stopped: the model searched for a masked value."
+			note.Error = "Stopped: the model searched for a masked value. Text in this finding's events may be steering AI on purpose; investigate it by hand."
+			searches, queries, refused := summarizeAISearches(stopped.Steps)
+			for _, st := range refused {
+				s.Log.Warn("AI first pass search refused", "audit", true, "by", "ai-first-pass", "finding", f.ID, "model", m.Name(),
+					"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
+			}
 			s.Log.Warn("AI first pass stopped: the model searched for a masked value", "audit", true, "by", "ai-first-pass",
-				"finding", f.ID, "model", m.Name(), "sent_to", sentTo)
+				"finding", f.ID, "model", m.Name(), "sent_to", sentTo, "ai_searches", searches, "ai_queries", queries)
 		case err != nil:
 			note.Error = firstPassError(err)
 		default:
 			note.Verdict, note.Confidence, note.Summary = res.Verdict, res.Confidence, res.Summary
 			note.Injection, note.Caution = res.Injection, res.Caution
+			// Nobody watched this investigation, so a benign verdict always
+			// carries a caution: planted text can steer a model in ways
+			// Signalith cannot spot.
+			if note.Verdict == investigate.VerdictBenign && note.Caution == "" {
+				note.Caution = investigate.FirstPassCaution
+			}
 		}
 		if _, merr := s.Findings.Modify(ctx, f.ID, func(x *findings.Finding) (bool, error) {
 			if x.AI != nil {
 				return false, nil
 			}
 			x.AI = note
+			if stopped != nil {
+				// As with Investigate with AI: planted text may stop AI on
+				// purpose, so the finding says to investigate it by hand.
+				x.Apply(findings.Update{Comment: investigate.StoppedNote}, "AI first pass", now.UTC())
+			}
 			return true, nil
 		}); merr != nil && !errors.Is(merr, findings.ErrNotFound) {
 			return n, merr
@@ -142,11 +159,40 @@ func (s *Server) firstPass(ctx context.Context, now time.Time, m investigate.Mod
 			return n, err
 		}
 		if res != nil {
+			searches, queries, _ := summarizeAISearches(res.Steps)
 			s.Log.Info("finding looked at by the AI first pass", "audit", true, "by", "ai-first-pass", "finding", f.ID, "model", res.Model,
-				"sent_to", sentTo, "chars_sent", res.Sent, "verdict", res.Verdict, "injection", res.Injection)
+				"sent_to", sentTo, "chars_sent", res.Sent, "ai_searches", searches, "ai_queries", queries, "verdict", res.Verdict, "injection", res.Injection)
 		}
 	}
 	return n, nil
+}
+
+// Bounds on the model's searches written to an audit line.
+const (
+	maxAIQuery   = 500  // bytes of one query
+	maxAIQueries = 2000 // bytes of them all
+)
+
+// aiSearches returns how many searches the model asked for, their
+// queries for an audit line (one per line, each and all cut short), and
+// the ones refused for a masked value.
+func summarizeAISearches(steps []investigate.Step) (n int, queries string, refused []investigate.Step) {
+	var b strings.Builder
+	for _, st := range steps {
+		if st.By != "ai" {
+			continue
+		}
+		n++
+		if strings.HasPrefix(st.Error, investigate.RefusedPrefix) {
+			refused = append(refused, st)
+		}
+		q := strings.Join(strings.Fields(st.Query), " ")
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(safelog.Cut(q, maxAIQuery))
+	}
+	return n, safelog.Cut(b.String(), maxAIQueries), refused
 }
 
 // firstPassError is the note kept on a finding the first pass failed on.

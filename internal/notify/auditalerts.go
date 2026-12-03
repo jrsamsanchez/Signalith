@@ -287,9 +287,11 @@ type WithRefusals struct {
 // AuditRecords implements AuditSource.
 func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int) ([]AuditRecord, bool, error) {
 	list, truncated, err := w.Src.AuditRecords(ctx, m, limit)
-	if err != nil || w.Tap == nil {
+	if w.Tap == nil {
 		return list, truncated, err
 	}
+	// The tap's records are returned with the error too: the alerts
+	// about them must go out while OpenSearch cannot be read.
 	mine, _, _ := w.Tap.AuditRecords(ctx, m, limit)
 	for _, r := range mine {
 		if r.Event.Action == audit.ActionRefused || r.Event.Action == audit.ActionTamper {
@@ -300,7 +302,7 @@ func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int
 	if len(list) > limit {
 		list, truncated = list[:limit], true
 	}
-	return list, truncated, nil
+	return list, truncated, err
 }
 
 // AuditTap keeps, in memory, the audit records this server logs that an

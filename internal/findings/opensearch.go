@@ -385,9 +385,8 @@ func filterQuery(flt Filter) map[string]any {
 	}
 	if t := strings.TrimSpace(flt.Text); t != "" {
 		fs = append(fs, map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{
-			map[string]any{"match": map[string]any{"title": t}},
-			map[string]any{"match": map[string]any{"description": t}},
-			map[string]any{"term": map[string]any{"entity_values": t}},
+			textMatch(t),
+			map[string]any{"term": map[string]any{"entity_values": strings.Trim(t, `"`)}},
 			map[string]any{"term": map[string]any{"id": t}},
 		}}})
 	}
@@ -587,4 +586,19 @@ func groupTerms(field string) map[string]any {
 		t["exclude"] = []string{"user", "system", "other"}
 	}
 	return t
+}
+
+// textMatch matches findings whose title or description hold every word
+// of t, not any one of them (UI-AN-04). Quoted text, and one word with
+// punctuation such as a host name (jump-01) or an address, is a phrase:
+// its words in that order, in one of the two.
+func textMatch(t string) map[string]any {
+	fields := []string{"title", "description"}
+	if len(t) > 1 && strings.HasPrefix(t, `"`) && strings.HasSuffix(t, `"`) {
+		return map[string]any{"multi_match": map[string]any{"query": strings.Trim(t, `"`), "fields": fields, "type": "phrase"}}
+	}
+	if !strings.ContainsAny(t, " \t") {
+		return map[string]any{"multi_match": map[string]any{"query": t, "fields": fields, "type": "phrase"}}
+	}
+	return map[string]any{"multi_match": map[string]any{"query": t, "fields": fields, "type": "cross_fields", "operator": "and"}}
 }

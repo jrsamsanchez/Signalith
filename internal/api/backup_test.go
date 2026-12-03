@@ -57,4 +57,12 @@ func TestHealthBackups(t *testing.T) {
 	if f, _ := b["files"].(map[string]any); f["file"] != "/root/signalith-backup.zip" || f["files"] != float64(9) {
 		t.Errorf("files = %v", b["files"])
 	}
+
+	// An overdue scheduled snapshot is an amber item, not a red one.
+	fake.st = snapshots.Status{On: true, State: snapshots.StateOverdue, Problem: "The scheduled snapshot due at 02:30 UTC has not started yet."}
+	_, body = do(t, ts, "GET", "/api/health", "", true)
+	b, _ = body["backup"].(map[string]any)
+	if b == nil || b["alert"] != nil || !strings.Contains(b["warning"].(string), "has not started yet") {
+		t.Fatalf("overdue backup = %v", body["backup"])
+	}
 }

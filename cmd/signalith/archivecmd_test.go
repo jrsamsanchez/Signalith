@@ -39,7 +39,7 @@ func TestArchiveCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Archive folder: " + dir, "DAY", "2026-07-01", m.ID, "1 archived days, "} {
+	for _, want := range []string{"Archive folder: " + dir, "DAYS", "2026-07-01", m.ID, "1 archived day, "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("list lacks %q:\n%s", want, out)
 		}
@@ -85,6 +85,33 @@ func TestArchiveCommands(t *testing.T) {
 	}
 	if _, err := capture(t, func() error { return cmdArchive([]string{"verify", "-c", path, "-dir", dir}) }); err == nil || !strings.Contains(err.Error(), "name at least one") {
 		t.Errorf("verify of nothing: %v", err)
+	}
+}
+
+// A monthly index's archive lists as its month, with its first and last
+// days, and counts as a month, not a day (STO3-10).
+func TestArchiveListMonth(t *testing.T) {
+	path := sampleConfig(t, "http://127.0.0.1:1")
+	dir := filepath.Join(t.TempDir(), "archive")
+	writeArchivedDay(t, dir)
+	index := "signalith-authentication-2026.06"
+	mem := retention.NewMemory()
+	mem.AddIndex(index, 1, retention.Doc{ID: "a", Source: []byte(`{"user":"alice"}`)})
+	if _, err := (&retention.Archive{Dir: dir}).Write(context.Background(), mem,
+		retention.Source{Index: index, Category: "authentication", Day: "2026-06-01"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	out, err := capture(t, func() error { return cmdArchive([]string{"list", "-c", path, "-dir", dir}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"2026-06 (2026-06-01..2026-06-30)", "1 archived day and 1 archived month, "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list lacks %q:\n%s", want, out)
+		}
+	}
+	if got := archiveCount(0, 2); got != "2 archived months" {
+		t.Errorf("archiveCount(0, 2) = %q", got)
 	}
 }
 

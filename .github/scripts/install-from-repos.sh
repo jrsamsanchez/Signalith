@@ -8,6 +8,22 @@
 set -eu
 url=${1%/}; want=$2
 
+# Fresh enough: deploy/repos/build.sh gives apt 14 days (Valid-Until) and
+# the Website workflow rebuilds every week, so fewer than 6 days left, or
+# an rpm repository more than 8 days old, means a weekly rebuild was
+# missed. This fails a week before apt would refuse the repository.
+now=$(date -u +%s)
+until=$(curl -fsSL "$url/apt/dists/stable/InRelease" | sed -n 's/^Valid-Until: //p')
+[ -n "$until" ] || { echo "the apt repository's InRelease has no Valid-Until"; exit 1; }
+left=$(( ($(date -u -d "$until" +%s) - now) / 86400 ))
+echo "apt repository valid until $until ($left days left)"
+[ "$left" -ge 6 ] || { echo "the apt repository expires in $left days: rebuild it (Website workflow)"; exit 1; }
+rev=$(curl -fsSL "$url/rpm/repodata/repomd.xml" | sed -n 's:.*<revision>\([0-9]*\)</revision>.*:\1:p')
+[ -n "$rev" ] || { echo "the rpm repository's repomd.xml has no revision"; exit 1; }
+age=$(( (now - rev) / 86400 ))
+echo "rpm repository built $age days ago"
+[ "$age" -le 8 ] || { echo "the rpm repository is $age days old: rebuild it (Website workflow)"; exit 1; }
+
 # The commands docs/install-packages.md gives, with the test address.
 for image in ubuntu:24.04 debian:12; do
   echo "== apt on $image"
@@ -28,6 +44,7 @@ for image in rockylinux:9 fedora:42; do
     curl -fsSL -o /etc/yum.repos.d/signalith.repo $url/rpm/signalith.repo
     grep -qx 'gpgcheck=1' /etc/yum.repos.d/signalith.repo
     grep -qx 'repo_gpgcheck=1' /etc/yum.repos.d/signalith.repo
+    grep -qx 'metadata_expire=6h' /etc/yum.repos.d/signalith.repo
     dnf install -y --disablerepo='*' --enablerepo=signalith signalith
     signalith version | grep -F '$want'
   "

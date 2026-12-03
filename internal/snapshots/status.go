@@ -26,7 +26,16 @@ const (
 	StateLate = "late"
 	// StateProblem: something stops them (Problem says what).
 	StateProblem = "problem"
+	// StateOverdue: the scheduled snapshot's time passed more than
+	// overdueAfter ago and OpenSearch has not started it (Problem says
+	// so); amber, until it is late.
+	StateOverdue = "overdue"
 )
+
+// overdueAfter is how long past its time a scheduled snapshot may not
+// have started before Status calls it overdue: OpenSearch's snapshot
+// management checks its policies every minute or so.
+const overdueAfter = 5 * time.Minute
 
 // cacheFor is how long Status keeps an answer: the Health page asks
 // every few seconds, and snapshots change at most hourly.
@@ -73,6 +82,14 @@ type Status struct {
 func (s *Status) Alert() string {
 	switch s.State {
 	case StateLate, StateProblem:
+		return s.Problem
+	}
+	return ""
+}
+
+// Warning is the amber Health item, or "".
+func (s *Status) Warning() string {
+	if s.State == StateOverdue {
 		return s.Problem
 	}
 	return ""
@@ -164,6 +181,9 @@ func (m *Manager) read(ctx context.Context) *Status {
 		st.State, st.Problem = StateProblem, last.Problem
 		return st
 	}
+	// explain is what OpenSearch's explain says of the policy's creation,
+	// for an overdue snapshot.
+	var explain []string
 	if found {
 		var ex struct {
 			Policies []struct {
@@ -174,7 +194,8 @@ func (m *Manager) read(ctx context.Context) *Status {
 				SeqNo       *int64 `json:"policy_seq_no"`
 				PrimaryTerm *int64 `json:"policy_primary_term"`
 				Creation    struct {
-					Trigger struct {
+					CurrentState string `json:"current_state"`
+					Trigger      struct {
 						Time int64 `json:"time"`
 					} `json:"trigger"`
 					LatestExecution *struct {
@@ -199,10 +220,18 @@ func (m *Manager) read(ctx context.Context) *Status {
 				next := time.UnixMilli(t).UTC()
 				st.Next = &next
 			}
+			explain = nil
+			if p.Creation.CurrentState != "" {
+				explain = append(explain, "creation is in state "+p.Creation.CurrentState)
+			}
 			if le := p.Creation.LatestExecution; le != nil {
+				run := strings.TrimSpace(strings.Join([]string{le.Status, le.Info.Message, le.Info.Cause}, " "))
 				switch le.Status {
 				case "FAILED", "TIME_LIMIT_EXCEEDED", "RETRYING":
-					st.Run = strings.TrimSpace(strings.Join([]string{le.Status, le.Info.Message, le.Info.Cause}, " "))
+					st.Run = run
+				}
+				if run != "" {
+					explain = append(explain, "its latest run is "+run)
 				}
 			}
 		}
@@ -253,12 +282,32 @@ func (m *Manager) read(ctx context.Context) *Status {
 			st.Problem += " The last snapshot, " + st.Last.Name + ", is " + strings.ToLower(st.Last.State) + "."
 		}
 		st.Problem += " See Scheduled snapshots in docs/backup.md."
+	case overdue(st, now):
+		// OpenSearch has not started the snapshot that was due: on
+		// OpenSearch 3.9 its snapshot management has kept its job lock
+		// for half an hour after the disk was full, taking none.
+		st.State = StateOverdue
+		st.Problem = fmt.Sprintf("The scheduled snapshot due at %s has not started yet.", st.Next.UTC().Format("2006-01-02 15:04 UTC"))
+		if len(explain) > 0 {
+			st.Problem += " OpenSearch's snapshot management says " + strings.Join(explain, ", and ") + "."
+		}
+		st.Problem += " Check OpenSearch's log for snapshot management errors, such as \"Cannot acquire lock for snapshot management job\". See Scheduled snapshots in docs/backup.md."
 	case st.LastSuccess != nil:
 		st.State = StateOK
 	default:
 		st.State = StateWaiting
 	}
 	return st
+}
+
+// overdue reports whether the scheduled snapshot's time is more than
+// overdueAfter past and no snapshot has started since: OpenSearch moves
+// its next time on once it starts one.
+func overdue(st *Status, now time.Time) bool {
+	if st.Next == nil || st.Pending || now.Sub(*st.Next) <= overdueAfter {
+		return false
+	}
+	return st.Last == nil || st.Last.Start.Before(st.Next.Add(-time.Minute))
 }
 
 // snapshots lists the policy's snapshots in repo, oldest first.

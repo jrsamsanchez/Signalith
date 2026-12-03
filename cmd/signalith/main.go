@@ -977,6 +977,10 @@ func newSummaries(ctx context.Context, c *config.Config, cl *store.Client, eng *
 	}
 }
 
+// Comparisons with numbers read the fields the template maps. Set once,
+// before any engine runs: engines of every tenant read it.
+func init() { search.FieldType = ingest.FieldType }
+
 func newEngine(c *config.Config, s store.Searcher) *search.Engine {
 	if c.Search.MaxEvents > search.MaxFetchEvents {
 		slog.Warn("search.max_events is above what OpenSearch returns for one search; searches use the lower number", "max_events", c.Search.MaxEvents, "used", search.MaxFetchEvents)
@@ -1421,7 +1425,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	ret := newRetention(c, cl, log)
 	archiveCrypto(ret.Archive, c, r.clusterKey)
 	if err := recordLegacyArchives(ret.Archive, c); err != nil {
-		log.Warn("could not list the archives written before manifests had MACs; encrypted ones among them will need retention.allow_unauthenticated_archives to restore", "err", err)
+		log.Warn("could not list the archives written before manifests had MACs; those will need retention.allow_unauthenticated_archives to restore", "err", err)
 	}
 	if sharedOn {
 		r.sharedContent.sharedRetention(ret)

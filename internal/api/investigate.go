@@ -69,7 +69,7 @@ func (s *Server) handleInvestigateInfo(w http.ResponseWriter, r *http.Request) {
 	ok, code, why := s.investigateState()
 	c := s.conf()
 	resp := map[string]any{"enabled": ok, "code": code, "reason": why,
-		"masked": investigate.NewMasker(c.Assistant.MaskFields).Fields(),
+		"masked": investigate.NewMasker(c.AssistantMaskFields()).Fields(),
 		"limits": map[string]int{"rounds": investigate.MaxRounds, "searches": investigate.MaxSearches, "rows": investigate.RowsSent}}
 	if m := s.model(); m != nil {
 		resp["model"] = m.Name()
@@ -119,7 +119,7 @@ func (s *Server) investigator(w http.ResponseWriter, r *http.Request) (*investig
 		return nil, nil, false
 	}
 	inv := &investigate.Investigator{Model: m, Search: aiSearches{s: s, r: r, finding: f.ID}, Findings: s.Findings, Intel: s.Intel,
-		Mask: s.conf().Assistant.MaskFields}
+		Mask: s.conf().AssistantMaskFields()}
 	if s.Respond != nil {
 		var list []respond.Info
 		if list, err = s.Respond.Infos(); err == nil {
@@ -192,8 +192,9 @@ func (s *Server) handleInvestigate(w http.ResponseWriter, r *http.Request) {
 					"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
 			}
 		}
+		searches, queries, _ := summarizeAISearches(stopped.Steps)
 		s.audit(r, "Investigate with AI stopped: the model searched for a masked value", "finding", f.ID,
-			"model", inv.Model.Name(), "sent_to", sentTo)
+			"model", inv.Model.Name(), "sent_to", sentTo, "ai_searches", searches, "ai_queries", queries)
 		// Planted text may stop investigations on purpose, to keep AI away
 		// from the findings an attacker cares about: that is a signal on
 		// the finding, so it is noted there for whoever looks next.
@@ -215,22 +216,15 @@ func (s *Server) handleInvestigate(w http.ResponseWriter, r *http.Request) {
 		send(investigate.Event{Type: "error", Text: err.Error()})
 		return
 	}
-	searches, refused := 0, 0
-	for _, st := range res.Steps {
-		if st.By != "ai" {
-			continue
-		}
-		searches++
-		if strings.HasPrefix(st.Error, investigate.RefusedPrefix) {
-			// A search that could reveal masked values: planted text may
-			// have asked for it, so it is worth a look.
-			refused++
-			s.audit(r, "AI investigation search refused", "finding", f.ID, "model", res.Model,
-				"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
-		}
+	searches, queries, refused := summarizeAISearches(res.Steps)
+	for _, st := range refused {
+		// A search that could reveal masked values: planted text may
+		// have asked for it, so it is worth a look.
+		s.audit(r, "AI investigation search refused", "finding", f.ID, "model", res.Model,
+			"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
 	}
 	s.audit(r, "finding investigated with AI", "finding", f.ID, "model", res.Model, "sent_to", sentTo,
-		"chars_sent", res.Sent, "ai_searches", searches, "ai_searches_refused", refused, "verdict", res.Verdict)
+		"chars_sent", res.Sent, "ai_searches", searches, "ai_searches_refused", len(refused), "ai_queries", queries, "verdict", res.Verdict)
 	send(investigate.Event{Type: "result", Result: res})
 }
 

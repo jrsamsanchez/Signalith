@@ -76,3 +76,25 @@ func TestMAC(t *testing.T) {
 		t.Errorf("a damaged MAC: %v", err)
 	}
 }
+
+// TestMACOrCreate checks that MACOrCreate makes a master key when there is
+// none, tells OnCreate, and makes MACs the keyring checks.
+func TestMACOrCreate(t *testing.T) {
+	k := keyring(t.TempDir(), nil)
+	made := 0
+	k.OnCreate = func(Source) { made++ }
+	msg := []byte(`{"id":"a"}`)
+	tag, err := k.MACOrCreate("retention.archive_manifest", msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if made != 1 || MACKeyID(tag) != k.KeyID() {
+		t.Errorf("made %d keys, MAC %q, key %s", made, tag, k.KeyID())
+	}
+	if err := k.CheckMAC("retention.archive_manifest", msg, tag); err != nil {
+		t.Errorf("CheckMAC: %v", err)
+	}
+	if again, err := k.MACOrCreate("retention.archive_manifest", msg); err != nil || again != tag || made != 1 {
+		t.Errorf("a second MAC: %q, %v, %d keys made", again, err, made)
+	}
+}

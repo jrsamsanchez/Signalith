@@ -17,7 +17,7 @@ func TestIndexFieldCompilesToIndexMetadata(t *testing.T) {
 	cases := map[string]string{
 		`* | stats count by index`:                    `"sources":[{"k0":{"terms":{"field":"_index"}}}]`,
 		`* | top index`:                               `"sources":[{"k0":{"terms":{"field":"_index"}}}]`,
-		`* | timechart count by index`:                `"terms":{"field":"_index","size":10}`,
+		`* | timechart count by index`:                `"terms":{"field":"_index","shard_size":10000,"size":10}`,
 		`* | stats dc(index) values(index)`:           `"cardinality":{"field":"_index"}`,
 		`* | where index="Signalith-Auth-2026.10.15"`: `{"term":{"_index":{"value":"signalith-auth-2026.10.15"}}}`,
 		`(index=signalith-web-* OR host=a)`:           `{"wildcard":{"_index":{"value":"signalith-web-*"}}}`,

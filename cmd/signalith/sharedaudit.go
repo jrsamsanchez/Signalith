@@ -431,56 +431,101 @@ func (r *runner) auditCheckpointJob(c *config.Config, cl *store.Client) cluster.
 }
 
 // auditCheckRange is how far back the hourly audit check reads, and
-// auditCheckDaily how far back it reads once a day; auditCheckLag leaves
-// out the latest records, which may still be in a server's spool.
+// auditCheckDaily how far back it reads once a day and on its first run;
+// auditCheckLag leaves out the latest records, which may still be in a
+// server's spool.
 const (
 	auditCheckRange = 25 * time.Hour
 	auditCheckDaily = 35 * 24 * time.Hour
 	auditCheckLag   = 15 * time.Minute
 )
 
-// auditCheckState is what the last hourly audit check found, and which
-// of it was reported.
+// auditConfirmAfter is how long the check waits before it checks again a
+// problem it found for the first time: a gap seen once may be records
+// still on their way, or refused by OpenSearch and kept to try again. A
+// variable for tests.
+var auditConfirmAfter = 10 * time.Minute
+
+// auditCheckState is what the audit check reported, by problem, with
+// when the problem is, so a run over a shorter range keeps what it did not
+// read.
 type auditCheckState struct {
-	seen, reported map[string]bool
+	reported map[string]time.Time
+	ran      bool
+}
+
+// problemKey names one problem a check finds.
+func problemKey(p audit.Problem) string {
+	return fmt.Sprintf("%s/%s/%s/%d", p.Kind, p.NodeID, p.Chain, p.Seq)
 }
 
 // checkAuditRecords runs the integrity check over the recent audit
-// records (the last 35 days in the first hour of each day UTC) and logs an
-// audit.tamper record, which the audit integrity alert is about, for the
-// records found changed or removed in two checks in a row: a gap seen once
-// may be records still on their way, or refused by OpenSearch and kept to
-// try again (SH-04). Each problem is reported once while it lasts.
+// records (the last 35 days on its first run and in the first hour of
+// each day UTC) and logs an audit.tamper record, which the audit integrity
+// alert is about, for the records found changed or removed that are still
+// so when it checks again auditConfirmAfter later (SH-04). Each problem is
+// reported once while it lasts; after a restart, or on another server
+// taking over the job, a problem still there may be reported once more.
 func checkAuditRecords(ctx context.Context, c *config.Config, cl *store.Client, keys func() *shared.KeySet, rt *shared.Runtime,
 	log *slog.Logger, st *auditCheckState, now time.Time) {
 	back := auditCheckRange
-	if now.UTC().Hour() == 0 {
+	if now.UTC().Hour() == 0 || !st.ran {
 		back = auditCheckDaily
 	}
+	st.ran = true
+	if st.reported == nil {
+		st.reported = map[string]time.Time{}
+	}
 	q := audit.VerifyQuery{From: now.Add(-back), To: now.Add(-auditCheckLag), SignedSince: auditSignedSince(rt), KeptFrom: auditKeptFrom(c, now)}
-	vctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	rep, err := audit.Verify(vctx, cl, c.OpenSearch.IndexPrefix, q, auditKeys(c, keys))
-	cancel()
-	if err != nil {
-		if ctx.Err() == nil {
-			log.Warn("could not run the hourly audit integrity check", "err", err)
+	verify := func() (*audit.Report, bool) {
+		vctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		rep, err := audit.Verify(vctx, cl, c.OpenSearch.IndexPrefix, q, auditKeys(c, keys))
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("could not run the hourly audit integrity check", "err", err)
+			}
+			return nil, false
 		}
+		return rep, true
+	}
+	rep, ok := verify()
+	if !ok {
 		return
 	}
-	found, reported := map[string]bool{}, map[string]bool{}
+	found := map[string]bool{}
+	fresh := map[string]bool{}
+	for _, p := range rep.Problems {
+		k := problemKey(p)
+		found[k] = true
+		if _, done := st.reported[k]; !done {
+			fresh[k] = true
+		}
+	}
+	// A problem no longer found within the range read is forgotten.
+	for k, at := range st.reported {
+		if !found[k] && !at.Before(q.From) && at.Before(q.To) {
+			delete(st.reported, k)
+		}
+	}
+	if len(fresh) == 0 {
+		return
+	}
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(auditConfirmAfter):
+	}
+	if rep, ok = verify(); !ok {
+		return
+	}
 	var news []audit.Problem
 	for _, p := range rep.Problems {
-		k := fmt.Sprintf("%s/%s/%s/%d", p.Kind, p.NodeID, p.Chain, p.Seq)
-		found[k] = true
-		switch {
-		case st.reported[k]:
-			reported[k] = true
-		case st.seen[k]:
-			reported[k] = true
+		if k := problemKey(p); fresh[k] {
+			st.reported[k] = p.Time
 			news = append(news, p)
 		}
 	}
-	st.seen, st.reported = found, reported
 	if len(news) == 0 {
 		return
 	}

@@ -46,7 +46,7 @@ func (e *Engine) eventCountPlan(c *query.EventCount, post []query.Command) (*Pla
 // summarize=false a row with count and index for each index holding
 // events, by index name.
 func (e *Engine) eventCount(ctx context.Context, p *Plan) (*Result, error) {
-	resp, err := e.Store.Search(ctx, p.Index, p.Body)
+	resp, err := e.searchStore(ctx, p.Index, p.Body)
 	if err != nil {
 		return nil, err
 	}

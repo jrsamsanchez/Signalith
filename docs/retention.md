@@ -129,7 +129,9 @@ some days of it. Retention treats a month as a day that ends on the month's last
   longer than its days would one by one;
 - **Compact after**, **Move to cold storage after**, the size caps and the disk guard
   count a month's age from its last day too;
-- the archive holds a month as one file, restored as one index.
+- the archive holds a month as one file, restored as one index. The archive page and
+  `signalith archive list` show it as the month with its first and last days (such as
+  `2026-06 (2026-06-01..2026-06-30)`), and count archived months apart from days.
 
 The page counts the days a month really holds, from its oldest event to its newest
 (read from OpenSearch every few minutes), so a model that started sending mid-month,
@@ -359,8 +361,15 @@ without a MAC that was not in the folder at the upgrade (copied back in from a b
 later, say, or with the folder not mounted when the server first started) needs the
 setting below to restore.
 
+With encryption off, plain archives need a MAC as well, since otherwise anyone who
+can write to the archive folder could add a day of their own. Plain archives
+without a MAC are listed the same way, the first time a version with this check
+starts (by their whole manifest, so a listed one can't be changed to name another
+day), and keep reading while encryption stays off. A plain archive without a MAC
+that wasn't listed then needs the setting below.
+
 Plain archives written before encryption was turned on, or by a version before
-manifests had MACs, are therefore refused while encryption is on, and so are the
+manifests had MACs, are refused while encryption is on, and so are the
 encrypted ones above that were not listed at the upgrade. If you know where such an
 archive came from, let this server read them for as long as you restore them:
 
@@ -527,7 +536,7 @@ retention:
 | `retention.interval` | `1h` | How often policies are enforced (5m to 24h) |
 | `retention.archive_dir` | `archive` next to `lookups.dir` | Archive folder; relative paths are relative to signalith.yaml. `SIGNALITH_ARCHIVE_DIR` overrides it |
 | `retention.encrypt_archives` | `true` | Encrypt archive files ([Encryption](#encryption)); only signalith.yaml can turn it off |
-| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and encrypted ones without a MAC not listed at the upgrade ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
+| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC not listed at the upgrade ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
 | `retention.default` | none | Default event policy: `keep_days`, `max_size_gb`, `compact_after_days`, `cold_after_days`, `archive` |
 | `retention.policies.<id>` | none | Policy for one category (IDs above). Findings and cases accept only `keep_days` |
 | `retention.guard.enabled` | `true` | Disk guard on or off |
@@ -648,7 +657,7 @@ error rather than a setting that does nothing.
 | `POST /api/retention/run` | | `202 {"started":true}`; `409` while a run or restore is going. On a server that does not run retention, with shared settings: `202 {"request_id","queued_on"}` (see below) |
 | `POST /api/retention/policies/confirm` | | Confirms shared policies that wait to be confirmed: `{"confirmed":true,"run_started","run_queued"}`; `409` when none wait |
 | `GET /api/retention/job` | | The restores' progress, as the server that runs them shares it: `{"restores":[...]}` |
-| `GET /api/retention/archive` | | Archived days, with whether each is searchable and its latest restore |
+| `GET /api/retention/archive` | | Archived days and months, with whether each is searchable and its latest restore; the archive of a month has `month` (YYYY-MM) and `last_day`, its `day` being the first. `days` and `months` count them |
 | `POST /api/retention/archive/preview` | `{"ids":[...],"keep_days":14}` | What the restore does to the disk: `bytes`, `percent_after`, `over_limit`, `flood`, the live days the guard would delete (`steps`, `deletes`, `unarchived`), `needs_confirm` and `message` |
 | `POST /api/retention/archive/restore` | `{"ids":["signalith-endpoint-2026.07.01"],"keep_days":14,"confirm":false}` | `202 {"restores":[...]}` with each restore's state; `409 {"error","check"}` when the restore needs `"confirm":true`. On a server that does not run retention, once archives are shared: `202 {"request_id","queued_on"}` |
 

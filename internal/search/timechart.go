@@ -66,7 +66,7 @@ func (e *Engine) timechartSplit(ctx context.Context, p *Plan, tc *query.Timechar
 	}
 	body["aggs"] = nextAggs
 	body["track_total_hits"] = false
-	out, err := e.Store.Search(ctx, p.Index, body)
+	out, err := e.searchStore(ctx, p.Index, body)
 	if err != nil {
 		return nil, err
 	}

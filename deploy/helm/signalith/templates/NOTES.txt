@@ -19,8 +19,9 @@ Signalith is starting{{ if .Values.opensearch.enabled }} with its own OpenSearch
   https://{{ (first $ing.hosts).host }}/   # through the ingress controller{{ with $ing.className }} ({{ . }}){{ end }}
 {{- if not $ing.tls }}
 
-  WARNING: ingress.tls is empty, so the ingress controller may serve the
-  sign-in page over plain HTTP. Give it a certificate in ingress.tls.
+  NOTE: ingress.allowPlainHTTP is set and ingress.tls is empty, so the
+  ingress controller serves plain HTTP. Make sure whatever is in front of
+  it serves the sign-in page over HTTPS only.
 {{- end }}
 
   The Ingress carries the web page only. Agents outside the cluster send
