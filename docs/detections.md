@@ -210,18 +210,28 @@ slots they fall in again, each over its own window with every event stored by no
   run again that counts a different number raises a second finding. Give such a rule
   `throttle.fields` (the fields that name what it is about) to make it one.
 - A throttled rule holds a slot run again back only when a finding of the same group
-  was raised within the throttle window of it; one further back is raised.
+  was raised within the throttle window of it, by that run or an earlier one; one
+  further back is raised.
 - A rule whose lookback is longer than its schedule runs again only slots half its
   lookback apart, so one late event costs two or three runs, not one per overlapping
   window. A rule with a lookback of a day or more takes late events too, and one that
-  runs less often than daily asks back over its whole previous window.
+  runs once a day or less often asks for every event written since its last run, back
+  over its whole previous window.
 - Running slots again is bounded, because anyone who can send events can date them in
   the past: a slot runs again at most once in 10 minutes, a run takes up to 12 earlier
   slots and stops when half its time is used, a detection runs at most 60 an hour, and
-  all detections of every tenant on a server together at most 120 a minute. Slots that
-  have not run again in the last hour go first, then those with the most late events,
-  then the newest, so one sender's late events cannot hold back another's for long.
-  The rest wait for the next runs.
+  all detections of every tenant on a server together at most 120 a minute, past the 12
+  a minute each tenant has of its own, so one tenant's late events cannot hold back
+  another's. Slots that have not run again in the last hour go first, then in the order
+  they were found, then those with the most late events, then the newest, so one
+  sender's late events cannot hold back another's for long. The rest wait for the next
+  runs.
+- Risk a slot run again adds is dated by that slot. A risk rule counts it only while
+  the slot is still in its window: the built-in `risk-threshold-exceeded` looks back a
+  day, so risk from a slot almost a day back may come too late to add to it (the
+  detection's own finding is raised all the same). If the Risk data model is compacted
+  (`compact_after_days`) and the slot's day already is, its risk cannot be written, and
+  that slot waits until it is given up and counted.
 - If OpenSearch cannot answer which events came late (a shard is failing), the run
   still searches its own window, and the next run asks again. A slot that fails to run
   again waits, and the others still run.

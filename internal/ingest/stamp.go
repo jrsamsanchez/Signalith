@@ -21,13 +21,19 @@ import (
 // searchable after the detection runs whose windows they fall in, and
 // the events it wrote close to their own time carry no StoredField, so
 // the detections would never look at them again. Once such a write ends,
-// stampSlow sets StoredField on them with one _update_by_query per index,
-// in the background: those with a document ID by ID, the others by the
+// stampSlow sets StoredField on them with _update_by_query per index, in
+// the background: those with a document ID by ID, the others by the
 // batch's time range and senders, at most twice as many as the batch
-// had. Each runs throttled (stampRate documents a second) and is waited
-// for, one at a time; after one that fails or does not end in stampWait
-// the next waits stampPause, so they never pile up on a struggling
-// cluster. What waits is kept, merged by index, never dropped.
+// had. Each runs throttled (stampRate documents a second) in chunks of
+// stampChunk documents, each with the time it starts, so a chunk ends
+// well within stampWait and no event is stamped long before it is
+// searchable. Chunks run one at a time; after one that fails or does not
+// end in stampWait the next waits stampPause, so they never pile up on a
+// struggling cluster, and stamps again what that one stamped (restamp):
+// one that did not end in time may have gone on stamping with its time.
+// What waits is kept, merged by index, never dropped while the server
+// runs; it is lost when the server stops, and the events it would have
+// stamped are not looked at again by the detections.
 
 const (
 	// stampRate is how many documents a second a stamp updates.
@@ -36,6 +42,9 @@ const (
 	stampWait = 2 * time.Minute
 	// stampPause is how long stamps stop after one was not done in time.
 	stampPause = 10 * time.Minute
+	// stampChunk is how many documents one _update_by_query stamps at
+	// most: half a minute's at stampRate.
+	stampChunk = stampRate * 30
 	// maxStampIDs is the most document IDs one stamp names, and
 	// maxStampSenders the most senders.
 	maxStampIDs     = 10000
@@ -50,6 +59,9 @@ type stampSet struct {
 	noID     bool
 	senders  map[string]bool // origin field=value of each event, when all have one
 	noOrigin bool
+	// restamp: the events stamped at or before it are stamped again,
+	// after a chunk stamping at it failed or did not end in time.
+	restamp time.Time
 }
 
 // stampSlow keeps the events of docs written without StoredField to
@@ -120,10 +132,7 @@ func (p *Pipeline) stampLoop() {
 		p.stamps = nil
 		p.stampMu.Unlock()
 		for index, set := range todo {
-			ctx, cancel := context.WithTimeout(context.Background(), stampWait)
-			err := p.ByQuery.Do(ctx, http.MethodPost, fmt.Sprintf("/%s/_update_by_query?conflicts=proceed&requests_per_second=%d&scroll_size=%d",
-				url.PathEscape(index), stampRate, stampRate), stampBody(set, p.now()), nil)
-			cancel()
+			err := p.stampChunks(index, set)
 			if err == nil {
 				delete(todo, index)
 				continue
@@ -146,6 +155,33 @@ func (p *Pipeline) stampLoop() {
 	}
 }
 
+// stampChunks stamps set in index, a chunk at a time, until no more are
+// found or as many as set may stamp are. A chunk that fails sets
+// set.restamp to its time.
+func (p *Pipeline) stampChunks(index string, set *stampSet) error {
+	left := 2 * set.n
+	for left > 0 {
+		chunk := min(left, stampChunk)
+		at := p.now()
+		var out struct {
+			Total int `json:"total"`
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), stampWait)
+		err := p.ByQuery.Do(ctx, http.MethodPost, fmt.Sprintf("/%s/_update_by_query?conflicts=proceed&requests_per_second=%d&scroll_size=%d",
+			url.PathEscape(index), stampRate, min(chunk, stampRate)), stampBody(set, chunk, at), &out)
+		cancel()
+		if err != nil {
+			set.restamp = maxTime(set.restamp, at)
+			return err
+		}
+		if out.Total < chunk {
+			return nil
+		}
+		left -= out.Total
+	}
+	return nil
+}
+
 // mergeStamp adds set to m's set of index, as one stamp.
 func mergeStamp(m map[string]*stampSet, index string, set *stampSet) map[string]*stampSet {
 	if m == nil {
@@ -165,6 +201,7 @@ func mergeStamp(m map[string]*stampSet, index string, set *stampSet) map[string]
 		cur.ids = append(cur.ids, set.ids...)
 	}
 	cur.noOrigin = cur.noOrigin || set.noOrigin
+	cur.restamp = maxTime(cur.restamp, set.restamp)
 	for k := range set.senders {
 		if len(cur.senders) >= maxStampSenders {
 			cur.noOrigin = true
@@ -175,8 +212,9 @@ func mergeStamp(m map[string]*stampSet, index string, set *stampSet) map[string]
 	return m
 }
 
-// stampBody is the _update_by_query that stamps set at at.
-func stampBody(set *stampSet, at time.Time) map[string]any {
+// stampBody is the _update_by_query that stamps at most limit of set at
+// at.
+func stampBody(set *stampSet, limit int, at time.Time) map[string]any {
 	filter := []any{}
 	if !set.noID {
 		filter = append(filter, map[string]any{"ids": map[string]any{"values": set.ids}})
@@ -198,12 +236,14 @@ func stampBody(set *stampSet, at time.Time) map[string]any {
 			filter = append(filter, map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}})
 		}
 	}
+	unstamped := map[string]any{"bool": map[string]any{"must_not": []any{map[string]any{"exists": map[string]any{"field": StoredField}}}}}
+	if !set.restamp.IsZero() {
+		unstamped = map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{unstamped,
+			map[string]any{"range": map[string]any{StoredField: map[string]any{"lte": FormatStored(set.restamp)}}}}}}
+	}
 	return map[string]any{
-		"max_docs": 2 * set.n,
-		"query": map[string]any{"bool": map[string]any{
-			"filter":   filter,
-			"must_not": []any{map[string]any{"exists": map[string]any{"field": StoredField}}},
-		}},
+		"max_docs": limit,
+		"query":    map[string]any{"bool": map[string]any{"filter": append(filter, unstamped)}},
 		"script": map[string]any{"lang": "painless", "source": "ctx._source['" + StoredField + "'] = params.at",
 			"params": map[string]any{"at": FormatStored(at)}},
 	}

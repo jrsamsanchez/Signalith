@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -622,6 +623,36 @@ func TestLateSlotBeyondTheThrottleIsRaised(t *testing.T) {
 	}
 }
 
+// Adjacent late slots of a throttled group that run again in different
+// runs raise once, as they would in one run (round 4 re-check, 4).
+func TestLateThrottleHoldsAcrossRuns(t *testing.T) {
+	S := 5 * time.Minute
+	d := &Detection{ID: "rule-tx", Title: "T $host$", Query: "user=tx | stats count by host", Enabled: true, Schedule: "5m", Lookback: "5m",
+		Throttle: Throttle{Fields: []string{"host"}, Window: "1h"}}
+	run := &lateRunner{}
+	s, clock, slot := lateSetup(t, d, run)
+	s.RunDue(context.Background()) // the slot itself raises
+	b := slot.Add(-3 * time.Hour).Truncate(time.Minute)
+	run.buckets = []time.Time{b}
+	clock.t = slot.Add(S + DefaultSettle)
+	s.RunDue(context.Background())
+	// The next run finds late events in the slot after.
+	run.buckets = []time.Time{b.Add(S)}
+	clock.t = slot.Add(2*S + DefaultSettle)
+	s.RunDue(context.Background())
+	list, _, _ := s.Findings.Search(context.Background(), findings.Filter{DetectionID: d.ID, Limit: 100})
+	if len(list) != 2 {
+		var got []string
+		for _, f := range list {
+			got = append(got, f.ID)
+		}
+		t.Errorf("findings %v, want the slot's and one 3 hours back", got)
+	}
+	if st := mustState(t, s, d.ID); len(st.LateRaised) == 0 {
+		t.Error("what late runs raised is not kept")
+	}
+}
+
 // A rule that runs weekly asks back over its whole previous window.
 func TestWeeklyRuleAsksBackItsWindow(t *testing.T) {
 	d := &Detection{ID: "rule-w", Title: "W", Query: "user=w | stats count by host", Enabled: true, Schedule: "7d", Lookback: "7d"}
@@ -639,20 +670,87 @@ func TestWeeklyRuleAsksBackItsWindow(t *testing.T) {
 	}
 }
 
-// One LateLimiter bounds every Scheduler given it together.
+// A rule that runs once a day or less often, with no late events, says
+// nothing about late events: it asks for every event written since its
+// last run, and none goes unasked.
+func TestDailyAndWeeklyRulesWithoutLateEventsSayNothing(t *testing.T) {
+	for _, sched := range []string{"24h", "7d"} {
+		t.Run(sched, func(t *testing.T) {
+			d := &Detection{ID: "rule-q" + sched, Title: "Q", Query: "user=q | stats count by host", Enabled: true, Schedule: sched, Lookback: sched}
+			S, _ := ParseDuration(sched)
+			run := &lateRunner{}
+			s, clock, slot := lateSetup(t, d, run)
+			var logged bytes.Buffer
+			s.Log = slog.New(slog.NewTextHandler(&logged, nil))
+			for i := range 3 {
+				clock.t = slot.Add(time.Duration(i)*S + DefaultSettle)
+				s.RunDue(context.Background())
+			}
+			st := mustState(t, s, d.ID)
+			if st.LateError != "" || !st.LateMissedAt.IsZero() {
+				t.Errorf("late error %q, missed at %v", st.LateError, st.LateMissedAt)
+			}
+			if strings.Contains(logged.String(), LateAuditMessage) {
+				t.Errorf("audit record without late events:\n%s", logged.String())
+			}
+			// Each question asks for what was written since the run
+			// before, lateOverlap to spare.
+			q, _ := run.searches()
+			last := q[len(q)-1]
+			from := writtenFrom(t, last.key)
+			end := SlotAt(d.ID, S, clock.t.Add(-DefaultSettle))
+			if !from.Equal(end.Add(-S - lateOverlap)) {
+				t.Errorf("asks for events written from %v, want %v", from, end.Add(-S-lateOverlap))
+			}
+		})
+	}
+}
+
+// writtenFrom is where the question key asks for events written from.
+func writtenFrom(t *testing.T, key string) time.Time {
+	t.Helper()
+	m := regexp.MustCompile(`signalith_stored>="?([0-9TZ:.\-]+)"?`).FindStringSubmatch(key)
+	if m == nil {
+		t.Fatalf("no written time in %s", key)
+	}
+	at, err := time.Parse(time.RFC3339Nano, m[1])
+	if err != nil {
+		t.Fatalf("written time %q: %v", m[1], err)
+	}
+	return at
+}
+
+// One LateLimiter bounds every Scheduler given it together, past each
+// one's own share.
 func TestLateLimiterIsShared(t *testing.T) {
 	l := NewLateLimiter(5)
 	a, b := &Scheduler{LateLimiter: l}, &Scheduler{LateLimiter: l}
 	n := 0
-	for range 10 {
-		if a.lateLimiter().Take() {
+	for range 40 {
+		if a.takeLate() {
 			n++
 		}
-		if b.lateLimiter().Take() {
+		if b.takeLate() {
 			n++
 		}
 	}
-	if n != 5 {
-		t.Errorf("took %d, want 5", n)
+	if n != 5+2*lateShare {
+		t.Errorf("took %d, want %d", n, 5+2*lateShare)
+	}
+}
+
+// A scheduler whose rules take every run of the shared limiter leaves
+// another its own share.
+func TestLateLimiterShareIsKept(t *testing.T) {
+	l := NewLateLimiter(60)
+	a, b := &Scheduler{LateLimiter: l}, &Scheduler{LateLimiter: l}
+	for a.takeLate() {
+	}
+	n := 0
+	for b.takeLate() {
+		n++
+	}
+	if n != lateShare {
+		t.Errorf("the other took %d, want its share %d", n, lateShare)
 	}
 }

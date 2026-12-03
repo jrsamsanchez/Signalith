@@ -163,6 +163,7 @@ type Scheduler struct {
 	LateLimiter *LateLimiter
 	lateMu      sync.Mutex
 	ownLate     *LateLimiter
+	shareLate   *LateLimiter
 }
 
 type runFlags struct{ running, queued bool }
@@ -1170,10 +1171,11 @@ type runSpec struct {
 	// late.go), and late what the run before left it.
 	arrived time.Duration
 	late    lateWork
-	// lateRaised are, by group key, the earlier slots this run raised a
-	// finding or risk for when it ran them again: one of them holds
-	// another within the throttle window, as the throttle document
-	// keeps only the newest slot.
+	// lateRaised are, by lateKey of the group key, the earlier slots
+	// this run and the runs before it (lateWork.raised) raised a finding
+	// or risk for when they ran them again: one of them holds another
+	// within the throttle window, as the throttle document keeps only
+	// the newest slot.
 	lateRaised map[string][]time.Time
 }
 
@@ -1266,7 +1268,7 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 				fid = SlotFindingID(d.ID, key, slot)
 			}
 		}
-		if window > 0 && slotted && slot.Before(spec.slot) && heldByLate(spec.lateRaised[key], slot, window) {
+		if window > 0 && slotted && slot.Before(spec.slot) && heldByLate(spec.lateRaised[lateKey(key)], slot, window) {
 			out.Throttled++
 			continue
 		}
@@ -1301,7 +1303,8 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 				continue
 			}
 			if slotted && slot.Before(spec.slot) && spec.lateRaised != nil {
-				spec.lateRaised[key] = append(spec.lateRaised[key], slot)
+				lk := lateKey(key)
+				spec.lateRaised[lk] = append(spec.lateRaised[lk], slot)
 			}
 		}
 		if !s.allowed(ctx) {
