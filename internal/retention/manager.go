@@ -89,6 +89,11 @@ type Manager struct {
 	Log      *slog.Logger
 	// Now returns the current time; tests set it.
 	Now func() time.Time
+	// StandIn, when set, says whether this server runs retention in
+	// place of a holder it takes for gone (see standin.go): it then
+	// watches the indices before it deletes, and deletes nothing while
+	// another disk guard is at work.
+	StandIn func() bool
 	// ReadOnly is set on servers that do not run the detection scheduler.
 	// Retention runs on the server that does, with the settings saved
 	// there, so these only show retention: settings changes, runs and
@@ -180,6 +185,8 @@ type Manager struct {
 	// starting runs every few minutes.
 	guardPaused    time.Time
 	guardPausedWhy string
+	// stand is what this server saw while standing in.
+	stand standIn
 	// liveInterval replaces Interval once SetInterval changed it (in
 	// nanoseconds; 0 is none), and reschedule tells Start.
 	liveInterval atomic.Int64
@@ -258,6 +265,9 @@ func (m *Manager) readOnly() error {
 // fence checks, before a step that changes data, that this server may
 // still take it.
 func (m *Manager) fence(ctx context.Context) error {
+	if why := m.standInBlocked(); why != "" {
+		return fmt.Errorf("refused: %s", why)
+	}
 	if m.Fence == nil {
 		return nil
 	}
@@ -708,6 +718,9 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 				continue
 			}
 			run.FreedBytes += act.Freed
+			if d.Removes() {
+				m.standInDeleted(d.Index)
+			}
 			switch act.Action {
 			case ActionCompact:
 				run.Compacted++
@@ -1369,7 +1382,14 @@ func (m *Manager) Start(ctx context.Context) {
 	defer timer.Stop()
 	check := time.NewTicker(diskCheck)
 	defer check.Stop()
+	watch := time.NewTicker(standInPoll)
+	defer watch.Stop()
+	m.watchStandIn(ctx)
 	scheduled := func(trigger string) {
+		if why := m.standInBlocked(); why != "" {
+			m.Log.Info("retention run skipped", "trigger", trigger, "why", why)
+			return
+		}
 		if _, err := m.Run(ctx, trigger, ""); errors.Is(err, ErrBusy) || errors.Is(err, ErrRestoring) {
 			m.Log.Info("retention run skipped; another job is in progress", "trigger", trigger)
 		}
@@ -1400,6 +1420,8 @@ func (m *Manager) Start(ctx context.Context) {
 			m.nextRun = next
 			m.mu.Unlock()
 			timer.Reset(next.Sub(m.now()))
+		case <-watch.C:
+			m.watchStandIn(ctx)
 		case <-check.C:
 			if m.guardTripped(ctx) {
 				scheduled(TriggerGuard)

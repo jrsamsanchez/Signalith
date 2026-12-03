@@ -563,7 +563,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 	}
 	if t.r.node != nil {
 		ret.Leader = func() (bool, string) { return t.r.node.RunsJobs(), t.r.node.JobHolder() }
-		ret.Fence = t.r.node.Check
+		ret.Fence, ret.StandIn = t.r.node.Check, t.r.node.Lease().Rescuing
 		sched.Allowed, feeds.Allowed, dispatcher.Allowed, pbRunner.Allowed = t.r.node.RunsJobs, t.r.node.RunsJobs, t.r.node.RunsJobs, t.r.node.RunsJobs
 		tsync.Allowed = t.r.node.RunsJobs
 		sched.Epoch, sched.NodeID, sched.ClusterNow = t.r.node.Lease().Epoch, t.r.node.ID(), t.r.node.ClusterNow

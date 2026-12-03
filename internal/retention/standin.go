@@ -1,0 +1,131 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package retention
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sort"
+	"time"
+)
+
+// A server that runs the disk guard in place of a holder it takes for
+// gone (StandIn) cannot fence that holder out: OpenSearch refuses the
+// write that would move the lease. If the holder in fact still runs (only
+// this server cannot reach it), its own guard deletes days too. So before
+// deleting anything, the stand-in watches the indices for StandInWatch,
+// and it deletes nothing while indices it did not delete disappear: then
+// another guard is at work, and this one stops and says why.
+
+const (
+	// StandInWatch is how long a stand-in watches the indices before its
+	// first delete: as long as a running guard waits between its checks
+	// of the disk (less one look, so the stand-in acts at the check that
+	// ends it), so a holder whose guard is at work is seen.
+	StandInWatch = diskCheck - standInPoll
+	// standInPoll is how often a stand-in lists the indices.
+	standInPoll = 30 * time.Second
+)
+
+// standIn is what the stand-in saw.
+type standIn struct {
+	// since is when it started watching, zero while not standing in.
+	since time.Time
+	// seen is the indices at the last look, and mine those this server
+	// deleted while standing in.
+	seen, mine map[string]bool
+	// foreign names indices that went away without this server deleting
+	// them, and foreignAt when it last saw one go.
+	foreign   []string
+	foreignAt time.Time
+}
+
+// standingIn reports whether this server runs retention in place of
+// another (StandIn).
+func (m *Manager) standingIn() bool { return m.StandIn != nil && m.StandIn() }
+
+// watchStandIn looks at the indices while this server stands in, and
+// forgets what it saw once it no longer does.
+func (m *Manager) watchStandIn(ctx context.Context) {
+	if !m.standingIn() {
+		m.mu.Lock()
+		m.stand = standIn{}
+		m.mu.Unlock()
+		return
+	}
+	// Only days and months of events, which a guard deletes: OpenSearch's
+	// own audit retention policy deletes audit months by itself.
+	list, err := m.Cluster.Indices(ctx, m.Prefix+"-*")
+	if err != nil {
+		m.Log.Warn("retention: standing in for the server that holds the background jobs, but the indices could not be listed", "err", err)
+		return
+	}
+	now := map[string]bool{}
+	for _, ix := range list {
+		if _, _, ok := ParseIndex(m.Prefix, ix.Name); ok {
+			now[ix.Name] = true
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := &m.stand
+	if st.since.IsZero() {
+		*st = standIn{since: m.now(), seen: now, mine: map[string]bool{}}
+		m.Log.Info("retention: standing in for the server that holds the background jobs; watching whether its own disk guard still deletes days before deleting any",
+			"for", StandInWatch)
+		return
+	}
+	var gone []string
+	for name := range st.seen {
+		if !now[name] && !st.mine[name] {
+			gone = append(gone, name)
+		}
+	}
+	st.seen = now
+	if len(gone) == 0 {
+		return
+	}
+	sort.Strings(gone)
+	st.foreignAt = m.now()
+	for _, g := range gone {
+		if !slices.Contains(st.foreign, g) {
+			st.foreign = append(st.foreign, g)
+		}
+	}
+	m.Log.Warn("retention: indices this server did not delete went away while it stands in for the server that holds the background jobs, "+
+		"so another disk guard is at work (that server most likely still runs, and only this one cannot reach it); this server deletes nothing while it stands in",
+		"indices", gone)
+}
+
+// standInBlocked says why a stand-in may not delete now: it has not
+// watched long enough, or it saw another guard at work. "" when it may,
+// or it does not stand in.
+func (m *Manager) standInBlocked() string {
+	if !m.standingIn() {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.stand
+	switch {
+	case st.since.IsZero():
+		return "it stands in for the server that holds the background jobs, and has not looked at the indices yet"
+	case len(st.foreign) > 0:
+		return fmt.Sprintf("it stands in for the server that holds the background jobs, and indices it did not delete went away (%s), so another disk guard is at work",
+			st.foreign[0])
+	case m.now().Sub(st.since) < StandInWatch:
+		return "it stands in for the server that holds the background jobs, and watches first whether that server's own disk guard still deletes days"
+	}
+	return ""
+}
+
+// standInDeleted notes an index this server deleted while standing in.
+func (m *Manager) standInDeleted(index string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stand.mine != nil {
+		m.stand.mine[index] = true
+	}
+}

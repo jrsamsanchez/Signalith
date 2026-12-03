@@ -263,9 +263,17 @@ again; it then takes the jobs over as usual. The alert says when the server that
 the jobs has not been heard from, and which server runs the guard instead, or why
 none does. A server whose address the others don't know (a container without
 `server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
-If the network splits so that the server that runs the jobs still reaches OpenSearch
-but another server can't reach it, both may run the disk guard at once. Both delete
-from the oldest days, so their deletions overlap rather than add up.
+A server that stands in cannot keep the other one out: moving the job lease to it
+would be a write, which OpenSearch refuses while its disk is full. So before it deletes
+anything, it watches the indices for four and a half minutes, and it deletes nothing
+while days or months of events that it did not delete go away. That means the server
+that runs the jobs still runs its own disk guard, and only this server can't reach it;
+the log says so. This leaves one accepted gap: if the network splits (or someone on it
+drops the checks) so that the server that runs the jobs still reaches OpenSearch but
+another server can't reach it, and the first one's guard has nothing to delete while
+the other watches, both may run the disk guard later. Both only delete days older than
+**Min days**, from the oldest, so their deletions overlap rather than add up, and the
+standing in ends as soon as OpenSearch takes writes again.
 
 ## Clocks
 
