@@ -11,8 +11,8 @@ url=${1%/}; want=$2
 # Fresh enough: deploy/repos/build.sh gives apt 14 days (Valid-Until) and
 # the Website workflow rebuilds twice a week (at most 4 days apart), so
 # fewer than 9 days left, or an rpm repository more than 5 days old, means
-# a rebuild was missed. This fails over a week before apt would refuse the
-# repository.
+# a rebuild was missed. The Package repositories workflow runs this daily,
+# so it fails over a week before apt would refuse the repository.
 now=$(date -u +%s)
 until=$(curl -fsSL "$url/apt/dists/stable/InRelease" | sed -n 's/^Valid-Until: //p')
 [ -n "$until" ] || { echo "the apt repository's InRelease has no Valid-Until"; exit 1; }
