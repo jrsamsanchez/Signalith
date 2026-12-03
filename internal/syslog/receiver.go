@@ -101,6 +101,11 @@ type Config struct {
 	// forwards it to the one listened on (Docker publishing 514 as 5514).
 	// It is only reported, as Listener.Port; zero means the listen port.
 	PublicPort int
+	// InContainer is true when the receiver runs in a container, where
+	// Docker may show every sender with the container's gateway address,
+	// a private one Allow takes while it is empty (SH-20). It only changes
+	// the warning logged as the receiver starts.
+	InContainer bool
 	// Ready, when set, holds back writes until it is closed, so the first
 	// syslog indices are created after the index template is in place and
 	// get the right field types. Messages wait in the queue meanwhile.
@@ -540,6 +545,15 @@ func (r *Receiver) warnOpen() {
 		r.log.Warn("syslog is accepted from any computer that can reach these listeners: syslog.allow holds 0.0.0.0/0 or ::/0, so anyone could send fake events "+
 			"in any device's name. List only the addresses or ranges of the devices that send syslog in syslog.allow (on the Settings page, or in signalith.yaml), "+
 			"and limit the ports with a firewall",
+			"listeners", strings.Join(open, ", "))
+	// Without a PROXY protocol header, which carries the device's own
+	// address, a container may see every sender as its gateway (SH-20).
+	case r.cfg.InContainer && r.cfg.Proxy == nil:
+		r.log.Warn("syslog.allow is empty and Signalith runs in a container, so syslog is accepted from private, loopback and link-local addresses on these listeners. "+
+			"Where Docker shows every sender with its own address, as Docker Desktop and rootless Docker do, that is anyone who can reach these ports, "+
+			"and they could send fake events in any device's name. Allow only the devices that send syslog to reach the ports with this computer's firewall; "+
+			"once a device has sent, the Security page tells whether Signalith sees their real addresses, and if it does, list them in syslog.allow "+
+			"(on the Settings page, or in signalith.yaml)",
 			"listeners", strings.Join(open, ", "))
 	default:
 		r.log.Warn("syslog.allow is empty, so syslog is accepted only from private, loopback and link-local addresses on these listeners, "+

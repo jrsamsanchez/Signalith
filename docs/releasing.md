@@ -46,8 +46,9 @@ builds and tests everything for the version you enter and keeps the files as a w
 artifact named `release`, and publishes nothing: no image, no Sigstore signature and no
 build provenance, which only a tag gets. Its summary shows the release notes the version
 would get. On a tag, the image is tagged, signed and published only after a Trivy scan of it,
-which fails on a known critical vulnerability that has a fix; the **Image (main)** workflow
-scans every build of `main` the same way, so one shows up there first.
+which fails on a known critical or high vulnerability that has a fix. The **Image (main)**
+workflow scans every build of `main` and lists such findings in the repository's Security
+tab, so fix those before you tag.
 
 ## Making a release
 

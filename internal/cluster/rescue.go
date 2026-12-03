@@ -4,6 +4,7 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -205,25 +206,46 @@ func (l *Lease) checkRescue(ctx context.Context) error {
 }
 
 // ProbeNodeParam is the query parameter of /livez that names the server
-// a probe means to reach. A server that answers /livez?node=<id> for
-// another id says so with ProbeOtherNode, so a probe that reaches another
-// server behind the same address (a load balancer) does not take it for
-// the one it meant.
+// a probe means to reach. The server with that node id says it is the
+// one with ProbeNodeHeader, set to its node id; another one answers
+// ProbeOtherNode, so a probe that reaches another server behind the same
+// address (a load balancer) does not take it for the one it meant.
 const (
-	ProbeNodeParam = "node"
-	ProbeOtherNode = http.StatusMisdirectedRequest
+	ProbeNodeParam  = "node"
+	ProbeNodeHeader = "Signalith-Node"
+	ProbeOtherNode  = http.StatusMisdirectedRequest
 )
 
+// Probe errors that say nothing either way: something answers at the
+// address, but it does not show it is the server meant. They neither
+// count as an answer of that server nor as it being gone.
+var (
+	// ErrProbeOtherNode: another server answered at the address, which
+	// many servers share (server.node_url is a load balancer's).
+	ErrProbeOtherNode = errors.New("another server answers at this address")
+	// ErrProbeUnsure: a server that does not say which one it is (an
+	// older version, one that is starting), or a certificate this server
+	// cannot verify.
+	ErrProbeUnsure = errors.New("what answers does not show which server it is")
+)
+
+// probeUnsure reports whether a probe error says nothing either way.
+func probeUnsure(err error) bool {
+	return errors.Is(err, ErrProbeOtherNode) || errors.Is(err, ErrProbeUnsure)
+}
+
 // HTTPProbe returns a probe that asks /livez at a server's node URL
-// whether that server runs, for Settings.Probe: nil when it answers,
-// an error when nothing answers in time (a server that is gone, or hung
-// though its computer still accepts connections) or another server
-// answers there (ProbeOtherNode). roots returns the certificate
-// authorities to trust, nil for the system's. A certificate this
-// server cannot verify, or any other answer (an older version that
-// does not know ProbeNodeParam, one that is starting), counts as the
-// server answering: it may be the one meant, so no other server
-// stands in for it.
+// whether that server runs, for Settings.Probe. It returns nil only when
+// the server meant answers and says so (ProbeNodeHeader names its node
+// id). Another server at the address (ProbeOtherNode), a Signalith that
+// does not say which server it is, or a certificate this server cannot
+// verify return an error that wraps ErrProbeOtherNode or ErrProbeUnsure:
+// they show neither that it runs nor that it is gone. Any other error
+// (nothing answers in time, a server that is hung though its computer
+// still accepts connections, or another answer such as a reverse proxy's
+// 502 for a backend that is down) counts as the server being gone.
+// roots returns the certificate authorities to trust, nil for the
+// system's.
 func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, nodeURL string) error {
 	return func(ctx context.Context, nodeID, nodeURL string) error {
 		u, err := url.Parse(nodeURL)
@@ -252,16 +274,25 @@ func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, no
 		resp, err := client.Do(req)
 		if err != nil {
 			if cert := (*tls.CertificateVerificationError)(nil); errors.As(err, &cert) {
-				return nil
+				return fmt.Errorf("%w: %v", ErrProbeUnsure, err)
 			}
 			return err
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		resp.Body.Close()
-		if resp.StatusCode == ProbeOtherNode {
-			return fmt.Errorf("another server answers at %s", nodeURL)
+		switch {
+		case resp.StatusCode == http.StatusOK && resp.Header.Get(ProbeNodeHeader) == nodeID:
+			return nil
+		case resp.StatusCode == ProbeOtherNode, resp.Header.Get(ProbeNodeHeader) != "":
+			return fmt.Errorf("%w (%s)", ErrProbeOtherNode, nodeURL)
+		case resp.StatusCode == http.StatusOK && bytes.HasPrefix(bytes.TrimSpace(body), []byte(`{"live":true`)):
+			return fmt.Errorf("%w (%s)", ErrProbeUnsure, nodeURL)
+		case resp.StatusCode >= 300 && resp.StatusCode < 400:
+			// Something in front redirects (http:// to https://, say):
+			// the probe does not follow it, so it learns nothing either way.
+			return fmt.Errorf("%w (server.node_url %s redirects: %s)", ErrProbeUnsure, nodeURL, resp.Status)
 		}
-		return nil
+		return fmt.Errorf("%s answers %s, not as the server meant", nodeURL, resp.Status)
 	}
 }
 
@@ -277,7 +308,7 @@ func (n *Node) maybeProbe(ctx context.Context) {
 	probe := n.settings.Probe
 	if !n.writesRefused || probe == nil {
 		for _, m := range n.members {
-			m.silent, m.probed = false, false
+			m.silent, m.probed, m.unsure = false, false, false
 		}
 		n.probeNext = 0
 		n.mu.Unlock()
@@ -328,9 +359,21 @@ func (n *Node) probeRound(ctx context.Context, probe func(context.Context, strin
 		m.probed = true
 		switch {
 		case err == nil:
-			m.silent = false
+			m.silent, m.unsure = false, false
+		case probeUnsure(err):
+			// Something answered, but not as this server: that is no
+			// sign it runs, nor that it is gone, so it ends a run of
+			// unanswered probes. A server whose address only ever reaches
+			// others is never stood in for.
+			m.silent, m.unsure = false, true
+			if errors.Is(err, ErrProbeOtherNode) && m.sharedURL != targets[id] {
+				m.sharedURL = targets[id]
+				n.log.Warn("another server answers at a server's address for the other servers (server.node_url), so it cannot be told whether that server runs, "+
+					"and nobody stands in for it if it stops while OpenSearch refuses writes; set server.node_url on each server to its own address, not a load balancer's",
+					"server", m.hb.Name, "node_url", targets[id])
+			}
 		case !m.silent:
-			m.silent, m.silentSince = true, sent
+			m.silent, m.silentSince, m.unsure = true, sent, false
 		}
 	}
 	n.probing = false
@@ -347,9 +390,15 @@ func (n *Node) silentLocked(m *member) bool {
 }
 
 // answersLocked reports whether server m answered the last probe of its
-// node URL. The caller holds n.mu.
+// node URL as itself. The caller holds n.mu.
 func (n *Node) answersLocked(m *member) bool {
-	return m.probed && !m.silent
+	return m.probed && !m.silent && !m.unsure
+}
+
+// sharedLocked reports whether a probe of server m's node URL reached
+// another server. The caller holds n.mu.
+func (n *Node) sharedLocked(m *member) bool {
+	return m.sharedURL != "" && m.sharedURL == m.hb.NodeURL
 }
 
 // mayRescue is Lease.Rescue: whether this server should run the
@@ -390,6 +439,12 @@ func (n *Node) mayRescue(doc LeaseDoc) (bool, string) {
 	if !n.silentLocked(m) {
 		if n.answersLocked(m) {
 			return false, fmt.Sprintf("%s still answers at %s", name, m.hb.NodeURL)
+		}
+		if n.sharedLocked(m) {
+			return false, fmt.Sprintf("other servers answer at %s's address for the other servers (server.node_url) %s, so it cannot tell whether %s still runs; set server.node_url on each server to its own address, not a load balancer's", name, m.hb.NodeURL, name)
+		}
+		if m.unsure {
+			return false, fmt.Sprintf("what answers at %s does not show it is %s, so it cannot tell whether %s still runs", m.hb.NodeURL, name, name)
 		}
 		return false, fmt.Sprintf("%s has not been unreachable at %s for long enough", name, m.hb.NodeURL)
 	}

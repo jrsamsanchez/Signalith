@@ -364,7 +364,9 @@ minute (`dropped syslog from a sender on a public address: while syslog.allow is
 empty, ...`). Any computer on those networks can still send syslog in any device's name,
 over TLS too (TLS proves the server to the device, not the device to the server), so
 Signalith says so in its log each time it starts, naming each listener that is not on
-`127.0.0.1` or `::1`. To take syslog from every address, set `syslog.allow` to
+`127.0.0.1` or `::1`. In a container (the Docker quick start), the warning and the Security page say that anyone who can
+reach the port could send, until a device has sent and Signalith can tell whether Docker shows its real address.
+To take syslog from every address, set `syslog.allow` to
 `[0.0.0.0/0, "::/0"]`; the log and the Security page then say that syslog is accepted from
 anywhere.
 

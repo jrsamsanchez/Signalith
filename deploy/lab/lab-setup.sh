@@ -223,8 +223,15 @@ build() {
   gov=$(awk '$1 == "go" { print $2 }' go.mod)
   arch=$(dpkg --print-architecture)
   if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go$gov "; then
+    # Unpacked only if its SHA-256 is the one go.dev publishes.
+    local file="go$gov.linux-$arch.tar.gz" want
+    want=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' | jq -r --arg f "$file" '.[].files[] | select(.filename == $f) | .sha256')
+    [ -n "$want" ] || fail "go.dev lists no checksum for $file"
+    curl -fsSL -o "$LAB/$file" "https://go.dev/dl/$file"
+    echo "$want  $LAB/$file" | sha256sum -c --quiet - || fail "$file does not match its published checksum"
     rm -rf /usr/local/go
-    curl -fsSL "https://go.dev/dl/go$gov.linux-$arch.tar.gz" | tar -C /usr/local -xz
+    tar -C /usr/local -xzf "$LAB/$file"
+    rm -f "$LAB/$file"
   fi
   sha=$(git rev-parse --short=7 HEAD)
   CGO_ENABLED=0 /usr/local/go/bin/go build -trimpath -ldflags "-s -w -X main.version=0.0.0-lab-$sha" \
@@ -467,7 +474,13 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get install -y -q docker.io docker-compose-v2 acl nmap >/dev/null
 mkdir -p /opt/greenbone /srv/gvmd-socket
 cd /opt/greenbone
-curl -fsSL https://greenbone.github.io/docs/latest/_static/docker-compose.yml -o docker-compose.yml
+# Greenbone's compose file at a fixed commit of its docs, checked by its
+# SHA-256, so a changed copy is never run. To move to a newer one, set
+# both from https://github.com/greenbone/docs (src/_static/compose.yaml).
+gb_commit=6a18bf1b6fab80c2ee252dd726678647cc8fb0b6
+gb_sha=5b5117a7c200491de13bc7b79c97dc858c016c51017982d8f1de7ca077c1a868
+curl -fsSL "https://raw.githubusercontent.com/greenbone/docs/$gb_commit/src/_static/compose.yaml" -o docker-compose.yml
+echo "$gb_sha  docker-compose.yml" | sha256sum -c --quiet - || { echo "Greenbone's compose file does not match its pinned checksum" >&2; exit 1; }
 # gvmd's socket in a folder of this machine, where Signalith can reach it.
 cat >docker-compose.override.yml <<'YML'
 volumes:

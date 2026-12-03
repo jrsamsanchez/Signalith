@@ -243,10 +243,16 @@ showing them as they were last seen instead of marking them all as not answering
 If the server that runs the jobs stops while the disk is full, nobody can take the
 jobs over until OpenSearch takes writes again. So the other servers check whether it
 still answers at its address for the other servers (`server.node_url`): they ask its
-`/livez` for that server by node id, so a server that is hung (its computer still
-accepts connections, but nothing answers) counts as gone, and so does an answer from
-another server behind the same address (a load balancer). A certificate the asking
-server can't check counts as an answer. Once it has
+`/livez` for that server by node id, and only an answer in which it names itself
+counts. A server that is hung (its computer still accepts connections, but nothing
+answers) counts as gone, and so does any other answer, such as a reverse proxy's
+`502` or `503` for a server that is down. An answer from another server behind the
+same address (a load balancer), from a server of an earlier version, or with a
+certificate the asking server can't check proves nothing either way: it does not
+count as an answer, but a server is never taken for gone while such answers come
+back. So `server.node_url` must be each server's own address: when it is a load
+balancer's, nobody stands in for that server, and the Servers page and the log say
+so. Once it has
 not answered for 30 seconds, one server that may run the jobs (the one with the
 lowest node id of those up, whose files are the same) runs the disk guard in its
 place. It writes nothing to the cluster's records, and stops as soon as writes work
@@ -1185,7 +1191,7 @@ the server.
 | Address | Answer | Use it for |
 | --- | --- | --- |
 | `GET /readyz` | `200 {"ready":true}` when the server should get traffic; `503 {"ready":false,"reason":"…"}` when it should not | Load balancer health checks, Kubernetes readiness probes |
-| `GET /livez` | `200 {"live":true}` while the process runs | Restarting a process that hangs, Kubernetes liveness probes |
+| `GET /livez` | `200 {"live":true}` while the process runs (`/livez?node=<node id>`, which the servers ask each other, answers `421` from another server, and names the node id in a `Signalith-Node` header otherwise) | Restarting a process that hangs, Kubernetes liveness probes |
 
 The reasons `/readyz` gives:
 
