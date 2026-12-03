@@ -117,6 +117,13 @@ func (r *runner) useAudit(ctx context.Context, in *instance, c *config.Config, c
 	r.audit.sink.SetWriter(newAuditWriter(c).bulker)
 	r.audit.sink.SetIdentity(r.node.Name(), r.node.ID())
 	r.audit.sink.SetEnabled(on)
+	// Retention claims the indices it changes whether or not the audit
+	// records are shared: the last claim on this month's index tells a
+	// write block a disk guard run left from one someone set on purpose,
+	// which stays (STO3-06).
+	claims := &clusterarchive.Claimer{Client: cl, Prefix: prefix, Server: r.node.Name(), NodeID: r.node.ID(),
+		Epoch: r.node.Lease().Epoch, Frozen: r.node.Lease().Frozen}
+	ret.Claim, ret.Claimed = claims.Claim, claims.Last
 	if !on {
 		r.audit.sink.SetKeySource(nil)
 		return
@@ -151,9 +158,6 @@ func (r *runner) useAudit(ctx context.Context, in *instance, c *config.Config, c
 	node := r.node
 	name, id := node.Name(), node.ID()
 	ret.History = &clusterarchive.History{Client: cl, Prefix: prefix, Log: r.log, Server: name, NodeID: id, Epoch: node.Lease().Epoch}
-	claims := &clusterarchive.Claimer{Client: cl, Prefix: prefix, Server: name, NodeID: id, Epoch: node.Lease().Epoch, Frozen: node.Lease().Frozen}
-	ret.Claim = claims.Claim
-	ret.Claimed = claims.Last
 	ret.Jobs = &clusterarchive.Jobs{Client: cl, Prefix: prefix, Server: name, NodeID: id, Epoch: node.Lease().Epoch}
 	if ret.Archive != nil {
 		ret.Archive.Server = name

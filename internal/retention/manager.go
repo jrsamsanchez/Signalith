@@ -114,7 +114,8 @@ type Manager struct {
 	// none). liftMonthBlocks lifts a write block on this month's index of
 	// events only when a disk guard run claimed it last (not "", which no
 	// run ever touched, nor "thawed", made writable again since), so a
-	// block someone set on purpose stays.
+	// block someone set on purpose stays. Without it, only a block this
+	// server set and did not lift is lifted.
 	Claimed func(ctx context.Context, index string) (string, error)
 	// PruneCaseFiles, when set, deletes the files attached to cases that
 	// no case names any more (package casefiles) and returns how many.
@@ -156,7 +157,11 @@ type Manager struct {
 	// leftBlocks holds the blocks liftMonthBlocks left as someone set
 	// them, so each is logged once.
 	leftBlocks sync.Map
-	hist       HistorySink
+	// thawPending holds this month's indices this server left with no
+	// block of the guard's while the "thawed" claim could not be written
+	// (see guardSet).
+	thawPending sync.Map
+	hist        HistorySink
 	// job is held by a run or a restore, so they never overlap. It is
 	// released through release, which hands it to a queued run.
 	job sync.Mutex
@@ -641,6 +646,9 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 		} else {
 			plan = PlanIndices(st.snap, s)
 		}
+		if pass == 0 {
+			m.closeMonths(ctx, plan.CloseMonths, today)
+		}
 		g := plan.Guard
 		run.Guard = &g
 		switch g.State {
@@ -725,6 +733,33 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 			"deleted", run.Deleted, "records", run.DeletedRecords, "freed_bytes", run.FreedBytes, "errors", len(run.Errors))
 	}
 	return finish(nil)
+}
+
+// closeMonths closes this month's indices of events the plan names
+// (Plan.CloseMonths): it creates today's daily index of each one's data
+// model, which every server's ingest takes as the sign to store the rest
+// of the month by day. The monthly index then stops growing, and the
+// disk guard deletes it, like any day, once its newest event is older
+// than min_days. Nothing is deleted here.
+func (m *Manager) closeMonths(ctx context.Context, names []string, today time.Time) {
+	for _, name := range names {
+		cat, day, ok := ParseIndex(m.Prefix, name)
+		if !ok || !EventMonth(m.Prefix, name) || day.After(today) || monthEnd(day).Before(today) {
+			continue
+		}
+		daily := IndexName(m.Prefix, cat, today)
+		if err := m.fence(ctx); err != nil {
+			m.Log.Warn("retention: did not move the rest of this month's events to daily indices", "index", name, "err", err)
+			return
+		}
+		if err := m.Cluster.CreateIndex(ctx, daily); err != nil {
+			m.Log.Warn("retention: could not move the rest of this month's events to daily indices, to bring them within the disk guard's reach; the next run tries again",
+				"index", name, "daily", daily, "err", err)
+			continue
+		}
+		m.Log.Warn("retention: the disk is close to or above the guard's limit, and this month's index is out of its reach, so the rest of its month goes to daily indices; "+
+			"the guard can delete the monthly index once its newest event is older than min_days", "index", name, "daily", daily)
+	}
 }
 
 // deleteRecords deletes resolved and closed findings and cases. Like index
@@ -898,6 +933,12 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 			return act
 		}
 	}
+	// Whether a guard run set the write block already on this month's
+	// index, before this step's claim hides who did.
+	ours := false
+	if !d.guardBefore.IsZero() && d.writeBlock {
+		ours, _ = m.guardSet(ctx, d.Index)
+	}
 	if err := m.step(ctx, d.Index, d.Action); err != nil {
 		act.Error = err.Error()
 		return act
@@ -909,12 +950,13 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	if !d.guardBefore.IsZero() {
 		set, err := m.blockMonth(ctx, d)
 		if err != nil {
+			m.keepMonth(ctx, d, false, ours)
 			act.Error = err.Error()
 			return act
 		}
 		monthSet = set
 		if why := m.guardMonth(ctx, d, today); why != "" {
-			m.thaw(ctx, d, monthSet)
+			m.keepMonth(ctx, d, monthSet, ours)
 			act.Error = "refused: " + why
 			return act
 		}
@@ -925,7 +967,7 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 			set, err := m.resealMonth(ctx, d, today)
 			monthSet = set
 			if err != nil {
-				m.thaw(ctx, d, monthSet)
+				m.keepMonth(ctx, d, monthSet, ours)
 				act.Error = err.Error()
 				return act
 			}
@@ -957,7 +999,11 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	if err != nil {
 		act.Error = err.Error()
 		// Kept after all: it takes events again.
-		m.thaw(ctx, d, monthSet)
+		if !d.guardBefore.IsZero() {
+			m.keepMonth(ctx, d, monthSet, ours)
+		} else {
+			m.thaw(ctx, d, monthSet)
+		}
 	} else if !d.guardBefore.IsZero() {
 		// Gone: an index made under its name later is a new one, whose
 		// write block no guard run set.

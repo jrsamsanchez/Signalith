@@ -165,7 +165,20 @@ type Plan struct {
 	Records   []RecordStep `json:"records"`
 	Guard     GuardStatus  `json:"guard"`
 	Notes     []string     `json:"notes"`
+	// CloseMonths lists this month's indices of data models stored by
+	// month that a run closes, when the disk guard is short of room or
+	// close to it and cannot delete them yet: it creates today's daily
+	// index of each model, and ingest then stores the rest of the month by
+	// day (see ingest.Rollover.Check), so the monthly index stops growing
+	// and the guard can delete it once its newest event is older than
+	// min_days.
+	CloseMonths []string `json:"-"`
 }
+
+// HighWatermarkPercent is OpenSearch's default high disk watermark,
+// above which it places no new shards on a node: runs close no month
+// then, as the new daily index might get no node to live on.
+const HighWatermarkPercent = 90
 
 // Steps returns the decisions that change something: deletions first,
 // oldest day first, then mounts, moves to cold storage and compactions.
@@ -348,6 +361,10 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 	}
 	var ents []*entry
 	var unavailable []string
+	present := map[string]bool{}
+	for _, ix := range snap.Indices {
+		present[ix.Name] = true
+	}
 	for _, ix := range snap.Indices {
 		cat, day, ok := ParseIndex(snap.Prefix, ix.Name)
 		e := &entry{Decision: Decision{Index: ix.Name, Bytes: ix.Bytes, Docs: ix.Docs, uuid: ix.UUID, primary: ix.PrimaryBytes}, dayT: day, info: ix, newestAge: -1}
@@ -581,6 +598,41 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 				plan.Guard.MonthBytes += freed(e)
 			}
 		}
+		// closeMonths moves the rest of this month's events of the biggest
+		// data models stored by month that the guard cannot reach yet to
+		// daily indices, until they hold want bytes (see Plan.CloseMonths).
+		closeMonths := func(want int64) {
+			if d.Percent() >= HighWatermarkPercent {
+				// A new index may find no node with room for its shards.
+				return
+			}
+			var months []*entry
+			for _, e := range ents {
+				if e.thisMonth && e.Action == ActionKeep && !e.hold && !e.restored && !e.cold && !guardable(e) && freed(e) > 0 {
+					months = append(months, e)
+				}
+			}
+			sort.SliceStable(months, func(i, j int) bool { return freed(months[i]) > freed(months[j]) })
+			var names []string
+			for _, e := range months {
+				if want <= 0 {
+					break
+				}
+				want -= freed(e)
+				// One with today's daily index is closed already.
+				if !present[IndexName(snap.Prefix, e.Category, today)] {
+					plan.CloseMonths = append(plan.CloseMonths, e.Index)
+					names = append(names, e.Category)
+				}
+			}
+			if len(names) > 0 {
+				plan.Notes = append(plan.Notes, fmt.Sprintf("To bring this month's data within the disk guard's reach, the rest of this month's events of %s go to daily indices from today: "+
+					"%s stop%s growing, and the guard can delete %s once %s newest events are more than %s old.",
+					strings.Join(names, ", "), map[bool]string{true: "its monthly index", false: "their monthly indices"}[len(names) == 1],
+					map[bool]string{true: "s", false: ""}[len(names) == 1], map[bool]string{true: "it", false: "each"}[len(names) == 1],
+					map[bool]string{true: "its", false: "their"}[len(names) == 1], days(g.MinDays)))
+			}
+		}
 		// The rest of this month's events, which the guard cannot reach
 		// yet, for the messages.
 		monthNote := ""
@@ -597,6 +649,7 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 				plan.Notes = append(plan.Notes, fmt.Sprintf("Disk %.0f%% used, close to the %d%% disk guard, but the guard could free only %s now.%s "+
 					"Add disk space, or store data models by day: turn off Store quiet data models by month (opensearch.monthly_indices).",
 					d.Percent(), g.MaxDiskPercent, sizeString(reach), monthNote))
+				closeMonths(max(d.Used()-d.Total*int64(g.MaxDiskPercent-10)/100, 1))
 			}
 			break
 		}
@@ -629,6 +682,7 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 		// keep OpenSearch below its flood stage, if that is in reach.
 		target, fallback := need, false
 		if can < need {
+			closeMonths(need - can)
 			target = used - d.Total*(FloodPercent-1)/100
 			fallback = true
 			if target <= 0 || can < target {
