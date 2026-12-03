@@ -1221,6 +1221,9 @@ func (s *Server) useLive(next *config.Config, applied []string) {
 	if changed("ingest.url_query") && s.Pipeline != nil {
 		s.Pipeline.SetURLQuery(next.URLQueryMode())
 	}
+	if changed("ingest.unpinned_fields") && s.Pipeline != nil && s.Pipeline.Rollover != nil {
+		s.Pipeline.Rollover.SetReleased(next.Ingest.UnpinnedFields)
+	}
 }
 
 // FollowLive makes the settings of tenant server s those of the default

@@ -4,12 +4,13 @@
 package ingest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,32 +18,45 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
-// A field a sender adds is typed by the first value each day's index
-// gets. Whoever writes first in a new day could so make a field that has
-// held numbers for days text for that day, and a number comparison on it
-// then compares text. Before midnight, carryTypes makes tomorrow's index
-// of each data model stored by day with the types of today's: every
-// field a sender added that today's (and yesterday's) indices all store
-// as a number, or all as true or false, keeps that type. A value of
-// another kind is then kept in the event but not as the field, and the
-// type clash names its sender (ING-07). A field whose type already
-// differs between those days is left to the first value, as before, so
-// one sender cannot fix the type of a field others send as text.
+// A field a sender adds is typed by the first value each new index gets.
+// Whoever writes first to a new index could so make a field that has held
+// numbers for days text there, and a number comparison on it then compares
+// text. So Signalith makes the next index of each data model itself, with
+// the types it should keep (pins them): before UTC midnight the next day's
+// index (or the next month's, for a model stored by month), and a day's
+// next part as the day moves to it. A field is pinned as a number when the
+// current and the previous index both store it as one, no index of them
+// stores it as anything else, and the current one holds values of it; the
+// most used first, up to maxCarried. A value of another kind is then kept
+// in the event but not as the field, counted, and the type clash names its
+// sender (ING-07). True or false is not pinned: OpenSearch refuses an
+// event whose value does not fit a boolean field rather than leaving it
+// unindexed. An admin can release a field from pinning
+// (ingest.unpinned_fields); every pin is written to the audit log.
 
 const (
-	// carryBefore is how long before UTC midnight tomorrow's indices are
+	// carryBefore is how long before UTC midnight the next indices are
 	// made. Events may be dated MaxEventAhead into the future, so they
 	// cannot make tomorrow's index before then.
 	carryBefore = 3 * time.Hour
-	// maxCarried is the most field types one index carries over, a small
-	// share of the room totalFieldsLimit leaves.
+	// maxCarried is the most field types one index pins, a small share
+	// of the room totalFieldsLimit leaves.
 	maxCarried = 100
+	// maxCandidates is the most fields whose use one pin decision counts.
+	maxCandidates = 1000
+	// pinMeta marks a field's mapping as pinned.
+	pinMeta = "signalith_pinned"
 )
 
-// carryTypes makes tomorrow's daily index of each data model with today's
-// daily index and none tomorrow yet, with the types of the fields senders
-// added that it should keep. rows are the indices of the days the check
-// covers.
+// target is an index to make with pins, the index it follows (whose
+// fields it pins) and the one before that.
+type target struct {
+	next, from, before string
+}
+
+// carryTypes makes the next daily or monthly index of each data model
+// written today, with the fields it should keep pinned. rows are the
+// indices of the days the check covers.
 func (r *Rollover) carryTypes(ctx context.Context, rows []catRow, now time.Time) {
 	now = now.UTC()
 	midnight := now.Truncate(24 * time.Hour).Add(24 * time.Hour)
@@ -50,39 +64,62 @@ func (r *Rollover) carryTypes(ctx context.Context, rows []catRow, now time.Time)
 		return
 	}
 	today, yesterday, tomorrow := dayOf(now), dayOf(now.Add(-24*time.Hour)), dayOf(midnight)
+	month, lastMonth, nextMonth := datamodel.MonthOf(now), datamodel.MonthOf(now.AddDate(0, 0, -now.Day())), datamodel.MonthOf(midnight)
 	exists := map[string]bool{}
 	for _, row := range rows {
 		exists[row.Index] = true
 	}
+	var targets []target
 	for _, row := range rows {
-		day, n, ok := datamodel.SplitPart(row.Index)
-		if !ok || n != 1 || !strings.HasSuffix(day, "-"+today) || !strings.HasPrefix(day, r.Prefix+"-") {
-			continue
-		}
-		model, known := datamodel.Get(day[len(r.Prefix)+1 : len(day)-len(today)-1])
-		if !known {
-			continue
+		var model datamodel.Model
+		var from, before string
+		if stem, m, ok := datamodel.SplitMonth(row.Index); ok {
+			// A monthly index on its month's last day.
+			if m != month || nextMonth == month || !strings.HasPrefix(stem, r.Prefix+"-") {
+				continue
+			}
+			var known bool
+			if model, known = datamodel.Get(strings.TrimSuffix(stem[len(r.Prefix)+1:], "-")); !known {
+				continue
+			}
+			from, before = row.Index, datamodel.MonthIndexName(r.Prefix, model.Name, lastMonth)
+		} else {
+			day, n, ok := datamodel.SplitPart(row.Index)
+			if !ok || n != 1 || !strings.HasSuffix(day, "-"+today) || !strings.HasPrefix(day, r.Prefix+"-") {
+				continue
+			}
+			var known bool
+			if model, known = datamodel.Get(day[len(r.Prefix)+1 : len(day)-len(today)-1]); !known {
+				continue
+			}
+			// The day's parts, and the day before, by day or in its month.
+			from = day + "*"
+			before = datamodel.IndexName(r.Prefix, model.Name, yesterday) + "*," + datamodel.MonthIndexName(r.Prefix, model.Name, datamodel.MonthOf(now.Add(-24*time.Hour)))
 		}
 		next := datamodel.IndexName(r.Prefix, model.Name, tomorrow)
-		// A model stored by month starts its next month in a monthly
-		// index: a daily one would make it daily for that whole month.
-		if exists[next] || (datamodel.MonthOf(midnight) != datamodel.MonthOf(now) && r.ByMonth != nil && r.ByMonth(model.Name)) {
+		if nextMonth != month && r.ByMonth != nil && r.ByMonth(model.Name) {
+			// A model stored by month starts its next month in a monthly
+			// index; a daily one would make it daily for that whole month.
+			next = datamodel.MonthIndexName(r.Prefix, model.Name, nextMonth)
+		} else if _, _, monthly := datamodel.SplitMonth(row.Index); monthly {
 			continue
 		}
+		if exists[next] {
+			continue
+		}
+		targets = append(targets, target{next: next, from: from, before: before})
+	}
+	for _, t := range targets {
 		r.mu.Lock()
-		done := r.carried[next]
+		done := r.carried[t.next]
 		r.mu.Unlock()
 		if done {
 			continue
 		}
-		fields, err := r.typesToCarry(ctx, day, datamodel.IndexName(r.Prefix, model.Name, yesterday))
-		if err == nil && len(fields) > 0 {
-			err = r.makeIndex(ctx, next, fields)
-		}
-		if err != nil {
+		if err := r.pinIndex(ctx, t); err != nil {
 			if r.Log != nil {
-				r.Log.Warn("could not make tomorrow's index with today's field types; the first value of each field types it, as on any day",
-					"index", next, "err", err)
+				r.Log.Warn("could not make the next index with the field types of today's; the first value of each field types it",
+					"index", t.next, "err", err)
 			}
 			continue
 		}
@@ -91,28 +128,66 @@ func (r *Rollover) carryTypes(ctx context.Context, rows []catRow, now time.Time)
 			r.carried = map[string]bool{}
 		}
 		for k := range r.carried {
-			if !strings.HasSuffix(k, "-"+tomorrow) {
+			if !strings.HasSuffix(k, "-"+tomorrow) && !strings.HasSuffix(k, "-"+nextMonth) {
 				delete(r.carried, k)
 			}
 		}
-		r.carried[next] = true
+		r.carried[t.next] = true
 		r.mu.Unlock()
-		if len(fields) > 0 && r.Log != nil {
-			r.Log.Info("made tomorrow's index with the types of the fields senders added today", "index", next, "fields", len(fields))
-		}
 	}
 }
 
-// typesToCarry reads the mappings of today's index of a model (and its
-// parts) and yesterday's, and returns the fields senders added that all
-// of them that have the field store as a number, or all as a boolean.
-func (r *Rollover) typesToCarry(ctx context.Context, today, yesterday string) (map[string]string, error) {
+// pinIndex makes t.next with the fields it should pin, when there are
+// any, and writes them to the audit log.
+func (r *Rollover) pinIndex(ctx context.Context, t target) error {
+	fields, err := r.typesToCarry(ctx, t.from, t.before)
+	if err != nil || len(fields) == 0 {
+		return err
+	}
+	made, err := r.makeIndex(ctx, t.next, fields)
+	if err != nil {
+		return err
+	}
+	if made {
+		// Known at once, before a check lists the index, so the first
+		// values written to it are counted against its pins.
+		pins := make(map[string]byte, len(fields))
+		for f := range fields {
+			pins[f] = kindNumber
+		}
+		r.mu.Lock()
+		if r.pins == nil {
+			r.pins = map[string]map[string]byte{}
+		}
+		r.pins[t.next] = pins
+		r.mu.Unlock()
+	}
+	if made && r.Log != nil {
+		names := slices.Sorted(func(yield func(string) bool) {
+			for f := range fields {
+				if !yield(f) {
+					return
+				}
+			}
+		})
+		r.Log.Info("pinned field types in a new index: a value of another kind is kept in the event but not indexed as the field",
+			"audit", true, "action", "ingest.pin_types", "index", t.next, "count", len(names), "fields", strings.Join(names, ","))
+	}
+	return nil
+}
+
+// typesToCarry returns the fields to pin in an index that follows from,
+// with before the index (or indices) before it: number fields senders
+// added that both store as numbers and no index of them as anything else,
+// that from holds values of, and that are not released; the most used
+// first, up to maxCarried.
+func (r *Rollover) typesToCarry(ctx context.Context, from, before string) (map[string]string, error) {
 	var out map[string]struct {
 		Mappings struct {
 			Properties map[string]any `json:"properties"`
 		} `json:"mappings"`
 	}
-	path := "/" + url.PathEscape(today+"*,"+yesterday+"*") + "/_mapping?ignore_unavailable=true&allow_no_indices=true"
+	path := "/" + url.PathEscape(from+","+before) + "/_mapping?ignore_unavailable=true&allow_no_indices=true"
 	if err := r.Client.Do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		var se *store.Error
 		if errors.As(err, &se) && se.Status == http.StatusNotFound {
@@ -120,11 +195,17 @@ func (r *Rollover) typesToCarry(ctx context.Context, today, yesterday string) (m
 		}
 		return nil, err
 	}
-	kinds := map[string]string{}
-	clash := map[string]bool{}
-	onToday := map[string]bool{}
+	inFrom := func(index string) bool {
+		for _, p := range strings.Split(from, ",") {
+			if index == p || strings.HasSuffix(p, "*") && strings.HasPrefix(index, strings.TrimSuffix(p, "*")) {
+				return true
+			}
+		}
+		return false
+	}
+	kinds, clash := map[string]string{}, map[string]bool{}
+	onFrom, onBefore := map[string]bool{}, map[string]bool{}
 	for index, m := range out {
-		d, _, _ := datamodel.SplitPart(index)
 		flat := map[string]string{}
 		flatten("", m.Mappings.Properties, flat)
 		for f, t := range flat {
@@ -136,8 +217,10 @@ func (r *Rollover) typesToCarry(ctx context.Context, today, yesterday string) (m
 				clash[f] = true
 			}
 			kinds[f] = k
-			if d == today {
-				onToday[f] = true
+			if inFrom(index) {
+				onFrom[f] = true
+			} else {
+				onBefore[f] = true
 			}
 		}
 	}
@@ -150,32 +233,72 @@ func (r *Rollover) typesToCarry(ctx context.Context, today, yesterday string) (m
 			}
 		}
 	}
-	names := make([]string, 0, len(kinds))
+	released := r.released()
+	var names []string
 	for f, k := range kinds {
-		if k != "" && !clash[f] && onToday[f] && validFieldName(f) {
+		if k != "" && !clash[f] && onFrom[f] && onBefore[f] && validFieldName(f) && !released[f] {
 			names = append(names, f)
 		}
 	}
-	sort.Strings(names)
-	if len(names) > maxCarried {
-		names = names[:maxCarried]
+	slices.Sort(names)
+	if len(names) > maxCandidates {
+		if r.Log != nil {
+			r.Log.Warn("too many number fields to pin; the first by name are counted", "index", from, "fields", len(names), "counted", maxCandidates)
+		}
+		names = names[:maxCandidates]
 	}
-	fields := make(map[string]string, len(names))
+	if len(names) == 0 {
+		return nil, nil
+	}
+	// How many events of from hold each: a field no event holds there
+	// any more (pinned before, but no longer sent) is not pinned again.
+	filters := map[string]any{}
 	for _, f := range names {
+		filters[f] = map[string]any{"exists": map[string]any{"field": f}}
+	}
+	var res struct {
+		Aggs struct {
+			Use struct {
+				Buckets map[string]struct {
+					Count int64 `json:"doc_count"`
+				} `json:"buckets"`
+			} `json:"use"`
+		} `json:"aggregations"`
+	}
+	body := map[string]any{"size": 0, "track_total_hits": false, "aggs": map[string]any{"use": map[string]any{"filters": map[string]any{"filters": filters}}}}
+	if err := r.Client.Do(ctx, http.MethodPost, "/"+url.PathEscape(from)+"/_search?ignore_unavailable=true&allow_no_indices=true", body, &res); err != nil {
+		return nil, err
+	}
+	used := names[:0]
+	for _, f := range names {
+		if res.Aggs.Use.Buckets[f].Count > 0 {
+			used = append(used, f)
+		}
+	}
+	slices.SortStableFunc(used, func(a, b string) int {
+		return cmp.Compare(res.Aggs.Use.Buckets[b].Count, res.Aggs.Use.Buckets[a].Count)
+	})
+	if len(used) > maxCarried {
+		if r.Log != nil {
+			r.Log.Warn("more number fields to pin than one index takes; the most used are pinned, the rest are typed by their first value",
+				"index", from, "fields", len(used), "pinned", maxCarried, "left_out", strings.Join(used[maxCarried:min(len(used), maxCarried+20)], ","))
+		}
+		used = used[:maxCarried]
+	}
+	fields := make(map[string]string, len(used))
+	for _, f := range used {
 		fields[f] = kinds[f]
 	}
 	return fields, nil
 }
 
 // carriedKind is the type a field keeps: double for any number (as the
-// index template maps every number a sender adds), boolean, or "" for
-// one left to the first value.
+// index template maps every number a sender adds), or "" for one left to
+// its first value.
 func carriedKind(t string) string {
 	switch t {
 	case "double", "float", "half_float", "scaled_float", "long", "integer", "short", "byte", "unsigned_long":
 		return "double"
-	case "boolean":
-		return "boolean"
 	}
 	return ""
 }
@@ -196,10 +319,11 @@ func flatten(prefix string, props map[string]any, out map[string]string) {
 	}
 }
 
-// makeIndex makes index with fields mapped to their types; the index
-// template applies as to any new index. An index made meanwhile (by an
-// early event, or another server) is left as it is.
-func (r *Rollover) makeIndex(ctx context.Context, index string, fields map[string]string) error {
+// makeIndex makes index with fields mapped to their types and marked as
+// pinned; the index template applies as to any new index. An index made
+// meanwhile (by an early event, or another server) is left as it is, and
+// made is false.
+func (r *Rollover) makeIndex(ctx context.Context, index string, fields map[string]string) (made bool, err error) {
 	props := map[string]any{}
 	for f, t := range fields {
 		at := props
@@ -212,22 +336,22 @@ func (r *Rollover) makeIndex(ctx context.Context, index string, fields map[strin
 			}
 			sub, ok := obj["properties"].(map[string]any)
 			if !ok {
-				return fmt.Errorf("field %q is under a field that holds a value", f)
+				return false, fmt.Errorf("field %q is under a field that holds a value", f)
 			}
 			at = sub
 		}
 		leaf := parts[len(parts)-1]
 		if _, taken := at[leaf]; taken {
-			return fmt.Errorf("field %q holds fields under it", f)
+			return false, fmt.Errorf("field %q holds fields under it", f)
 		}
-		at[leaf] = map[string]any{"type": t}
+		at[leaf] = map[string]any{"type": t, "meta": map[string]any{pinMeta: "true"}}
 	}
-	err := r.Client.Do(ctx, http.MethodPut, "/"+url.PathEscape(index), map[string]any{"mappings": map[string]any{"properties": props}}, nil)
+	err = r.Client.Do(ctx, http.MethodPut, "/"+url.PathEscape(index), map[string]any{"mappings": map[string]any{"properties": props}}, nil)
 	var se *store.Error
 	if errors.As(err, &se) && se.Status == http.StatusBadRequest && strings.Contains(se.Body, "resource_already_exists_exception") {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }
 
 // nextDot is the index of the next '.' in f after i, or -1.
@@ -236,4 +360,105 @@ func nextDot(f string, i int) int {
 		return i + 1 + j
 	}
 	return -1
+}
+
+// SetReleased sets the fields never to pin (ingest.unpinned_fields).
+func (r *Rollover) SetReleased(fields []string) {
+	if r == nil {
+		return
+	}
+	m := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		m[strings.TrimSpace(f)] = true
+	}
+	r.mu.Lock()
+	r.releasedFields = m
+	r.mu.Unlock()
+}
+
+func (r *Rollover) released() map[string]bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.releasedFields
+}
+
+// Pinned returns the fields index was made with a type for, as the
+// fieldBudget's kinds, once a check has read them (loadPins); nil
+// otherwise.
+func (r *Rollover) Pinned(index string) map[string]byte {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.pins[index]
+}
+
+// loadPins reads which fields the indices of rows that are new to this
+// server were made with a type for, so the type clashes of their values
+// are counted and named whichever server made them.
+func (r *Rollover) loadPins(ctx context.Context, rows []catRow) {
+	r.mu.Lock()
+	var todo []string
+	keep := map[string]map[string]byte{}
+	// Indices this server just made, which the rows may not list yet.
+	writing := map[string]bool{}
+	for _, index := range r.write {
+		writing[index] = true
+	}
+	for index, p := range r.pins {
+		if r.carried[index] || writing[index] {
+			keep[index] = p
+		}
+	}
+	for _, row := range rows {
+		if !strings.HasPrefix(row.Index, r.Prefix+"-") {
+			continue
+		}
+		if p, ok := r.pins[row.Index]; ok {
+			keep[row.Index] = p
+		} else {
+			todo = append(todo, row.Index)
+		}
+	}
+	r.pins = keep
+	r.mu.Unlock()
+	for _, index := range todo {
+		var out map[string]struct {
+			Mappings struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"mappings"`
+		}
+		if err := r.Client.Do(ctx, http.MethodGet, "/"+url.PathEscape(index)+"/_mapping", nil, &out); err != nil {
+			continue // asked again at the next check
+		}
+		pins := map[string]byte{}
+		for _, m := range out {
+			pinnedLeaves("", m.Mappings.Properties, pins)
+		}
+		r.mu.Lock()
+		if r.pins == nil {
+			r.pins = map[string]map[string]byte{}
+		}
+		r.pins[index] = pins
+		r.mu.Unlock()
+	}
+}
+
+// pinnedLeaves adds the fields of props marked pinned to out.
+func pinnedLeaves(prefix string, props map[string]any, out map[string]byte) {
+	for name, v := range props {
+		p, _ := v.(map[string]any)
+		if sub, ok := p["properties"].(map[string]any); ok {
+			pinnedLeaves(prefix+name+".", sub, out)
+			continue
+		}
+		meta, _ := p["meta"].(map[string]any)
+		if meta[pinMeta] != "true" {
+			continue
+		}
+		if t, _ := p["type"].(string); carriedKind(t) != "" {
+			out[prefix+name] = kindNumber
+		}
+	}
 }

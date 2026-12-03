@@ -26,6 +26,9 @@ type catIndices struct {
 }
 
 func (c *catIndices) Do(_ context.Context, method, path string, _ any, out any) error {
+	if !strings.HasPrefix(path, "/_cat/") {
+		return nil // the mappings pinning reads: none here
+	}
 	c.paths = append(c.paths, method+" "+path)
 	if c.err != nil {
 		return c.err

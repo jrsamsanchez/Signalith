@@ -216,13 +216,14 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 			metrics.L(float64(e.Failed), "intake", e.Intake, "result", "failed"))
 	}
 	w.Counter("signalith_ingest_events", "Events written to OpenSearch, by how they arrived (intake) and the outcome: indexed, rejected by OpenSearch, or failed with the whole write.", events...)
-	var received, retimed, dropped float64
+	var received, retimed, dropped, notIndexed float64
 	var lastIndexed time.Time
 	for _, p := range s.pipelines() {
 		st := p.Stats()
 		received += float64(st.Received)
 		retimed += float64(st.Retimed)
 		dropped += float64(st.FieldsDropped)
+		notIndexed += float64(st.ValuesNotIndexed)
 		if st.LastIndexed.After(lastIndexed) {
 			lastIndexed = st.LastIndexed
 		}
@@ -230,6 +231,7 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 	w.Counter("signalith_ingest_events_received", "Events received from agents, senders and syslog, before they are written.", metrics.L(received))
 	w.Counter("signalith_ingest_events_retimed", "Events filed under the time they arrived, because their own time was too old or too far ahead.", metrics.L(retimed))
 	w.Counter("signalith_ingest_fields_dropped", "Fields left out of events: invalid names, too many fields, or too many new field names in a day.", metrics.L(dropped))
+	w.Counter("signalith_ingest_values_not_indexed", "Field values kept in the event but not indexed, because the field holds another type in that index.", metrics.L(notIndexed))
 	if !lastIndexed.IsZero() {
 		w.Gauge("signalith_ingest_last_indexed_timestamp_seconds", "When this server last stored an event, in Unix seconds.", metrics.L(unixSeconds(lastIndexed)))
 	}

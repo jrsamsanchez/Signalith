@@ -37,6 +37,20 @@ func TestDegradedStretch(t *testing.T) {
 	if !d.note(now.Add(4*time.Hour), "b") || d.Count != 1 || d.Ended {
 		t.Errorf("a new stretch: %+v", d)
 	}
+	// A rule that flips between full and partial runs: the floor keeps
+	// the restarted stretch from logging again within the hour.
+	d.end()
+	if d.note(now.Add(4*time.Hour+time.Minute), "b") || d.Count != 1 {
+		t.Errorf("a quick restart logged again: %+v", d)
+	}
+	d.end()
+	if !d.note(now.Add(4*time.Hour+2*time.Minute), "c") {
+		t.Error("a restart with a new reason not logged")
+	}
+	d.end()
+	if !d.note(now.Add(5*time.Hour+2*time.Minute), "c") {
+		t.Error("a restart an hour later not logged")
+	}
 	var none *Degraded
 	if none.Recent(now) || (Degraded{}).ptr() != nil {
 		t.Error("an empty record shows")

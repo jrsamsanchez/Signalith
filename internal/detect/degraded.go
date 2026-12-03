@@ -32,11 +32,13 @@ type Degraded struct {
 }
 
 // note records one more such run at now, and reports whether to write
-// it to the audit log: when a stretch starts, its reason changes, or an
-// hour after the last record.
+// it to the audit log: when its reason changes, or an hour after the
+// last record. A stretch that starts again soon after one ended keeps the
+// last record's time and reason, so a rule that flips between full and
+// partial runs writes at most one record an hour per reason.
 func (d *Degraded) note(now time.Time, reason string) bool {
 	if d.Since.IsZero() || d.Ended {
-		*d = Degraded{Since: now}
+		*d = Degraded{Since: now, Logged: d.Logged, Reason: d.Reason}
 	}
 	d.Count++
 	d.At = now

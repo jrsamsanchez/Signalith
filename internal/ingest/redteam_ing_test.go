@@ -121,7 +121,7 @@ func TestFieldTypeClashIsReported(t *testing.T) {
 	const ix, day = "sig-other-2026.10.11", "2026.10.11"
 	b.limitTo(ix, day, "", "token:first", map[string]any{"foo": int64(1), "bar": "text"}, 1000, false, nil)
 	b.limitTo(ix, day, "", "token:other", map[string]any{"foo": "12", "bar": int64(3)}, 1000, false, nil)
-	if c := b.takeClashes(); len(c) != 0 {
+	if c, _ := b.takeClashes(); len(c) != 0 {
 		t.Fatalf("values that fit were reported: %+v", c)
 	}
 	f := map[string]any{"foo": "not a number"}
@@ -129,7 +129,7 @@ func TestFieldTypeClashIsReported(t *testing.T) {
 		t.Fatalf("the value was dropped (%d): %v", n, f)
 	}
 	b.limitTo(ix, day, "", "token:third", map[string]any{"foo": "again"}, 1000, false, nil)
-	c := b.takeClashes()
+	c, _ := b.takeClashes()
 	if len(c) != 1 || c[0] != (TypeClash{Index: ix, Field: "foo", First: "token:first", Sender: "token:other"}) {
 		t.Fatalf("clashes = %+v", c)
 	}
@@ -241,5 +241,38 @@ func TestHostMismatchMarked(t *testing.T) {
 	}
 	if len(fb.docs) != 2 || fb.docs[0].Doc[TokenField] != "Line"+HostMismatch || fb.docs[1].Doc[TokenField] != "Line" {
 		t.Fatalf("docs = %+v", fb.docs)
+	}
+}
+
+// Values that do not fit a type Signalith pinned are counted and the
+// clash names the pin, not a sender, from the first such value (ING-07).
+func TestPinnedTypeClashIsCounted(t *testing.T) {
+	const ix, day = "sig-other-2026.10.11", "2026.10.11"
+	b := fieldBudget{pins: func(index string) map[string]byte {
+		if index == ix {
+			return map[string]byte{"svc.ms": kindNumber}
+		}
+		return nil
+	}}
+	for range 3 {
+		f := map[string]any{"svc.ms": "slow"}
+		b.limitTo(ix, day, "", "token:first", f, 1000, false, nil)
+		if f["svc.ms"] != "slow" {
+			t.Fatalf("the value was dropped: %v", f)
+		}
+	}
+	b.limitTo(ix, day, "", "token:first", map[string]any{"svc.ms": 12.5}, 1000, false, nil)
+	// "svc" is an object there: a value "app" cannot take its place.
+	f := map[string]any{"svc": "x"}
+	b.limitTo(ix, day, "", "token:first", f, 1000, false, nil)
+	if _, ok := f["svc"]; ok {
+		t.Errorf("a value over the pinned object was kept: %v", f)
+	}
+	c, n := b.takeClashes()
+	if len(c) != 1 || c[0] != (TypeClash{Index: ix, Field: "svc.ms", First: PinnedBy, Sender: "token:first"}) || n != 3 {
+		t.Fatalf("clashes = %+v, rejected %d", c, n)
+	}
+	if c, n := b.takeClashes(); len(c) != 0 || n != 0 {
+		t.Errorf("taken twice: %+v %d", c, n)
 	}
 }
