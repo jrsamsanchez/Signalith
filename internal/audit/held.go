@@ -192,6 +192,8 @@ func (s *Sink) retryHeld(ctx context.Context) {
 			s.healIndex(ctx, d, idx)
 		}
 	}
+	// Fixed with the client, written with the writer.
+	client = s.bulker(client)
 	var keep []Event
 	for len(docs) > 0 {
 		batch, batchEvs := docs[:min(bulkSize, len(docs))], evs[:min(bulkSize, len(docs))]

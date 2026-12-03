@@ -118,14 +118,24 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 		return resp, err
 	}
 	q, _ := body["query"].(map[string]any)
-	guarded, ok := e.guardTextComparisons(ctx, index, q)
-	if !ok {
+	guarded, fields := e.guardTextComparisons(ctx, index, q)
+	if len(fields) == 0 {
 		return resp, err
 	}
 	// In place, so the later pages of the same search use it too.
 	body["query"] = guarded
-	return e.searchOnce(ctx, index, body)
+	slog.Info("search compared text with fields some indices store as numbers; those indices were skipped for them", "index", index, "fields", fields)
+	resp, err = e.searchOnce(ctx, index, body)
+	if resp != nil {
+		resp[mixedFieldsKey] = fields
+	}
+	return resp, err
 }
+
+// mixedFieldsKey is where searchStore puts, in a response, the fields
+// whose text comparisons it skipped on the indices that store them as
+// numbers. OpenSearch never uses the key.
+const mixedFieldsKey = "signalith_mixed_fields"
 
 func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	resp, err := e.Store.Search(ctx, index, body)

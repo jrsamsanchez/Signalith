@@ -247,6 +247,14 @@ type RuntimeFacts struct {
 	// revocation list (cluster.CRLStatus), such as revoked certificates
 	// it does not name yet, which the file alone does not show.
 	CRLProblem string
+	// AuditShared is true when this server writes its audit records to
+	// OpenSearch (the cluster keeps them there), and AuditReported when
+	// its heartbeat says which login writes them: AuditCN, the audit
+	// certificate's common name, or "" for Signalith's own login. AuditOwn
+	// is true for opensearch.audit_cert_file, and AuditProblem says why it
+	// has no audit certificate from the cluster.
+	AuditShared, AuditReported, AuditOwn bool
+	AuditCN, AuditProblem                string
 }
 
 // KeyFacts is about the master key.

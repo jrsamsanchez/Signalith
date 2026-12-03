@@ -214,7 +214,14 @@ func TestSearchFailuresAreNotPartial(t *testing.T) {
 	// A detection's search over those days runs and finds its event.
 	res, err := eng.Run(context.Background(), base+"mixf=abc | stats count by bytes")
 	if err != nil || len(res.Rows) != 1 {
-		t.Errorf("detection search: %v %v", res, err)
+		t.Fatalf("detection search: %v %v", res, err)
+	}
+	// The result says which field it skipped on some days.
+	if fmt.Sprint(res.MixedFields) != "[mixf]" {
+		t.Errorf("mixed fields %v, want [mixf]", res.MixedFields)
+	}
+	if res, err := eng.Run(context.Background(), base+"mixf=5 | stats count"); err != nil || len(res.MixedFields) != 0 {
+		t.Errorf("a number compared: mixed fields %v, %v", res.MixedFields, err)
 	}
 	for _, q := range []string{
 		`user=~"(" | stats count`,

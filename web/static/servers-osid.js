@@ -114,6 +114,7 @@
     for (const s of up) {
       const id = s.identity;
       if (id && id.problem) alerts.push(alertBox('warning', s.name + ' keeps its current OpenSearch sign-in for now', el('p', {}, id.problem)));
+      else if (id && id.audit_problem) alerts.push(alertBox('warning', s.name + ' writes its audit records with its own sign-in for now', el('p', {}, id.audit_problem)));
       else if (id && id.managed && id.not_after && daysLeft(id.not_after) < SOON_DAYS - 1) {
         alerts.push(alertBox('warning', s.name + '’s OpenSearch certificate expires on ' + dayText(id.not_after), el('p', {}, 'It should have renewed it by now. Its log says why not.')));
       }
@@ -124,7 +125,7 @@
     }
     if (up.length && own.length === up.length) {
       alerts.push(alertBox('info', 'Every server has its own OpenSearch certificate',
-        el('p', {}, 'The shared certificate, signalith, opens nothing Signalith needs any more. To make removing a server end its access for good, delete the line - "signalith" under signalith_server in roles_mapping.yml (deploy/docker/opensearch/security/roles_mapping.yml in Docker), then load the security settings again:'),
+        el('p', {}, 'The shared certificate, signalith, opens nothing Signalith needs any more. To make removing a server end its access for good, delete the line - "signalith" under signalith_server and under signalith_audit_writer in roles_mapping.yml (deploy/docker/opensearch/security/roles_mapping.yml in Docker), then load the security settings again:'),
         cmd(COMPOSE + ' run --rm setup bootstrap-docker -apply-security\n' + COMPOSE + ' up -d'),
         el('p', {}, 'Without Docker, run OpenSearch’s securityadmin.sh (or .bat) instead.')));
     }
@@ -134,6 +135,8 @@
       return el('li', {}, el('b', {}, s.name + (s.self ? ' (this server)' : '')),
         el('span', {}, who(id)),
         until ? el('span', { class: 'ca-muted' }, (id.managed ? 'renews itself; valid until ' : 'valid until ') + until) : null,
+        // Its audit records are added with a certificate that may only add them.
+        id && id.audit_cn ? el('span', { class: 'ca-muted' }, 'audit records as ' + id.audit_cn) : null,
         live(s) ? null : el('span', { class: 'ca-muted' }, 'not running'));
     });
     fill(box, card('OpenSearch sign-in', `${own.length} of ${up.length} running ${up.length === 1 ? 'server signs' : 'servers sign'} in with a certificate of ${up.length === 1 ? 'its' : 'their'} own.`, [

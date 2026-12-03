@@ -416,8 +416,15 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 			if sv.Self && sv.Detail != nil && sv.Detail.OSIdentity != nil && sv.Detail.OSIdentity.CRL != nil {
 				rt.CRLProblem = sv.Detail.OSIdentity.CRL.Problem
 			}
+			if sv.Self && sv.Detail != nil && sv.Detail.OSIdentity != nil {
+				id := sv.Detail.OSIdentity
+				rt.AuditReported = true
+				rt.AuditCN, rt.AuditProblem = id.AuditCN, id.AuditProblem
+				rt.AuditOwn = id.AuditCN != "" && !id.AuditManaged
+			}
 		}
 	}
+	rt.AuditShared = s.Audit != nil && s.Audit.Shared != nil && s.Audit.Shared()
 	return rt
 }
 

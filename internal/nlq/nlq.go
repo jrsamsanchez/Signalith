@@ -499,7 +499,7 @@ func (t *translator) setModel(m string) {
 // the matching rule consumed.
 func (t *translator) step() int {
 	for _, rule := range []func() int{
-		t.ruleQuoted, t.ruleTime, t.ruleThreshold, t.ruleMalware, t.ruleVulns, t.ruleNegation, t.ruleLatest, t.ruleTop, t.ruleAgg, t.ruleGroup,
+		t.ruleQuoted, t.ruleDate, t.ruleTime, t.ruleThreshold, t.ruleMalware, t.ruleVulns, t.ruleNegation, t.ruleLatest, t.ruleTop, t.ruleAgg, t.ruleGroup,
 		t.ruleShowFields, t.ruleContains, t.rulePreposition, t.ruleNoun, t.ruleWords, t.ruleValue,
 	} {
 		if n := rule(); n > 0 {
@@ -1279,7 +1279,7 @@ func (t *translator) looksLikeValue(tk token) bool {
 	if w == "" || stopwords[w] || units[w] != "" || numberWords[w] > 0 {
 		return isIP(w) || isNumber(w)
 	}
-	if _, ok := actionWords[w]; ok {
+	if _, ok := actionWords[w]; ok || isDateWord(w) {
 		return false
 	}
 	switch w {

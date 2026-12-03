@@ -63,12 +63,18 @@ func (e *Engine) join(ctx context.Context, res *Result, c *query.Join, outer *qu
 		return strings.Join(vals, "\x00"), true
 	}
 	idx := map[string][]Row{}
+	capped := map[string]bool{} // keys with more matches than a row takes
 	for n, r := range sub.Rows {
 		if n%checkEvery == 0 && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if k, ok := key(r); ok && len(idx[k]) < query.MaxJoinMatches {
+		k, ok := key(r)
+		switch {
+		case !ok:
+		case len(idx[k]) < query.MaxJoinMatches:
 			idx[k] = append(idx[k], r)
+		default:
+			capped[k] = true
 		}
 	}
 	ev := evaluatorFor(ctx)
@@ -87,6 +93,10 @@ func (e *Engine) join(ctx context.Context, res *Result, c *query.Join, outer *qu
 		}
 		if c.Max > 0 {
 			matches = matches[:min(len(matches), c.Max)]
+		}
+		if capped[k] && c.Max == 0 {
+			// The row wanted more matches than a join keeps (SRCH3-12).
+			res.Truncated = true
 		}
 		for i, m := range matches {
 			if len(out) >= maxJoinRows {

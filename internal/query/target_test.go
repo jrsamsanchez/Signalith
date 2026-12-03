@@ -76,3 +76,25 @@ func TestIndexMustStayInsideSignalith(t *testing.T) {
 		}
 	}
 }
+
+// index= next to OR, or after another index=, filters the index field
+// rather than replacing the search's index pattern: index=a OR index=b
+// searched only b (STO3-02).
+func TestIndexOrIndex(t *testing.T) {
+	for src, want := range map[string]string{
+		"index=signalith-a-2026.11.01 OR index=signalith-b-2026.11.02": "",
+		"index=signalith-a-* index=signalith-a-2026.11.01":             "signalith-a-*",
+		"index=signalith-a-* user=bob":                                 "signalith-a-*",
+	} {
+		q, err := Parse(src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if q.Index != want {
+			t.Errorf("%s: index pattern %q, want %q", src, q.Index, want)
+		}
+		if again, err := Parse(q.String()); err != nil || again.String() != q.String() {
+			t.Errorf("%s: %q does not read back the same: %v", src, q.String(), err)
+		}
+	}
+}

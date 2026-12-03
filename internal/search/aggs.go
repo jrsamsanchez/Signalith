@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/query"
@@ -427,4 +428,49 @@ func percentile(nums []float64, p float64) any {
 	hi := int(math.Ceil(rank))
 	f := s[lo] + (s[hi]-s[lo])*(rank-float64(lo))
 	return numOut(f)
+}
+
+// dcExact is the distinct count up to which OpenSearch's dc is exact (the
+// cardinality aggregation's default precision_threshold); above it the
+// count is an estimate.
+const dcExact = 3000
+
+// estimatedAggs reports whether rows that stats or timechart computed in
+// OpenSearch hold estimates: a percentile or median, which OpenSearch
+// works out from a digest of the values, or a distinct count above
+// dcExact (SRCH3-12).
+func estimatedAggs(t query.Command, rows []Row) bool {
+	var aggs []query.Agg
+	timechart := false
+	switch c := t.(type) {
+	case *query.Stats:
+		aggs = c.Aggs
+	case *query.Timechart:
+		aggs, timechart = c.Aggs, true
+	}
+	for _, a := range aggs {
+		pct := query.Percentile(a.Func) > 0 || a.Func == "median"
+		if !pct && a.Func != "dc" {
+			continue
+		}
+		col := a.Column()
+		for _, r := range rows {
+			for k, v := range r {
+				// A timechart split by a field names its columns by
+				// series; with one function, every column but _time
+				// is that function's.
+				mine := k == col || timechart && (strings.HasPrefix(k, col+": ") || len(aggs) == 1 && k != "_time")
+				if !mine || v == nil {
+					continue
+				}
+				if pct {
+					return true
+				}
+				if f, ok := asFloat(v); ok && f >= dcExact {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

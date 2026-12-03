@@ -37,6 +37,11 @@ const (
 	// signalith_server. It is not just "signalith-", which would also
 	// match the admin certificate (signalith-admin).
 	ServerClientPrefix = "signalith-server-"
+	// AuditClientPrefix starts the common name of each Signalith server's
+	// audit certificate, which roles_mapping.yml maps to
+	// signalith_audit_writer alone: it adds audit records and nothing
+	// else. Neither signalith-server-* nor signalith matches it.
+	AuditClientPrefix = "signalith-audit-"
 )
 
 // ErrNoCAKey is LoadCA's error for a CA certificate without its key, as
@@ -249,6 +254,18 @@ func ServerClientName(server string) (string, error) {
 		}
 	}
 	return ServerClientPrefix + server, nil
+}
+
+// AuditClientName is the common name of a Signalith server's audit
+// certificate: AuditClientPrefix and the server's name, a lower-case DNS
+// label as for ServerClientName.
+func AuditClientName(server string) (string, error) {
+	cn, err := ServerClientName(server)
+	if err != nil {
+		return "", err
+	}
+	// AuditClientPrefix is shorter than ServerClientPrefix, so it fits.
+	return AuditClientPrefix + strings.TrimPrefix(cn, ServerClientPrefix), nil
 }
 
 // NodeFileNames are the certificate and key files of node i (from 1) in

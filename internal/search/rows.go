@@ -1126,14 +1126,22 @@ func checkPatterns(q *query.Query) error {
 	return err
 }
 
-// sortRows sorts rows by keys, keeping the order of rows that tie.
+// sortRows sorts rows by keys, keeping the order of rows that tie. As in
+// Splunk, rows without a key's field come after the rows with it in
+// either order: sort -bytes | head 5 shows the largest values (SRCH3-14).
 func sortRows(rows []Row, keys []query.SortKey) {
 	if len(keys) == 0 {
 		return
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		for _, k := range keys {
-			cmp := compareAs(k.As, rows[i][k.Field], rows[j][k.Field])
+			a, b := rows[i][k.Field], rows[j][k.Field]
+			if missingA, missingB := isMissing(a), isMissing(b); missingA != missingB {
+				return missingB
+			} else if missingA {
+				continue
+			}
+			cmp := compareAs(k.As, a, b)
 			if cmp == 0 {
 				continue
 			}
@@ -1144,6 +1152,17 @@ func sortRows(rows []Row, keys []query.SortKey) {
 		}
 		return false
 	})
+}
+
+// isMissing reports whether a row has no value for a field.
+func isMissing(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return true
+	case []any:
+		return len(v) == 0
+	}
+	return false
 }
 
 // catalogFields holds every field the data models name.

@@ -31,11 +31,11 @@ You do not need to memorize the syntax:
   it runs (see [How queries run](#how-queries-run)).
 - **Starter hunts** on the empty search page cover brute force, new accounts, encoded
   PowerShell and more.
-- **Saved and recent searches.** *Saved* in the query bar keeps a search with its
+- **Saved and recent searches** (from the release after 0.4.2). *Saved* in the query bar keeps a search with its
   time range under a name, and lists your last searches. Saved searches are your own
   and follow you to any browser (`GET`, `PUT /api/me/search-views`); recent ones stay
   in this browser until you sign out.
-- **Custom time range.** *Custom range…* at the end of the time picker takes a start
+- **Custom time range** (from the release after 0.4.2). *Custom range…* at the end of the time picker takes a start
   and an end, and writes them into the query as `earliest=` and `latest=`. A click on
   a bar of the events-over-time chart narrows the search to that bar's time.
 
@@ -48,7 +48,7 @@ add `-explain` to see the compiled request. `signalith ask "failed logins from
 | Syntax | Meaning |
 | --- | --- |
 | `datamodel=Authentication` | Events of one data model: Authentication, Endpoint, Network_Traffic, Change, Malware (antivirus; see [Antivirus](antivirus.md)), Filesystem, Registry, Network_Resolution, Intrusion_Detection, Web, Certificates, File_Transfers (the last four from a [network sensor](network-sensor.md)), Industrial (industrial protocols, also from a network sensor), Image_Load, Script, Inventory, Configuration_Check, Alerts, Other. `datamodel=Risk` searches risk events, which are left out otherwise |
-| `index=signalith-authentication-2026.10.*` | One pattern of Signalith's indices, `<prefix>-<datamodel>-YYYY.MM.DD` for a day, or `<prefix>-<datamodel>-YYYY.MM` for a quiet data model's month (see [Months stored as one index](retention.md#months-stored-as-one-index)). A pattern naming days, such as `-2026.10.*` or `-2026.10.17`, also finds those days' events in a month stored as one index; it must name the year and month (`-2026.*.01` is refused), or use `earliest=` and `latest=` instead. It must start with the configured `opensearch.index_prefix` and `-`; `index=*` means all events, as when `index=` is left out. Lists (`a,b`), exclusions (`-x`), other indices and system indices, other clusters (`remote:x`) and date math are refused |
+| `index=signalith-authentication-2026.10.*` | One pattern of Signalith's indices, `<prefix>-<datamodel>-YYYY.MM.DD` for a day, or `<prefix>-<datamodel>-YYYY.MM` for a quiet data model's month (see [Months stored as one index](retention.md#months-stored-as-one-index)). A pattern naming days, such as `-2026.10.*` or `-2026.10.17`, also finds those days' events in a month stored as one index; it must name the year and month (`-2026.*.01` is refused), or use `earliest=` and `latest=` instead. It must start with the configured `opensearch.index_prefix` and `-`; `index=*` means all events, as when `index=` is left out. Lists (`a,b`), exclusions (`-x`), other indices and system indices, other clusters (`remote:x`) and date math are refused; to search several patterns, use `index=a OR index=b` |
 | `sourcetype`, `source` | Every event has its format as `sourcetype` (`WinEventLog:Security`, `linux:auth`, `aws:cloudtrail`) and where it was read from as `source`, as in Splunk: the log file (`/var/log/auth.log`), the Windows event log (`WinEventLog:Security`), `journald`, or how it arrived (`syslog`, `otlp`, `osquery`, `agent`). A sender's own `source` is kept. `stats count by sourcetype, source` shows what is coming in. Events stored before Signalith 0.3.0 have no `source`, and Linux agents installed before it give auth and audit lines the source `agent` until they are installed again from **Add data** |
 | `index` as a field | Every event has the index it is stored in as the field `index`, as in Splunk (a quiet data model's month is one index, `signalith-web-2026.10`, and a day pattern such as `index=signalith-web-2026.10.15` still matches that day's events in it): `stats count by index`, `table _time index host`, `where index="signalith-web-2026.10.15"`, `(index=signalith-web-* OR index=signalith-authentication-*)`. It takes `=` and `!=` with `*` wildcards (not `=~` or `<`), and in `stats` it works with `count`, `dc`, `values` and `mode` and as a `by` field |
 | `field=value` | Exact match, case-insensitive |
@@ -163,7 +163,7 @@ In a regular expression that means `\.` stays `\.`, and a literal backslash is
 | `convert` | `convert timeformat="%Y-%m-%d %H:%M" ctime(firstTime) AS first, dur2sec(duration)` | Changes values in place, or into the `AS` field: `ctime` writes a time with `timeformat=` (default `%m/%d/%Y %H:%M:%S`), `mktime` reads one back into seconds, `dur2sec` reads `[D+]HH:MM:SS`, `mstime` reads `[MM:]SS.SSS`, `memk` reads sizes like `10m` as kilobytes, `rmcomma` and `rmunit` read numbers written with commas or units, `num` keeps only numbers and `auto` turns what it can into numbers. A field with `*` converts every matching field; `none(f)` leaves f out of them |
 | `addtotals` | `addtotals fieldname=total bytes_*` | Adds each row's numeric fields (or the listed ones, `*` matching any text) into `Total` (or `fieldname=`). Fields starting with `_` are left out. `col=t` also adds a last row with each column's total, labelled with `label=` (default `Total`) in `labelfield=`; `row=f` leaves out the row totals. `addcoltotals [labelfield=f] [label=x]` adds only the column totals |
 | `fillnull` | `fillnull value=0 bytes, packets` | Sets missing values (default `0`). With no fields it fills every column |
-| `sort` | `sort -count, src` | `-` for descending. `sort 10 -count` (or `limit=10`) keeps the first 10 rows; `sort 0` keeps them all. `num(f)` compares as numbers (other values after them), `str(f)` as text, `ip(f)` as addresses, `auto(f)` as usual: numbers in order before text, and text in byte order, so `Bob` sorts before `alice`, as in Splunk |
+| `sort` | `sort -count, src` | `-` for descending. `sort 10 -count` (or `limit=10`) keeps the first 10 rows; `sort 0` keeps them all. `num(f)` compares as numbers (other values after them), `str(f)` as text, `ip(f)` as addresses, `auto(f)` as usual: numbers in order before text, and text in byte order, so `Bob` sorts before `alice`, as in Splunk. Rows without the field come last in either order |
 | `head` | `head 20` | Also `head limit=20`, and `limit` as the command's name |
 | `table` | `table _time, user, src` | Also `fields`; wildcards allowed. `fields - _raw, tmp_*` removes fields instead |
 | `rename` | `rename src as source_ip, dest as target` | Pairs may be separated by commas or spaces. A `*` in the old name matches any text, which the new name's `*` takes: `rename *_ip as *` renames `src_ip` to `src`, `rename Processes.* as *` drops a `tstats` prefix. A renamed field replaces one that already had its new name |
@@ -197,9 +197,9 @@ Columns produced by `stats` are referenced by name in later commands, for exampl
 | Function | Result |
 | --- | --- |
 | `count`, `count(f)` | Events, or events where `f` has a value |
-| `dc(f)` | Distinct values of `f` (approximate above a few thousand, as OpenSearch counts them) |
+| `dc(f)` | Distinct values of `f` (an estimate above 3,000 when `stats` runs in OpenSearch, and the result is marked estimated) |
 | `sum(f)`, `avg(f)`, `min(f)`, `max(f)`, `range(f)` | Totals, average, smallest, largest, and largest minus smallest. Over `_time` they are in seconds since 1970, as in Splunk, so `min(_time) as firstTime` works with `convert ctime(firstTime)` |
-| `median(f)`, `perc95(f)` | The median and any percentile from `perc1` to `perc99` (`p95` works too). OpenSearch estimates these on large data |
+| `median(f)`, `perc95(f)` | The median and any percentile from `perc1` to `perc99` (`p95` works too). When `stats` runs in OpenSearch it estimates these, and the result is marked estimated |
 | `stdev(f)`, `var(f)` | Sample standard deviation and variance; 0 for a single value, as in Splunk |
 | `stdevp(f)`, `varp(f)`, `sumsq(f)` | Population standard deviation and variance, and the sum of the squares |
 | `mode(f)` | The most common value |
@@ -293,7 +293,7 @@ at. It understands:
 | from 10.0.0.5, to web1, on dc01, by alice, port 22, user bob | field filters; `not`/`except` negates |
 | powershell, cmd, certutil, mimikatz.exe, spawned by winword | `process_name`, `parent_process_name` |
 | containing mimikatz, "quoted text" | `process=*...*` for processes, text search otherwise |
-| last 4 hours, past 7 days, today, yesterday, this week | `earliest=` and `latest=` |
+| last 4 hours, past 7 days, today, yesterday, this week, on november 1, in october, since monday, before 2026-11-01, between november 1 and november 3 | `earliest=` and `latest=` (a date without a year is the latest one that is not after today) |
 | how many, distinct users, total bytes, average bytes | `stats count`, `dc()`, `sum()`, `avg()` |
 | median bytes, 95th percentile of duration, standard deviation of bytes | `median()`, `perc95()`, `stdev()` |
 | per user, by source ip, for each host | `by ...` |

@@ -89,7 +89,7 @@ in its events.
 - HEC is off by default, and takes only [agent tokens](agent-tokens.md) made with no
   purpose or for an OpenTelemetry Collector (`otel`), and a shared token: revoke a token
   and its senders are refused at once.
-  **Upgrading:** before this was enforced, HEC took a token of any purpose. A sender that
+  **Upgrading to the release after 0.4.2:** before this was enforced, HEC took a token of any purpose. A sender that
   used a token made for another agent (Linux, Windows, osquery, a network sensor or the
   Signalith Agent) is now refused with `403`, logged and named on the **Health** page;
   give it a token with no purpose. OpenTelemetry Collectors keep working.

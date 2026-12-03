@@ -128,7 +128,7 @@ ingress:
   does this for ingress-nginx, and other controllers ignore it. Traefik uses HTTPS by
   itself, since the Service's port is named `https`. For other controllers, see their
   documentation for HTTPS to the backend (such as `haproxy.org/server-ssl: "true"`). The
-  controller then serves its own certificate, from `ingress.tls`, to browsers. The chart
+  controller then serves its own certificate, from `ingress.tls`, to browsers. From the release after 0.4.2, the chart
   refuses to render an Ingress without `ingress.tls`, so the sign-in page is never served
   over plain HTTP by mistake. When a load balancer in front of the controller already
   serves HTTPS, set `ingress.allowPlainHTTP: true`.
@@ -200,7 +200,7 @@ Signalith keeps a copy of each day's events on a second node once there is one. 
 OpenSearch about half its memory limit as heap ([Performance and sizing](performance.md)).
 
 Keep `opensearch.replicas` in your values file, because an upgrade that leaves it out uses
-the default of 1. An upgrade can't lower it: the chart stops with an error instead,
+the default of 1. From the release after 0.4.2, an upgrade can't lower it: the chart stops with an error instead,
 because the nodes it removed would stop at once and take their data with them. The chart
 checks this only when Helm itself upgrades, not under `helm template` or tools that render
 the chart that way, such as Argo CD: there, keeping the value is up to you.
@@ -218,11 +218,13 @@ opensearch:
 
 Its user needs the rights in
 [roles.yml](https://github.com/jrsamsanchez/Signalith/blob/main/deploy/docker/opensearch/security/roles.yml)
-([Securing OpenSearch](opensearch-security.md)).
+([Securing OpenSearch](opensearch-security.md)): both `signalith_server` and
+`signalith_audit_writer`, as a user that signs in with a password writes the audit records
+too ([A login of their own for the audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)).
 
 **Amazon OpenSearch Service** works this way. Put the domain in the cluster's VPC with
 fine-grained access control, allow HTTPS (443) to it from the cluster's security group
-only, and make an internal user for Signalith with a role holding the rights above; never
+only, and make an internal user for Signalith with roles holding the rights above (both roles); never
 give Signalith the master user. A domain access policy that allows `es:ESHttp*` to everyone
 is safe only together with the VPC and fine-grained access control, which then decides
 what each user may do. Its `ca.crt` is

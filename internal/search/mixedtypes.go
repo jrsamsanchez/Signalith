@@ -29,16 +29,17 @@ type rawStore interface {
 }
 
 // guardTextComparisons returns q with its text comparisons on fields a
-// number in some of index's indices guarded, and ok false when none is.
-func (e *Engine) guardTextComparisons(ctx context.Context, index string, q map[string]any) (map[string]any, bool) {
+// number in some of index's indices guarded, and the fields it guarded,
+// none when it changed nothing.
+func (e *Engine) guardTextComparisons(ctx context.Context, index string, q map[string]any) (map[string]any, []string) {
 	raw, isRaw := e.Store.(rawStore)
 	if !isRaw || q == nil {
-		return nil, false
+		return nil, nil
 	}
 	fields := map[string]bool{}
 	walkTextComparisons(q, func(f string) { fields[f] = true })
 	if len(fields) == 0 {
-		return nil, false
+		return nil, nil
 	}
 	names := make([]string, 0, len(fields))
 	for f := range fields {
@@ -53,7 +54,7 @@ func (e *Engine) guardTextComparisons(ctx context.Context, index string, q map[s
 	}
 	path := "/" + url.PathEscape(index) + "/_field_caps?ignore_unavailable=true&allow_no_indices=true&fields=" + url.QueryEscape(strings.Join(names, ","))
 	if err := raw.Do(ctx, http.MethodGet, path, nil, &caps); err != nil {
-		return nil, false
+		return nil, nil
 	}
 	// For each field a number somewhere: the indices where it is not.
 	textIn := map[string][]string{}
@@ -77,11 +78,16 @@ func (e *Engine) guardTextComparisons(ctx context.Context, index string, q map[s
 		}
 	}
 	if len(textIn) == 0 {
-		return nil, false
+		return nil, nil
 	}
-	changed := false
-	out := guardDSL(q, textIn, &changed)
-	return out, changed
+	guarded := map[string]bool{}
+	out := guardDSL(q, textIn, guarded)
+	names = names[:0]
+	for f := range guarded {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	return out, names
 }
 
 // textComparison returns the field of a DSL leaf that compares a field
@@ -135,8 +141,9 @@ func walkTextComparisons(q map[string]any, fn func(string)) {
 }
 
 // guardDSL copies q, putting each text comparison on a field of textIn
-// behind a filter on the indices it lists.
-func guardDSL(q map[string]any, textIn map[string][]string, changed *bool) map[string]any {
+// behind a filter on the indices it lists, and adds those fields to
+// guarded.
+func guardDSL(q map[string]any, textIn map[string][]string, guarded map[string]bool) map[string]any {
 	out := make(map[string]any, len(q))
 	for kind, body := range q {
 		b, _ := body.(map[string]any)
@@ -151,7 +158,7 @@ func guardDSL(q map[string]any, textIn map[string][]string, changed *bool) map[s
 				nl := make([]any, len(list))
 				for i, c := range list {
 					if m, ok := c.(map[string]any); ok {
-						nl[i] = guardDSL(m, textIn, changed)
+						nl[i] = guardDSL(m, textIn, guarded)
 					} else {
 						nl[i] = c
 					}
@@ -167,7 +174,7 @@ func guardDSL(q map[string]any, textIn map[string][]string, changed *bool) map[s
 			out[kind] = body
 			continue
 		}
-		*changed = true
+		guarded[f] = true
 		if len(indices) == 0 {
 			return map[string]any{"match_none": map[string]any{}}
 		}

@@ -60,6 +60,7 @@ func TestIndexDayPatternsReachMonthlyIndices(t *testing.T) {
 		"index=" + prefix + "-*-" + ym + ".10":                              2,
 		"index=" + prefix + "-*-" + ym + ".*":                               4,
 		fmt.Sprintf("(index=%s%s.10 OR index=%s%s.15)", auth, ym, auth, ym): 2,
+		fmt.Sprintf("index=%s%s.10 OR index=%s%s.15", auth, ym, auth, ym):   2,
 		"index=" + auth + "* NOT index=" + auth + ym + ".2*":                2,
 		// After a pipe, in memory, the same.
 		"index=" + auth + `* | eval z=1 | where index="` + auth + ym + `.1*"`:  2,
