@@ -391,20 +391,20 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 		if inContainer {
 			gw, haveGW = security.DefaultGateway()
 		}
-		plain, natted := 0, 0
+		// Every sender, TLS included, seen from the container's gateway:
+		// Docker hides their real addresses (SH-20).
+		senders, natted := 0, 0
 		for _, x := range s.Syslog.Stats().Senders {
 			if x.LastSeen.Before(since) {
 				continue
 			}
 			rt.SyslogSenders[x.Protocol]++
-			if x.Protocol != "tls" {
-				plain++
-				if a := clientaddr.Parse(x.Address); haveGW && a.IsValid() && a.Unmap() == gw {
-					natted++
-				}
+			senders++
+			if a := clientaddr.Parse(x.Address); haveGW && a.IsValid() && a.Unmap() == gw {
+				natted++
 			}
 		}
-		rt.SyslogNATed = plain > 0 && natted == plain
+		rt.SyslogNATed = senders > 0 && natted == senders
 	}
 	rt.LegacyProxies = s.legacyProxies.since(since)
 	if s.Cluster != nil {

@@ -300,7 +300,8 @@ func anyMatch(t *testing.T, d *Data, det *detect.Detection, q *query.Query, indi
 		}
 		doc := e.Document()
 		// The origin the loader stamps on the stored event.
-		for k, v := range map[string]string{ingest.IntakeField: e.Origin.Intake, ingest.TokenPurposeField: e.Origin.Purpose} {
+		for k, v := range map[string]string{ingest.IntakeField: e.Origin.Intake, ingest.TokenPurposeField: e.Origin.Purpose,
+			ingest.TokenField: e.Origin.TokenName, ingest.TokenIDField: e.Origin.TokenID, ingest.SenderField: e.Origin.Sender} {
 			if v != "" {
 				doc[k] = v
 			}
@@ -387,7 +388,7 @@ func eventHitsIntel(e ingest.Event, indicators map[string]bool) bool {
 func TestStories(t *testing.T) {
 	d := genData(t, SizeSmall)
 	want := []string{"linux-ssh-intrusion", "phishing-to-c2", "ransomware-prep", "domain-persistence", "benign-lookalikes",
-		"malware-outbreak", "antivirus-housekeeping", "vulnerability-scan", "dns-tunnel-and-scan", "network-hygiene", "sensor-upkeep", "source-stopped", "agent-silent", "plant-intrusion", "exposed-plc"}
+		"malware-outbreak", "antivirus-housekeeping", "vulnerability-scan", "dns-tunnel-and-scan", "network-hygiene", "sensor-upkeep", "source-stopped", "agent-silent", "host-mismatch", "plant-intrusion", "exposed-plc"}
 	if len(d.Stories) != len(want) {
 		t.Errorf("%d stories, want %d", len(d.Stories), len(want))
 	}

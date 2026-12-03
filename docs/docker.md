@@ -57,7 +57,9 @@ on, and so is 6514 for syslog over TLS. Syslog over TLS asks devices for no cert
 so while `syslog.allow` is empty it is taken only from private, loopback and link-local
 addresses (such as `192.168.0.0/16` and `10.0.0.0/8`); list your devices' addresses or
 ranges in **Allowed senders** (`syslog.allow`) to narrow that, or to take syslog from a
-public address (see [Syslog](sending-data.md#syslog)). Plain syslog on port 514 is
+public address (see [Syslog](sending-data.md#syslog)). Docker Desktop shows every
+sender as the same private address, so there anything that reaches port 6514 is taken: limit it with this computer's firewall, which the
+Security page then reminds you of. Plain syslog on port 514 is
 unencrypted and can be forged, so nothing answers there until you turn it on (**Add
 data** > **Syslog**, **Turn on plain syslog**). To take agents and browsers from one network only, put this computer's address on that
 network in front of each in `docker-compose.yml`, for example `- "192.168.1.20:9000:9000"`
