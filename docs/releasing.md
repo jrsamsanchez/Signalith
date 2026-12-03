@@ -60,13 +60,23 @@ tab, so fix those before you tag.
    and wait for CI on `main` to pass. Until the tag's image is published, which takes
    about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
    soon after merging.
-2. Tag and push:
+2. Run a dry run on `main` at that commit (below) and wait for it to pass: the Release
+   workflow refuses a tag on a commit without a passing dry run. Then tag that commit
+   and push the tag:
 
     ```sh
     git checkout main && git pull
     git tag -a v0.1.0 -m "Signalith 0.1.0"
     git push origin v0.1.0
     ```
+
+   Or, from a phone or any browser: on the Releases page choose **Draft a new release**,
+   type the new tag (`v0.1.0`) under **Choose a tag** and pick **Create new tag on
+   publish**, keep **Target** on `main` (check that `main` is still the commit the dry
+   run tested), give it any title, and choose **Publish release**. That creates the tag
+   and starts the Release workflow, which takes the empty release down as soon as its
+   checks pass and publishes the real one, with its files and notes, at the end. If the
+   workflow stops at its first checks, delete that empty release and its tag by hand.
 
 3. Watch Actions > Release. When it is green, the release is on the Releases page and
    the image on GHCR. The release's own `signalith-<version>-docker.tar.gz` always runs
