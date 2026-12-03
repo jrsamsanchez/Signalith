@@ -840,11 +840,12 @@ func (s *Sink) makeIndices(ctx context.Context, w Bulker, docs []store.IndexedDo
 			}
 		}
 		tpl := Template(prefix, replicas)["template"].(map[string]any)
-		// What the request names wins over any template: no block, no
-		// pipeline and today's creation date, whatever a template says.
+		// What the request names wins over any template: no block and no
+		// pipeline, whatever a template says. (OpenSearch 2 refuses
+		// index.creation_date in a create request; readyToCreate keeps a
+		// template that would set it from shaping the index.)
 		settings := maps.Clone(tpl["settings"].(map[string]any))
 		maps.Copy(settings, createSettings)
-		settings["index.creation_date"] = s.now().UnixMilli()
 		err := c.CreateIndex(ctx, d.Index, map[string]any{"settings": settings, "mappings": tpl["mappings"]})
 		var se *store.Error
 		if err == nil || errors.As(err, &se) && se.Status == http.StatusBadRequest && strings.Contains(se.Body, "resource_already_exists_exception") {
