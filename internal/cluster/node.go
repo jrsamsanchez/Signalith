@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -270,10 +271,18 @@ type member struct {
 	// silent is true when the last probe of its node URL went unanswered,
 	// and silentSince when the first such probe since the last one that
 	// was answered was sent; probed is true once a probe came back.
-	// Probes run only while OpenSearch refuses writes.
+	// unsure is true when the last probe came back with an answer that
+	// shows neither that the server runs nor that it is gone (see
+	// ErrProbeUnsure): it ends a run of unanswered probes, but does not
+	// count as an answer. Probes run only while OpenSearch refuses writes.
 	silent      bool
 	silentSince time.Duration
 	probed      bool
+	unsure      bool
+	// sharedURL is the node URL at which a probe reached another server
+	// (ErrProbeOtherNode): one that many servers share, which cannot tell
+	// whether this one runs.
+	sharedURL string
 }
 
 // New returns the node for an open state folder. Start starts it.
@@ -1467,7 +1476,7 @@ func (n *Node) observe(ctx context.Context, c *store.Client, prefix string) {
 				m.readySince = now
 			}
 			// Heard from: whatever its node URL said before.
-			m.hb, m.ver, m.since, m.silent = hb, d.Version, now, false
+			m.hb, m.ver, m.since, m.silent, m.unsure = hb, d.Version, now, false, false
 		case gap && hb.State != StateStopped:
 			m.since = now
 		}
@@ -1883,6 +1892,7 @@ func (n *Node) warningsLocked(st Status, view LeaseView, notWhy string) []Warnin
 		text, banner := fullDiskWarning(st.Jobs, n.guardViewLocked(view))
 		w = append(w, Warning{Level: "red", Text: text, Banner: banner})
 	}
+	w = append(w, n.sharedURLWarningsLocked()...)
 	// This server cannot use OpenSearch: what it knows of the others is
 	// old, so nothing more is said about them.
 	if ready, why := n.readyLocked(); !ready && why == NotReadyOpenSearch {
@@ -1935,6 +1945,21 @@ func (n *Node) warningsLocked(st Status, view LeaseView, notWhy string) []Warnin
 			b.Name, holder, b.CannotTakeOver, fix)})
 	}
 	return append(w, n.localWarningsLocked(st)...)
+}
+
+// sharedURLWarningsLocked warns of servers whose node URL reached
+// another server when probed: one that many share (a load balancer's),
+// so nobody can tell whether the server runs. The caller holds n.mu.
+func (n *Node) sharedURLWarningsLocked() []Warning {
+	var w []Warning
+	for _, id := range slices.Sorted(maps.Keys(n.members)) {
+		if m := n.members[id]; id != n.ID() && n.sharedLocked(m) {
+			w = append(w, Warning{Level: "amber", Text: fmt.Sprintf("Other servers answer at %s's address for the other servers (server.node_url), %s. "+
+				"While OpenSearch's disk is full, no server can tell whether %s still runs, so none runs the disk guard in its place if it stops. "+
+				"Set server.node_url on each server to its own address, not a load balancer's.", m.hb.Name, m.hb.NodeURL, m.hb.Name)})
+		}
+	}
+	return w
 }
 
 // localWarningsLocked are warnings about this server's folder, the

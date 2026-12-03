@@ -302,24 +302,38 @@ func TestProbesWithHTTPS(t *testing.T) {
 // another server (STO3-03).
 func TestLivezNamesTheNode(t *testing.T) {
 	f := &front{}
-	get := func(target string) int {
+	get := func(target string) (int, string) {
 		w := httptest.NewRecorder()
 		f.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
-		return w.Code
+		return w.Code, w.Header().Get(cluster.ProbeNodeHeader)
 	}
-	if code := get("/livez?node=n_a"); code != http.StatusOK {
-		t.Errorf("without a node id: %d", code)
+	if code, node := get("/livez?node=n_a"); code != http.StatusOK || node != "" {
+		t.Errorf("without a node id: %d %q", code, node)
 	}
 	f.nodeID = func() string { return "n_a" }
-	for target, want := range map[string]int{
-		"/livez?node=n_a":  http.StatusOK,
-		"/livez?node=n_b":  cluster.ProbeOtherNode,
-		"/livez":           http.StatusOK,
-		"/readyz?node=n_b": http.StatusServiceUnavailable,
+	for target, want := range map[string]struct {
+		code int
+		node string
+	}{
+		"/livez?node=n_a":  {http.StatusOK, "n_a"},
+		"/livez?node=n_b":  {cluster.ProbeOtherNode, ""},
+		"/livez":           {http.StatusOK, ""},
+		"/readyz?node=n_a": {http.StatusServiceUnavailable, ""},
 	} {
-		if code := get(target); code != want {
-			t.Errorf("%s = %d, want %d", target, code, want)
+		if code, node := get(target); code != want.code || node != want.node {
+			t.Errorf("%s = %d %q, want %d %q", target, code, node, want.code, want.node)
 		}
+	}
+	// The cluster's probe takes this answer for the server meant, and
+	// another server's for nothing either way.
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	probe := cluster.HTTPProbe(nil)
+	if err := probe(t.Context(), "n_a", srv.URL); err != nil {
+		t.Errorf("probe of this server: %v", err)
+	}
+	if err := probe(t.Context(), "n_b", srv.URL); !errors.Is(err, cluster.ErrProbeOtherNode) {
+		t.Errorf("probe of another server: %v", err)
 	}
 }
 

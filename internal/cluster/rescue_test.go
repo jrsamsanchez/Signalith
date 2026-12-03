@@ -7,6 +7,9 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -286,7 +289,8 @@ func rescueNode(t *testing.T, id string, probe func(context.Context, string, str
 	clock := ostest.NewClock(time.Now())
 	n := &Node{local: &Local{Identity: Identity{NodeID: id, Name: "siem-" + strings.TrimPrefix(id, "n_")}, BootID: "boot2", LastBoot: "boot1"},
 		clock: clock, timing: DefaultTiming, members: map[string]*member{}, wake: make(chan struct{}, 1), leaseWake: make(chan struct{}, 1),
-		settings: Settings{Eligible: true, Probe: probe}, hb: heartbeatState{checked: true}, writesRefused: true}
+		settings: Settings{Eligible: true, Probe: probe}, hb: heartbeatState{checked: true}, writesRefused: true,
+		log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	n.lease = &Lease{Clock: clock, Timing: DefaultTiming}
 	return n, clock
 }
@@ -431,11 +435,12 @@ func TestFullDiskWarningForAHolderNotHeardFrom(t *testing.T) {
 	}
 }
 
-// TestHTTPProbe: the server meant answers; nothing listening, a server
-// that accepts connections but never answers, and another server behind
-// the same address (a load balancer) do not; a certificate the prober
-// cannot verify, or an older server that ignores the node id, count as
-// answering (STO3-03).
+// TestHTTPProbe: only the server meant, saying so, answers. Nothing
+// listening, a server that accepts connections but never answers, and a
+// reverse proxy's 502 or 503 for a backend that is down count as gone;
+// another server behind the same address (a load balancer), a Signalith
+// that does not say which server it is, and a certificate the prober
+// cannot verify say nothing either way (STO3-03).
 func TestHTTPProbe(t *testing.T) {
 	var hang atomic.Bool
 	release := make(chan struct{})
@@ -444,12 +449,26 @@ func TestHTTPProbe(t *testing.T) {
 			<-release
 			return
 		}
+		node := r.URL.Query().Get(ProbeNodeParam)
 		switch {
 		case r.URL.Path != "/livez":
 			http.NotFound(w, r)
-		case r.URL.Query().Get(ProbeNodeParam) == "n_old":
-			w.WriteHeader(http.StatusOK)
-		case r.URL.Query().Get(ProbeNodeParam) != "n_a":
+		case node == "n_a":
+			w.Header().Set(ProbeNodeHeader, "n_a")
+			_, _ = w.Write([]byte(`{"live":true,"node":true}` + "\n"))
+		case node == "n_liar":
+			// Says it is another server, without 421.
+			w.Header().Set(ProbeNodeHeader, "n_a")
+			_, _ = w.Write([]byte(`{"live":true,"node":true}` + "\n"))
+		case node == "n_old":
+			_, _ = w.Write([]byte(`{"live":true}` + "\n"))
+		case node == "n_502":
+			http.Error(w, "Bad Gateway", http.StatusBadGateway)
+		case node == "n_503":
+			http.Error(w, "no healthy upstream", http.StatusServiceUnavailable)
+		case node == "n_page":
+			_, _ = w.Write([]byte("<html>maintenance</html>"))
+		default:
 			w.WriteHeader(ProbeOtherNode)
 		}
 	}))
@@ -466,13 +485,20 @@ func TestHTTPProbe(t *testing.T) {
 	if err := probe(ctx(), "n_a", srv.URL); err != nil {
 		t.Errorf("the server meant: %v", err)
 	}
-	if err := probe(ctx(), "n_old", srv.URL); err != nil {
+	if err := probe(ctx(), "n_old", srv.URL); !errors.Is(err, ErrProbeUnsure) {
 		t.Errorf("an older server: %v", err)
 	}
-	if err := probe(ctx(), "n_b", srv.URL); err == nil {
-		t.Error("another server behind the address answers for it")
+	for _, id := range []string{"n_b", "n_liar"} {
+		if err := probe(ctx(), id, srv.URL); !errors.Is(err, ErrProbeOtherNode) {
+			t.Errorf("another server behind the address (%s): %v", id, err)
+		}
 	}
-	if err := HTTPProbe(nil)(ctx(), "n_b", srv.URL); err != nil {
+	for _, id := range []string{"n_502", "n_503", "n_page"} {
+		if err := probe(ctx(), id, srv.URL); err == nil || probeUnsure(err) {
+			t.Errorf("%s counts as up or unsure: %v", id, err)
+		}
+	}
+	if err := HTTPProbe(nil)(ctx(), "n_a", srv.URL); !errors.Is(err, ErrProbeUnsure) {
 		t.Errorf("a certificate this server cannot verify: %v", err)
 	}
 	if err := probe(ctx(), "n_a", "not a url"); err == nil {
@@ -481,8 +507,8 @@ func TestHTTPProbe(t *testing.T) {
 	hang.Store(true)
 	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	if err := probe(short, "n_a", srv.URL); err == nil {
-		t.Error("a server that never answers counts as up")
+	if err := probe(short, "n_a", srv.URL); err == nil || probeUnsure(err) {
+		t.Errorf("a server that never answers: %v", err)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -490,7 +516,123 @@ func TestHTTPProbe(t *testing.T) {
 	}
 	addr := ln.Addr().String()
 	ln.Close()
-	if err := probe(ctx(), "n_a", "https://"+addr); err == nil {
-		t.Error("closed port answers")
+	if err := probe(ctx(), "n_a", "https://"+addr); err == nil || probeUnsure(err) {
+		t.Errorf("closed port: %v", err)
+	}
+}
+
+// probeScript is a probe that answers each call for the holder with the
+// next of answers (the last one repeating), and nil for the others.
+type probeScript struct {
+	mu      sync.Mutex
+	answers []error
+	calls   int
+}
+
+func (p *probeScript) probe(_ context.Context, id, _ string) error {
+	if id != "n_h" {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	i := min(p.calls, len(p.answers)-1)
+	p.calls++
+	return p.answers[i]
+}
+
+// rescueWindow probes every 5 seconds for two takeover times, as the
+// node loop does, and reports whether n would stand in for the holder at
+// any point, with the last reason.
+func rescueWindow(t *testing.T, n *Node, clock *ostest.Clock, holder LeaseDoc) (bool, string) {
+	t.Helper()
+	var why string
+	for range 2 * int(DefaultTiming.Takeover/probeEvery) {
+		probeAll(t, n)
+		var ok bool
+		if ok, why = n.mayRescue(holder); ok {
+			return true, why
+		}
+		clock.Advance(probeEvery)
+	}
+	return false, why
+}
+
+var (
+	errOther   = fmt.Errorf("%w (https://lb:8443)", ErrProbeOtherNode)
+	errRefused = errors.New("connection refused")
+	errProxy   = errors.New("https://lb:8443 answers 502 Bad Gateway, not as the server meant")
+)
+
+// A holder probed through an address it shares with other servers (a
+// load balancer) is never stood in for: while it runs, the answers mix
+// its own and other servers'; once it stops, only other servers or the
+// balancer's 502 answer. Either way the reason and a warning say that
+// server.node_url must be each server's own address (STO3-03).
+func TestNoRescueThroughASharedAddress(t *testing.T) {
+	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1", Epoch: 4}
+	for name, answers := range map[string][]error{
+		"live holder, mixed":           {nil, errOther, errOther, nil, errOther, errOther, errOther, errOther, errOther, errOther, errOther, errOther, errOther, nil},
+		"only other servers":           {errOther},
+		"dead holder, 502 and others":  {errProxy, errOther, errProxy, errProxy, errOther},
+		"dead holder, refused, others": {errRefused, errRefused, errOther, errRefused, errRefused, errRefused, errOther},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &probeScript{answers: answers}
+			n, clock := rescueNode(t, "n_m", p.probe)
+			var logged strings.Builder
+			n.log = slog.New(slog.NewTextHandler(&logged, nil))
+			n.addMember("n_h", "https://lb:8443", true)
+			if ok, _ := rescueWindow(t, n, clock, holder); ok {
+				t.Fatal("stands in for a holder probed through a shared address")
+			}
+			_, why := n.mayRescue(holder)
+			n.mu.Lock()
+			w := n.sharedURLWarningsLocked()
+			n.mu.Unlock()
+			if !strings.Contains(why, "own address") {
+				t.Errorf("reason %q", why)
+			}
+			if len(w) != 1 || !strings.Contains(w[0].Text, "siem-h") || !strings.Contains(w[0].Text, "own address") {
+				t.Errorf("warnings %+v", w)
+			}
+			if c := strings.Count(logged.String(), "another server answers"); c != 1 {
+				t.Errorf("logged %d times: %s", c, logged.String())
+			}
+		})
+	}
+}
+
+// A holder whose own address answers only with a reverse proxy's 502 or
+// 503, or does not answer, for the takeover time is gone; one that
+// answers as itself even once in the window is not (STO3-03).
+func TestRescueByProbeAnswers(t *testing.T) {
+	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1", Epoch: 4}
+	timeout := fmt.Errorf("probe: %w", context.DeadlineExceeded)
+	for name, c := range map[string]struct {
+		answers []error
+		rescue  bool
+	}{
+		"proxy 502":                {[]error{errProxy}, true},
+		"proxy 503":                {[]error{errors.New("https://h:8443 answers 503 Service Unavailable, not as the server meant")}, true},
+		"timeouts":                 {[]error{timeout}, true},
+		"refused":                  {[]error{errRefused}, true},
+		"answers within window":    {[]error{errRefused, errRefused, errRefused, errRefused, errRefused, nil, errRefused, errRefused, errRefused, errRefused, errRefused, nil}, false},
+		"older server, unsure":     {[]error{fmt.Errorf("%w (https://h:8443)", ErrProbeUnsure)}, false},
+		"unsure breaks the window": {[]error{errRefused, errRefused, errRefused, fmt.Errorf("%w", ErrProbeUnsure), errRefused, errRefused, errRefused, errRefused, errRefused, ErrProbeUnsure, errRefused}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &probeScript{answers: c.answers}
+			n, clock := rescueNode(t, "n_m", p.probe)
+			n.addMember("n_h", "https://h:8443", true)
+			if ok, why := rescueWindow(t, n, clock, holder); ok != c.rescue {
+				t.Fatalf("rescue %v, want %v: %q", ok, c.rescue, why)
+			}
+			n.mu.Lock()
+			w := n.sharedURLWarningsLocked()
+			n.mu.Unlock()
+			if len(w) != 0 {
+				t.Errorf("warnings %+v", w)
+			}
+		})
 	}
 }
