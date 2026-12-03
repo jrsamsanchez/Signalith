@@ -112,6 +112,7 @@ func (r *runner) useAudit(ctx context.Context, in *instance, c *config.Config, c
 	r.audit.on.Store(on)
 	prefix := c.OpenSearch.IndexPrefix
 	r.audit.sink.SetTarget(cl, prefix)
+	r.audit.sink.CheckTemplate(auditReplicas(c))
 	// Written with the audit login when there is one (auditwriter.go);
 	// cl reads them and fixes the audit indices' settings.
 	r.audit.sink.SetWriter(newAuditWriter(c).bulker)

@@ -132,6 +132,10 @@ type Sink struct {
 	lastErr   string
 	lastFlush time.Time
 	failing   bool
+	// templateCheck turns on the audit template check (CheckTemplate),
+	// with the replicas the template is saved with.
+	templateCheck    bool
+	templateReplicas string
 	// failSince is when the flushes began failing, whatever the cause,
 	// and failTold whether that has been raised as an audit.refused
 	// record since. Only a flush that succeeds ends the episode.

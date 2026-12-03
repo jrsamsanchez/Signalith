@@ -145,9 +145,9 @@ Whoever can write to OpenSearch could change or delete audit lines there. With t
   creates, and none that limits writes to some documents.
 - Signalith's own login can change the template next month's audit index is made from
   (template permissions are cluster-wide), for example to add a write block or an ingest
-  pipeline. Every hour the server that runs the background jobs compares what that index
-  would get with Signalith's template, and on a difference puts the template back and writes
-  an `audit.tamper` line.
+  pipeline. Every five minutes each server compares what that index would get with
+  Signalith's template, and on a difference puts the template back and writes an
+  `audit.tamper` line.
 - An OpenSearch admin, or whoever controls the OpenSearch hosts, can do anything.
 
 So each server also chains the lines it writes and signs each one, and a check shows a line

@@ -87,22 +87,38 @@ func (s *Sink) healNow(ctx context.Context, force bool) {
 		return
 	}
 	s.healIndex(ctx, d, IndexName(prefix, s.now()))
-	if f := templateCheck; f != nil {
+	s.mu.Lock()
+	replicas, check := s.templateReplicas, s.templateCheck
+	s.mu.Unlock()
+	if check {
 		// The audit indices' template, changed so that the next month's
-		// index starts with a pipeline or a block, or other mappings.
-		detail, bad := f(ctx, d, prefix)
-		s.noteTamper(prefix+"|template", bad, func() Event {
-			return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
-				Message: "audit.tamper: the audit indices' index template was changed from the one Signalith saves",
-				Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(detail, 500)}}
-		})
+		// index starts with a pipeline or a block, or other mappings:
+		// raised once while it stays so, and saved again.
+		lines, err := TemplateTampered(ctx, d, prefix, replicas, s.now())
+		if err == nil {
+			bad := len(lines) > 0
+			s.noteTamper(prefix+"|template", bad, func() Event {
+				return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+					Message: "audit.tamper: the audit indices' index template was changed from the one Signalith saves",
+					Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(strings.Join(lines, "; "), 500)}}
+			})
+			if bad {
+				if err := EnsureTemplate(ctx, d, prefix, replicas); err != nil {
+					s.log.Debug("audit: cannot save the audit indices' template again", "err", err)
+				}
+			}
+		}
 	}
 }
 
-// templateCheck, when set, reports whether the audit indices' index
-// template was changed from the one Signalith saves (EnsureTemplate), and
-// how. healNow raises an audit.tamper record once while it stays so.
-var templateCheck func(ctx context.Context, d settingsDoer, prefix string) (detail string, tampered bool)
+// CheckTemplate makes the sink check, with each heal, that the audit
+// indices' index template is still the one EnsureTemplate saves with
+// replicas, and save it again when it is not.
+func (s *Sink) CheckTemplate(replicas string) {
+	s.mu.Lock()
+	s.templateReplicas, s.templateCheck = replicas, true
+	s.mu.Unlock()
+}
 
 // settingsDoer is the part of store.Client the sink uses to look at and
 // fix the audit index's settings.
