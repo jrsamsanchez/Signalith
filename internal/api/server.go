@@ -1515,7 +1515,7 @@ func (s *Server) behindWarnings(now time.Time) []string {
 		return nil
 	}
 	states := s.Scheduler.Status()
-	var late, skipped, partial, gaveUp []string
+	var late, skipped, partial, gaveUp, lateMissed, lateHeld, lateFailed []string
 	runs, slots := 0, 0
 	for _, d := range s.Detections.List() {
 		st := states[d.ID]
@@ -1528,6 +1528,15 @@ func (s *Server) behindWarnings(now time.Time) []string {
 		if d.Enabled && st.GaveUp.Recent(now) {
 			gaveUp = append(gaveUp, "‘"+d.BaseTitle()+"’")
 			slots += st.GaveUp.Count
+		}
+		switch {
+		case !d.Enabled:
+		case !st.LateMissedAt.IsZero() && now.Sub(st.LateMissedAt) < 24*time.Hour:
+			lateMissed = append(lateMissed, "‘"+d.BaseTitle()+"’")
+		case !st.LateHeldAt.IsZero() && now.Sub(st.LateHeldAt) < time.Hour:
+			lateHeld = append(lateHeld, "‘"+d.BaseTitle()+"’")
+		case st.LateError != "":
+			lateFailed = append(lateFailed, "‘"+d.BaseTitle()+"’")
 		}
 		if sk := st.Skipped; d.Enabled && sk != nil && sk.Count > 0 && now.Sub(sk.At) < 24*time.Hour {
 			skipped = append(skipped, "‘"+d.BaseTitle()+"’")
@@ -1555,9 +1564,23 @@ func (s *Server) behindWarnings(now time.Time) []string {
 		out = append(out, fmt.Sprintf("Detections were not running for longer than the Make up missed runs limit on the Settings page, so %d missed %s of %s %s skipped "+
 			"and never searched. The Detections page shows the times; search those times by hand if they matter.", runs, noun, joinAnd(short(skipped)), verb))
 	}
+	if len(lateMissed) > 0 {
+		out = append(out, "Some detections missed events that arrived late: "+joinAnd(short(lateMissed))+" had earlier time slots that late events fall in "+
+			"wait longer than a day, or more than 1,000 waiting, and did not run them again. Each detection's health on the Detections page says how many; "+
+			"Backtest shows what they would have raised.")
+	}
+	if len(lateHeld) > 0 {
+		out = append(out, "Events dated in the past are arriving faster than "+joinAnd(short(lateHeld))+" may run again for them, so earlier time slots wait. "+
+			"Each detection's health on the Detections page names who sent most of them; if that sender is not yours, revoke its token.")
+	}
+	if len(lateFailed) > 0 {
+		out = append(out, "Some detections could not look for events that arrived late: "+joinAnd(short(lateFailed))+". Their own windows still ran, and "+
+			"the next runs try again; each detection's health on the Detections page says what failed.")
+	}
 	if len(partial) > 0 {
 		out = append(out, "Some detections ran on part of their data in the last day: "+joinAnd(short(partial))+" ran on days that store a field differently "+
-			"(a number or true/false on some days, text on others), so text compared with it matched nothing on those days, or a day the search failed on was left out. "+
+			"(a number or true/false on some days, text on others), so text compared with it matched nothing on those days, or a day the search failed on was left out, "+
+			"or threatmatch had more threat intel domains or emails than it can match in any letter case. "+
 			"Findings they raised then say so. Each detection's health on the Detections page names the fields and days. Send those fields the same way every day.")
 	}
 	if len(gaveUp) > 0 {

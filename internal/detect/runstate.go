@@ -95,6 +95,24 @@ type DetState struct {
 	LateFrom    time.Time   `json:"late_from,omitzero"`
 	LateError   string      `json:"late_error,omitempty"`
 	LateDropped int64       `json:"late_dropped,omitempty"`
+	// LateDue is, for each of LateSlots, when it may run again (zero:
+	// now); LateRecent the slots that ran again lately, and when.
+	// LateHour and LateHourRuns are the rule's hour of lateRunsPerHour.
+	// LateExpired counts the slots given up, waiting longer than
+	// LateHorizon; LateMissedAt is when slots were last dropped or given
+	// up, LateHeldAt when the bounds last held slots back, LateSenders
+	// who sent most of those late events (asked at LateSendersAt), and
+	// LateNoted when the rule last wrote LateAuditMessage.
+	LateDue       []time.Time `json:"late_due,omitempty"`
+	LateRecent    []lateRan   `json:"late_recent,omitempty"`
+	LateHour      time.Time   `json:"late_hour,omitzero"`
+	LateHourRuns  int         `json:"late_hour_runs,omitempty"`
+	LateExpired   int64       `json:"late_expired,omitempty"`
+	LateMissedAt  time.Time   `json:"late_missed_at,omitzero"`
+	LateHeldAt    time.Time   `json:"late_held_at,omitzero"`
+	LateSenders   string      `json:"late_senders,omitempty"`
+	LateSendersAt time.Time   `json:"late_senders_at,omitzero"`
+	LateNoted     time.Time   `json:"late_noted,omitzero"`
 	// Schedule and Enabled are what the rule said when this server last
 	// saw it: a change of either resets the watermark.
 	Schedule  string    `json:"schedule"`
@@ -109,6 +127,47 @@ type DetState struct {
 	Epoch    int64  `json:"epoch"`
 	DetEpoch int64  `json:"det_epoch,omitempty"`
 	Node     string `json:"node,omitempty"`
+}
+
+// lateWork is the late work a run of the rule carries over.
+func (st DetState) lateWork() lateWork {
+	w := lateWork{from: st.LateFrom, recent: st.LateRecent, hour: st.LateHour, hourRuns: st.LateHourRuns,
+		senders: st.LateSenders, sendersAt: st.LateSendersAt}
+	for i, e := range st.LateSlots {
+		ls := lateSlot{End: e}
+		// A version before LateDue wrote the slots alone: they are due.
+		if len(st.LateDue) == len(st.LateSlots) {
+			ls.Due = st.LateDue[i]
+		}
+		w.slots = append(w.slots, ls)
+	}
+	return w
+}
+
+// setLateWork keeps w for the rule's next run.
+func (st *DetState) setLateWork(w lateWork) {
+	st.LateSlots, st.LateDue = nil, nil
+	anyDue := false
+	for _, ls := range w.slots {
+		st.LateSlots = append(st.LateSlots, ls.End)
+		st.LateDue = append(st.LateDue, ls.Due)
+		anyDue = anyDue || !ls.Due.IsZero()
+	}
+	if !anyDue {
+		st.LateDue = nil
+	}
+	st.LateFrom, st.LateRecent, st.LateHour, st.LateHourRuns = w.from, w.recent, w.hour, w.hourRuns
+	st.LateSenders, st.LateSendersAt = w.senders, w.sendersAt
+}
+
+// keepAsking makes the next run ask for the late events written since
+// the slot ending at slot was due, which moved on without its run asking
+// (it failed, timed out or was skipped).
+func (st *DetState) keepAsking(slot time.Time, sched time.Duration) {
+	from := slot.Add(-sched - lateOverlap).UTC()
+	if st.LateFrom.IsZero() || from.Before(st.LateFrom) {
+		st.LateFrom = from
+	}
 }
 
 // fence is the detection epoch the document was written under.
@@ -545,6 +604,7 @@ func runStateOf(st DetState) RunState {
 		Lag: st.LagMS, LateRuns: st.LateRuns, LastLate: st.LastLate, LateNode: st.LateNode, Node: st.Node,
 		Since: st.Created, LastLateEvents: st.LastLateEvents, LateEvents: st.LateEvents,
 		LateWaiting: len(st.LateSlots), LateError: st.LateError, LateDropped: st.LateDropped,
+		LateExpired: st.LateExpired, LateMissedAt: st.LateMissedAt, LateHeldAt: st.LateHeldAt, LateSenders: st.LateSenders,
 	}
 	if st.Skipped.Count > 0 {
 		sk := st.Skipped

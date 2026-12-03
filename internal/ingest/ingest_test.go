@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -885,5 +886,62 @@ func TestSlowWritesStampEveryEvent(t *testing.T) {
 	clock = clock.Add(slowFor + time.Second)
 	if d := write(); d[StoredField] != nil {
 		t.Errorf("long after the slow write: stored %v", d[StoredField])
+	}
+}
+
+// recDoer records the requests a pipeline sends with Do.
+type recDoer struct {
+	mu   sync.Mutex
+	reqs []string
+	done chan struct{}
+}
+
+func (r *recDoer) Do(_ context.Context, method, path string, body any, _ any) error {
+	b, _ := json.Marshal(body)
+	r.mu.Lock()
+	r.reqs = append(r.reqs, method+" "+path+" "+string(b))
+	r.mu.Unlock()
+	r.done <- struct{}{}
+	return nil
+}
+
+// The events a slow write stored without StoredField are stamped once it
+// ends, so one searchable only after its detections ran is found late
+// (round 2 re-check, 4).
+func TestSlowWriteStampsWhatItStored(t *testing.T) {
+	clock := time.Now().UTC()
+	fb := &slowBulk{clock: &clock, took: 40 * time.Second}
+	rd := &recDoer{done: make(chan struct{}, 4)}
+	p := &Pipeline{Store: fb, ByQuery: rd, Prefix: "sig", Now: func() time.Time { return clock }}
+	at := clock
+	ev := Event{Time: at, Model: "Other", Fields: map[string]any{"message": "x"}}
+	if res, err := p.IngestEvents(context.Background(), []Event{ev}); err != nil || res.Indexed != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	select {
+	case <-rd.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no stamp was sent")
+	}
+	rd.mu.Lock()
+	defer rd.mu.Unlock()
+	req := rd.reqs[0]
+	idx := fb.docs[0].Index
+	for _, want := range []string{"POST /" + idx + "/_update_by_query?conflicts=proceed", `"must_not":[{"exists":{"field":"` + StoredField + `"}}]`,
+		`"at":"` + FormatStored(at.Add(40*time.Second)) + `"`, `"gte":"` + at.Format(time.RFC3339Nano) + `"`} {
+		if !strings.Contains(req, want) {
+			t.Errorf("stamp %s lacks %s", req, want)
+		}
+	}
+	// A quick write sends none.
+	fb.took = 0
+	clock = clock.Add(slowFor + time.Minute)
+	if _, err := p.IngestEvents(context.Background(), []Event{{Time: clock, Model: "Other", Fields: map[string]any{"message": "y"}}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-rd.done:
+		t.Error("a quick write stamped")
+	case <-time.After(200 * time.Millisecond):
 	}
 }

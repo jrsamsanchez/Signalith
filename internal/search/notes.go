@@ -17,6 +17,7 @@ type searchNotes struct {
 	mu      sync.Mutex
 	mixed   map[string]bool
 	skipped map[string]bool
+	intel   map[string]bool
 }
 
 type notesKey struct{}
@@ -27,7 +28,7 @@ func withNotes(ctx context.Context) (context.Context, *searchNotes) {
 	if n, ok := ctx.Value(notesKey{}).(*searchNotes); ok {
 		return ctx, n
 	}
-	n := &searchNotes{mixed: map[string]bool{}, skipped: map[string]bool{}}
+	n := &searchNotes{mixed: map[string]bool{}, skipped: map[string]bool{}, intel: map[string]bool{}}
 	return context.WithValue(ctx, notesKey{}, n), n
 }
 
@@ -50,6 +51,12 @@ func (n *searchNotes) addMixed(fields map[string]bool) {
 }
 func (n *searchNotes) addSkipped(indices []string) {
 	n.add(func() map[string]bool { return n.skipped }, indices)
+}
+
+func (n *searchNotes) addIntel(fields []string) {
+	if len(fields) > 0 {
+		n.add(func() map[string]bool { return n.intel }, fields)
+	}
 }
 
 func (n *searchNotes) add(set func() map[string]bool, names []string) {
@@ -91,6 +98,7 @@ func (n *searchNotes) apply(res *Result) {
 	}
 	res.MixedCompared = merged(res.MixedCompared, compared)
 	res.SkippedIndices = merged(res.SkippedIndices, list(n.skipped))
+	res.IntelCaseLimited = merged(res.IntelCaseLimited, list(n.intel))
 }
 
 func merged(a, b []string) []string {

@@ -200,18 +200,34 @@ slots they fall in again, each over its own window with every event stored by no
 - A rule that joins or appends another search, or uses a subsearch, runs its earlier
   slots again too, when late events of any source fall in them.
 - A slot run again raises its findings under its own time slot: a finding it raised
-  before is not raised twice, and the drilldown covers that slot's window.
-  Notifications and playbooks pick them up like any other finding.
-- A run takes up to 48 earlier slots, and the rest wait for the next runs, oldest first.
-  If OpenSearch cannot answer which events came late (a shard is failing), the run
-  still searches its own window, and the next run asks again.
+  before is not raised twice, even when it now counts more events (a rule that counts
+  with no `by` fields has one finding per slot), and its risk is added once. The
+  drilldown covers that slot's window. Notifications and playbooks pick them up like
+  any other finding.
+- A rule whose lookback is longer than its schedule runs again only slots half its
+  lookback apart, so one late event costs two or three runs, not one per overlapping
+  window. A rule with a lookback of a day or more takes late events too.
+- Running slots again is bounded, because anyone who can send events can date them in
+  the past: a slot runs again at most once in 10 minutes, a run takes up to 12 earlier
+  slots, newest first, and stops when half its time is used, a detection runs at most
+  60 an hour, and all detections on a server together at most 120 a minute. The rest
+  wait for the next runs.
+- If OpenSearch cannot answer which events came late (a shard is failing), the run
+  still searches its own window, and the next run asks again. A slot that fails to run
+  again waits, and the others still run.
 - Events that arrive more than a day after they happened are stored and searchable but
   raise nothing; **Backtest** on the detection shows what they would have raised.
+  Earlier slots that wait more than a day, or beyond 1,000 waiting, are given up and
+  counted.
 - The detection's details say how many late events its last run and all its runs found,
-  how many earlier slots wait to run again, how many waited too long (more than 1,000)
-  and were not run again, and why asking last failed (`last_late_events`,
-  `late_events`, `late_waiting`, `late_dropped` and `late_error` in
-  `GET /api/detections`).
+  how many earlier slots wait to run again, how many were given up and when, whether the
+  hourly bound is holding slots back and who sent most of those events, and why asking
+  last failed (`last_late_events`, `late_events`, `late_waiting`, `late_dropped`,
+  `late_expired`, `late_missed_at`, `late_held_at`, `late_senders` and `late_error` in
+  `GET /api/detections`). The Health page names the detections that gave up slots in
+  the last day, that the bound held back in the last hour, or that could not ask, and
+  the audit alert **Detections miss late events** (on the Notifications page) sends it
+  to a channel.
 
 Agents send what they buffered within about a minute of Signalith coming back (see
 [Signalith Agent](signalith-agent.md)).

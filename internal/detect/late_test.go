@@ -4,8 +4,11 @@
 package detect
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,7 +48,7 @@ func TestSlotsWaitForTheSettle(t *testing.T) {
 		t.Errorf("window: %+v", w[0])
 	}
 	from := next.Add(-S - lateOverlap)
-	if !strings.Contains(w[1].key, "signalith_stored>="+ingest.FormatStored(from)) || !w[1].to.Equal(next.Add(-S)) || !w[1].from.Equal(next.Add(-LateHorizon)) {
+	if !strings.Contains(w[1].key, "signalith_stored>="+ingest.FormatStored(from)) || !w[1].to.Equal(next.Add(-S)) || !w[1].from.Equal(next.Add(-S-LateHorizon)) {
 		t.Errorf("late question: %+v", w[1])
 	}
 	if st := mustState(t, s, "rule-s"); st.LagMS != 0 {
@@ -61,6 +64,10 @@ type lateRunner struct {
 	buckets      []time.Time
 	failQuestion bool
 	calls        []call
+	// rows, when set, answers the rule's own searches; fail fails those
+	// it says.
+	rows func(c call) []search.Row
+	fail func(c call) bool
 }
 
 func (r *lateRunner) Execute(ctx context.Context, q *query.Query) (*search.Result, error) {
@@ -80,9 +87,19 @@ func (r *lateRunner) Execute(ctx context.Context, q *query.Query) (*search.Resul
 		}
 		return &search.Result{Kind: "table", Rows: rows}, nil
 	}
+	if strings.Contains(key, "coalesce(") {
+		return &search.Result{Kind: "table", Rows: []search.Row{{"sender": "noisy-token", "count": int64(99)}}}, nil
+	}
 	if strings.Contains(key, "signalith_stored<") {
 		// Counting those written since the last question: one each.
 		return &search.Result{Kind: "table", Rows: []search.Row{{"count": int64(len(r.buckets))}}}, nil
+	}
+	c := r.calls[len(r.calls)-1]
+	if r.fail != nil && r.fail(c) {
+		return nil, errors.New("shard failed")
+	}
+	if r.rows != nil {
+		return &search.Result{Kind: "table", Rows: r.rows(c)}, nil
 	}
 	return &search.Result{Kind: "table", Rows: []search.Row{{"host": "laptop", "count": int64(3)}}}, nil
 }
@@ -91,7 +108,7 @@ func (r *lateRunner) searches() (question, other []call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, c := range r.calls {
-		if strings.Contains(c.key, "| bin ") || strings.Contains(c.key, "signalith_stored<") {
+		if strings.Contains(c.key, "| bin ") || strings.Contains(c.key, "signalith_stored<") || strings.Contains(c.key, "coalesce(") {
 			question = append(question, c)
 		} else {
 			other = append(other, c)
@@ -201,7 +218,7 @@ func TestLateQuestionFailingKeepsTheWindow(t *testing.T) {
 }
 
 // Past maxLateRuns slots, the rest wait in the run state and the next
-// runs take them, oldest first; none is merged with another.
+// runs take them, newest first; none is merged with another.
 func TestLateSlotsWaitPastTheCap(t *testing.T) {
 	S := time.Minute
 	d := &Detection{ID: "rule-m", Title: "M $host$", Query: "user=m | stats count by host", Enabled: true, Schedule: "1m", Lookback: "1m"}
@@ -306,5 +323,193 @@ func TestGroupKeyDefaultsToStatsBy(t *testing.T) {
 	e := &Detection{ID: "st-e", Query: "marker=st"}
 	if GroupKey(e, map[string]any{"host": "h1", "user": "a"}) == GroupKey(e, map[string]any{"host": "h1", "user": "b"}) {
 		t.Error("single events grouped")
+	}
+}
+
+// A rule that counts with no by fields has one group: a slot run again
+// with more late events counted is the same finding, not one per count,
+// and its risk is written once (re-check round 2, 2a).
+func TestSlotRunAgainWithAnotherCountIsOneFinding(t *testing.T) {
+	S := 5 * time.Minute
+	d := &Detection{ID: "rule-n", Title: "N", Query: "user=n | stats count | where count>=1", Enabled: true, Schedule: "5m", Lookback: "5m"}
+	run := &lateRunner{}
+	n := int64(0)
+	run.rows = func(call) []search.Row { n++; return []search.Row{{"count": n}} }
+	s, clock, slot := lateSetup(t, d, run)
+	b := slot.Add(-time.Hour).Truncate(S).Add(time.Minute)
+	run.buckets = []time.Time{b}
+	target := NextSlot(d.ID, S, SlotAt(d.ID, S, b))
+	for i := range 6 {
+		clock.t = slot.Add(time.Duration(i)*3*S + DefaultSettle)
+		s.RunDue(context.Background())
+	}
+	list, _, err := s.Findings.Search(context.Background(), findings.Filter{DetectionID: d.ID, Limit: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran, raised := 0, 0
+	_, other := run.searches()
+	for _, c := range other {
+		if c.to.Equal(target) {
+			ran++
+		}
+	}
+	for _, f := range list {
+		if f.ID == SlotFindingID(d.ID, f.GroupKey, target) {
+			raised++
+		}
+	}
+	if ran < 2 || raised != 1 {
+		t.Errorf("the slot ran again %d times and raised %d findings, want at least 2 and 1", ran, raised)
+	}
+	k1 := GroupKey(d, map[string]any{"count": int64(1)})
+	if GroupKey(d, map[string]any{"count": int64(7)}) != k1 {
+		t.Error("two counts of a rule without by fields are two groups")
+	}
+	top := &Detection{ID: "rule-t", Query: "user=t | top user"}
+	if GroupKey(top, map[string]any{"user": "a", "count": 1}) != GroupKey(top, map[string]any{"user": "a", "count": 5}) {
+		t.Error("top's counts of one value are two groups")
+	}
+}
+
+// One event dated just before a long lookback's window runs two or three
+// slots again, half the lookback apart, not every slot its window covers
+// (round 2, 2b).
+func TestOneOldEventRunsFewSlotsAgain(t *testing.T) {
+	d := &Detection{ID: "rule-l", Title: "L", Query: "user=l | stats count by host", Enabled: true, Schedule: "5m", Lookback: "23h"}
+	run := &lateRunner{}
+	s, _, slot := lateSetup(t, d, run)
+	run.buckets = []time.Time{slot.Add(-23*time.Hour - 30*time.Minute).Truncate(time.Minute)}
+	s.RunDue(context.Background())
+	_, other := run.searches()
+	again := 0
+	for _, c := range other {
+		if c.to.Before(slot) {
+			again++
+		}
+	}
+	st := mustState(t, s, d.ID)
+	if again == 0 || again+len(st.LateSlots) > 3 {
+		t.Errorf("ran %d slots again and %d wait, want 1 to 3 in all", again, len(st.LateSlots))
+	}
+}
+
+// A rule with a lookback of a day takes late events in the day before its
+// window (round 2, 2c).
+func TestDailyRuleTakesLateEvents(t *testing.T) {
+	d := &Detection{ID: "rule-d", Title: "D", Query: "user=d | stats count by host", Enabled: true, Schedule: "1d", Lookback: "1d"}
+	run := &lateRunner{}
+	s, clock, slot := lateSetup(t, d, run)
+	run.buckets = []time.Time{slot.Add(-6 * time.Hour).Truncate(time.Minute)}
+	clock.t = slot.Add(24*time.Hour + DefaultSettle)
+	s.RunDue(context.Background())
+	_, other := run.searches()
+	again := 0
+	for _, c := range other {
+		if c.to.Equal(slot) && c.from.Equal(slot.Add(-24*time.Hour)) {
+			again++
+		}
+	}
+	if again == 0 {
+		t.Errorf("the day before did not run again: %+v", run.calls)
+	}
+}
+
+// A sender of events dated over the last day makes a rule run slots again
+// at most lateRunsPerHour an hour; the rest wait, the rule says it holds
+// them back and who sent them, and writes the audit record once an hour.
+// Slots waiting past the horizon are given up and counted (round 2, 1
+// and 2b).
+func TestLateRunsAreBounded(t *testing.T) {
+	S := time.Minute
+	d := &Detection{ID: "rule-b", Title: "B", Query: "user=b | stats count by host", Enabled: true, Schedule: "1m", Lookback: "1m"}
+	run := &lateRunner{}
+	s, clock, slot := lateSetup(t, d, run)
+	var logged bytes.Buffer
+	s.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	for i := 3; i < 23*60; i += 2 {
+		run.buckets = append(run.buckets, slot.Add(-time.Duration(i)*S).Truncate(S))
+	}
+	for i := range 50 {
+		clock.t = slot.Add(time.Duration(i)*S + DefaultSettle)
+		s.RunDue(context.Background())
+	}
+	_, other := run.searches()
+	again := 0
+	for _, c := range other {
+		if c.to.Before(c.from.Add(S+time.Second)) && c.to.Before(slot.Add(-2*S)) {
+			again++
+		}
+	}
+	st := mustState(t, s, d.ID)
+	if again > lateRunsPerHour || again == 0 {
+		t.Errorf("ran %d slots again in 50 minutes, bound %d an hour", again, lateRunsPerHour)
+	}
+	if st.LateHeldAt.IsZero() || !strings.Contains(st.LateSenders, "noisy-token") || len(st.LateSlots) == 0 {
+		t.Errorf("state %+v", st)
+	}
+	if c := strings.Count(logged.String(), LateAuditMessage); c != 1 || !strings.Contains(logged.String(), "audit=true") {
+		t.Errorf("%d audit records:\n%s", c, logged.String())
+	}
+	rs := runStateOf(st)
+	if rs.LateHeldAt.IsZero() || rs.LateSenders == "" {
+		t.Errorf("run state %+v", rs)
+	}
+	// A day on, without the sender, what still waits is given up and
+	// counted.
+	run.buckets = nil
+	waiting := len(st.LateSlots)
+	clock.t = clock.t.Add(25 * time.Hour)
+	s.RunDue(context.Background())
+	st = mustState(t, s, d.ID)
+	if st.LateExpired == 0 || int(st.LateExpired) > waiting || st.LateMissedAt.IsZero() {
+		t.Errorf("given up %d of %d waiting; state %+v", st.LateExpired, waiting, st)
+	}
+}
+
+// One slot that keeps failing to run again does not hold back the others
+// (round 2, 1).
+func TestFailingSlotDoesNotHoldBackOthers(t *testing.T) {
+	S := 5 * time.Minute
+	d := &Detection{ID: "rule-h", Title: "H $host$", Query: "user=h | stats count by host", Enabled: true, Schedule: "5m", Lookback: "5m"}
+	run := &lateRunner{}
+	s, _, slot := lateSetup(t, d, run)
+	newest := slot.Add(-time.Hour).Truncate(S).Add(time.Minute)
+	run.buckets = []time.Time{newest, newest.Add(-30 * time.Minute), newest.Add(-50 * time.Minute)}
+	bad := NextSlot(d.ID, S, SlotAt(d.ID, S, newest))
+	run.fail = func(c call) bool { return c.to.Equal(bad) }
+	s.RunDue(context.Background())
+	_, other := run.searches()
+	ok := 0
+	for _, c := range other {
+		if c.to.Before(slot) && !c.to.Equal(bad) {
+			ok++
+		}
+	}
+	st := mustState(t, s, d.ID)
+	if ok < 2 || !slices.ContainsFunc(st.LateSlots, bad.Equal) || st.LateError == "" {
+		t.Errorf("ran %d others; state %+v", ok, st)
+	}
+}
+
+// A slot moved on without its run asking (a query error) leaves the next
+// run asking from where it would have.
+func TestSkippedSlotKeepsAsking(t *testing.T) {
+	st := DetState{}
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	st.keepAsking(at, 5*time.Minute)
+	st.keepAsking(at.Add(5*time.Minute), 5*time.Minute)
+	if want := at.Add(-5*time.Minute - lateOverlap); !st.LateFrom.Equal(want) {
+		t.Errorf("asks from %v, want %v", st.LateFrom, want)
+	}
+	w := lateWork{slots: []lateSlot{{End: at, Due: at.Add(time.Minute)}, {End: at.Add(time.Minute)}}}
+	st.setLateWork(w)
+	if got := st.lateWork(); len(got.slots) != 2 || !got.slots[0].Due.Equal(at.Add(time.Minute)) || !got.slots[1].Due.IsZero() {
+		t.Errorf("round trip %+v", got)
+	}
+	// What an older version wrote: slots alone, all due.
+	old := DetState{LateSlots: []time.Time{at}}
+	if got := old.lateWork(); len(got.slots) != 1 || !got.slots[0].Due.IsZero() {
+		t.Errorf("older state %+v", got)
 	}
 }
