@@ -131,7 +131,7 @@ services:
   # Passes HTTPS through to the servers (TCP), checking each with /readyz,
   # which they answer over plain HTTP on the same port.
   haproxy:
-    image: haproxy:2.9.11
+    image: haproxy:2.9.11@sha256:5c04f8055d691ad96e9c6e0e51117d506aeb3b713d18803ba55fa3d0f0a2690d
     ports:
       - "127.0.0.1:8440:8443"
     volumes:
