@@ -26,9 +26,12 @@ RUN mkdir -p /out/data/detections /out/data/lookups/geoip /out/data/dashboards /
 # Debian slim rather than distroless, for Nmap: the Vulnerabilities page
 # scans networks with it (docs/vulnerabilities.md). Only Nmap, the CA
 # certificates (for CVE lookups over HTTPS) and time zones are added, and
-# Signalith runs as the same unprivileged user as before (65532).
-FROM debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+# Signalith runs as the same unprivileged user as before (65532). The base
+# image's own packages are brought up to date too, so security fixes Debian
+# published after the pinned base image was made are in every build.
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends nmap ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -g 65532 nonroot \
