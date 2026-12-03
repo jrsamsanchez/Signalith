@@ -83,7 +83,23 @@ func (s *Server) noteMFA(p *principal) {
 		return
 	}
 	p.MFA = s.userStore().MFAOn(p.Username)
-	p.MustSetupMFA = !p.MFA && s.mfaRequired(p)
+	p.MustSetupMFA = !p.MFA && s.mfaRequired(p) && !s.mfaSetupWaived(p)
+}
+
+// mfaSetupWaived reports whether p, who must set up two-step sign-in, may
+// go without it for now: while the shared users cannot be written
+// (OpenSearch down or refusing writes) setting it up would fail, so the
+// built-in admin and local admins whose copy is recent (those
+// degradedRefusal lets in while paused) get in to fix that first. Anyone
+// else must still set it up first.
+func (s *Server) mfaSetupWaived(p *principal) bool {
+	// A server that keeps its users in its own files can always set it up
+	// (while they move into the shared settings, it is asked to try again
+	// in a moment): a new server is never let in without it.
+	if s.SharedUsers == nil || s.SharedUsers.MayDegrade == nil || !s.sharedDegraded() {
+		return false
+	}
+	return s.SharedUsers.MayDegrade(p.Username, p.Source) == nil
 }
 
 // secondStep checks the second step of a sign-in whose password was
@@ -317,7 +333,9 @@ func (s *Server) handleConfirmMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ended := s.renewSession(w, r, p)
-	s.audit(r, "two-step sign-in turned on", "user", p.Username, "other_sessions_ended", ended)
+	// With the role, so the audit alert tells the other admins when an
+	// admin binds a new second factor (SH-05 follow-up).
+	s.audit(r, "two-step sign-in turned on", "user", p.Username, "role", p.Role, "other_sessions_ended", ended)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{"recovery_codes": codes, "mfa": s.mfaView(p, r)})
 }
@@ -384,9 +402,9 @@ func (s *Server) handleMFAOff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if store.MFAOn(p.Username) {
-		s.audit(r, "authenticator app turned off", "user", p.Username)
+		s.audit(r, "authenticator app turned off", "user", p.Username, "role", p.Role)
 	} else {
-		s.audit(r, "two-step sign-in turned off", "user", p.Username)
+		s.audit(r, "two-step sign-in turned off", "user", p.Username, "role", p.Role)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"mfa": s.mfaView(p, r)})
 }
@@ -465,13 +483,14 @@ func (s *Server) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, errors.New("turn off your own two-step sign-in from the account menu, with a code from your app"))
 		return
 	}
+	role := users.Admin
 	if !s.isBuiltin(name) {
 		u, ok := s.userStore().Get(name)
 		if !ok {
 			writeUserError(w, users.ErrNotFound)
 			return
 		}
-		name = u.Username
+		name, role = u.Username, u.Role
 	} else {
 		name = s.builtinName()
 	}
@@ -481,7 +500,7 @@ func (s *Server) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if had {
-		s.audit(r, "two-step sign-in reset", "user", name)
+		s.audit(r, "two-step sign-in reset", "user", name, "role", role)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"username": name, "mfa": false})
 }

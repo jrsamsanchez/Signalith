@@ -169,7 +169,7 @@ func TestComplianceSnapshotParts(t *testing.T) {
 		s.Retention = &retention.Manager{Config: retention.Config{Default: &retention.Policy{KeepDays: 90},
 			Policies: map[string]retention.Policy{"endpoint": {KeepDays: 30}, "network": {KeepDays: 30, Archive: true}}}}
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(ctx, users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(ctx, users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})

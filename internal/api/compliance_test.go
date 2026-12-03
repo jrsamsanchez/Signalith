@@ -27,7 +27,7 @@ func TestComplianceReport(t *testing.T) {
 	srv.Log = slog.New(slog.NewTextHandler(&logs, nil))
 
 	// Every signed-in user can read it, so an auditor can be a Viewer.
-	code, out := doAs(t, ts, "vera", "role-password", "GET", "/api/compliance", "")
+	code, out := doAs(t, ts, "vera", "role-password-long", "GET", "/api/compliance", "")
 	if code != 200 {
 		t.Fatalf("viewer GET = %d %v", code, out)
 	}
@@ -45,7 +45,7 @@ func TestComplianceReport(t *testing.T) {
 
 	// Only admins write notes, and a note needs words.
 	body := `{"framework":"pci-dss","control":"10.6.1","status":"external","note":"Chrony on every host."}`
-	if code, _ := doAs(t, ts, "andy", "role-password", "PUT", "/api/compliance/notes", body); code != 403 {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "PUT", "/api/compliance/notes", body); code != 403 {
 		t.Errorf("analyst PUT = %d", code)
 	}
 	if code, out := do(t, ts, "PUT", "/api/compliance/notes", `{"framework":"pci-dss","control":"10.6.1","status":"external","note":""}`, true); code != 400 {
@@ -99,7 +99,7 @@ func TestComplianceExport(t *testing.T) {
 	get := func(path string) (*http.Response, string) {
 		t.Helper()
 		req, _ := http.NewRequest("GET", ts.URL+path, nil)
-		req.SetBasicAuth("vera", "role-password")
+		req.SetBasicAuth("vera", "role-password-long")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

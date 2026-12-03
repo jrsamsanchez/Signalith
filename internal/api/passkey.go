@@ -473,7 +473,7 @@ func (s *Server) handleAddPasskey(w http.ResponseWriter, r *http.Request) {
 		s.writeMFAError(w, err)
 		return
 	}
-	s.audit(r, "passkey added", "user", p.Username, "passkey", users.PasskeyName(req.Name), "host", here.rpID, "synced", k.BackupEligible)
+	s.audit(r, "passkey added", "user", p.Username, "role", p.Role, "passkey", users.PasskeyName(req.Name), "host", here.rpID, "synced", k.BackupEligible)
 	out := map[string]any{}
 	if codes != nil {
 		ended := s.renewSession(w, r, p)
@@ -508,7 +508,7 @@ func (s *Server) handleRemovePasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "passkey removed", "user", p.Username, "passkey", k.Name, "host", k.RPID)
 	if !s.userStore().MFAOn(p.Username) {
-		s.audit(r, "two-step sign-in turned off", "user", p.Username)
+		s.audit(r, "two-step sign-in turned off", "user", p.Username, "role", p.Role)
 	}
 	here, _ := s.passkeyPlace(r)
 	writeJSON(w, http.StatusOK, map[string]any{"mfa": s.mfaViewAt(p, here)})

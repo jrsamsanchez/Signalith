@@ -213,6 +213,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.rememberBrowser(w, r, req.Username, p.Username)
 	p.Method = "session"
 	s.noteMFA(p)
+	if !p.MFA && s.mfaRequired(p) && !p.MustSetupMFA {
+		s.Log.Warn("two-step sign-in set-up skipped while the shared users cannot be written", "audit", true, "user", p.Username, "source", p.Source, "role", p.Role)
+	}
 	me := meView(p)
 	if p.codeUsed != nil && p.codeUsed.Kind == users.CodeRecovery {
 		// The page says how many are left.

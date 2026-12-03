@@ -561,10 +561,11 @@ certificate, and turn off **Skip certificate check**
 long a sign-in lasts without use, and **Sign in again after** (`auth.session_max_age`,
 24 hours by default): how long any sign-in lasts. An open tab's own refreshes (the
 Health card, dashboards and other timers) don't count as use, so a tab left unattended
-still signs out. Someone who ticks **Keep me signed in** isn't signed out for being
-idle, but is still signed out once **Sign in again after** has passed. From the release
-after 0.4.2, **Keep me signed in** doesn't apply to admins: their sessions always end
-after **Sign out after** without use.
+still signs out. **Keep me signed in** is offered only when **Offer Keep me signed in**
+(`auth.keep_signed_in`) is on, which it is not by default from 0.4.3. Someone who ticks
+it isn't signed out for being idle, but is still signed out once **Sign in again after**
+has passed. It doesn't apply to admins: their sessions always end after **Sign out
+after** without use.
 
 - Good: 1 hour or less idle, and 24 hours or less in all: the NIST SP 800-63B rev 4
   limits for AAL2.
@@ -575,19 +576,25 @@ less on the **Settings** page.
 
 ### Two-step sign-in
 
-**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; `admins` on an
-install made or upgraded with the Docker quick start or the Helm chart, or made with the
-packages or Windows, from the release after 0.4.2; otherwise `off` unless changed):
+**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; from the release after
+0.4.2, `admins` unless set to `off`, also when left out of `signalith.yaml`):
 whether people who sign in with a password must also use a passkey or a code from
 an authenticator app (see [Two-step sign-in](users.md#two-step-sign-in)). Single sign-on
-users get their second step from their identity provider.
+users get their second step from their identity provider; with single sign-on on, it
+also looks at whether Signalith checks it there (**Check two-step sign-in**,
+**Two-step sign-in context**).
 
 - Good: `admins` or `everyone`.
 - Needs attention: `off`, so an admin's password alone signs in.
+- Needs attention: `admins` or `everyone` with single sign-on on but the provider's
+  second factor not checked, so admins who use single sign-on cannot sign in as admins
+  (see [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 **To fix:** set **Require two-step sign-in** to `admins` or `everyone` on the
 **Settings** page. Set it up for your own account first (user menu, **Two-step
-sign-in**), so you are not asked to in the middle of something.
+sign-in**), so you are not asked to in the middle of something. With single sign-on,
+have the provider ask for a second factor, then turn its check on, on the **Single
+sign-on** tab.
 
 ### Agent tokens
 
@@ -831,9 +838,14 @@ server:
   site.
 - Guessing passwords is slowed: after 10 wrong tries for one account from one address in
   15 minutes, sign-in pauses for 15 minutes. The API is limited the same way.
-- Sign-ins end after 24 hours by default (`auth.session_max_age`, 30 days at most),
-  even with **Keep me signed in**. From the release after 0.4.2, an admin's sign-in
-  also ends after `auth.session_timeout` without use, even with **Keep me signed in**.
+- Sign-ins end after 1 hour without use (`auth.session_timeout`) and 24 hours in all
+  (`auth.session_max_age`, 30 days at most) by default. **Keep me signed in**, which
+  skips the idle limit for users who are not admins, is off unless an admin turns on
+  `auth.keep_signed_in` (from 0.4.3; it was on by default before). An admin's sign-in
+  always ends after `auth.session_timeout` without use.
+- New passwords need at least 15 characters (from 0.4.3; 8 before), as NIST SP
+  800-63B-4 asks for a password that is the only way an account signs in. Passwords set
+  before keep working.
 - From the release after 0.4.2, temporary passwords from an admin stop working after 24 hours by
   default (`auth.temp_password_max_age`).
 - Passwords are stored only as bcrypt hashes.

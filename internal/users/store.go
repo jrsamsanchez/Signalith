@@ -228,15 +228,24 @@ func validEmail(email string) error {
 	return nil
 }
 
-// MinPasswordLength is the shortest password Signalith accepts.
-const MinPasswordLength = 8
+// MinPasswordLength is the shortest new password Signalith accepts: the
+// 15 characters NIST SP 800-63B-4 asks for when a password is the only
+// way an account signs in. Sign-in never checks it.
+const MinPasswordLength = 15
+
+// minKeptPasswordLength is the shortest password HashPassword hashes: the
+// minimum of earlier versions, so a password set then keeps working when
+// it is hashed again (at a higher cost after sign-in, or from
+// SIGNALITH_ADMIN_PASSWORD at every start).
+const minKeptPasswordLength = 8
 
 // HashPassword returns a bcrypt hash of a password, normalized
-// (NormalizePassword), after checking its length. A password someone is choosing goes through CheckNewPassword
-// first.
+// (NormalizePassword), after checking its length against the minimum of
+// earlier versions. A password someone is choosing goes through
+// CheckNewPassword first, which asks for MinPasswordLength.
 func HashPassword(pw string) (string, error) {
 	pw = NormalizePassword(pw)
-	if err := checkLength(pw); err != nil {
+	if err := checkLength(pw, minKeptPasswordLength); err != nil {
 		return "", err
 	}
 	h, err := bcrypt.GenerateFromPassword(bcryptInput(pw), hashCost)

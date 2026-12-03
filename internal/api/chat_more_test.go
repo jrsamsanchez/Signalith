@@ -70,7 +70,7 @@ func TestChatServiceFromServer(t *testing.T) {
 func TestChatLinkDelete(t *testing.T) {
 	ts, _, store, _, _ := chatServer(t)
 	tok := `{"token":"` + strings.Repeat("ab", 32) + `"}`
-	if code, out := doAs(t, ts, "andy", "role-password", "POST", "/api/chat/link", tok); code != http.StatusOK {
+	if code, out := doAs(t, ts, "andy", "role-password-long", "POST", "/api/chat/link", tok); code != http.StatusOK {
 		t.Fatalf("link: %d %v", code, out)
 	}
 	links := store.LinksOf()

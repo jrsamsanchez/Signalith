@@ -42,7 +42,7 @@ func serveConfig(t *testing.T, fos *ostest.Server, extra string) (path, addr str
 	}
 	addr = freeAddr(t)
 	path = filepath.Join(t.TempDir(), "signalith.yaml")
-	body := "server:\n  listen: " + addr + "\n  tls:\n    mode: off\nopensearch:\n  url: " + fos.URL + "\nauth:\n  admin_password_hash: " + h +
+	body := "server:\n  listen: " + addr + "\n  tls:\n    mode: off\nopensearch:\n  url: " + fos.URL + "\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h +
 		"\ningest:\n  tokens: [tok-0123456789abcdef]\ndetections:\n  scheduler: true\n" + extra
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)

@@ -155,9 +155,9 @@ func TestJoinPrepare(t *testing.T) {
 	}
 	ts := installServer(t, "", func(s *Server) {
 		s.Users = users.NewMemory()
-		s.Users.Create(t.Context(), users.NewUser{Username: "ana", Role: users.Analyst, Password: "role-password"})
+		s.Users.Create(t.Context(), users.NewUser{Username: "ana", Role: users.Analyst, Password: "role-password-long"})
 	})
-	if code, _ := doAs(t, ts, "ana", "role-password", "GET", "/api/cluster/join/prepare", ""); code != http.StatusForbidden {
+	if code, _ := doAs(t, ts, "ana", "role-password-long", "GET", "/api/cluster/join/prepare", ""); code != http.StatusForbidden {
 		t.Errorf("analyst: %d", code)
 	}
 }

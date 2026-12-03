@@ -3,51 +3,54 @@
 
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-// "signalith service install" gives the service account the folders and
-// files signalith.yaml and the Settings page name, but never Windows' own
-// folders, a program's, a drive's root, a user's profile or the rest of
-// ProgramData, where a service someone took over could be given what it
-// needs to run code as SYSTEM or another user.
-func TestGrantLimitsRefuseSystemAndProgramFolders(t *testing.T) {
-	l := grantLimits{
-		windows:     `C:\Windows`,
-		programs:    []string{`C:\Program Files`, `C:\Program Files (x86)`},
-		programData: `C:\ProgramData`,
-		users:       `C:\Users`,
-		program:     `D:\Apps\Signalith`,
-		config:      `C:\ProgramData\Signalith`,
-		own:         []string{`C:\ProgramData\Signalith`},
+// testGrantLimits are the limits of a computer with Signalith's config in
+// C:\ProgramData\Signalith, its program in D:\Apps\Signalith, and an
+// archive and a share set in the service's environment.
+func testGrantLimits() grantLimits {
+	return grantLimits{
+		own:      []string{`C:\ProgramData\Signalith`},
+		admin:    []string{`D:\SignalithArchive`, `\\nas\backups\signalith`},
+		program:  `D:\Apps\Signalith`,
+		windows:  `C:\Windows`,
+		programs: []string{`C:\Program Files`, `C:\Program Files (x86)`},
 	}
+}
+
+// "signalith service install" gives the service account only what is in
+// Signalith's own folders and the folders set in the service's
+// environment, whatever signalith.yaml or the Settings page names, since
+// a service someone took over could change those and be given what it
+// needs to run code as SYSTEM or another user.
+func TestGrantLimitsAllowOnlySignalithFolders(t *testing.T) {
+	l := testGrantLimits()
 	refused := []string{
-		`C:\`,
-		`c:`,
-		`D:\`,
-		`\\server\share`,
-		`\\?\UNC\server\share\`,
-		`C:\Windows`,
-		`c:\windows\System32\config\SAM`,
-		`\\?\C:\Windows\System32`,
-		`C:\Windows\..\Windows\Tasks`,
-		`C:\Program Files`,
-		`C:\Program Files\Signalith`,
-		`C:\Program Files\Signalith\OpenSearch`,
-		`C:\PROGRAM FILES (X86)\Other\bin`,
-		`D:\Apps\Signalith`,
-		`D:\Apps\Signalith\agents`,
-		`C:\ProgramData`,
-		`C:\ProgramData\Microsoft\Crypto\RSA\MachineKeys`,
-		`C:\ProgramData\SignalithOpenSearch`,
-		`C:\ProgramData\SignalithEvil`,
-		`C:\ProgramData\Signalith\..\Microsoft`,
-		`C:\Users`,
-		`C:\Users\admin`,
+		// Roots, relative paths.
+		`C:\`, `c:`, `D:\`, `\\server\share`, `\\?\UNC\server\share\`, `\\nas\backups`,
+		`signalith\archive`, `\archive`, `..\Signalith`,
+		// System and program folders, another service's, user profiles.
+		`C:\Windows`, `c:\windows\System32\config\SAM`, `\\?\C:\Windows\System32`,
+		`C:\Program Files\Signalith`, `C:\PROGRAM FILES (X86)\Other\bin`,
+		`D:\Apps\Signalith`, `D:\Apps\Signalith\agents`,
+		`C:\ProgramData`, `C:\ProgramData\Microsoft\Crypto\RSA\MachineKeys`,
+		`C:\ProgramData\SignalithOpenSearch`, `C:\ProgramData\SignalithEvil`, `C:\ProgramData\Signalith2\x`,
+		`C:\Users\admin`, `C:\Users\admin\Documents\certs\ca.pem`,
 		`C:\Users\admin\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup`,
-		`C:\Users\Default\Desktop`,
-		`C:\Users\All Users\Microsoft`,
-		`signalith\archive`,
-		`\archive`,
+		`D:\OtherService\bin`, `D:\SignalithArchiveX`, `D:\SignalithArchive2\x`,
+		// Other drives and shares.
+		`E:\certs\signalith.pem`, `\\nas\other\signalith`, `\\nas\backups\signalith2`, `\\evil\backups\signalith`,
+		// Out of an allowed folder with "..".
+		`C:\ProgramData\Signalith\..\Microsoft`,
+		`C:\ProgramData\Signalith\lookups\..\..\..\Windows\System32`,
+		`D:\SignalithArchive\..\Windows`,
+		`\\nas\backups\signalith\..\other`,
+		// A short (8.3) name is not what Windows' final path of a folder
+		// looks like, so it is refused rather than guessed at.
+		`C:\PROGRA~3\Signalith\tls`,
 	}
 	for _, p := range refused {
 		if why := l.refusal(p); why == "" {
@@ -56,36 +59,69 @@ func TestGrantLimitsRefuseSystemAndProgramFolders(t *testing.T) {
 	}
 	allowed := []string{
 		`C:\ProgramData\Signalith`,
+		`C:\ProgramData\Signalith\`,
 		`C:\ProgramData\Signalith\lookups`,
-		`c:/programdata/signalith/tls/cert.pem`,
+		`c:/programdata/SIGNALITH/tls/cert.pem`,
 		`\\?\C:\ProgramData\Signalith\archive`,
+		`C:\ProgramData\Signalith\.\keys\..\tls\`,
 		`D:\SignalithArchive`,
-		`E:\certs\signalith.pem`,
+		`d:\signalitharchive\2026\`,
 		`\\nas\backups\signalith`,
-		`\\?\UNC\nas\backups\signalith`,
-		`C:\Users\admin\Documents\certs\ca.pem`,
-		`C:\Windowsish\data`,
-		`D:\Apps\SignalithData`,
+		`\\?\UNC\nas\backups\SIGNALITH\x`,
 	}
 	for _, p := range allowed {
 		if why := l.refusal(p); why != "" {
 			t.Errorf("%s was refused: %s", p, why)
 		}
 	}
+}
 
-	// A config folder the administrator chose is given wherever it is,
-	// but never the program's folder or a drive's root.
-	l.config = `C:\Users\admin\signalith`
+// The config folder the administrator chose is given wherever it is, a
+// folder set in the service's environment unless it is in the Windows
+// folder or Program Files, and neither when it is a drive's root or holds
+// the program or Windows.
+func TestGrantLimitsFolders(t *testing.T) {
+	l := testGrantLimits()
+	l.own = []string{`C:\Users\admin\signalith`}
 	if why := l.refusal(`C:\Users\admin\signalith\lookups`); why != "" {
 		t.Errorf("the config folder was refused: %s", why)
 	}
-	l.config = `D:\Apps\Signalith`
-	if l.refusal(`D:\Apps\Signalith\lookups`) == "" {
-		t.Error("the program's folder was given because it is the config folder")
+	if l.refusal(`C:\Users\admin\Documents`) == "" {
+		t.Error("a folder next to the config folder was given")
 	}
-	l.config = `D:\`
-	if l.refusal(`D:\`) == "" {
-		t.Error("a drive's root was given because it is the config folder")
+	l.admin = []string{`C:\Windows\Temp\signalith`, `C:\Program Files\Signalith\data`}
+	for _, p := range []string{`C:\Windows\Temp\signalith\x`, `C:\Program Files\Signalith\data`} {
+		if l.refusal(p) == "" {
+			t.Errorf("%s was given because the service's environment names it", p)
+		}
+	}
+	for _, own := range []string{`D:\Apps\Signalith`, `D:\Apps`, `D:\`, `\\nas\backups`, `C:\`, `relative`} {
+		l.own, l.admin = []string{own}, []string{own}
+		if l.refusal(`D:\Apps\Signalith\lookups`) == "" || l.refusal(`C:\Windows\System32`) == "" || l.refusal(`\\nas\backups\x`) == "" {
+			t.Errorf("%s as Signalith's folder gave the program's, Windows' or a share's folder", own)
+		}
+	}
+}
+
+// The folders set in the service's environment: a _DIR setting's folder
+// and a _FILE setting's folder, full paths only.
+func TestAdminFolders(t *testing.T) {
+	env := map[string]string{
+		"SIGNALITH_ARCHIVE_DIR":    `D:\SignalithArchive\`,
+		"SIGNALITH_SETTINGS_FILE":  `E:/conf/signalith/settings.yaml`,
+		"SIGNALITH_LOOKUPS_DIR":    `lookups`,
+		"SIGNALITH_USERS_FILE":     `C:\users.yaml`,
+		"SIGNALITH_NOTIFY_FILE":    `\\nas\share\notify.yaml`,
+		"SIGNALITH_DASHBOARDS_DIR": `\\nas\share\dashboards`,
+		"SIGNALITH_STATE_DIR":      `C:\`,
+		"SIGNALITH_MASTER_KEY":     `C:\not\a\folder`,
+	}
+	got := adminFolders(func(k string) string { return env[k] })
+	want := []string{`D:\SignalithArchive`, `\\nas\share\dashboards`, `E:\conf\signalith`}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("adminFolders = %q, want %q", got, want)
 	}
 }
 

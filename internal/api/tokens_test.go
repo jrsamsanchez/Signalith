@@ -53,7 +53,7 @@ func newTokenServer(t *testing.T) (*httptest.Server, *Server, *fakeOS, *logBuf, 
 		s.Tokens = &agenttokens.Registry{Client: store.New(store.Config{URL: fake.URL}), Prefix: "tt", Log: s.Log}
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -165,18 +165,18 @@ func TestAgentTokensEndToEnd(t *testing.T) {
 	}
 
 	// The list, for an analyst too, never holds the token.
-	for _, who := range [][2]string{{"admin", adminPass}, {"andy", "role-password"}} {
+	for _, who := range [][2]string{{"admin", adminPass}, {"andy", "role-password-long"}} {
 		code, out, raw := call(t, ts, "GET", "/api/agent-tokens", "", who[0], who[1], nil)
 		if code != 200 || strings.Contains(raw, secret) || out["loaded"] != true || len(out["tokens"].([]any)) != 1 || len(out["legacy"].([]any)) != 1 {
 			t.Errorf("%s list: %d %s", who[0], code, raw)
 		}
 	}
-	if code, _ := doAs(t, ts, "vera", "role-password", "GET", "/api/agent-tokens", ""); code != 403 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "GET", "/api/agent-tokens", ""); code != 403 {
 		t.Errorf("viewer list: %d", code)
 	}
 	for _, rt := range [][2]string{{"POST", "/api/agent-tokens"}, {"PATCH", "/api/agent-tokens/" + id}, {"POST", "/api/agent-tokens/" + id + "/revoke"},
 		{"POST", "/api/agent-tokens/legacy/x/refuse"}, {"POST", "/api/agent-tokens/legacy/x/accept"}} {
-		if code, _ := doAs(t, ts, "andy", "role-password", rt[0], rt[1], `{"name":"x"}`); code != 403 {
+		if code, _ := doAs(t, ts, "andy", "role-password-long", rt[0], rt[1], `{"name":"x"}`); code != 403 {
 			t.Errorf("analyst %s %s: %d", rt[0], rt[1], code)
 		}
 	}

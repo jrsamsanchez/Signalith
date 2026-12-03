@@ -24,7 +24,7 @@ func TestHealthForTenantUsers(t *testing.T) {
 		{Username: "tia", Role: users.Viewer, Tenant: "acme"},
 		{Username: "vera", Role: users.Viewer},
 	} {
-		u.Password = "role-password"
+		u.Password = "role-password-long"
 		people.Create(ctx, u)
 	}
 	var acme *Server
@@ -36,7 +36,7 @@ func TestHealthForTenantUsers(t *testing.T) {
 		s.Tenants, s.Users = reg, people
 		s.TenantRuntime = oneTenant{acme}
 	})
-	code, out := doAs(t, ts, "tia@acme", "role-password", "GET", "/api/health", "")
+	code, out := doAs(t, ts, "tia@acme", "role-password-long", "GET", "/api/health", "")
 	if code != 200 || out["tenant"] != true || out["version"] == nil || out["stale_after_seconds"] == nil {
 		t.Fatalf("tenant user: %d %v", code, out)
 	}
@@ -45,7 +45,7 @@ func TestHealthForTenantUsers(t *testing.T) {
 			t.Errorf("a tenant user sees %s: %v", k, out[k])
 		}
 	}
-	if code, out := doAs(t, ts, "vera", "role-password", "GET", "/api/health", ""); code != 200 || out["opensearch"] == nil || out["tenant"] != nil {
+	if code, out := doAs(t, ts, "vera", "role-password-long", "GET", "/api/health", ""); code != 200 || out["opensearch"] == nil || out["tenant"] != nil {
 		t.Fatalf("provider viewer: %d %v", code, out)
 	}
 }

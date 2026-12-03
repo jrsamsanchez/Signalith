@@ -119,7 +119,7 @@ func TestManagedAgentInstallLine(t *testing.T) {
 		t.Errorf("http: %d %v", code, out)
 	}
 	for _, u := range []string{"vera", "andy"} {
-		if code, _, _ := call(t, ts, "GET", "/api/agent/install?"+q.Encode(), "", u, "role-password", nil); code != http.StatusForbidden {
+		if code, _, _ := call(t, ts, "GET", "/api/agent/install?"+q.Encode(), "", u, "role-password-long", nil); code != http.StatusForbidden {
 			t.Errorf("%s: %d", u, code)
 		}
 	}
@@ -283,7 +283,7 @@ func TestManagedAgentCollect(t *testing.T) {
 		t.Fatal("default Windows: no PowerShell log")
 	}
 	// The list shows the default for agent tokens only.
-	_, out, _ := call(t, ts, "GET", "/api/agent-tokens", "", "andy", "role-password", nil)
+	_, out, _ := call(t, ts, "GET", "/api/agent-tokens", "", "andy", "role-password-long", nil)
 	for _, tok := range out["tokens"].([]any) {
 		m := tok.(map[string]any)
 		if _, has := m["collect"]; has != (m["purpose"] == "agent") {
@@ -292,7 +292,7 @@ func TestManagedAgentCollect(t *testing.T) {
 	}
 
 	body := `{"osquery":"off","sysmon":"off","powershell":"off","linux_log":"journal","web_logs":"off","audit_log":"off"}`
-	for _, who := range [][2]string{{"andy", "role-password"}, {"vera", "role-password"}} {
+	for _, who := range [][2]string{{"andy", "role-password-long"}, {"vera", "role-password-long"}} {
 		if code, _ := doAs(t, ts, who[0], who[1], "PUT", "/api/agent-tokens/"+id+"/collect", body); code != 403 {
 			t.Errorf("%s: %d", who[0], code)
 		}

@@ -54,7 +54,7 @@ func TestMCPOnlyUsesViewerRoutes(t *testing.T) {
 	ts, s := newRoleServer(t)
 	rc := &recorder{}
 	u, _ := url.Parse(ts.URL)
-	srv := mcp.NewServer(&mcp.Client{BaseURL: u, User: "vera", Password: "role-password", HTTP: &http.Client{Transport: rc}}, "test")
+	srv := mcp.NewServer(&mcp.Client{BaseURL: u, User: "vera", Password: "role-password-long", HTTP: &http.Client{Transport: rc}}, "test")
 	ctx := context.Background()
 	for _, tool := range srv.Tools {
 		a := mcpArgs[tool.Name]

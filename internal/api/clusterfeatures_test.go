@@ -22,11 +22,11 @@ func TestClusterFeatures(t *testing.T) {
 		s.Features = func() []shared.FeatureState { return states }
 		s.ClusterLevel = func() int { return 8 }
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	code, out := doAs(t, ts, "vera", "role-password", "GET", "/api/cluster/features", "")
+	code, out := doAs(t, ts, "vera", "role-password-long", "GET", "/api/cluster/features", "")
 	if code != http.StatusOK || out["level"] != float64(8) || out["version"] != "test" {
 		t.Fatalf("viewer: %d %v", code, out)
 	}

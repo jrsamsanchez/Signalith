@@ -963,6 +963,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			restart = append(restart, k)
 		}
 	}
+	s.auditMFALowered(r, res.Before, res.Config)
 	s.audit(r, "settings saved", "changes", describeChanges(res), "reset", strings.Join(req.Reset, ","),
 		"cleared", strings.Join(req.Clear, ","), "retried", strings.Join(req.Retry, ","), "reset_all", req.ResetAll,
 		"applied_now", strings.Join(applied, ","), "after_restart", strings.Join(restart, ","), "file", file, "backup", backup)
@@ -976,6 +977,23 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		view["backup"] = fullPath(backup)
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+// mfaRank orders auth.mfa_required from off to everyone.
+var mfaRank = map[string]int{"off": 0, "admins": 1, "everyone": 2}
+
+// auditMFALowered writes an audit record of its own when a save of the
+// settings lowers who must use two-step sign-in, from before to after,
+// so the audit alert for it can tell the other admins (SH-05 follow-up).
+// The settings saved record that follows has the change too.
+func (s *Server) auditMFALowered(r *http.Request, before, after *config.Config) {
+	if before == nil || after == nil {
+		return
+	}
+	from, to := before.MFARequiredMode(), after.MFARequiredMode()
+	if mfaRank[to] < mfaRank[from] {
+		s.audit(r, "two-step sign-in requirement lowered", "from", from, "to", to)
+	}
 }
 
 // proxyLockout says why next must not be saved when r came through a

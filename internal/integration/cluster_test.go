@@ -214,7 +214,9 @@ func (h *clusterHarness) add(name string, o serverOptions) *testServer {
 	if o.opensearch != "" {
 		osURL = o.opensearch
 	}
-	cfg := fmt.Sprintf("server:\n  listen: 127.0.0.1:%d\nopensearch:\n  url: %q\n  index_prefix: %s\ncluster:\n  node_name: %s\n",
+	// The tests sign in as the built-in admin over HTTP Basic, which
+	// two-step sign-in (required of admins when left out) refuses.
+	cfg := fmt.Sprintf("server:\n  listen: 127.0.0.1:%d\nopensearch:\n  url: %q\n  index_prefix: %s\ncluster:\n  node_name: %s\nauth:\n  mfa_required: \"off\"\n",
 		s.port, osURL, h.prefix, name)
 	tlsFiles := storeConfig(h.url)
 	for _, f := range []struct{ key, file string }{{"ca_file", tlsFiles.CAFile}, {"cert_file", tlsFiles.CertFile}, {"key_file", tlsFiles.KeyFile}} {

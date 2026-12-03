@@ -125,39 +125,50 @@ func TestOwnSessionsAndAdminEnd(t *testing.T) {
 	}
 }
 
-// auth.keep_signed_in false hides Keep me signed in, and the server
-// refuses it to a request that asks anyway.
+// auth.keep_signed_in false, or unset (off by default, SH-15), hides Keep
+// me signed in, and the server refuses it to a request that asks anyway;
+// true shows it.
 func TestKeepSignedInCanBeTurnedOff(t *testing.T) {
-	off := false
-	ts, _ := newUsersServer(t, func(s *Server) {
-		s.Config.Auth.KeepSignedIn = &off
-		s.UI = fstest.MapFS{"index.html": {Data: []byte("<h1>app</h1>")},
-			"login.html": {Data: []byte(`<label class="check auth__remember" id="remember-row"><input type="checkbox" id="remember"></label>`)}}
-	})
-	resp := send(t, "POST", ts.URL+"/api/login", `{"username":"admin","password":"s3cret-pass","remember":true}`, nil)
-	c := sessionFrom(t, resp)
-	if c.MaxAge != 0 {
-		t.Errorf("cookie max-age = %d, want a session cookie", c.MaxAge)
-	}
-	if _, list, raw := listSessions(t, ts.URL, c); len(list) != 1 || list[0].Remember {
-		t.Errorf("session kept signed in: %s", raw)
-	}
-	req, _ := http.NewRequest("GET", ts.URL+"/login", nil)
-	r, err := noRedirect.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, _ := io.ReadAll(r.Body)
-	r.Body.Close()
-	if !strings.Contains(string(page), `id="remember-row" hidden`) {
-		t.Errorf("the box is shown: %s", page)
+	off, on := false, true
+	for _, c := range []struct {
+		name    string
+		setting *bool
+		shown   bool
+	}{{"unset", nil, false}, {"false", &off, false}, {"true", &on, true}} {
+		ts, s := newUsersServer(t, func(s *Server) {
+			s.Config.Auth.KeepSignedIn = c.setting
+			s.UI = fstest.MapFS{"index.html": {Data: []byte("<h1>app</h1>")},
+				"login.html": {Data: []byte(`<label class="check auth__remember" id="remember-row"><input type="checkbox" id="remember"></label>`)}}
+		})
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "kim", Role: users.Viewer, Password: "orchid-lantern-42"}); err != nil {
+			t.Fatal(err)
+		}
+		resp := send(t, "POST", ts.URL+"/api/login", `{"username":"kim","password":"orchid-lantern-42","remember":true}`, nil)
+		ck := sessionFrom(t, resp)
+		if (ck.MaxAge > 0) != c.shown {
+			t.Errorf("%s: cookie max-age = %d", c.name, ck.MaxAge)
+		}
+		if _, list, raw := listSessions(t, ts.URL, ck); len(list) != 1 || list[0].Remember != c.shown {
+			t.Errorf("%s: sessions %s", c.name, raw)
+		}
+		req, _ := http.NewRequest("GET", ts.URL+"/login", nil)
+		r, err := noRedirect.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if strings.Contains(string(page), `id="remember-row" hidden`) == c.shown {
+			t.Errorf("%s: the box is shown %v: %s", c.name, !c.shown, page)
+		}
 	}
 }
 
 // Keep me signed in keeps a user's session through idle periods, but
 // never an admin's, which still ends after the idle timeout (SH-15).
 func TestKeepSignedInIsNotForAdmins(t *testing.T) {
-	ts, s := newUsersServer(t, nil)
+	on := true
+	ts, s := newUsersServer(t, func(s *Server) { s.Config.Auth.KeepSignedIn = &on })
 	ctx := context.Background()
 	if _, err := s.Users.Create(ctx, users.NewUser{Username: "kim", Role: users.Viewer, Password: "orchid-lantern-42"}); err != nil {
 		t.Fatal(err)
@@ -187,7 +198,8 @@ func TestKeepSignedInIsNotForAdmins(t *testing.T) {
 // A session kept signed in before auth.keep_signed_in was turned off is
 // renewed by a password change (shared users) without a lasting cookie.
 func TestRenewedSessionFollowsKeepSignedIn(t *testing.T) {
-	c := newMemberCluster(t, nil)
+	on := true
+	c := newMemberCluster(t, func(s *Server) { s.Config.Auth.KeepSignedIn = &on })
 	admin, _ := c.a.signIn("admin", "s3cret-pass")
 	if code, out, _ := c.a.call("POST", "/api/users", `{"username":"jlee","password":"first-password-1","role":"analyst"}`, admin, nil); code != http.StatusCreated {
 		t.Fatalf("add jlee: %d %v", code, out)

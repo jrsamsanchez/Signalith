@@ -28,7 +28,7 @@ func TestSecurityBuiltinPasswordChangedOnPage(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SIGNALITH_STATE_DIR", filepath.Join(dir, "state"))
 	path := filepath.Join(dir, "signalith.yaml")
-	if err := os.WriteFile(path, []byte("ingest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// The server's config as the quick start's: the password from the file.

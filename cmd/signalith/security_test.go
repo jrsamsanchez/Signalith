@@ -37,7 +37,7 @@ func securityConfig(t *testing.T, extra string) string {
 	fake := ostest.New(t)
 	fake.Secure(&ostest.Account{User: "signalith", Password: "os-pass-0123456789", Roles: []string{"signalith_server"}})
 	h, _ := config.HashPassword("s3cret-pass-for-tests")
-	body := "auth:\n  admin_password_hash: " + h + "\ningest:\n  tokens: [tok-0123456789abcdef]\n" +
+	body := "auth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h + "\ningest:\n  tokens: [tok-0123456789abcdef]\n" +
 		"opensearch:\n  url: " + fake.URL + "\n  username: signalith\n  password: os-pass-0123456789\n" + extra
 	path := filepath.Join(dir, "signalith.yaml")
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {

@@ -24,7 +24,7 @@ func queryConfig(t *testing.T, url, extra string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "signalith.yaml")
-	if err := os.WriteFile(path, []byte("opensearch:\n  url: "+url+"\nauth:\n  admin_password_hash: "+h+"\n"+extra), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("opensearch:\n  url: "+url+"\nauth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"+extra), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

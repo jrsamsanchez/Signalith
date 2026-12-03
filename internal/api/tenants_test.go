@@ -21,7 +21,7 @@ import (
 
 // newTenantServer starts a server with tenants acme and off (turned off),
 // a tenant admin of each (ada of acme, otto of off), and a provider
-// analyst (pat), all with the password "role-password".
+// analyst (pat), all with the password "role-password-long".
 func newTenantServer(t *testing.T) (*Server, func(method, path, body, user string) (int, map[string]any)) {
 	t.Helper()
 	reg, err := tenants.Open(tenants.File(t.TempDir()))
@@ -49,7 +49,7 @@ func newTenantServer(t *testing.T) (*Server, func(method, path, body, user strin
 			{Username: "otto", Role: users.Admin, Tenant: "off"},
 			{Username: "pat", Role: users.Analyst},
 		} {
-			u.Password = "role-password"
+			u.Password = "role-password-long"
 			if _, err := s.Users.Create(context.Background(), u); err != nil {
 				t.Fatal(err)
 			}
@@ -57,7 +57,7 @@ func newTenantServer(t *testing.T) (*Server, func(method, path, body, user strin
 	})
 	return srv, func(method, path, body, user string) (int, map[string]any) {
 		t.Helper()
-		return doAs(t, ts, user, "role-password", method, path, body)
+		return doAs(t, ts, user, "role-password-long", method, path, body)
 	}
 }
 
@@ -101,11 +101,11 @@ func TestDisabledTenantsUsersCannotSignIn(t *testing.T) {
 func TestUnknownTenantsUsersCannotSignIn(t *testing.T) {
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Users = users.NewMemory()
-		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "ghost", Role: users.Viewer, Tenant: "gone", Password: "role-password"}); err != nil {
+		if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "ghost", Role: users.Viewer, Tenant: "gone", Password: "role-password-long"}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if code, body := doAs(t, ts, "ghost@gone", "role-password", "GET", "/api/me", ""); code != http.StatusForbidden || body["code"] != "tenant_disabled" {
+	if code, body := doAs(t, ts, "ghost@gone", "role-password-long", "GET", "/api/me", ""); code != http.StatusForbidden || body["code"] != "tenant_disabled" {
 		t.Errorf("user of an unknown tenant: %d %v", code, body)
 	}
 }
@@ -121,11 +121,11 @@ func TestProviderSwitchesTenants(t *testing.T) {
 		reg.Add("acme", "Acme", "test", time.Now())
 		s.Tenants = reg
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password"})
-		s.Users.Create(context.Background(), users.NewUser{Username: "ada", Role: users.Admin, Tenant: "acme", Password: "role-password"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "ada", Role: users.Admin, Tenant: "acme", Password: "role-password-long"})
 	})
 	_ = srv
-	code, _, cookie := login(t, ts, "pat", "role-password")
+	code, _, cookie := login(t, ts, "pat", "role-password-long")
 	if code != 200 || cookie == nil {
 		t.Fatalf("sign-in = %d", code)
 	}
@@ -172,10 +172,10 @@ func TestProviderSwitchesTenants(t *testing.T) {
 		t.Errorf("findings back in the default tenant: %d", code)
 	}
 	// Basic sign-ins cannot switch, and tenant users cannot at all.
-	if code, body := doAs(t, ts, "pat", "role-password", "POST", "/api/tenants/switch", `{"tenant":"acme"}`); code != http.StatusBadRequest || body["code"] != "session_only" {
+	if code, body := doAs(t, ts, "pat", "role-password-long", "POST", "/api/tenants/switch", `{"tenant":"acme"}`); code != http.StatusBadRequest || body["code"] != "session_only" {
 		t.Errorf("basic switch: %d %v", code, body)
 	}
-	_, adaLogin, adaCookie := login(t, ts, "ada@acme", "role-password")
+	_, adaLogin, adaCookie := login(t, ts, "ada@acme", "role-password-long")
 	// The sign-in answer names the tenant user's own tenant (WF3-09).
 	if adaLogin["active_tenant"] != "acme" {
 		t.Errorf("tenant user's sign-in: %v", adaLogin)
@@ -194,9 +194,9 @@ func TestSwitchedTenantTurnedOff(t *testing.T) {
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Tenants, s.TenantRuntime = reg, &fakeTenantRuntime{}
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
 	})
-	_, _, cookie := login(t, ts, "pat", "role-password")
+	_, _, cookie := login(t, ts, "pat", "role-password-long")
 	if code, _, _ := call(t, ts, "POST", "/api/tenants/switch", `{"tenant":"acme"}`, "", "", cookie); code != 200 {
 		t.Fatalf("switch: %d", code)
 	}
@@ -221,13 +221,13 @@ func TestSwitchedTenantRoleLowered(t *testing.T) {
 	reg, _ := tenants.Open(tenants.File(t.TempDir()))
 	reg.Add("acme", "Acme", "test", time.Now())
 	store := users.NewMemory()
-	store.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password"})
+	store.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Tenants = reg
 		s.TenantRuntime = &fakeTenantRuntime{}
 		s.Users = store
 	})
-	_, _, cookie := login(t, ts, "pat", "role-password")
+	_, _, cookie := login(t, ts, "pat", "role-password-long")
 	if code, _, _ := call(t, ts, "POST", "/api/tenants/switch", `{"tenant":"acme"}`, "", "", cookie); code != 200 {
 		t.Fatalf("switch: %d", code)
 	}
@@ -311,7 +311,7 @@ func TestTenantAdminsManageOnlyTheirUsers(t *testing.T) {
 		{Username: "eve", Role: users.Admin, Tenant: "beta"},
 		{Username: "pat", Role: users.Admin},
 	} {
-		u.Password = "role-password"
+		u.Password = "role-password-long"
 		if _, err := store.Create(context.Background(), u); err != nil {
 			t.Fatal(err)
 		}
@@ -327,7 +327,7 @@ func TestTenantAdminsManageOnlyTheirUsers(t *testing.T) {
 	})
 	names := func(ts *httptest.Server, user string) []string {
 		t.Helper()
-		code, body := doAs(t, ts, user, "role-password", "GET", "/api/users", "")
+		code, body := doAs(t, ts, user, "role-password-long", "GET", "/api/users", "")
 		if code != 200 {
 			t.Fatalf("users as %s: %d %v", user, code, body)
 		}
@@ -349,18 +349,18 @@ func TestTenantAdminsManageOnlyTheirUsers(t *testing.T) {
 			{"PUT", "/api/users/" + other}, {"DELETE", "/api/users/" + other},
 			{"POST", "/api/users/" + other + "/password"}, {"DELETE", "/api/users/" + other + "/mfa"},
 		} {
-			if code, body := doAs(t, acmeTS, "ada@acme", "role-password", req[0], req[1], `{"role":"viewer"}`); code != http.StatusNotFound {
+			if code, body := doAs(t, acmeTS, "ada@acme", "role-password-long", req[0], req[1], `{"role":"viewer"}`); code != http.StatusNotFound {
 				t.Errorf("acme's admin %s %s: %d %v", req[0], req[1], code, body)
 			}
 		}
 	}
-	if code, body := doAs(t, acmeTS, "ada@acme", "role-password", "POST", "/api/users", `{"username":"carl","role":"admin","password":"a-long-enough-password-1"}`); code != http.StatusCreated {
+	if code, body := doAs(t, acmeTS, "ada@acme", "role-password-long", "POST", "/api/users", `{"username":"carl","role":"admin","password":"a-long-enough-password-1"}`); code != http.StatusCreated {
 		t.Fatalf("create: %d %v", code, body)
 	}
 	if u, _ := store.Get("carl@acme"); u.Tenant != "acme" {
 		t.Errorf("carl's tenant = %q, want acme", u.Tenant)
 	}
-	if code, _ := doAs(t, acmeTS, "ada@acme", "role-password", "DELETE", "/api/users/bob@acme", ""); code != 200 {
+	if code, _ := doAs(t, acmeTS, "ada@acme", "role-password-long", "DELETE", "/api/users/bob@acme", ""); code != 200 {
 		t.Errorf("acme's admin deleting acme's user: %d", code)
 	}
 
@@ -384,7 +384,7 @@ func TestTenantAdminsManageOnlyTheirUsers(t *testing.T) {
 	if got, err := def.ownerFor("carl@acme", "", "pat"); got != "" || err == nil {
 		t.Errorf("carl@acme on the provider's server = %q, %v", got, err)
 	}
-	if code, body := doAs(t, acmeTS, "ada@acme", "role-password", "POST", "/api/cases", `{"title":"x","owner":"eve@beta"}`); code != http.StatusBadRequest {
+	if code, body := doAs(t, acmeTS, "ada@acme", "role-password-long", "POST", "/api/cases", `{"title":"x","owner":"eve@beta"}`); code != http.StatusBadRequest {
 		t.Errorf("a case for eve@beta on acme's server: %d %v", code, body)
 	}
 }
@@ -405,7 +405,7 @@ func (f *fakeTenantRuntime) Changed(_ context.Context, id string) error {
 func TestAddAndChangeTenants(t *testing.T) {
 	rt := &fakeTenantRuntime{}
 	s, do := newTenantServer(t)
-	s.Users.Create(context.Background(), users.NewUser{Username: "boss", Role: users.Admin, Password: "role-password"})
+	s.Users.Create(context.Background(), users.NewUser{Username: "boss", Role: users.Admin, Password: "role-password-long"})
 	// Without a runtime (a server sharing its users), nothing changes.
 	if code, body := do("POST", "/api/tenants", `{"id":"beta","name":"Beta"}`, "boss"); code != http.StatusConflict {
 		t.Errorf("add without a runtime: %d %v", code, body)
@@ -464,7 +464,7 @@ func TestTenantRequestsReachOnlyTheirData(t *testing.T) {
 		{Username: "ada", Role: users.Analyst, Tenant: "acme"},
 		{Username: "pat", Role: users.Analyst},
 	} {
-		u.Password = "role-password"
+		u.Password = "role-password-long"
 		store.Create(context.Background(), u)
 	}
 	var acme *Server
@@ -492,27 +492,27 @@ func TestTenantRequestsReachOnlyTheirData(t *testing.T) {
 		}
 		return ids
 	}
-	if got := seen(doAs(t, ts, "ada@acme", "role-password", "GET", "/api/findings", "")); !slices.Equal(got, []string{"f-acme"}) {
+	if got := seen(doAs(t, ts, "ada@acme", "role-password-long", "GET", "/api/findings", "")); !slices.Equal(got, []string{"f-acme"}) {
 		t.Errorf("acme's analyst sees %v", got)
 	}
-	if got := seen(doAs(t, ts, "pat", "role-password", "GET", "/api/findings", "")); !slices.Equal(got, []string{"f-default"}) {
+	if got := seen(doAs(t, ts, "pat", "role-password-long", "GET", "/api/findings", "")); !slices.Equal(got, []string{"f-default"}) {
 		t.Errorf("the provider's analyst sees %v", got)
 	}
-	_, _, cookie := login(t, ts, "pat", "role-password")
+	_, _, cookie := login(t, ts, "pat", "role-password-long")
 	call(t, ts, "POST", "/api/tenants/switch", `{"tenant":"acme"}`, "", "", cookie)
 	code, body, _ := call(t, ts, "GET", "/api/findings", "", "", "", cookie)
 	if got := seen(code, body); !slices.Equal(got, []string{"f-acme"}) {
 		t.Errorf("the provider's analyst in acme sees %v", got)
 	}
 	// One finding by id: never the other tenant's.
-	if code, _ := doAs(t, ts, "ada@acme", "role-password", "GET", "/api/findings/f-default", ""); code != http.StatusNotFound {
+	if code, _ := doAs(t, ts, "ada@acme", "role-password-long", "GET", "/api/findings/f-default", ""); code != http.StatusNotFound {
 		t.Errorf("acme's analyst reading the default tenant's finding: %d", code)
 	}
-	if code, _ := doAs(t, ts, "pat", "role-password", "GET", "/api/findings/f-acme", ""); code != http.StatusNotFound {
+	if code, _ := doAs(t, ts, "pat", "role-password-long", "GET", "/api/findings/f-acme", ""); code != http.StatusNotFound {
 		t.Errorf("the provider's analyst reading acme's finding from the default tenant: %d", code)
 	}
 	// Searches run on the tenant's own engine.
-	if code, _ := doAs(t, ts, "ada@acme", "role-password", "POST", "/api/search", `{"query":"search *","earliest":"-24h"}`); code != 200 {
+	if code, _ := doAs(t, ts, "ada@acme", "role-password-long", "POST", "/api/search", `{"query":"search *","earliest":"-24h"}`); code != 200 {
 		t.Errorf("acme's search: %d", code)
 	}
 }

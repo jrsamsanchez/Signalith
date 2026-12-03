@@ -31,7 +31,7 @@ func TestHeavyMultivalueSearchIsRefused(t *testing.T) {
 	body := heavySearch(t)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	code, out, raw := call(t, ts, "POST", "/api/search", body, "vera", "role-password", nil)
+	code, out, raw := call(t, ts, "POST", "/api/search", body, "vera", "role-password-long", nil)
 	runtime.ReadMemStats(&after)
 	if code != http.StatusBadRequest {
 		t.Fatalf("search = %d %.200s, want 400", code, raw)

@@ -114,7 +114,7 @@ func TestTenantBaselines(t *testing.T) {
 		{Username: "ada", Role: users.Admin, Tenant: "acme"},
 		{Username: "pat", Role: users.Admin},
 	} {
-		u.Password = "role-password"
+		u.Password = "role-password-long"
 		people.Create(ctx, u)
 	}
 	var acme *Server
@@ -128,10 +128,10 @@ func TestTenantBaselines(t *testing.T) {
 	})
 	save := func(user, settings string) (int, map[string]any) {
 		t.Helper()
-		_, view := doAs(t, ts, user, "role-password", "GET", "/api/baselines", "")
-		return doAs(t, ts, user, "role-password", "PUT", "/api/baselines", `{"version":"`+view["version"].(string)+`","settings":`+settings+`}`)
+		_, view := doAs(t, ts, user, "role-password-long", "GET", "/api/baselines", "")
+		return doAs(t, ts, user, "role-password-long", "PUT", "/api/baselines", `{"version":"`+view["version"].(string)+`","settings":`+settings+`}`)
 	}
-	if code, view := doAs(t, ts, "ada@acme", "role-password", "GET", "/api/baselines", ""); code != 200 || view["ip_database_fixed"] != true {
+	if code, view := doAs(t, ts, "ada@acme", "role-password-long", "GET", "/api/baselines", ""); code != 200 || view["ip_database_fixed"] != true {
 		t.Fatalf("acme's admin reads %d %v", code, view)
 	}
 	if code, body := save("ada@acme", `{"learning_days":21}`); code != 200 {
@@ -152,7 +152,7 @@ func TestTenantBaselines(t *testing.T) {
 		t.Errorf("acme's IP database %q", set.IPDatabase)
 	}
 	// The provider's admin, in the default tenant: its own settings.
-	if code, view := doAs(t, ts, "pat", "role-password", "GET", "/api/baselines", ""); code != 200 || view["ip_database_fixed"] != nil {
+	if code, view := doAs(t, ts, "pat", "role-password-long", "GET", "/api/baselines", ""); code != 200 || view["ip_database_fixed"] != nil {
 		t.Errorf("provider admin reads %d %v", code, view)
 	}
 	if code, body := save("pat", `{"ip_database":"off"}`); code != 200 {

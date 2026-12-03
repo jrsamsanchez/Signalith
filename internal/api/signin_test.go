@@ -27,7 +27,7 @@ import (
 // without ever being locked out.
 func TestSignInToOneAccountDoesNotResetAnother(t *testing.T) {
 	ts, _ := newUsersServer(t, func(s *Server) {
-		s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "v-password-one"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "vera", Role: users.Viewer, Password: "v-password-one-long"})
 	})
 	refused := false
 	for round := 0; round < 3 && !refused; round++ {
@@ -41,7 +41,7 @@ func TestSignInToOneAccountDoesNotResetAnother(t *testing.T) {
 				t.Fatalf("guess = %d", code)
 			}
 		}
-		if code, _, _ := login(t, ts, "vera", "v-password-one"); code != 200 {
+		if code, _, _ := login(t, ts, "vera", "v-password-one-long"); code != 200 {
 			t.Fatalf("vera = %d", code)
 		}
 	}
@@ -52,7 +52,7 @@ func TestSignInToOneAccountDoesNotResetAnother(t *testing.T) {
 	if code, _, _ := login(t, ts, "admin", adminPass); code != 429 {
 		t.Errorf("admin while locked = %d", code)
 	}
-	if code, _, _ := login(t, ts, "vera", "v-password-one"); code != 200 {
+	if code, _, _ := login(t, ts, "vera", "v-password-one-long"); code != 200 {
 		t.Errorf("vera after the admin lockout = %d", code)
 	}
 }
@@ -85,25 +85,25 @@ func TestParallelGuessesAreLimited(t *testing.T) {
 // does, so spacing or case in the URL cannot get around them.
 func TestSelfGuardsIgnoreSpacingAndCase(t *testing.T) {
 	ts, s := newUsersServer(t, func(s *Server) {
-		s.Users.Create(context.Background(), users.NewUser{Username: "ann", Role: users.Admin, Password: "a-password-one"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "ann", Role: users.Admin, Password: "a-password-one-long"})
 	})
 	for _, path := range []string{"/api/users/ann%20", "/api/users/ANN", "/api/users/%20Ann"} {
-		if code, body := doAs(t, ts, "ann", "a-password-one", "DELETE", path, ""); code != 409 {
+		if code, body := doAs(t, ts, "ann", "a-password-one-long", "DELETE", path, ""); code != 409 {
 			t.Errorf("DELETE %s = %d %v", path, code, body)
 		}
-		if code, body := doAs(t, ts, "ann", "a-password-one", "POST", path+"/password", `{"password":"new-ann-password"}`); code != 409 {
+		if code, body := doAs(t, ts, "ann", "a-password-one-long", "POST", path+"/password", `{"password":"new-ann-password"}`); code != 409 {
 			t.Errorf("reset %s = %d %v", path, code, body)
 		}
-		if code, body := doAs(t, ts, "ann", "a-password-one", "PUT", path, `{"disabled":true}`); code != 409 {
+		if code, body := doAs(t, ts, "ann", "a-password-one-long", "PUT", path, `{"disabled":true}`); code != 409 {
 			t.Errorf("disable %s = %d %v", path, code, body)
 		}
 	}
-	if _, ok := s.Users.Get("ann"); !ok || !s.Users.CheckPassword("ann", "a-password-one") {
+	if _, ok := s.Users.Get("ann"); !ok || !s.Users.CheckPassword("ann", "a-password-one-long") {
 		t.Error("ann was deleted or her password changed")
 	}
 	// Other users are still found with odd spacing.
-	s.Users.Create(context.Background(), users.NewUser{Username: "ben", Role: users.Viewer, Password: "b-password-one"})
-	if code, body := doAs(t, ts, "ann", "a-password-one", "POST", "/api/users/BEN%20/password", ""); code != 200 || body["temporary_password"] == nil {
+	s.Users.Create(context.Background(), users.NewUser{Username: "ben", Role: users.Viewer, Password: "b-password-one-long"})
+	if code, body := doAs(t, ts, "ann", "a-password-one-long", "POST", "/api/users/BEN%20/password", ""); code != 200 || body["temporary_password"] == nil {
 		t.Errorf("reset ben = %d %v", code, body)
 	}
 }
@@ -334,7 +334,7 @@ func TestMappingChangeAppliesToSignedInUsers(t *testing.T) {
 // names are local users.
 func TestRefusalTimeDoesNotRevealLocalUsers(t *testing.T) {
 	_, ts, s := startAD(t, func(s *Server) {
-		s.Users.Create(context.Background(), users.NewUser{Username: "localann", Role: users.Viewer, Password: "a-password-one"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "localann", Role: users.Viewer, Password: "a-password-one-long"})
 	})
 	s.Limiter.MaxPerAddress, s.Limiter.Max, s.Limiter.MaxPerAccount = 1000, 1000, 1000
 	median := func(name string) time.Duration {
@@ -369,7 +369,7 @@ func TestOuterMuxAPIRoutesNeedAdmin(t *testing.T) {
 	if code, _, _ := call(t, guarded, "POST", "/api/syslog/x", "", "", "", nil); code != 401 || ran != 0 {
 		t.Errorf("signed out = %d, ran %d", code, ran)
 	}
-	if code, _ := doAs(t, guarded, "andy", "role-password", "POST", "/api/syslog/x", ""); code != 403 || ran != 0 {
+	if code, _ := doAs(t, guarded, "andy", "role-password-long", "POST", "/api/syslog/x", ""); code != 403 || ran != 0 {
 		t.Errorf("analyst = %d, ran %d", code, ran)
 	}
 	if code, _ := doAs(t, guarded, "admin", adminPass, "POST", "/api/syslog/x", ""); code != http.StatusTeapot || ran != 1 {
@@ -384,8 +384,8 @@ func TestOuterMuxAPIRoutesNeedAdmin(t *testing.T) {
 // admins remove anyone's.
 func TestOnlyTheAuthorOrAnAdminRemovesCaseEntries(t *testing.T) {
 	ts, s := newRoleServer(t)
-	s.Users.Create(context.Background(), users.NewUser{Username: "amy", Role: users.Analyst, Password: "role-password"})
-	code, body := doAs(t, ts, "andy", "role-password", "POST", "/api/cases", `{"title":"Phishing"}`)
+	s.Users.Create(context.Background(), users.NewUser{Username: "amy", Role: users.Analyst, Password: "role-password-long"})
+	code, body := doAs(t, ts, "andy", "role-password-long", "POST", "/api/cases", `{"title":"Phishing"}`)
 	if code != 201 {
 		t.Fatalf("create = %d %v", code, body)
 	}
@@ -397,18 +397,18 @@ func TestOnlyTheAuthorOrAnAdminRemovesCaseEntries(t *testing.T) {
 		}
 		return body["entry"].(map[string]any)["id"].(string)
 	}
-	andys, andys2 := note("andy", "role-password"), note("andy", "role-password")
-	amys := note("amy", "role-password")
-	if code, body := doAs(t, ts, "amy", "role-password", "DELETE", "/api/cases/"+id+"/entries/"+andys, ""); code != 403 || body["code"] != "not_author" {
+	andys, andys2 := note("andy", "role-password-long"), note("andy", "role-password-long")
+	amys := note("amy", "role-password-long")
+	if code, body := doAs(t, ts, "amy", "role-password-long", "DELETE", "/api/cases/"+id+"/entries/"+andys, ""); code != 403 || body["code"] != "not_author" {
 		t.Errorf("amy removes andy's note = %d %v", code, body)
 	}
-	if code, _ := doAs(t, ts, "amy", "role-password", "DELETE", "/api/cases/"+id+"/entries/"+amys, ""); code != 200 {
+	if code, _ := doAs(t, ts, "amy", "role-password-long", "DELETE", "/api/cases/"+id+"/entries/"+amys, ""); code != 200 {
 		t.Errorf("amy removes her own note = %d", code)
 	}
 	if code, _ := doAs(t, ts, "admin", adminPass, "DELETE", "/api/cases/"+id+"/entries/"+andys, ""); code != 200 {
 		t.Errorf("admin removes andy's note = %d", code)
 	}
-	code, body = doAs(t, ts, "andy", "role-password", "GET", "/api/cases/"+id, "")
+	code, body = doAs(t, ts, "andy", "role-password-long", "GET", "/api/cases/"+id, "")
 	b, _ := json.Marshal(body)
 	if code != 200 || !strings.Contains(string(b), andys2) || strings.Contains(string(b), `"`+amys+`"`) {
 		t.Errorf("case = %d %s", code, b)

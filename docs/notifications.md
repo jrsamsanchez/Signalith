@@ -313,6 +313,7 @@ the **Audit alerts** card on the Notifications page.
 | Audit records lost or settings tampered with | Critical | Audit records could not be kept (an `audit.lost` record), OpenSearch refused audit records (`audit.refused`; sent even while OpenSearch refuses everything), the hourly integrity check found records changed or removed (`audit.tamper`), a response action's audit record could not be written, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith |
 | Built-in admin signs in | High | Someone signs in as the built-in admin |
 | Sign-ins locked out | High | Wrong passwords or codes lock an account, or pause sign-ins from one address |
+| Two-step sign-in of admins changes or is required less | High | An admin sets up two-step sign-in or adds a passkey, an admin's two-step sign-in is turned off or reset (also by `signalith passwd -reset-mfa`), or **Require two-step sign-in** is lowered (for example from Admins to Not required). Someone who stole an admin's password and set up their own authenticator app shows here |
 | Users, roles and two-step sign-in change | High | A user is added, changed, turned off or on, or deleted; a role changes; a password is reset; two-step sign-in or passkeys are turned off or reset; the directory settings change |
 | Tenants change | High | A tenant is added, renamed, turned off or on |
 | Tokens made or revoked | Medium | An API, agent, SCIM, metrics scrape or cluster join token is made or revoked |
@@ -321,7 +322,7 @@ the **Audit alerts** card on the Notifications page.
 | An admin signs in | Medium | Someone with the admin role signs in (other than the built-in admin) |
 | Failed sign-ins and refused tokens | Low | Every wrong password or code, failed single sign-on, and refused API, SCIM or agent token |
 
-A good start is the first five, sent to the channel your security team watches. **Failed
+A good start is the first six, sent to the channel your security team watches. **Failed
 sign-ins and refused tokens** is marked *Noisy*: on a server the internet can reach it can
 send many messages. **Sign-ins locked out** tells you about guessing with far fewer.
 

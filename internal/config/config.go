@@ -83,6 +83,9 @@ type Config struct {
 	// publicAdminPassword is set when SIGNALITH_ADMIN_PASSWORD is the
 	// example from an older docker-compose.yml.
 	publicAdminPassword bool
+	// shortAdminPassword is set when SIGNALITH_ADMIN_PASSWORD is shorter
+	// than users.MinPasswordLength, which earlier versions allowed.
+	shortAdminPassword bool
 	// envAdminVersion stands for the password in SIGNALITH_ADMIN_PASSWORD
 	// (see AdminPasswordVersion), and envAdminHash is the hash made from
 	// it for this process.
@@ -135,6 +138,9 @@ type Config struct {
 	// publicURLDerived is true when server.public_url was empty and
 	// Validate worked it out from the listen address.
 	publicURLDerived bool
+	// fromFile is set on a config read from signalith.yaml: there an
+	// empty auth.mfa_required means admins (see MFARequiredMode).
+	fromFile bool
 	// quickStart is true in the Docker quick start's container, and
 	// dockerUpgrade is whether it was upgraded from a version whose agents
 	// send the example ingest token (see OldToken), nil until decided.
@@ -871,7 +877,7 @@ type Auth struct {
 	TempSignInMaxAge string `yaml:"temp_password_max_age,omitempty"`
 	// KeepSignedIn offers "Keep me signed in" on the sign-in page, which
 	// keeps a session through idle periods (still ending it at
-	// SessionMaxAge). It never keeps an admin's session. Unset means on
+	// SessionMaxAge). It never keeps an admin's session. Unset means off
 	// (see KeepSignedInOn).
 	KeepSignedIn *bool `yaml:"keep_signed_in,omitempty"`
 	// UsersFile holds the users added on the Users page. Default
@@ -891,7 +897,8 @@ type Auth struct {
 	SCIM SCIM `yaml:"scim,omitempty"`
 	// MFARequired says who must use two-step sign-in (a code from an
 	// authenticator app after the password): off, admins or everyone.
-	// See MFARequiredMode.
+	// Left empty in signalith.yaml it means admins; only off turns it
+	// off. See MFARequiredMode.
 	MFARequired string `yaml:"mfa_required,omitempty"`
 	// Notice is the sign-in notice, set on the Sign-in notice tab of
 	// Settings.
@@ -899,18 +906,51 @@ type Auth struct {
 }
 
 // KeepSignedInOn reports whether a sign-in may ask to be kept through
-// idle periods (auth.keep_signed_in, true unless set false).
+// idle periods (auth.keep_signed_in, off unless set true). It is off by
+// default since 0.4.3: NIST SP 800-63B-4 and OWASP ASVS 5.0 (V7.3) ask
+// for a new sign-in after an hour without use at AAL2, which a password
+// with two-step sign-in reaches, so the longer idle time is an admin's
+// choice.
 func (c *Config) KeepSignedInOn() bool {
-	return c.Auth.KeepSignedIn == nil || *c.Auth.KeepSignedIn
+	return c.Auth.KeepSignedIn != nil && *c.Auth.KeepSignedIn
 }
 
 // MFARequiredMode returns auth.mfa_required: off, admins or everyone.
+// In a config read from signalith.yaml, empty (as in files written before
+// it was a setting, or by hand) is admins: only an explicit off turns it
+// off (SH-05). An admin who has not set two-step sign-in up still signs
+// in with the password, and is asked to set it up before anything else.
+// A Config made in code (tests) keeps empty as off.
 func (c *Config) MFARequiredMode() string {
 	switch m := strings.ToLower(strings.TrimSpace(c.Auth.MFARequired)); m {
 	case "admins", "everyone":
 		return m
+	case "":
+		if c.fromFile {
+			return "admins"
+		}
 	}
 	return "off"
+}
+
+// SSOMFAUnchecked names the single sign-on settings to turn on so that
+// admins who sign in that way can: while two-step sign-in is required of
+// admins or everyone, Signalith gives the admin role at a single sign-on
+// only when it checks the provider's second factor (auth.oidc.require_mfa,
+// auth.saml.mfa_context). Empty when single sign-on is off, checked, or
+// two-step sign-in is not required (SH-16 follow-up).
+func (c *Config) SSOMFAUnchecked() []string {
+	if c.MFARequiredMode() == "off" {
+		return nil
+	}
+	var out []string
+	if c.OIDCOn() && !c.OIDCSettings().RequireMFA {
+		out = append(out, "Check two-step sign-in (OpenID Connect)")
+	}
+	if c.SAMLOn() && strings.TrimSpace(c.Auth.SAML.MFAContext) == "" {
+		out = append(out, "Two-step sign-in context (SAML)")
+	}
+	return out
 }
 
 // UsersFile returns the absolute path of the users file.
@@ -2248,6 +2288,7 @@ func readFileEnv(path string, state bool) (*Config, error) {
 		return nil, err
 	}
 	c.path = path
+	c.fromFile = true
 	c.layers = &layers{file: map[string]bool{}, env: map[string]string{}, page: map[string]*PageEntry{}, refused: map[string]*PageEntry{}}
 	var top map[string]any
 	if yaml.Unmarshal(data, &top) == nil {
@@ -2561,6 +2602,7 @@ func (c *Config) applyEnv() error {
 		c.Auth.AdminPasswordHash = h
 		c.envAdminHash, c.envAdminVersion = h, envPasswordVersion(v[0])
 		c.publicAdminPassword = v[0] == publicAdminPassword
+		c.shortAdminPassword = len([]rune(users.NormalizePassword(v[0]))) < users.MinPasswordLength
 		c.fromEnv("auth.admin_password_hash", from)
 	}
 	if v := os.Getenv("SIGNALITH_USERS_FILE"); v != "" {
@@ -3091,7 +3133,7 @@ func (c *Config) Validate() error {
 	switch strings.ToLower(strings.TrimSpace(c.Auth.MFARequired)) {
 	case "", "off", "admins", "everyone":
 	default:
-		p = append(p, fmt.Sprintf("auth.mfa_required %q must be off, admins or everyone (empty: off)", c.Auth.MFARequired))
+		p = append(p, fmt.Sprintf("auth.mfa_required %q must be off, admins or everyone (empty: admins)", c.Auth.MFARequired))
 	}
 	switch strings.ToLower(strings.TrimSpace(c.Ingest.URLQuery)) {
 	case "", "keep", "redact", "drop":
@@ -3150,6 +3192,10 @@ func (c *Config) Warnings() []string {
 		w = append(w, "The built-in admin's password is "+publicAdminPassword+", the example in an older docker-compose.yml, which anyone can look up. "+
 			"Remove SIGNALITH_ADMIN_PASSWORD (the Docker quick start now makes a password; from the Signalith folder: "+
 			"docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password), or set a new one with signalith passwd.")
+	}
+	if c.shortAdminPassword && !c.PublicAdminPassword() && c.adminHashFile == "" {
+		w = append(w, fmt.Sprintf("SIGNALITH_ADMIN_PASSWORD is shorter than %d characters, the least a new password may have since NIST SP 800-63B-4. "+
+			"It still works; set a longer one in SIGNALITH_ADMIN_PASSWORD, or with signalith passwd.", users.MinPasswordLength))
 	}
 	for _, t := range c.Ingest.Tokens {
 		if IsPublicIngestToken(t) {
@@ -3461,9 +3507,11 @@ const header = `# Signalith configuration.
 #                    signed in (default 24h; 1h to 30d)
 # auth.temp_password_max_age  how long a temporary password from an admin works
 #                    before it must be changed (default 24h; 1h to 30d)
-# auth.keep_signed_in  false hides "Keep me signed in": every session then signs
-#                    out after session_timeout without use (admins' always do)
+# auth.keep_signed_in  true offers "Keep me signed in", which keeps users who are
+#                    not admins signed in while idle, up to session_max_age
+#                    (default false: every session signs out after session_timeout)
 # auth.mfa_required     who must use two-step sign-in: off, admins or everyone
+#                    (default admins; only off turns it off)
 # auth.users_file    where Users page accounts are kept (default users.json in lookups.dir)
 # auth.ldap          optional LDAP / Active Directory sign-in; usually set up on the Users
 #                    page instead (see docs/users.md)

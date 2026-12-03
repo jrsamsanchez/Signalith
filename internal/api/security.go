@@ -668,6 +668,7 @@ func (s *Server) saveSetting(r *http.Request, key string, value any) (int, error
 			restart = append(restart, k)
 		}
 	}
+	s.auditMFALowered(r, res.Before, res.Config)
 	s.audit(r, "settings saved", "changes", describeChanges(res), "applied_now", strings.Join(applied, ","),
 		"after_restart", strings.Join(restart, ","), "file", res.Config.SettingsFile())
 	return http.StatusOK, nil
@@ -732,6 +733,9 @@ func (s *Server) saveSettingShared(r *http.Request, key string, value any) (int,
 		}
 	}
 	self, _ := s.serverNamed("")
+	if res.Config != nil && scope == config.ScopeCluster {
+		s.auditMFALowered(r, saved.Config, res.Config)
+	}
 	s.audit(r, "settings saved", "scope", string(scope), "server", self.Name, "changes", describeChanges(&res.EditResult),
 		"applied_now", strings.Join(applied, ","), "after_restart", strings.Join(restart, ","))
 	return http.StatusOK, nil

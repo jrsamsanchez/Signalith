@@ -260,12 +260,12 @@ func TestTicketingRoles(t *testing.T) {
 	ts, _ := newRoleServer(t)
 	for _, who := range []string{"vera", "andy"} {
 		for _, r := range [][2]string{{"GET", "/api/ticketing"}, {"PUT", "/api/ticketing"}, {"POST", "/api/ticketing/test"}} {
-			if code, _ := doAs(t, ts, who, "role-password", r[0], r[1], "{}"); code != 403 {
+			if code, _ := doAs(t, ts, who, "role-password-long", r[0], r[1], "{}"); code != 403 {
 				t.Errorf("%s %s %s = %d", who, r[0], r[1], code)
 			}
 		}
 	}
-	if code, _ := doAs(t, ts, "vera", "role-password", "POST", "/api/cases/x/tickets", `{"connection":"a"}`); code != 403 {
+	if code, _ := doAs(t, ts, "vera", "role-password-long", "POST", "/api/cases/x/tickets", `{"connection":"a"}`); code != 403 {
 		t.Errorf("viewer opens a ticket: %d", code)
 	}
 	if code, _ := doAs(t, ts, "admin", "s3cret-pass", "GET", "/api/ticketing", ""); code != 503 {

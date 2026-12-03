@@ -22,7 +22,7 @@ import (
 )
 
 // newDemoServer starts a public demo (demo.enabled) with a viewer (vera)
-// and an analyst (andy), both with the password "role-password", and the
+// and an analyst (andy), both with the password "role-password-long", and the
 // sign-in and app pages. Password sign-in works from adminNetworks.
 func newDemoServer(t *testing.T, adminNetworks ...string) (*httptest.Server, *Server) {
 	t.Helper()
@@ -33,7 +33,7 @@ func newDemoServer(t *testing.T, adminNetworks ...string) (*httptest.Server, *Se
 		s.Config.Demo.AdminNetworks = adminNetworks
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -166,10 +166,10 @@ func TestDemoVisitorOnlyReads(t *testing.T) {
 // HTTP Basic and the users' sessions. Nobody else can try passwords.
 func TestDemoPasswordSignInOnlyFromAdminNetworks(t *testing.T) {
 	ts, _ := newDemoServer(t)
-	if code, out, c := login(t, ts, "vera", "role-password"); code != http.StatusForbidden || out["code"] != "demo_password_off" || c != nil {
+	if code, out, c := login(t, ts, "vera", "role-password-long"); code != http.StatusForbidden || out["code"] != "demo_password_off" || c != nil {
 		t.Errorf("password sign-in outside the admin networks = %d %v", code, out)
 	}
-	if code, _ := doAs(t, ts, "andy", "role-password", "GET", "/api/findings", ""); code != http.StatusUnauthorized {
+	if code, _ := doAs(t, ts, "andy", "role-password-long", "GET", "/api/findings", ""); code != http.StatusUnauthorized {
 		t.Errorf("Basic auth outside the admin networks = %d, want 401", code)
 	}
 	if code, _ := doAs(t, ts, "admin", "s3cret-pass", "GET", "/api/settings", ""); code != http.StatusUnauthorized {
@@ -178,7 +178,7 @@ func TestDemoPasswordSignInOnlyFromAdminNetworks(t *testing.T) {
 
 	// The test client is 127.0.0.1.
 	ts, _ = newDemoServer(t, "127.0.0.1/32")
-	code, _, c := login(t, ts, "andy", "role-password")
+	code, _, c := login(t, ts, "andy", "role-password-long")
 	if code != http.StatusOK || c == nil {
 		t.Fatalf("password sign-in from an admin network = %d", code)
 	}
@@ -191,7 +191,7 @@ func TestDemoPasswordSignInOnlyFromAdminNetworks(t *testing.T) {
 
 	// From another network the same session no longer works.
 	ts, _ = newDemoServer(t, "198.51.100.0/24")
-	if code, _, _ := login(t, ts, "andy", "role-password"); code != http.StatusForbidden {
+	if code, _, _ := login(t, ts, "andy", "role-password-long"); code != http.StatusForbidden {
 		t.Errorf("password sign-in from outside 198.51.100.0/24 = %d, want 403", code)
 	}
 }
@@ -321,7 +321,7 @@ func TestDemoPages(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("demo sign-in without demo mode = %d, want 404", resp.StatusCode)
 	}
-	if code, out, c := login(t, ts, "vera", "role-password"); code != http.StatusOK || c == nil {
+	if code, out, c := login(t, ts, "vera", "role-password-long"); code != http.StatusOK || c == nil {
 		t.Errorf("password sign-in without demo mode = %d %v", code, out)
 	}
 }
@@ -343,13 +343,13 @@ func TestDemoSignInsAreLimited(t *testing.T) {
 // does not see its sessions.
 func TestDemoVisitorIsNoAccount(t *testing.T) {
 	ts, s := newDemoServer(t, "127.0.0.0/8", "::1/128")
-	if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "demo", Role: users.Analyst, Password: "role-password"}); err != nil {
+	if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "demo", Role: users.Analyst, Password: "role-password-long"}); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, c := login(t, ts, "demo", "role-password"); code != http.StatusOK || c == nil {
+	if code, out, c := login(t, ts, "demo", "role-password-long"); code != http.StatusOK || c == nil {
 		t.Fatalf("the demo account's sign-in = %d %v", code, out)
 	}
-	if _, err := users.NewMemory().Create(context.Background(), users.NewUser{Username: demoUser, Role: users.Analyst, Password: "role-password"}); err == nil {
+	if _, err := users.NewMemory().Create(context.Background(), users.NewUser{Username: demoUser, Role: users.Analyst, Password: "role-password-long"}); err == nil {
 		t.Errorf("an account can be named %q", demoUser)
 	}
 	c := demoVisit(t, ts)

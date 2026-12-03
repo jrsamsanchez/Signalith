@@ -87,7 +87,7 @@ func newSettingsServer(t *testing.T, extra string, change func(*Server)) (*httpt
 	dir := t.TempDir()
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	body := "auth:\n  admin_password_hash: " + h + "\ningest:\n  tokens: [tok-0123456789abcdef]\n" + extra
+	body := "auth:\n  mfa_required: \"off\"\n  admin_password_hash: " + h + "\ningest:\n  tokens: [tok-0123456789abcdef]\n" + extra
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func newSettingsServer(t *testing.T, extra string, change func(*Server)) (*httpt
 		s.Engine.Opt.DefaultEarliest, s.Engine.Opt.MaxEvents = cfg.Search.DefaultEarliest, cfg.Search.MaxEvents
 		s.Log = slog.New(slog.NewTextHandler(logs, nil))
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "andy", Role: users.Analyst, Password: "role-password-long"})
 		srv = s
 		if change != nil {
 			change(s)
@@ -132,7 +132,7 @@ func TestSettingsRoutesAreAdminOnly(t *testing.T) {
 		{"POST", "/api/settings/test/assistant"}, {"POST", "/api/settings/test/m365"}, {"POST", "/api/settings/test/okta"}, {"POST", "/api/settings/assistant/models"}, {"POST", "/api/settings/restart"}, {"POST", "/api/settings/restart/confirm"},
 		{"GET", "/api/settings/export"},
 	} {
-		if code, out := doAs(t, ts, "andy", "role-password", rt.method, rt.path, "{}"); code != 403 || out["code"] != "forbidden" {
+		if code, out := doAs(t, ts, "andy", "role-password-long", rt.method, rt.path, "{}"); code != 403 || out["code"] != "forbidden" {
 			t.Errorf("analyst %s %s: %d %v", rt.method, rt.path, code, out)
 		}
 		if code, _ := do(t, ts, rt.method, rt.path, "{}", false); code != 401 {
@@ -726,7 +726,7 @@ func TestPublicURLWarning(t *testing.T) {
 		dir := t.TempDir()
 		h, _ := config.HashPassword("s3cret-pass")
 		path := filepath.Join(dir, "signalith.yaml")
-		if err := os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\n"+yamlText), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"+yamlText), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		c, err := config.Load(path)
@@ -772,7 +772,7 @@ func TestBrokenSettingsFileOnThePage(t *testing.T) {
 	os.WriteFile(file, []byte("settings: [not, a, map]\n"), 0o600)
 	h, _ := config.HashPassword("s3cret-pass")
 	path := filepath.Join(dir, "signalith.yaml")
-	os.WriteFile(path, []byte("auth:\n  admin_password_hash: "+h+"\n"), 0o600)
+	os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\n"), 0o600)
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatalf("a broken settings file stopped the start: %v", err)

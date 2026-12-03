@@ -28,7 +28,7 @@ func newNotebookServer(t *testing.T) (*httptest.Server, *Server) {
 		srv = s
 		s.Users = users.NewMemory()
 		for name, role := range map[string]users.Role{"vera": users.Viewer, "andy": users.Analyst, "bea": users.Analyst} {
-			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password"}); err != nil {
+			if _, err := s.Users.Create(context.Background(), users.NewUser{Username: name, Role: role, Password: "role-password-long"}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -41,7 +41,7 @@ func newNotebookServer(t *testing.T) (*httptest.Server, *Server) {
 func nb(t *testing.T, ts *httptest.Server, user, method, path, body, ifMatch string) (int, map[string]any, http.Header, string) {
 	t.Helper()
 	req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
-	pass := "role-password"
+	pass := "role-password-long"
 	if user == "admin" {
 		pass = "s3cret-pass"
 	}
@@ -323,7 +323,7 @@ func TestNotebookOwnerDeleted(t *testing.T) {
 	if n, _ := s.Notebooks.Get(context.Background(), id); n.Owner != "" {
 		t.Errorf("owner = %q", n.Owner)
 	}
-	if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "Bea", Role: users.Analyst, Password: "role-password"}); err != nil {
+	if _, err := s.Users.Create(context.Background(), users.NewUser{Username: "Bea", Role: users.Analyst, Password: "role-password-long"}); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, _, _ := nb(t, ts, "bea", "GET", "/api/notebooks/"+id, "", ""); code != 404 {

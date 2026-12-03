@@ -31,7 +31,7 @@ func firstPasswordConfig(t *testing.T, env func(root string)) (*config.Config, s
 		env(root)
 	}
 	if _, err := os.Stat(path); err != nil {
-		if err := os.WriteFile(path, []byte("ingest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("auth:\n  mfa_required: \"off\"\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -118,7 +118,7 @@ func TestBuiltinFirstPasswordNoted(t *testing.T) {
 	const first = "first-pass-from-init"
 	h, _ := users.HashPassword(first)
 	c, root := firstPasswordConfig(t, func(root string) {
-		os.WriteFile(filepath.Join(root, "signalith.yaml"), []byte("auth:\n  admin_password_hash: "+h+"\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600)
+		os.WriteFile(filepath.Join(root, "signalith.yaml"), []byte("auth:\n  mfa_required: \"off\"\n  admin_password_hash: "+h+"\ningest:\n  tokens: [tok-0123456789abcdef]\n"), 0o600)
 		os.WriteFile(filepath.Join(root, config.InitialPasswordFileName), []byte("not readable here\n"), 0o600)
 		if err := config.RecordFirstPassword(filepath.Join(root, "state"), h); err != nil {
 			t.Fatal(err)

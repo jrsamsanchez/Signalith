@@ -439,6 +439,24 @@ func ssoNeedsMFA(c *config.Config, role users.Role) bool {
 	return false
 }
 
+// ssoAdminUnchecked reports whether a single sign-on user with role is
+// refused because they would be an admin, two-step sign-in is required
+// of admins (or everyone), and Signalith does not check the provider's
+// second factor (checked is false): Signalith cannot ask such a user for
+// a code of its own, so an admin role is given only with the provider's
+// check on (SH-16 follow-up). Local admins and the built-in admin are
+// not affected.
+func ssoAdminUnchecked(c *config.Config, role users.Role, checked bool) bool {
+	return !checked && role == users.Admin && c.MFARequiredMode() != "off"
+}
+
+// ssoUncheckedRefusal is the log's reason for a refusal of
+// ssoAdminUnchecked; setting names the provider's check to turn on.
+func ssoUncheckedRefusal(setting string) string {
+	return "the groups make this user an admin, and two-step sign-in is required of admins, but Signalith does not check that the identity provider asked for a second factor; " +
+		"turn on " + setting + " on the Single sign-on tab, sign in as a local admin or the built-in admin meanwhile, or set auth.mfa_required to off"
+}
+
 // oidcText is text from the provider, or from whoever called the
 // callback, made safe for the log: at most 200 characters, with nothing
 // that could break a line or reorder what is shown.
@@ -542,6 +560,10 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, set config.OI
 	}
 	if set.RequireMFA && !mfa.shown && ssoNeedsMFA(s.conf(), id.user.Role) {
 		s.ssoFail(w, r, "mfa", id.user.Username, mfa.refusal())
+		return
+	}
+	if ssoAdminUnchecked(s.conf(), id.user.Role, set.RequireMFA) {
+		s.ssoFail(w, r, "mfa_check", id.user.Username, ssoUncheckedRefusal("Check two-step sign-in (auth.oidc.require_mfa)"))
 		return
 	}
 	s.signInSSO(w, r, id.user, set.NewUsers(), next, append([]any{"issuer", set.Issuer, "groups_matched", strings.Join(id.matched, ",")},
