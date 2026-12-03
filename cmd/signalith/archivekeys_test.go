@@ -260,8 +260,8 @@ func TestArchiveManifestForgery(t *testing.T) {
 
 // TestArchivePlainManifestAuthenticated checks that, with archive
 // encryption off, a plain archive whose manifest has no MAC is refused
-// unless it was in the folder when this version first started (SH-32),
-// and that a list from an earlier version gets the plain archives.
+// until an admin trusts it with signalith archive trust-legacy (SH-32),
+// and that the server never lists plain archives by itself.
 func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("SIGNALITH_STATE_DIR", filepath.Join(dir, "state"))
@@ -283,7 +283,7 @@ func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	old := write(&retention.Archive{Dir: folder}, "signalith-endpoint-2026.07.01")
 	a := &retention.Archive{Dir: folder}
 	archiveCrypto(a, off, nil)
-	if err := a.Verify(old); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+	if err := a.Verify(old); !errors.Is(err, retention.ErrUnauthenticatedPlain) || !strings.Contains(err.Error(), "trust-legacy") {
 		t.Errorf("a plain archive without a MAC, not listed: %v", err)
 	}
 	// New plain archives have a MAC and read.
@@ -302,10 +302,12 @@ func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	}
 
 	// The list an earlier version wrote (format 1) covers encrypted
-	// archives only; this version adds the plain ones there now.
+	// archives only, and one of format 2 listed plain archives unchecked:
+	// this version keeps the encrypted ones and lists no plain one.
 	file := legacyArchivesFile(off, folder)
-	v1 := legacyArchiveList{Format: 1, Dir: folder, Manifests: map[string]string{"signalith-endpoint-2026.06.30": "abc"}}
-	b, err := json.Marshal(v1)
+	v2 := legacyArchiveList{Format: 2, Dir: folder, Manifests: map[string]string{"signalith-endpoint-2026.06.30": "abc"},
+		Plain: map[string]string{old.ID: manifestDigest(old)}}
+	b, err := json.Marshal(v2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +317,9 @@ func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	if err := os.WriteFile(file, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.Verify(old); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("a plain archive on a format 2 list: %v", err)
+	}
 	if err := recordLegacyArchives(a, off); err != nil {
 		t.Fatal(err)
 	}
@@ -322,11 +327,58 @@ func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Format != legacyListFormat || l.Manifests["signalith-endpoint-2026.06.30"] != "abc" || len(l.Plain) != 1 || l.Plain[old.ID] == "" {
+	if l.Format != legacyListFormat || l.Manifests["signalith-endpoint-2026.06.30"] != "abc" || len(l.Plain) != 0 {
 		t.Errorf("upgraded list: %+v", l)
 	}
+	if err := a.Verify(old); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("a plain archive from before MACs, before trust-legacy: %v", err)
+	}
+	ids, err := untrustedLegacyArchives(a, off)
+	if err != nil || len(ids) != 1 || ids[0] != old.ID {
+		t.Errorf("untrusted archives %q %v", ids, err)
+	}
+
+	// trust-legacy without -yes shows it and changes nothing.
+	var out bytes.Buffer
+	log := newLogger(io.Discard)
+	if err := trustLegacyArchives(off, folder, []string{old.ID}, false, false, &out, log); err == nil || !strings.Contains(out.String(), old.ID) {
+		t.Errorf("trust-legacy without -yes: %v\n%s", err, out.String())
+	}
+	if err := a.Verify(old); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
+		t.Errorf("after trust-legacy without -yes: %v", err)
+	}
+	// With -yes it lists it, and leaves an audit line for the server.
+	out.Reset()
+	if err := trustLegacyArchives(off, folder, []string{old.ID}, false, true, &out, log); err != nil {
+		t.Fatalf("trust-legacy: %v\n%s", err, out.String())
+	}
 	if err := a.Verify(old); err != nil {
-		t.Errorf("a plain archive from before MACs, listed at the upgrade: %v", err)
+		t.Errorf("a plain archive from before MACs, trusted: %v", err)
+	}
+	if l, _ := readLegacyList(file); l.Manifests["signalith-endpoint-2026.06.30"] != "abc" || len(l.Plain) != 1 {
+		t.Errorf("list after trust-legacy: %+v", l)
+	}
+	inbox, _ := os.ReadDir(filepath.Join(off.StateDir(), auditSpoolDir, auditInboxDir))
+	if len(inbox) != 1 {
+		t.Errorf("%d audit lines left, want 1", len(inbox))
+	}
+	if ids, _ := untrustedLegacyArchives(a, off); len(ids) != 0 {
+		t.Errorf("untrusted after trust-legacy: %q", ids)
+	}
+	// A damaged file is not trusted.
+	bad := write(&retention.Archive{Dir: folder}, "signalith-endpoint-2026.07.04")
+	if err := os.WriteFile(filepath.Join(folder, bad.File), bytes.Repeat([]byte{0}, int(bad.Bytes)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := trustLegacyArchives(off, folder, nil, true, true, &out, log); err == nil || !strings.Contains(out.String(), "Not trusted: "+bad.ID) {
+		t.Errorf("trust-legacy -all of a damaged archive: %v\n%s", err, out.String())
+	}
+	if err := os.Remove(filepath.Join(folder, bad.File)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(folder, bad.ID+".json")); err != nil {
+		t.Fatal(err)
 	}
 	// A listed manifest that names another day is refused.
 	moved := old
@@ -334,8 +386,7 @@ func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	if err := a.Verify(moved); !errors.Is(err, retention.ErrUnauthenticatedPlain) {
 		t.Errorf("a listed plain manifest naming another day: %v", err)
 	}
-	// A plain archive without a MAC added after the upgrade is refused:
-	// the list is made once.
+	// A plain archive without a MAC added later is refused until trusted.
 	late := write(&retention.Archive{Dir: folder}, "signalith-endpoint-2026.07.03")
 	if err := recordLegacyArchives(a, off); err != nil {
 		t.Fatal(err)
@@ -351,10 +402,19 @@ func TestArchivePlainManifestAuthenticated(t *testing.T) {
 	if err := ao.Verify(late); err != nil {
 		t.Errorf("with the override: %v", err)
 	}
-	// With encryption on, listed plain archives still need a MAC.
+	// With encryption on, listed plain archives still need a MAC, and
+	// trust-legacy does not list plain ones.
 	on := &retention.Archive{Dir: folder}
 	archiveCrypto(on, config.Default(), nil)
 	if err := on.Verify(old); !errors.Is(err, retention.ErrUnauthenticated) {
 		t.Errorf("a listed plain archive, encryption on: %v", err)
+	}
+	out.Reset()
+	if err := trustLegacyArchives(config.Default(), folder, []string{late.ID}, false, true, &out, log); err == nil || !strings.Contains(out.String(), "archives are encrypted here") {
+		t.Errorf("trust-legacy of a plain archive, encryption on: %v\n%s", err, out.String())
+	}
+	// No keys: nothing reads unchecked.
+	if err := (&retention.Archive{Dir: folder}).Verify(old); !errors.Is(err, retention.ErrNoManifestKeys) {
+		t.Errorf("an archive read without keys: %v", err)
 	}
 }

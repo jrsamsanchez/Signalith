@@ -358,20 +358,39 @@ server lists the encrypted archives without a MAC that are in the archive folder
 (`archive-legacy-<id>.json`), which the archive folder's owner can't write. Such an
 archive reads only while it still has the checksum it had then. An encrypted archive
 without a MAC that was not in the folder at the upgrade (copied back in from a backup
-later, say, or with the folder not mounted when the server first started) needs the
-setting below to restore.
+later, say, or with the folder not mounted when the server first started) needs
+`signalith archive trust-legacy` (below) or the setting below to restore.
 
-From the release after 0.4.2, with encryption off, plain archives need a MAC as well, since otherwise anyone who
-can write to the archive folder could add a day of their own. Plain archives
-without a MAC are listed the same way, the first time a version with this check
-starts (by their whole manifest, so a listed one can't be changed to name another
-day), and keep reading while encryption stays off. A plain archive without a MAC
-that wasn't listed then needs the setting below.
+From the release after 0.4.2, with encryption off, plain archives need a MAC as well,
+since otherwise anyone who can write to the archive folder could add a day of their
+own. The server does **not** list plain archives without a MAC by itself: a plain
+file needs no key to make, so whatever was in the folder at the upgrade would have
+been accepted for good. Instead, each start logs a warning naming the archives
+without a MAC that are not trusted yet, and a restore of one fails with a message
+naming the command below. After you have checked that they are yours (they were
+written before the upgrade, and nobody else could write to the archive folder),
+trust them, as the server's account and with the server's config, archive folder and
+state folder (these are the .deb and .rpm package's):
+
+```sh
+sudo -u signalith env SIGNALITH_STATE_DIR=/var/lib/signalith signalith archive trust-legacy \
+  -c /etc/signalith/signalith.yaml -dir /var/lib/signalith/archive -all    # shows them; changes nothing
+# then the same with -yes before -all (or name archive IDs instead of -all)
+```
+
+It reads each archive in full first and refuses one whose file doesn't match its
+manifest (checksum, event count, and, for an encrypted one, a key here opens it). It
+then lists each archive in the state folder by the digest of its whole manifest, so
+a trusted one can't be changed to name another day, and leaves an audit line
+(`legacy archives trusted`) that the server logs. Servers that restore from a shared
+archive folder each keep their own list: run it on each. Listed plain archives read
+while encryption stays off.
 
 Plain archives written before encryption was turned on, or by a version before
-manifests had MACs, are refused while encryption is on, and so are the
-encrypted ones above that were not listed at the upgrade. If you know where such an
-archive came from, let this server read them for as long as you restore them:
+manifests had MACs, are refused while encryption is on (trust-legacy doesn't list
+them then), and so are encrypted archives without a MAC that are neither listed nor
+trusted. If you know where such an archive came from, let this server read them for
+as long as you restore them:
 
 ```yaml
 retention:
@@ -382,7 +401,9 @@ or, with the CLI, add `-allow-unauthenticated` to `signalith archive verify` or
 `signalith archive restore -offline`. A manifest whose MAC doesn't match is refused
 even then. Only signalith.yaml can set this, never the page or the shared settings.
 A plain archive whose only MAC was made with a master key you have since removed
-(`signalith secrets rotate-master -prune`) needs it too.
+(`signalith secrets rotate-master -prune`) needs it too. A program that reads
+archives without loading any key (none of Signalith's own commands do) reads none
+unless it allows unauthenticated archives.
 
 ### Snapshots are not archives
 
@@ -536,7 +557,7 @@ retention:
 | `retention.interval` | `1h` | How often policies are enforced (5m to 24h) |
 | `retention.archive_dir` | `archive` next to `lookups.dir` | Archive folder; relative paths are relative to signalith.yaml. `SIGNALITH_ARCHIVE_DIR` overrides it |
 | `retention.encrypt_archives` | `true` | Encrypt archive files ([Encryption](#encryption)); only signalith.yaml can turn it off |
-| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC not listed at the upgrade ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
+| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC neither listed at the upgrade nor trusted with `signalith archive trust-legacy` ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
 | `retention.default` | none | Default event policy: `keep_days`, `max_size_gb`, `compact_after_days`, `cold_after_days`, `archive` |
 | `retention.policies.<id>` | none | Policy for one category (IDs above). Findings and cases accept only `keep_days` |
 | `retention.guard.enabled` | `true` | Disk guard on or off |

@@ -74,6 +74,10 @@ type Archive struct {
 	// (SH-32). Legacy, when set, accepts a manifest without a MAC that is
 	// known from before manifests had MACs (see cmd/signalith's legacy
 	// archive list); AllowUnauthenticated accepts any.
+	//
+	// An Archive without Authenticate has no key to check a manifest with,
+	// so it reads none, unless AllowUnauthenticated: a reader that forgot
+	// its keys must not accept everything (SH-32).
 	RequireAuthenticated bool
 	AllowUnauthenticated bool
 	Legacy               func(Manifest) bool
@@ -205,10 +209,18 @@ var ErrUnauthenticatedEncrypted = errors.New("no key of this server authenticate
 // before manifests had MACs, while archives are not encrypted.
 var ErrUnauthenticatedPlain = errors.New("no key of this server authenticates the plain archive's manifest")
 
+// ErrNoManifestKeys means the archive was to be read without any key to
+// check its manifest with.
+var ErrNoManifestKeys = errors.New("no key is loaded to check the archive's manifest with")
+
 // overrideHint tells how to read an archive whose manifest no key
 // authenticates.
 const overrideHint = "set retention.allow_unauthenticated_archives: true in signalith.yaml for as long as you restore it " +
 	"(signalith archive takes -allow-unauthenticated)"
+
+// trustHint tells how to accept, once and for good, archives written
+// before manifests had MACs.
+const trustHint = "If it was written by an earlier version of Signalith, check it and run: signalith archive trust-legacy <id> (see docs/retention.md). "
 
 // checkManifest refuses a manifest that was changed, and one that no key
 // of this server authenticates unless it is known from before manifests
@@ -221,16 +233,18 @@ func (a *Archive) checkManifest(m Manifest) error {
 			return fmt.Errorf("its manifest was changed after it was written (%v); restore %s and %s from a backup", err, m.ID+manifestExt, m.File)
 		}
 	}
-	if ok || a.Authenticate == nil || a.AllowUnauthenticated {
+	if ok || a.AllowUnauthenticated {
 		return nil
 	}
 	switch {
+	case a.Authenticate == nil:
+		return fmt.Errorf("%w; it is not read unchecked. If you know this archive is genuine, "+overrideHint, ErrNoManifestKeys)
 	case m.Encryption != "":
 		if a.Legacy != nil && a.Legacy(m) {
 			return nil
 		}
 		return fmt.Errorf("%w, so it may name another day than the file holds (or it was written by a server whose keys this one does not have). "+
-			"If you know this archive is genuine (written before this version, and copied in after the upgrade), "+overrideHint, ErrUnauthenticatedEncrypted)
+			trustHint+"Otherwise, if you know this archive is genuine, "+overrideHint, ErrUnauthenticatedEncrypted)
 	case a.RequireAuthenticated:
 		return fmt.Errorf("%w. Archives are encrypted here, so a plain one may have been put in place of an encrypted one. "+
 			"If you know this archive was written plain (before encryption was turned on, or before manifests had MACs), "+overrideHint, ErrUnauthenticated)
@@ -238,7 +252,7 @@ func (a *Archive) checkManifest(m Manifest) error {
 		return nil
 	default:
 		return fmt.Errorf("%w, so it may have been put in the archive folder by someone else (or written by a server whose keys this one does not have). "+
-			"If you know this archive is genuine (written before this version, and copied in after the upgrade), "+overrideHint, ErrUnauthenticatedPlain)
+			trustHint+"Otherwise, if you know this archive is genuine, "+overrideHint, ErrUnauthenticatedPlain)
 	}
 }
 
@@ -466,7 +480,9 @@ func (a *Archive) Write(ctx context.Context, ex Exporter, src Source, expectDocs
 		return fail(err)
 	}
 	syncDir(a.Dir)
-	if err := a.Verify(*m); err != nil {
+	// The manifest is the one just written here, so only the file is
+	// checked: an Archive without keys still writes.
+	if err := a.readFile(*m, nil); err != nil {
 		return fail(fmt.Errorf("the archive of %s could not be read back: %w", index, err))
 	}
 	if a.Manifests != nil {
@@ -679,6 +695,11 @@ func (a *Archive) Read(m Manifest, fn func(Doc) error) error {
 	if err := a.checkManifest(m); err != nil {
 		return err
 	}
+	return a.readFile(m, fn)
+}
+
+// readFile is Read without the manifest check.
+func (a *Archive) readFile(m Manifest, fn func(Doc) error) error {
 	f, err := os.Open(a.path(m.File))
 	if err != nil {
 		return err

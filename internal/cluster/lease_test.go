@@ -605,7 +605,7 @@ func guardFixture(t *testing.T, fence func(context.Context) error) (mem *retenti
 	dir := t.TempDir()
 	m = &retention.Manager{Cluster: mem, Prefix: "s",
 		Store:   retention.NewStore(filepath.Join(dir, "retention.yaml")),
-		Archive: &retention.Archive{Dir: filepath.Join(dir, "archive")}, HistoryFile: filepath.Join(dir, "history.json"),
+		Archive: &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")}, HistoryFile: filepath.Join(dir, "history.json"),
 		Now: func() time.Time { return now }, Fence: fence}
 	return mem, m, retention.IndexName("s", "endpoint", now.AddDate(0, 0, -40)), retention.IndexName("s", "endpoint", now.AddDate(0, 0, -20))
 }

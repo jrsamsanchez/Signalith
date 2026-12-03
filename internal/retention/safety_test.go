@@ -497,7 +497,7 @@ func TestOverviewWithBrokenSettings(t *testing.T) {
 }
 
 func TestArchiveChecksFreeSpace(t *testing.T) {
-	a := &Archive{Dir: t.TempDir()}
+	a := &Archive{AllowUnauthenticated: true, Dir: t.TempDir()}
 	mem := NewMemory()
 	name := "signalith-endpoint-2026.07.01"
 	mem.AddIndex(name, 1, testDocs(3)...)
