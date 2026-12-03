@@ -160,9 +160,12 @@ Whoever can write to OpenSearch could change or delete audit lines there. With t
   before its month, and ISM settings that keep the retention policy off it. Each is an
   `audit.tamper` line, raised again every hour while it lasts, and each template deleted is
   one. The audit login creates each month's index itself before it writes there, with the
-  audit mappings, no blocks and no ingest pipeline named in the request, which win over any
-  template, and the server compares the template once more just before; a name an alias
-  holds fails, and the lines stay in the spool rather than go to that index. If you keep
+  audit mappings, no blocks, no ingest pipeline and today's creation date named in the
+  request, which win over any template. Just before, the server compares the templates once
+  more and does not create the index while another template would still shape it (one set
+  above the audit template could, for example, give it an old creation date so the
+  retention policy deletes it at once); a name an alias holds fails too. Either way the
+  lines stay in the spool rather than go to that index, and `audit.tamper` says why. If you keep
   templates of your own that match every index (`*`), give them a priority below 500, or
   Signalith reports them every hour. A check of these that keeps failing is logged and, after
   three failures in a row, written as an `audit.check_failed` line.

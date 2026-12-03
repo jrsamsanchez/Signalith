@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -754,6 +755,62 @@ var createSettings = map[string]any{
 	"index.default_pipeline":              "_none", "index.final_pipeline": "_none",
 }
 
+func (s *Sink) markMade(index string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.made == nil {
+		s.made = map[string]bool{}
+	}
+	s.made[index] = true
+}
+
+// readyToCreate reports whether index exists already as an index. When it
+// does not, it first puts the audit template right (checkTemplate), and
+// then refuses, raising audit.tamper, while any template would still
+// shape the new index otherwise: another template above the audit one or
+// naming an alias after an audit index, or the audit template changed in
+// a way saving it again did not undo. A template can set what the create
+// request does not name, such as a retention setting that would have the
+// month deleted early, so the records stay in the spool instead, as for
+// an alias, and are tried again with the next flush. A check that cannot
+// run refuses too.
+func (s *Sink) readyToCreate(ctx context.Context, d settingsDoer, prefix, replicas, index string) (bool, error) {
+	var out map[string]json.RawMessage
+	err := d.Do(ctx, http.MethodGet, "/"+url.PathEscape(index)+"/_settings", nil, &out)
+	if err == nil {
+		if _, ok := out[index]; ok {
+			return true, nil
+		}
+		// An alias: the create below fails and says so.
+		return false, nil
+	}
+	if !notFound(err) {
+		return false, fmt.Errorf("could not check the audit index %s before creating it: %w", index, err)
+	}
+	s.checkTemplate(ctx, d, prefix, replicas)
+	lines, err := TemplateTampered(ctx, d, prefix, replicas, s.now())
+	if err != nil {
+		return false, fmt.Errorf("could not check the audit template before creating %s: %w", index, err)
+	}
+	stray, err := StrayTemplates(ctx, d, prefix)
+	if err != nil {
+		return false, fmt.Errorf("could not check the index templates before creating %s: %w", index, err)
+	}
+	for _, t := range stray {
+		lines = append(lines, "template "+t.String())
+	}
+	bad := len(lines) > 0
+	s.noteTamperRepeat("create:"+index, bad, func() Event {
+		return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+			Message: "audit.tamper: a new audit index is not created while index templates would change it, so its audit records stay in the spool; an OpenSearch admin must remove or lower those templates",
+			Fields:  map[string]string{"index": index, "detail": cut(strings.Join(lines, "; "), 500)}}
+	})
+	if bad {
+		return false, fmt.Errorf("the audit index %s is not created while index templates would change it: %s", index, cut(strings.Join(lines, "; "), 300))
+	}
+	return false, nil
+}
+
 func (s *Sink) makeIndices(ctx context.Context, w Bulker, docs []store.IndexedDoc) error {
 	c, ok := w.(indexCreator)
 	if !ok {
@@ -773,22 +830,25 @@ func (s *Sink) makeIndices(ctx context.Context, w Bulker, docs []store.IndexedDo
 		check := s.templateCheck
 		s.mu.Unlock()
 		if r, ok := reader.(settingsDoer); ok && check {
-			s.checkTemplate(ctx, r, prefix, replicas)
+			exists, err := s.readyToCreate(ctx, r, prefix, replicas, d.Index)
+			if err != nil {
+				return err
+			}
+			if exists {
+				s.markMade(d.Index)
+				continue
+			}
 		}
 		tpl := Template(prefix, replicas)["template"].(map[string]any)
-		// What the request names wins over any template: no block and no
-		// pipeline, whatever a template says.
+		// What the request names wins over any template: no block, no
+		// pipeline and today's creation date, whatever a template says.
 		settings := maps.Clone(tpl["settings"].(map[string]any))
 		maps.Copy(settings, createSettings)
+		settings["index.creation_date"] = s.now().UnixMilli()
 		err := c.CreateIndex(ctx, d.Index, map[string]any{"settings": settings, "mappings": tpl["mappings"]})
 		var se *store.Error
 		if err == nil || errors.As(err, &se) && se.Status == http.StatusBadRequest && strings.Contains(se.Body, "resource_already_exists_exception") {
-			s.mu.Lock()
-			if s.made == nil {
-				s.made = map[string]bool{}
-			}
-			s.made[d.Index] = true
-			s.mu.Unlock()
+			s.markMade(d.Index)
 			continue
 		}
 		var targets []string

@@ -10,6 +10,9 @@
 //   - GET /, /_cluster/health, /_cluster/settings (the default shard
 //     limit) and /_nodes/_local/stats/os (with the time of its own clock);
 //   - PUT, HEAD and DELETE of an index, and PUT /<index>/_mapping;
+//   - GET /_index_template (every template put) and POST
+//     /_index_template/_simulate_index/<index> (the template part of the
+//     template with the highest priority that matches, as put)
 //   - PUT and GET /_index_template/<name> (GET answers the template as it
 //     was put, which real OpenSearch words its own way);
 //   - PUT /<index>/_settings (recorded, see Settings) and GET
@@ -681,6 +684,24 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, p string, body [
 			"os": map[string]any{"timestamp": s.now().UnixMilli()},
 			"fs": map[string]any{"total": map[string]any{"total_in_bytes": int64(1) << 40, "available_in_bytes": int64(1) << 39}},
 		}}})
+	case p == "/_index_template" && r.Method == http.MethodGet:
+		s.mu.Lock()
+		list := []any{}
+		for name, raw := range s.templates {
+			list = append(list, map[string]any{"name": name, "index_template": raw})
+		}
+		s.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"index_templates": list})
+	case len(parts) == 3 && parts[0] == "_index_template" && parts[1] == "_simulate_index" && r.Method == http.MethodPost:
+		// The template part of the best matching template, as put.
+		s.mu.Lock()
+		tpl := s.templateFor(parts[2])
+		s.mu.Unlock()
+		out := map[string]any{}
+		if tpl != nil {
+			out["template"] = tpl
+		}
+		writeJSON(w, 200, out)
 	case len(parts) == 2 && parts[0] == "_index_template" && r.Method == http.MethodPut:
 		s.mu.Lock()
 		s.templates[parts[1]] = body
