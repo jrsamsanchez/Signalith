@@ -8,8 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -461,8 +459,8 @@ func TestSpoolKeepsArrivalAndDroppedFields(t *testing.T) {
 		// Spooled straight after a write, which set Received.
 		{Time: arrived.Add(-time.Hour), Received: arrived, Model: "Other", Fields: map[string]any{"message": "b"}},
 	}
-	data, _ := encodeTries(evs, []replayTry{{n: 2}}, time.Now())
-	back, tries, bad := decodeTries(data)
+	data, _ := encode(evs)
+	back, bad := decode(data)
 	if bad != 0 || len(back) != 2 {
 		t.Fatalf("decoded %d, %d bad", len(back), bad)
 	}
@@ -471,18 +469,20 @@ func TestSpoolKeepsArrivalAndDroppedFields(t *testing.T) {
 			t.Errorf("%d: arrived %v, want %v", i, ev.Arrived, arrived)
 		}
 	}
-	if back[0].DroppedFields != 4 || back[1].DroppedFields != 0 || tries[0].n != 2 || tries[1].n != 0 {
-		t.Errorf("dropped fields %d %d, tries %v", back[0].DroppedFields, back[1].DroppedFields, tries)
+	if back[0].DroppedFields != 4 || back[1].DroppedFields != 0 {
+		t.Errorf("dropped fields %d %d", back[0].DroppedFields, back[1].DroppedFields)
 	}
 	again, _ := encode(back)
 	if back2, _ := decode(again); !back2[0].Arrived.Equal(arrived) || back2[0].DroppedFields != 4 {
 		t.Errorf("spooled again: %+v", back2[0])
 	}
 
-	old := fmt.Sprintf(`{"time":%q,"model":"Other","fields":{"message":"x"},"id":"x1"}`, arrived.Format(time.RFC3339Nano))
-	back, tries, bad = decodeTries([]byte(old + "\n"))
-	if bad != 0 || len(back) != 1 || !back[0].Arrived.IsZero() || back[0].DroppedFields != 0 || tries[0].n != 0 || back[0].ID != "x1" {
-		t.Errorf("an older line: %+v %v %d", back, tries, bad)
+	// A line from an older version, which may carry tries, still reads.
+	old := fmt.Sprintf(`{"time":%q,"model":"Other","fields":{"message":"x"},"id":"x1","tries":3,"first_try":%q}`,
+		arrived.Format(time.RFC3339Nano), arrived.Format(time.RFC3339Nano))
+	back, bad = decode([]byte(old + "\n"))
+	if bad != 0 || len(back) != 1 || !back[0].Arrived.IsZero() || back[0].DroppedFields != 0 || back[0].ID != "x1" {
+		t.Errorf("an older line: %+v %d", back, bad)
 	}
 
 	// Through the receiver and the pipeline: the stored event says when
@@ -589,27 +589,11 @@ func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	handleAll(r, messages("waiting", 24))
 	waitFor(t, "25 spooled", func() bool { return r.Stats().Spooled == 25 })
 
-	// Too busy for everything: many replays, none of which count. Then
-	// down again, so no replay rewrites a batch while it is read here.
+	// Too busy for everything: many replays, and nothing is lost.
 	fo.set(nil, true)
 	time.Sleep(300 * time.Millisecond)
-	fo.set(errDown, false)
-	time.Sleep(150 * time.Millisecond)
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) == 0 {
-		t.Fatalf("spool: %v %v", entries, err)
-	}
-	for _, e := range entries {
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, tries, _ := decodeTries(data)
-		for _, n := range tries {
-			if n.n != 0 {
-				t.Fatalf("a try counted while OpenSearch took nothing: %v", tries)
-			}
-		}
+	if s := r.Stats(); s.SpoolEvents != 25 || s.WriteFailed != 0 {
+		t.Fatalf("while too busy: %+v", s)
 	}
 
 	fo.set(nil, false)
@@ -626,7 +610,7 @@ func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	waitFor(t, "the others after it written", func() bool { return len(fo.stored()) == 69 })
-	if s := r.Stats(); s.SpoolGaveUp != 0 || s.SpoolEvents != 1 || s.WriteFailed != 0 {
+	if s := r.Stats(); s.SpoolEvents != 1 || s.WriteFailed != 0 {
 		t.Fatalf("with the shard limit: %+v", s)
 	}
 	// Room made: it is stored.
@@ -634,7 +618,7 @@ func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	fo.stuck = ""
 	fo.mu.Unlock()
 	waitFor(t, "the spool empty", func() bool { return r.Stats().SpoolEvents == 0 })
-	if s := r.Stats(); s.SpoolGaveUp != 0 || s.WriteFailed != 0 || s.Replayed != 25 {
+	if s := r.Stats(); s.WriteFailed != 0 || s.Replayed != 25 {
 		t.Errorf("after: %+v", s)
 	}
 	n := 0
@@ -648,12 +632,12 @@ func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	}
 }
 
-// TestBusyRefusalsNeverCountATry: an event OpenSearch refuses as too busy
+// TestBusyRefusalsKeepEvents: an event OpenSearch refuses as too busy
 // (es_rejected_execution_exception) while it stores the others, as when
 // another sender floods it, stays in the spool however many replays and
 // however long, so no sender can make the spool give up on another's
 // events.
-func TestBusyRefusalsNeverCountATry(t *testing.T) {
+func TestBusyRefusalsKeepEvents(t *testing.T) {
 	dir := t.TempDir()
 	fo := &flaky{down: errDown, busyFor: "victim"}
 	r := startFastClock(t, dir, fo, Config{BatchSize: 5, FlushInterval: 10 * time.Millisecond})
@@ -669,40 +653,7 @@ func TestBusyRefusalsNeverCountATry(t *testing.T) {
 		defer fo.mu.Unlock()
 		return fo.busyRefusals >= 30
 	})
-	if s := r.Stats(); s.SpoolGaveUp != 0 || s.SpoolEvents != 1 || s.WriteFailed != 0 {
+	if s := r.Stats(); s.SpoolEvents != 1 || s.WriteFailed != 0 {
 		t.Errorf("after: %+v", s)
-	}
-}
-
-// TestGiveUpWaitsADay: maxReplayTries counted tries are not enough for
-// the spool to give up on an event; the first must be minGiveUpAge old.
-// Tries from a record are clamped: never a first try in the future.
-func TestGiveUpWaitsADay(t *testing.T) {
-	now := time.Now()
-	r := New(Config{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	r.now = func() time.Time { return now }
-	evs := []ingest.Event{{Time: now, Model: "Other"}, {Time: now, Model: "Other"}, {Time: now, Model: "Other"}}
-	tries := []replayTry{
-		{n: maxReplayTries - 1, first: now.Add(-time.Hour)},
-		{n: maxReplayTries - 1, first: now.Add(-minGiveUpAge - time.Minute)},
-		{n: maxReplayTries + 5, first: now.Add(48 * time.Hour)}, // a clock that ran ahead
-	}
-	keep, kept, gaveUp := r.tryOnce(evs, tries, []bool{true, true, true}, "")
-	if gaveUp != 1 || len(keep) != 2 || kept[0].n != maxReplayTries || !kept[1].first.Equal(now) {
-		t.Errorf("gave up %d, kept %+v", gaveUp, kept)
-	}
-	// Not counted: unchanged.
-	if _, kept, gaveUp := r.tryOnce(evs[:1], tries[1:2], []bool{false}, ""); gaveUp != 0 || kept[0].n != maxReplayTries-1 {
-		t.Errorf("uncounted: %d %+v", gaveUp, kept)
-	}
-	// Through a record: the first try is kept, and one from an older
-	// version without it reads as now.
-	data, _ := encodeTries(evs[:1], tries[1:2], now)
-	if _, back, _ := decodeTries(data); back[0].n != maxReplayTries-1 || !back[0].first.Equal(tries[1].first) {
-		t.Errorf("round trip %+v", back)
-	}
-	old := fmt.Sprintf(`{"time":%q,"model":"Other","fields":{},"id":"x","tries":3}`, now.Format(time.RFC3339Nano))
-	if _, back, _ := decodeTries([]byte(old)); len(back) != 1 || back[0].n != 3 || back[0].first.IsZero() || time.Since(back[0].first) > time.Minute {
-		t.Errorf("older record %+v", back)
 	}
 }

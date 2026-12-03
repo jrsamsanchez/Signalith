@@ -412,12 +412,8 @@ back the newer batches: they are written after it. Refusals because of OpenSearc
 or room (too busy, a 5xx error, a full disk, another block on the whole cluster, or no
 room for a new index under the shard limit) never make the spool give up on an event,
 however long they last: it keeps the event until OpenSearch takes it, or until the spool
-is full and drops its oldest batches (`spool_dropped`). Nor do replays while OpenSearch
-takes nothing, as during an outage, so a sender flooding OpenSearch cannot make the spool
-give up on other devices' events. Only an event refused for now for a reason about the
-event itself, in 20 replays while OpenSearch took other events, the first at least a day
-before, is taken out of the spool, logged and counted as `spool_gave_up` (and in
-`write_failed`).
+is full and drops its oldest batches (`spool_dropped`), so a sender flooding OpenSearch
+cannot make the spool give up on other devices' events.
 The spool survives a restart: a server that starts with batches in it writes them once
 OpenSearch is ready. Each event gets its own document ID before its first write and keeps
 it in the spool, so a batch written again is stored once, even one OpenSearch stored but
@@ -442,6 +438,6 @@ When a batch does not fit, the oldest batches in the spool are dropped to make r
 counted. The **Health** page shows how many events were spooled, written from the spool
 and dropped because it was full, and how much it holds, and warns when it has dropped
 events or is more than half full; `/api/health` has them under `syslog` (`spooled`,
-`replayed`, `spool_dropped`, `spool_gave_up`, `spool_events`, `spool_bytes` and `spool_max_bytes`). With
+`replayed`, `spool_dropped`, `spool_events`, `spool_bytes` and `spool_max_bytes`). With
 several servers, each spools the syslog it receives on its own disk, and writes it
 itself.

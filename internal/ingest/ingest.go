@@ -714,12 +714,13 @@ func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv t
 
 // sentBeforeSwitch keeps a resend from being stored twice when its day
 // moved to a new index between the sends: its next part, or daily
-// indices once its month closed (ING3-06). For SwitchWindow after such a
-// switch, the events going to the new index are looked for, by ID, in
-// the one they went to before (Rollover.Before); one found there is
-// written to that index instead, where OpenSearch refuses it as a
-// duplicate. Nothing changes when the store cannot read documents or the
-// read fails.
+// indices once its month closed (ING3-06). The events going to the new
+// index that are dated before the switch (and, for SwitchWindow after
+// it, all of them) are looked for, by ID, in the one they went to before
+// (Rollover.Before), in one read per batch; one found there is written
+// to that index instead, where OpenSearch refuses it as a duplicate.
+// Nothing changes when the store cannot read documents or the read
+// fails.
 func (p *Pipeline) sentBeforeSwitch(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc) {
 	vr, ok := p.Store.(versionReader)
 	if !ok || p.Rollover == nil {

@@ -20,7 +20,8 @@ The HEC intake is off until an admin turns it on:
    revoke), and copy it. An OpenTelemetry Collector's `splunk_hec` exporter can also use
    the token made for it on **Add data** (purpose `otel`). Tokens made for other agents
    on **Add data** (Linux, Windows, osquery, a network sensor or the Signalith Agent) are
-   refused on HEC with `403`, since HEC lets a sender name any source type and host.
+   refused on HEC with `403` and HEC code 1, "Token disabled for HEC", since HEC lets a
+   sender name any source type and host.
 3. Point the sender at this server's **agent port** over HTTPS, with the token:
    - URL: `https://<server>:7779/services/collector/event` (or `/services/collector/raw`)
    - Header: `Authorization: Splunk <token>` (`Bearer <token>` works too)
@@ -91,8 +92,10 @@ in its events.
   and its senders are refused at once.
   **Upgrading to the release after 0.4.2:** before this was enforced, HEC took a token of any purpose. A sender that
   used a token made for another agent (Linux, Windows, osquery, a network sensor or the
-  Signalith Agent) is now refused with `403`, logged and named on the **Health** page;
-  give it a token with no purpose. OpenTelemetry Collectors keep working.
+  Signalith Agent) is now refused with `403` and HEC code 1 ("Token disabled for HEC",
+  with the steps to make the right token), logged and named on the **Health** page; give
+  it a token with no purpose. Many HEC senders do not retry a `403`, so they drop events
+  until then. OpenTelemetry Collectors keep working.
 - Only HTTPS: while Signalith serves HTTPS, a plain-HTTP request is refused, whatever
   the setting for older agents on plain HTTP says. (With HTTPS off behind a reverse
   proxy, the proxy serves HTTPS.) A token in the query string (`?token=`) is refused, since addresses end
