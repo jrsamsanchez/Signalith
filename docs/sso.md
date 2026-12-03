@@ -433,10 +433,19 @@ before turning a check on: a server from before this release does not check.
 from the release after 0.4.2, also for installs made before) or `everyone`, someone whose
 groups make them an admin gets in with single sign-on only when the check above is on:
 Signalith cannot ask them for a code of its own, and without the check it cannot tell
-whether the provider asked for one. They see "Signalith can't let you in as an admin
-yet", the server log says why (`mfa_check`), and the Security page flags it. Everyone
-else gets in as before, and so do local admins and the built-in admin, who can turn the
-check on. With a provider that cannot show it (Google sends no `amr`), do admin work with a
+whether the provider asked for one. They see "Signalith can't let you in with single
+sign-on yet", the server log says why (`mfa_check`), and the Security page flags it.
+With `admins`, everyone else gets in as before. With `everyone`, the same goes for every
+single sign-on user, whatever their role: nobody gets in with single sign-on until the
+check is on. Local users and the built-in admin, who can turn the check on, are not
+affected.
+
+**Sessions follow the policy.** A single sign-on session that a new sign-in would not
+get ends at its next request: when **Require two-step sign-in** is raised so that it
+covers the user, or the check is turned off while it does, or the check was off when the
+session began and is on now (only a sign-in the check passed counts). The page goes to
+the sign-in page, which says "Sign in again with single sign-on"; the API answers `401`
+with `sso_reauth`, and the audit log has `single sign-on session ended`. With a provider that cannot show it (Google sends no `amr`), do admin work with a
 local admin account. To keep letting single sign-on admins in without the check, set
 **Require two-step sign-in** to `off` (`auth.mfa_required: "off"`), which also stops
 asking local admins.

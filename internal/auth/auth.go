@@ -42,6 +42,10 @@ type Session struct {
 	Tenant string
 	// Client is the address the user signed in from, "" when unknown.
 	Client string
+	// MFA is set on a single sign-on session when Signalith checked, at
+	// that sign-in, that the identity provider asked for a second factor
+	// (auth.oidc.require_mfa or auth.saml.mfa_context).
+	MFA bool
 }
 
 // Info describes one session in a list of a user's sessions (List). It
@@ -86,8 +90,9 @@ type NewSession struct {
 	Method  string
 	// Client is the address the user signed in from.
 	Client string
-	// Tenant is as in Session.
+	// Tenant and MFA are as in Session.
 	Tenant string
+	MFA    bool
 }
 
 // Sessions stores sessions by a hash of their token, so the tokens
@@ -142,7 +147,7 @@ func (s *Sessions) Start(n NewSession) string {
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
 	now := s.Now()
-	ss := &Session{User: n.User, Created: now, LastSeen: now, Remember: n.Remember, Version: n.Version, Epoch: n.Epoch, Method: n.Method, Tenant: n.Tenant, Client: n.Client}
+	ss := &Session{User: n.User, Created: now, LastSeen: now, Remember: n.Remember, Version: n.Version, Epoch: n.Epoch, Method: n.Method, Tenant: n.Tenant, Client: n.Client, MFA: n.MFA}
 	s.mu.Lock()
 	if f := s.forward; f != nil {
 		s.mu.Unlock()

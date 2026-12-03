@@ -566,7 +566,9 @@ func TestSSORequiresSecondFactorFromProvider(t *testing.T) {
 		// Only the signed ID token counts, not what userinfo adds.
 		{name: "amr from userinfo only", mode: "everyone", check: true, claims: map[string]any{"groups": nil},
 			userinfo: map[string]any{"groups": []any{"/soc"}, "amr": []any{"mfa"}}, want: "mfa"},
-		{name: "check off", mode: "everyone", check: false},
+		// With everyone required and no check, nobody gets in with
+		// single sign-on, whatever their role.
+		{name: "check off", mode: "everyone", check: false, want: "mfa_check"},
 		// With admins required, only admins must show one (SH-16).
 		{name: "admins, analyst", mode: "admins", check: true},
 		{name: "admins, admin without", mode: "admins", check: true, claims: map[string]any{"groups": []any{"/soc-admins"}}, want: "mfa"},

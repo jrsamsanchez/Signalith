@@ -223,9 +223,16 @@ func checkMFA(f *Facts) *Check {
 		if !strings.Contains(unchecked[0], "OpenID") {
 			setting = "auth.saml.mfa_context"
 		}
-		return &Check{State: Attention, Line: "Admins who use single sign-on cannot sign in as admins: Signalith does not check their second factor at the identity provider.",
-			Details: []string{"Two-step sign-in is required of admins, and Signalith cannot ask single sign-on users for a code of its own, so it gives the admin role at a single sign-on only when it checks the provider's. " +
-				"Local admins and the built-in admin are not affected."},
+		line := "Admins who use single sign-on cannot sign in as admins: Signalith does not check their second factor at the identity provider."
+		detail := "Two-step sign-in is required of admins, and Signalith cannot ask single sign-on users for a code of its own, so it gives the admin role at a single sign-on only when it checks the provider's. " +
+			"Local admins and the built-in admin are not affected."
+		if f.Config.MFARequiredMode() == "everyone" {
+			line = "Nobody can sign in with single sign-on: Signalith does not check their second factor at the identity provider."
+			detail = "Two-step sign-in is required of everyone, and Signalith cannot ask single sign-on users for a code of its own, so it lets them in only when it checks the provider's. " +
+				"Local users and the built-in admin are not affected."
+		}
+		return &Check{State: Attention, Line: line,
+			Details: []string{detail},
 			Fix: &Fix{Steps: []string{
 				"Have the identity provider ask Signalith's users for a second factor.",
 				"On Settings > Single sign-on, turn on " + strings.Join(unchecked, " and ") + ".",

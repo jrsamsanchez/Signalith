@@ -149,6 +149,10 @@ type principal struct {
 	// lostTenant says why the session's tenant can no longer be used,
 	// when it cannot.
 	lostTenant string
+	// ssoMFA is set on a single sign-on user signing in when Signalith
+	// checked that the identity provider asked for a second factor, and
+	// ssoSAML on a single sign-on user of the SAML provider.
+	ssoMFA, ssoSAML bool
 }
 
 // runsServer reports whether p may see how the server itself runs (file
@@ -285,6 +289,11 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 			s.sessionUnchecked(w, r)
 			return
 		}
+		if errors.Is(err, errSSOReauth) && !strings.HasPrefix(r.URL.Path, "/api/") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			// The sign-in page says why.
+			http.Redirect(w, r, "/login?sso_error=reauth", http.StatusSeeOther)
+			return
+		}
 		if err != nil {
 			writeSignInError(w, err)
 			return
@@ -344,6 +353,12 @@ func (s *Server) authenticate(r *http.Request) (*principal, error) {
 			// A password changed since signing in (perhaps on another
 			// server sharing the users file) ends the session too.
 			if p := s.principalFor(ss.User); p != nil && (ss.Version == "" || ss.Version == s.passwordStamp(ss.User)) {
+				if why := s.ssoSessionRefusal(p, ss); why != "" {
+					// Signed in before the policy asked this of them: the
+					// session no longer works, and they sign in again.
+					s.noteSSOReauth(r, c.Value, p, why)
+					return nil, errSSOReauth
+				}
 				p.Method, p.token, p.remember, p.signedIn = "session", c.Value, ss.Remember, ss.Created
 				p.Active, p.lostTenant = s.activeTenant(p, ss.Tenant)
 				if p.lostTenant != "" {
@@ -480,6 +495,7 @@ func (s *Server) principalFor(name string) *principal {
 	}
 	p := principalFromUser(u)
 	p.shared = s.SharedUsers != nil
+	p.ssoSAML = u.Source == users.SourceSSO && strings.HasPrefix(users.SSOIssuer(u.Subject), config.SAMLEntityPrefix)
 	s.noteMFA(p)
 	return p
 }

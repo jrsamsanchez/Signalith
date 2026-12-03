@@ -1410,6 +1410,16 @@ func TestMFACheck(t *testing.T) {
 		{name: "sso with the provider's check", set: func(f *Facts) { f.Config.Auth.OIDC.Enabled, f.Config.Auth.OIDC.RequireMFA = true, true }, state: Good,
 			line: "Admins who sign in with a password also enter a code from an authenticator app."},
 		{name: "sso, off", set: func(f *Facts) { f.Config.Auth.OIDC.Enabled, f.Config.Auth.MFARequired = true, "off" }, state: Attention, line: "Admins can sign in with a password alone."},
+		// With everyone, nobody gets in with single sign-on unchecked.
+		{name: "sso without the provider's check, everyone", set: func(f *Facts) {
+			f.Config.Auth.SAML.Enabled, f.Config.Auth.MFARequired = true, "everyone"
+		}, state: Attention,
+			line: "Nobody can sign in with single sign-on: Signalith does not check their second factor at the identity provider.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Setting != "auth.saml.mfa_context" || !strings.Contains(c.Details[0], "required of everyone") {
+					t.Errorf("%+v %v", c.Fix, c.Details)
+				}
+			}},
 		{name: "everyone", set: func(f *Facts) { f.Config.Auth.MFARequired = "everyone" }, state: Good, line: "Everyone who signs in with a password also enters a code from an authenticator app."},
 	})
 }

@@ -497,8 +497,10 @@ works: Microsoft Authenticator, Google Authenticator, 1Password, Bitwarden, Auth
 others. It works for local users, the built-in admin and directory users. Users who
 sign in with single sign-on get their second step from their identity provider, and
 Signalith does not ask again, so require it there. While **Require two-step sign-in**
-is `admins` or `everyone`, a single sign-on user whose groups make them an admin gets in
-only when Signalith checks that the provider asked for a second step: see
+is `admins`, a single sign-on user whose groups make them an admin gets in only when
+Signalith checks that the provider asked for a second step; while it is `everyone`, every
+single sign-on user does. A session that no longer meets this (the setting was raised or
+the check turned on after they signed in) ends, and they sign in again: see
 [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider).
 
 **Turn it on.** Open the user menu (your name, top right) and choose **Two-step
@@ -577,8 +579,9 @@ Two things to keep in mind when you require it:
 - **It covers local and directory users and the built-in admin, not single sign-on
   users.** Those sign in at the identity provider, which decides whether a second
   factor is asked for: require it there. Signalith cannot ask them for a code of its
-  own, so a single sign-on user whose groups make them an admin is let in only when
-  Signalith checks what the provider says it asked for (see
+  own, so a single sign-on user who must use two steps (an admin with `admins`, anyone
+  with `everyone`) is let in only when Signalith checks what the provider says it asked
+  for (see
   [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 Wrong codes count toward the failed sign-in limits like wrong passwords, so someone
