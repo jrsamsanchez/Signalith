@@ -244,9 +244,10 @@ If the server that runs the jobs stops while the disk is full, nobody can take t
 jobs over until OpenSearch takes writes again. So the other servers check whether it
 still answers at its address for the other servers (`server.node_url`): they ask its
 `/livez` for that server by node id, and only an answer in which it names itself
-counts. Only no answer at all counts as gone: nothing listens, or nothing answers in
-time (a server that is hung while its computer still accepts connections). Any other
-answer proves nothing either way: one from another server behind the same address (a
+counts. Only no answer at all counts as gone: nothing listens (the connection is
+refused), or nothing answers in time (a server that is hung while its computer still
+accepts connections). Any other answer proves nothing either way, a connection
+closed or reset once it was made, a TLS alert or plain HTTP among them: one from another server behind the same address (a
 load balancer), from a server of an earlier version, with a certificate the asking
 server can't check, or from something in front of it (a reverse proxy's `502`, a
 sign-in prompt, a `404`). It does not count as an answer, but a server is never taken
@@ -263,6 +264,10 @@ again; it then takes the jobs over as usual. The alert says when the server that
 the jobs has not been heard from, and which server runs the guard instead, or why
 none does. A server whose address the others don't know (a container without
 `server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
+When the server that runs the jobs has not been heard from for 10 minutes and no server
+runs the disk guard in its place, each server logs an error once and its
+`signalith_disk_guard_unattended_seconds` metric rises above 0, for an
+[alert](metrics.md#alerts-to-start-with).
 If the network splits so that the server that runs the jobs still reaches OpenSearch
 but another server can't reach it, both may run the disk guard at once. Both delete
 from the oldest days, so their deletions overlap rather than add up.

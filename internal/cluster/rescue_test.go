@@ -5,6 +5,7 @@ package cluster
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -514,6 +515,47 @@ func TestHTTPProbe(t *testing.T) {
 	if err := HTTPProbe(nil)(ctx(), "n_a", srv.URL); !errors.Is(err, ErrProbeUnsure) {
 		t.Errorf("a certificate this server cannot verify: %v", err)
 	}
+	// Something alive that answers the TLS hello other than with a reply:
+	// plain HTTP on the port, a TLS version it refuses, a demand for a
+	// client certificate.
+	plain := httptest.NewServer(http.NotFoundHandler())
+	defer plain.Close()
+	if err := probe(ctx(), "n_a", strings.Replace(plain.URL, "http://", "https://", 1)); !errors.Is(err, ErrProbeUnsure) {
+		t.Errorf("plain HTTP on the port: %v", err)
+	}
+	for name, cfg := range map[string]func(*tls.Config){
+		"old TLS only":       func(c *tls.Config) { c.MaxVersion = tls.VersionTLS11 },
+		"client certificate": func(c *tls.Config) { c.ClientAuth = tls.RequireAnyClientCert },
+	} {
+		front := httptest.NewUnstartedServer(http.NotFoundHandler())
+		front.TLS = &tls.Config{}
+		cfg(front.TLS)
+		front.StartTLS()
+		fpool := x509.NewCertPool()
+		fpool.AddCert(front.Certificate())
+		if err := HTTPProbe(func() *x509.CertPool { return fpool })(ctx(), "n_a", front.URL); !errors.Is(err, ErrProbeUnsure) {
+			t.Errorf("%s: %v", name, err)
+		}
+		front.Close()
+	}
+	// Something that accepts the connection and closes it at once.
+	closer, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer.Close()
+	go func() {
+		for {
+			c, err := closer.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	if err := probe(ctx(), "n_a", "https://"+closer.Addr().String()); !errors.Is(err, ErrProbeUnsure) {
+		t.Errorf("closed after accept: %v", err)
+	}
 	if err := probe(ctx(), "n_a", "not a url"); err == nil {
 		t.Error("bad address")
 	}
@@ -746,5 +788,38 @@ func TestLapsedLeaseStaysLostUnderTheProbe(t *testing.T) {
 	holder := map[string]*simNode{"n_a": a, "n_b": b}[d.Holder]
 	if holder == nil || !holder.l.Valid() || holder.l.Epoch() != 2 {
 		t.Fatalf("holder %s: %+v", d.Holder, d)
+	}
+}
+
+// Nobody stands in for a holder that has gone unheard while something
+// answers at its address for it (a proxy's 503): after UnattendedAlert
+// that shows as unattended, for the metric and the log; not while it
+// answers, this server stands in, or another server does (STO3-03).
+func TestGuardUnattended(t *testing.T) {
+	long := UnattendedAlert + time.Minute
+	for name, c := range map[string]struct {
+		g    guardView
+		want time.Duration
+	}{
+		"unsure":            {guardView{Unheard: long, Why: "what answers at https://h:8443 does not show it is siem-h"}, long},
+		"plain http":        {guardView{Unheard: long, Silent: true, Why: "siem-h's address ... is plain http://"}, long},
+		"answers":           {guardView{Unheard: long, Answers: true}, 0},
+		"stands in":         {guardView{Unheard: long, Rescuing: true}, 0},
+		"mine":              {guardView{Mine: true}, 0},
+		"another stands in": {guardView{Unheard: long, otherStandsIn: true}, 0},
+		"heard":             {guardView{}, 0},
+	} {
+		if got := c.g.unattended(); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	// The reason for an address where something else answers names the
+	// setting to change.
+	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1", Epoch: 4}
+	p := &probeScript{answers: []error{fmt.Errorf("%w (https://h:8443 answers 503 Service Unavailable, not as the server meant)", ErrProbeUnsure)}}
+	n, clock := rescueNode(t, "n_m", p.probe)
+	n.addMember("n_h", "https://h:8443", true)
+	if ok, why := rescueWindow(t, n, clock, holder); ok || !strings.Contains(why, "set server.node_url on siem-h to its own address") {
+		t.Fatalf("rescue %v: %q", ok, why)
 	}
 }
