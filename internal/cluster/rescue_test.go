@@ -810,6 +810,7 @@ func TestGuardUnattended(t *testing.T) {
 		"plain http":        {guardView{Unheard: long, Silent: true, Why: "siem-h's address ... is plain http://"}, long},
 		"answers":           {guardView{Unheard: long, Answers: true}, 0},
 		"stands in":         {guardView{Unheard: long, Rescuing: true}, 0},
+		"no holder":         {guardView{NoHolder: true, Refused: long}, long},
 		"stands in, held":   {guardView{Unheard: long, Rescuing: true, Held: "x went away"}, long},
 		"mine":              {guardView{Mine: true}, 0},
 		"another stands in": {guardView{Unheard: long, otherStandsIn: true}, 0},
@@ -827,5 +828,44 @@ func TestGuardUnattended(t *testing.T) {
 	n.addMember("n_h", "https://h:8443", true)
 	if ok, why := rescueWindow(t, n, clock, holder); ok || !strings.Contains(why, "set server.node_url on siem-h to its own address") {
 		t.Fatalf("rescue %v: %q", ok, why)
+	}
+}
+
+// With nobody holding the jobs while OpenSearch refuses writes, nobody can
+// take them, so nothing frees space: after UnattendedAlert that is
+// unattended too, and the error is logged once by the node itself, not
+// only when someone reads the status (STO3-03).
+func TestUnattendedWithNoHolder(t *testing.T) {
+	n, clock := rescueNode(t, "n_m", nil)
+	var logged strings.Builder
+	n.log = slog.New(slog.NewTextHandler(&logged, nil))
+	n.mu.Lock()
+	n.writesRefused = false
+	n.markRefusedLocked()
+	n.writesRefused = true
+	n.mu.Unlock()
+	note := func() time.Duration {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return n.noteUnattendedLocked(n.lease.View())
+	}
+	clock.Advance(UnattendedAlert - time.Second)
+	if d := note(); d != 0 || logged.Len() != 0 {
+		t.Fatalf("too soon: %v %s", d, logged.String())
+	}
+	clock.Advance(2 * time.Second)
+	if d := note(); d < UnattendedAlert {
+		t.Fatalf("not unattended: %v", d)
+	}
+	note()
+	if c := strings.Count(logged.String(), "no server holds the background jobs"); c != 1 {
+		t.Errorf("logged %d times: %s", c, logged.String())
+	}
+	// Writes work again: it forgets.
+	n.mu.Lock()
+	n.writesRefused = false
+	n.mu.Unlock()
+	if d := note(); d != 0 {
+		t.Errorf("after writes came back: %v", d)
 	}
 }
