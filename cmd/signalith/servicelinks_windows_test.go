@@ -35,11 +35,11 @@ func linkedFolders(t *testing.T, kind string) (config, sub, link, target, before
 	switch kind {
 	case "junction":
 		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-			t.Skipf("mklink /J: %v %s", err, out)
+			needOnCI(t, "mklink /J: %v %s", err, out)
 		}
 	case "symlink":
 		if err := os.Symlink(target, link); err != nil {
-			t.Skipf("symbolic link: %v", err)
+			needOnCI(t, "symbolic link: %v", err)
 		}
 	}
 	return config, sub, link, target, securityOf(t, target) + securityOf(t, filepath.Join(target, "secret.txt"))

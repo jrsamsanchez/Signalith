@@ -54,14 +54,30 @@ func (b *syncBuffer) String() string {
 // freeAddr returns a local address nothing listens on.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	freeAddrsMu.Lock()
+	defer freeAddrsMu.Unlock()
+	// The system may hand out a port again once it is closed, so two
+	// calls (a server's web and agent ports) could get the same one: a
+	// port given out before is never given again.
+	for {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		ln.Close()
+		if !freeAddrs[addr] {
+			freeAddrs[addr] = true
+			return addr
+		}
 	}
-	addr := ln.Addr().String()
-	ln.Close()
-	return addr
 }
+
+// freeAddrs are the addresses freeAddr gave out.
+var (
+	freeAddrsMu sync.Mutex
+	freeAddrs   = map[string]bool{}
+)
 
 // running is a server started with serve's runner, as signalith serve
 // runs it.

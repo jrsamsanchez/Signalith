@@ -68,11 +68,11 @@ func newLinkSetup(t *testing.T, kind string) *linkSetup {
 	switch kind {
 	case "junction":
 		if out, err := exec.Command("cmd", "/c", "mklink", "/J", s.link, s.target).CombinedOutput(); err != nil {
-			t.Skipf("mklink /J: %v %s", err, out)
+			needOnCI(t, "mklink /J: %v %s", err, out)
 		}
 	case "symlink":
 		if err := os.Symlink(s.target, s.link); err != nil {
-			t.Skipf("symbolic link: %v", err)
+			needOnCI(t, "symbolic link: %v", err)
 		}
 	}
 	s.before = s.snapshot(t)
@@ -137,7 +137,7 @@ func addAllow(t *testing.T, path, sid string, mask windows.ACCESS_MASK, inherit 
 func requireAdmin(t *testing.T) {
 	t.Helper()
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("needs an elevated (administrator) test run, as install.ps1 has")
+		needOnCI(t, "%v", "needs an elevated (administrator) test run, as install.ps1 has")
 	}
 }
 
@@ -173,7 +173,7 @@ func TestInstallPS1LeavesWhatConfigLinksLeadTo(t *testing.T) {
 	requireAdmin(t)
 	ps, err := exec.LookPath("powershell.exe")
 	if err != nil {
-		t.Skip("no Windows PowerShell")
+		needOnCI(t, "%v", "no Windows PowerShell")
 	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "install.ps1")
