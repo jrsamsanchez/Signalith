@@ -206,8 +206,55 @@ func TestGuardBooleansAndGroups(t *testing.T) {
 	}}}}
 	g = map[string]bool{}
 	got := asJSONString(textGroups(aggs, types, g))
-	if !strings.Contains(got, `"params":{"f":"grp"}`) || !strings.Contains(got, `"missing_bucket":true`) || !strings.Contains(got, `{"terms":{"field":"user"}}`) || !g["grp"] {
+	if !strings.Contains(got, `"params":{"f":"grp"}`) || !strings.Contains(got, `"missing_bucket":true`) || !strings.Contains(got, `{"terms":{"field":"user"}}`) || g["grp"] {
 		t.Errorf("groups: %s", got)
+	}
+	if lossy, ok := g["grp"]; !ok || lossy {
+		t.Errorf("grp noted %v %v, want a rewrite that loses nothing", ok, lossy)
+	}
+}
+
+// A sum, average or percentile on a field some index stores as text
+// reads its numbers through a script, so no index is left out; a field
+// stored as a number everywhere, or as full text, is left as it is.
+func TestNumberAggs(t *testing.T) {
+	types := map[string]fieldTypes{
+		"mixs":  {text: []string{"d1"}, numeric: true, kinds: 2},
+		"txt":   {text: []string{"d1"}, kinds: 1},
+		"bytes": {numeric: true, kinds: 1},
+		"msg":   {text: []string{"d1"}, kinds: 1, analyzed: true},
+	}
+	aggs := map[string]any{
+		"m0": map[string]any{"sum": map[string]any{"field": "mixs"}},
+		"m1": map[string]any{"percentiles": map[string]any{"field": "txt", "percents": []any{50}}},
+		"m2": map[string]any{"avg": map[string]any{"field": "bytes"}},
+		"m3": map[string]any{"max": map[string]any{"field": "msg"}},
+		"by": map[string]any{"terms": map[string]any{"field": "user"}, "aggs": map[string]any{
+			"m4": map[string]any{"extended_stats": map[string]any{"field": "mixs"}},
+		}},
+	}
+	var seen []string
+	walkNumberFields(aggs, func(f string) { seen = append(seen, f) })
+	if len(seen) != 5 {
+		t.Errorf("number fields %v", seen)
+	}
+	g := map[string]bool{}
+	got := numberAggs(aggs, types, g)
+	js := func(k string) string { return asJSONString(got[k]) }
+	if !strings.Contains(js("m0"), `"params":{"f":"mixs"}`) || strings.Contains(js("m0"), `"field"`) {
+		t.Errorf("sum on mixed field: %s", js("m0"))
+	}
+	if !strings.Contains(js("m1"), `"params":{"f":"txt"}`) || !strings.Contains(js("m1"), `"percents":[50]`) {
+		t.Errorf("percentile on text field: %s", js("m1"))
+	}
+	if js("m2") != `{"avg":{"field":"bytes"}}` || js("m3") != `{"max":{"field":"msg"}}` {
+		t.Errorf("left as they are: %s %s", js("m2"), js("m3"))
+	}
+	if !strings.Contains(js("by"), `"params":{"f":"mixs"}`) || !strings.Contains(js("by"), `"terms":{"field":"user"}`) {
+		t.Errorf("sub-aggregation: %s", js("by"))
+	}
+	if lossy, ok := g["mixs"]; !ok || lossy || len(g) != 2 {
+		t.Errorf("noted %v", g)
 	}
 }
 

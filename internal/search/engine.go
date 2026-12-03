@@ -128,6 +128,11 @@ func (e *QueryError) Error() string { return e.Msg }
 
 func (e *QueryError) Unwrap() error { return e.Err }
 
+// OnData reports whether the search failed on what the indices hold
+// rather than on what it asks, so the same search may run once they
+// hold something else.
+func (e *QueryError) OnData() bool { return e.data }
+
 type backgroundKey struct{}
 
 // Background marks ctx as the detection scheduler's own work. Those
@@ -264,9 +269,12 @@ type Result struct {
 	Estimated bool `json:"estimated,omitempty"`
 	// MixedFields lists fields that some indices store as numbers or
 	// booleans and others as text: text comparisons on them skipped the
-	// indices where they cannot run, and groups by them used their
-	// values as text.
+	// indices where they cannot run, groups by them used their values as
+	// text, and sums and the like read their numbers from text.
 	MixedFields []string `json:"mixed_fields,omitempty"`
+	// MixedCompared are those of MixedFields that a text comparison
+	// could not run on everywhere, so it matched nothing on some days.
+	MixedCompared []string `json:"-"`
 	// SkippedIndices lists indices the search failed on and so left out,
 	// as a field one sender stores differently can make a search fail
 	// there: the result covers the rest.

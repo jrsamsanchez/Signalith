@@ -111,6 +111,14 @@ var AuditAlerts = []AuditAlert{
 		},
 	},
 	{
+		// Never a silent gap in detection: a run that left part of its
+		// data out, or a time slot moved past without a search, shows
+		// here as well as on the rule (GAP B).
+		ID: "detection_data", Name: "Detections miss data", Urgency: "high", InApp: true,
+		Description: "A detection ran on part of its data, or moved past a time slot it could not search, or a sender's value could not be stored as its field because another sender gave that field another type that day.",
+		actions:     []string{"detection.partial", "detection.gave_up", "ingest.type_clash"},
+	},
+	{
 		ID: "builtin_signin", Name: "Built-in admin signs in", Urgency: "high",
 		Description: "Someone signs in as the built-in admin. Most teams keep it for emergencies, or turn it off once they have admins of their own.",
 		messages:    []string{"signed in"},

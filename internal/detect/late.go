@@ -287,7 +287,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		}
 		q.Earliest = c.Earliest
 		// Each slot is capped on its own, as its first run was.
-		sub := &RunResult{Findings: []*findings.Finding{}}
+		sub := &RunResult{Findings: []*findings.Finding{}, Partial: partialNote(res)}
 		if err := s.raise(ctx, d, spec, q, res.Rows, e, earliest, latest, sub); err != nil {
 			// Stopped (the lease was lost) or a write failed: this slot
 			// and the rest wait for the next run.

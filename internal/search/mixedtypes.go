@@ -40,6 +40,9 @@ type fieldTypes struct {
 	numeric bool
 	// kinds counts the kinds of type (text, number, boolean, other).
 	kinds int
+	// analyzed is set when some index stores it as full text, which has
+	// no values a script can read.
+	analyzed bool
 }
 
 // mixed reports whether a text comparison on the field fails somewhere.
@@ -86,6 +89,7 @@ func (e *Engine) fieldCaps(ctx context.Context, index string, names []string) (m
 			default:
 				ft.text = append(ft.text, in...)
 				kinds["text"] = true
+				ft.analyzed = ft.analyzed || t == "text"
 			}
 		}
 		sort.Strings(ft.text)
@@ -98,11 +102,13 @@ func (e *Engine) fieldCaps(ctx context.Context, index string, names []string) (m
 
 // guardTypes returns body with the parts that fail on a field stored as
 // different types in different indices rewritten, and the fields it
-// rewrote: each text comparison runs only on the indices where it can
-// (guardDSL), and terms and composite groups by such a field group by its
-// value as text (textGroups). err is set when the field types could not
-// be read.
-func (e *Engine) guardTypes(ctx context.Context, index string, body map[string]any) (map[string]any, []string, error) {
+// rewrote, each with whether some events could not be compared as asked:
+// each text comparison runs only on the indices where it can (guardDSL),
+// terms and composite groups by such a field group by its value as text
+// (textGroups), and sums, averages and the like read a field stored as
+// text by parsing its numbers (numberAggs). err is set when the field
+// types could not be read.
+func (e *Engine) guardTypes(ctx context.Context, index string, body map[string]any) (map[string]any, map[string]bool, error) {
 	q, _ := body["query"].(map[string]any)
 	aggs, _ := body["aggs"].(map[string]any)
 	fields := map[string]bool{}
@@ -110,6 +116,7 @@ func (e *Engine) guardTypes(ctx context.Context, index string, body map[string]a
 		walkTextComparisons(q, func(f string) { fields[f] = true })
 	}
 	walkGroupFields(aggs, func(f string) { fields[f] = true })
+	walkNumberFields(aggs, func(f string) { fields[f] = true })
 	names := make([]string, 0, len(fields))
 	for f := range fields {
 		names = append(names, f)
@@ -124,14 +131,9 @@ func (e *Engine) guardTypes(ctx context.Context, index string, body map[string]a
 		out["query"] = guardDSL(q, types, guarded)
 	}
 	if aggs != nil {
-		out["aggs"] = textGroups(aggs, types, guarded)
+		out["aggs"] = numberAggs(textGroups(aggs, types, guarded), types, guarded)
 	}
-	names = names[:0]
-	for f := range guarded {
-		names = append(names, f)
-	}
-	sort.Strings(names)
-	return out, names, nil
+	return out, guarded, nil
 }
 
 // textComparison returns the field of a DSL leaf that compares a field
@@ -229,7 +231,7 @@ func guardDSL(q map[string]any, types map[string]fieldTypes, guarded map[string]
 			indices = append(slices.Clone(ft.text), ft.boolean...)
 			sort.Strings(indices)
 		}
-		guarded[f] = true
+		guarded[f] = true // compared: lossy
 		if len(indices) == 0 {
 			return map[string]any{"match_none": map[string]any{}}
 		}
@@ -305,7 +307,7 @@ func textGroups(aggs map[string]any, types map[string]fieldTypes, guarded map[st
 		if ft, ok := types[f]; !ok || ft.kinds < 2 {
 			return t
 		}
-		guarded[f] = true
+		keepGuard(guarded, f)
 		nt := cloneMap(t)
 		delete(nt, "field")
 		nt["script"] = map[string]any{"source": groupScript, "lang": "painless", "params": map[string]any{"f": f}}
@@ -351,4 +353,92 @@ func textGroups(aggs map[string]any, types map[string]fieldTypes, guarded map[st
 		out[name] = na
 	}
 	return out
+}
+
+// numberAggs are the aggregations that take numbers only, and fail on a
+// field an index stores as text.
+var numberOnly = map[string]bool{
+	"sum": true, "avg": true, "min": true, "max": true, "stats": true, "extended_stats": true,
+	"percentiles": true, "percentile_ranks": true, "median_absolute_deviation": true,
+}
+
+// numberScript gives a field's values as numbers, whatever type each
+// index stores it as: a number as it is, text that is a number parsed,
+// and other values (true or false, other text) left out, as Splunk's
+// sum and avg skip values that are not numbers.
+const numberScript = `if (!doc.containsKey(params.f)) { return null; }
+List out = new ArrayList();
+for (def v : doc[params.f]) {
+  if (v instanceof Number) {
+    out.add(((Number) v).doubleValue());
+  } else if (v instanceof String) {
+    try { out.add(Double.parseDouble(((String) v).trim())); } catch (NumberFormatException e) {}
+  }
+}
+return out;`
+
+// walkNumberFields calls fn with the field of each number-only
+// aggregation in aggs, in sub-aggregations too.
+func walkNumberFields(aggs map[string]any, fn func(string)) {
+	for _, a := range aggs {
+		am, _ := a.(map[string]any)
+		for kind, spec := range am {
+			if !numberOnly[kind] {
+				continue
+			}
+			if sm, ok := spec.(map[string]any); ok {
+				if f, ok := sm["field"].(string); ok && f != TimeField {
+					fn(f)
+				}
+			}
+		}
+		if sub, ok := am["aggs"].(map[string]any); ok {
+			walkNumberFields(sub, fn)
+		}
+	}
+}
+
+// numberAggs copies aggs, reading each number-only aggregation on a
+// field some index stores as text (a keyword) through numberScript, so
+// it runs there too instead of failing that index. Nothing is lost:
+// values that are numbers count wherever they are stored.
+func numberAggs(aggs map[string]any, types map[string]fieldTypes, guarded map[string]bool) map[string]any {
+	out := make(map[string]any, len(aggs))
+	for name, a := range aggs {
+		am, ok := a.(map[string]any)
+		if !ok {
+			out[name] = a
+			continue
+		}
+		na := cloneMap(am)
+		for kind, spec := range am {
+			sm, ok := spec.(map[string]any)
+			if !ok || !numberOnly[kind] {
+				continue
+			}
+			f, _ := sm["field"].(string)
+			ft, known := types[f]
+			if !known || len(ft.text) == 0 || ft.analyzed || f == TimeField {
+				continue
+			}
+			keepGuard(guarded, f)
+			ns := cloneMap(sm)
+			delete(ns, "field")
+			ns["script"] = map[string]any{"source": numberScript, "lang": "painless", "params": map[string]any{"f": f}}
+			na[kind] = ns
+		}
+		if sub, ok := am["aggs"].(map[string]any); ok {
+			na["aggs"] = numberAggs(sub, types, guarded)
+		}
+		out[name] = na
+	}
+	return out
+}
+
+// keepGuard notes f as rewritten without loss, unless a comparison on it
+// already lost some.
+func keepGuard(guarded map[string]bool, f string) {
+	if _, ok := guarded[f]; !ok {
+		guarded[f] = false
+	}
 }

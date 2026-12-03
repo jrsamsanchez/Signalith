@@ -1515,15 +1515,19 @@ func (s *Server) behindWarnings(now time.Time) []string {
 		return nil
 	}
 	states := s.Scheduler.Status()
-	var late, skipped, partial []string
-	runs := 0
+	var late, skipped, partial, gaveUp []string
+	runs, slots := 0, 0
 	for _, d := range s.Detections.List() {
 		st := states[d.ID]
 		if detect.Behind(d, st, now) {
 			late = append(late, "‘"+d.BaseTitle()+"’")
 		}
-		if d.Enabled && st.Partial != "" {
+		if d.Enabled && (st.Partial != "" || st.PartialRuns.Recent(now)) {
 			partial = append(partial, "‘"+d.BaseTitle()+"’")
+		}
+		if d.Enabled && st.GaveUp.Recent(now) {
+			gaveUp = append(gaveUp, "‘"+d.BaseTitle()+"’")
+			slots += st.GaveUp.Count
 		}
 		if sk := st.Skipped; d.Enabled && sk != nil && sk.Count > 0 && now.Sub(sk.At) < 24*time.Hour {
 			skipped = append(skipped, "‘"+d.BaseTitle()+"’")
@@ -1552,9 +1556,18 @@ func (s *Server) behindWarnings(now time.Time) []string {
 			"and never searched. The Detections page shows the times; search those times by hand if they matter.", runs, noun, joinAnd(short(skipped)), verb))
 	}
 	if len(partial) > 0 {
-		out = append(out, "Some detections ran on part of their data: "+joinAnd(short(partial))+" last ran on days that store a field differently "+
+		out = append(out, "Some detections ran on part of their data in the last day: "+joinAnd(short(partial))+" ran on days that store a field differently "+
 			"(a number or true/false on some days, text on others), so text compared with it matched nothing on those days, or a day the search failed on was left out. "+
-			"Each detection's health on the Detections page names the fields and days. Send those fields the same way every day.")
+			"Findings they raised then say so. Each detection's health on the Detections page names the fields and days. Send those fields the same way every day.")
+	}
+	if len(gaveUp) > 0 {
+		noun, verb := "time slots", "were"
+		if slots == 1 {
+			noun, verb = "time slot", "was"
+		}
+		out = append(out, fmt.Sprintf("Detections moved past time they could not search in the last day: %d %s of %s %s not searched, after a query error, "+
+			"a missing setup, or three failed tries. Each detection's health on the Detections page says why and when; search those times by hand if they matter.",
+			slots, noun, joinAnd(short(gaveUp)), verb))
 	}
 	return out
 }

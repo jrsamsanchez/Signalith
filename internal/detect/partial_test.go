@@ -16,8 +16,8 @@ func TestPartialNote(t *testing.T) {
 	if n := partialNote(&search.Result{}); n != "" {
 		t.Errorf("complete run: %q", n)
 	}
-	n := partialNote(&search.Result{MixedFields: []string{"flag"}, SkippedIndices: []string{"signalith-x-2026.11.30"}})
-	if !strings.Contains(n, "flag") || !strings.Contains(n, "signalith-x-2026.11.30") {
+	n := partialNote(&search.Result{MixedFields: []string{"flag", "grp"}, MixedCompared: []string{"flag"}, SkippedIndices: []string{"signalith-x-2026.11.30"}})
+	if !strings.Contains(n, "flag") || strings.Contains(n, "grp") || !strings.Contains(n, "signalith-x-2026.11.30") {
 		t.Errorf("note %q", n)
 	}
 	st := runStateOf(DetState{Partial: n})

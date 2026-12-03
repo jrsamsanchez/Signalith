@@ -1317,7 +1317,8 @@ function renderFindingDetail(box, data, opts = {}) {
     dxInspectorBar({ id: f.id, index: idx, count: findingsList.length, noun: 'finding', step: stepFinding, close: () => closeFindingInspector() }),
     el('div', { class: 'inspector__head' },
       el('h2', { class: 'inspector__title', id: 'fd-title', tabindex: '-1' }, f.title),
-      el('div', { class: 'row dx-tags' }, sev, statusBadge(f.status), detBadge),
+      el('div', { class: 'row dx-tags' }, sev, statusBadge(f.status), detBadge,
+        f.partial ? el('span', { class: 'badge badge--warning', title: 'The search that raised this finding left part of its data out: ' + f.partial + '. It may have missed events.' }, 'Partial data') : null),
       el('div', { class: 'inspector__meta' }, ...dxDots(
         el('span', { title: timeTitle(f.created) }, 'Detected ' + ago(f.created)),
         el('span', { class: 'tabular', title: timeTitle(f.created) }, dxClock(f.created)), raisedLater(f), caseLink, dueText(f, data.due)))),
@@ -1576,7 +1577,7 @@ function lastRunCell(st, d) {
 
 // errorKindLabel names what went wrong in the last scheduled run, short.
 function errorKindLabel(st) {
-  return st.timed_out || st.error_kind === 'timeout' ? 'Timed out' : st.error_kind === 'transient' ? 'Retrying' : st.error_kind === 'query' ? 'Query error' : st.error_kind === 'setup' ? 'Needs setup' : 'Failed';
+  return st.timed_out || st.error_kind === 'timeout' ? 'Timed out' : st.error_kind === 'transient' ? 'Retrying' : st.error_kind === 'query' ? 'Query error' : st.error_kind === 'setup' ? 'Needs setup' : st.error_kind === 'data' ? 'Data problem' : 'Failed';
 }
 
 // errorKindText says, in a sentence, what a failed run means and what
@@ -1587,6 +1588,7 @@ function errorKindText(st) {
     case 'setup': return 'The rule is fine, but this server is missing something it needs. The guidance below says what to add.';
     case 'transient': return 'OpenSearch did not answer; this run is retried.';
     case 'timeout': return 'The run took longer than its time limit. It is tried up to three times, then the next run goes on.';
+    case 'data': return 'The search failed on what the data holds, such as a field stored as another type that day. It is tried up to three times, then the next run goes on and the Health page says so.';
   }
   return '';
 }
@@ -2080,6 +2082,8 @@ function renderDetectionInspector() {
         ].filter(Boolean).join(', ') + (st.capped ? '. Stopped at the most findings one run may raise.' : '')] : null,
         st.late_events || st.late_waiting || st.late_error || st.late_dropped ? ['Late events', `${dxPlural(st.late_events || 0, 'event')} that arrived after their time found so far` + (st.last_late_events ? `, ${st.last_late_events.toLocaleString()} in the last run` : '') + '. Each run also runs the earlier time slots they fall in again.' + (st.late_waiting ? ` ${dxPlural(st.late_waiting, 'earlier slot')} ${st.late_waiting === 1 ? 'waits' : 'wait'} for the next runs.` : '') + (st.late_dropped ? ` ${dxPlural(st.late_dropped, 'earlier slot')} waited too long and ${st.late_dropped === 1 ? 'was' : 'were'} not run again; Backtest shows what ${st.late_dropped === 1 ? 'it' : 'they'} would have raised.` : '') + (st.late_error ? ` Last problem: ${st.late_error}. The next run tries again.` : '')] : null,
         st.partial ? ['Partial', `The last run left part of its data out: ${st.partial}.`] : null,
+        st.partial_runs && !st.partial_runs.ended && st.partial_runs.count > 1 ? ['Partial runs', `${dxPlural(st.partial_runs.count, 'run')} in a row since ${fmtTime(st.partial_runs.since)} left part of their data out. Findings they raised say so.`] : null,
+        st.gave_up ? ['Slots not searched', `${dxPlural(st.gave_up.count, 'time slot')} from ${fmtTime(st.gave_up.since)} to ${fmtTime(st.gave_up.at)} ${st.gave_up.count === 1 ? 'was' : 'were'} moved past without a search of their data: ${st.gave_up.reason}. Search that time by hand if it matters.`] : null,
         st.sampled ? ['Sampled', `${(st.sampled_of || 0).toLocaleString()} events matched, but the commands after the search counted only the newest ${st.sampled.toLocaleString()}, so counts may be low. Put stats right after the search, or narrow it, to count every event.`] : null,
         st.last_error ? ['Problem', errorKindLabel(st)] : null,
         lagText(st) || dxSkipped(st) ? ['Behind schedule', [lagText(st), dxSkipped(st) ? skippedText(st) : ''].filter(Boolean).join(' ')] : null,

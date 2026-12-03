@@ -363,7 +363,7 @@ func TestHealthWarnsOfPartialDetections(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, h := do(t, ts, "GET", "/api/health", "", true)
-	if w := fmt.Sprint(h["warnings"]); !strings.Contains(w, "Some detections ran on part of their data: ‘"+brute.BaseTitle()+"’") {
+	if w := fmt.Sprint(h["warnings"]); !strings.Contains(w, "Some detections ran on part of their data in the last day: ‘"+brute.BaseTitle()+"’") {
 		t.Errorf("warnings = %v", w)
 	}
 }
