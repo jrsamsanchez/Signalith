@@ -208,3 +208,26 @@ func winWithin(path, dir string) bool {
 	_, ok := winRel(path, dir)
 	return ok
 }
+
+// namesOutside reports whether a file whose names (hard links) are names,
+// each from the root of its volume as Windows lists them, has one outside
+// dir, a folder on a drive (C:\...). Only a file with more than one name
+// can; a name that cannot be placed, as on a share, counts as outside.
+func namesOutside(names []string, dir string) bool {
+	if len(names) <= 1 {
+		return false
+	}
+	d := winClean(dir)
+	if !winAbs(d) || strings.HasPrefix(d, `\\`) {
+		return true
+	}
+	for _, n := range names {
+		if !strings.HasPrefix(n, `\`) {
+			return true
+		}
+		if _, ok := winRel(d[:2]+n, d); !ok {
+			return true
+		}
+	}
+	return false
+}

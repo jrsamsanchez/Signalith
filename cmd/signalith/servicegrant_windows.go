@@ -6,6 +6,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -124,9 +125,18 @@ func grantServiceAccess(path, sid string, rights windows.ACCESS_MASK, inherit bo
 	if inherit && fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
 		removed, errs := removeLinksIn(final)
 		for _, r := range removed {
+			if r.hard {
+				fmt.Printf("Warning: removed %s, a file with other names (hard links) elsewhere, from a folder %s may change. Only this name was removed; the file keeps its other names.\n", winClean(r.path), serviceAccount)
+				continue
+			}
 			fmt.Printf("Warning: removed %s, a junction or link to %s, from a folder %s may change. Only the link was removed, not what it led to.\n", winClean(r.path), r.target, serviceAccount)
 		}
 		for _, err := range errs {
+			// The entry passed down would reach a file elsewhere through
+			// a hard link that is still here.
+			if errors.Is(err, errHardLinkKept) {
+				return err
+			}
 			fmt.Printf("Warning: %v\n", err)
 		}
 	}
@@ -230,17 +240,29 @@ func finalPath(h windows.Handle) (string, error) {
 	}
 }
 
+// errHardLinkKept marks an error of removeLinksIn about a file that may
+// have a name outside the folder and is still there.
+var errHardLinkKept = errors.New("a hard link may lead out of the folder")
+
 // removedLink is a junction, mount point or symbolic link removeLinksIn
-// removed, and the path it led to ("" when that could not be read).
-type removedLink struct{ path, target string }
+// removed, and the path it led to ("" when that could not be read), or
+// (hard) one name of a file that has other names.
+type removedLink struct {
+	path, target string
+	hard         bool
+}
 
 // removeLinksIn removes the junctions, mount points and symbolic links
 // anywhere in dir, but not dir itself, without following any: a folder is
 // looked into only when it is not a reparse point. Only the link is
 // removed (RemoveDirectory or DeleteFile on the link's own name), never
 // what it leads to. Other reparse points, such as deduplicated or cloud
-// files, are kept and not looked into.
+// files, are kept and not looked into. A file with a name (hard link)
+// outside dir may be a file of anyone's anywhere on the volume, and the
+// access list passed down from the folder would change that file, so
+// its name in dir is removed too; the file keeps its other names.
 func removeLinksIn(dir string) (removed []removedLink, errs []error) {
+	root := winClean(dir)
 	var walk func(d string)
 	walk = func(d string) {
 		pattern, err := windows.UTF16PtrFromString(d + `\*`)
@@ -276,6 +298,20 @@ func removeLinksIn(dir string) (removed []removedLink, errs []error) {
 				removed = append(removed, removedLink{path: p, target: target})
 			case isDir:
 				dirs = append(dirs, p)
+			default:
+				names, err := fileNames(p)
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%w: could not tell whether %s has other names (hard links), so no access was given (%w)", errHardLinkKept, winClean(p), err))
+					break
+				}
+				if !namesOutside(names, root) {
+					break
+				}
+				if err := removeLink(p, false); err != nil {
+					errs = append(errs, fmt.Errorf("%w: could not remove %s, which has other names (hard links) outside %s, so no access was given; remove that name first (%w)", errHardLinkKept, winClean(p), winClean(dir), err))
+					break
+				}
+				removed = append(removed, removedLink{path: p, hard: true})
 			}
 			if err := windows.FindNextFile(h, &fd); err != nil {
 				if err != windows.ERROR_NO_MORE_FILES {
@@ -292,6 +328,41 @@ func removeLinksIn(dir string) (removed []removedLink, errs []error) {
 	walk(dir)
 	return removed, errs
 }
+
+// fileNames returns every name (hard link) of the file at path, each
+// from the root of its volume, such as \ProgramData\Signalith\node.id.
+func fileNames(path string) ([]string, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	buf := make([]uint16, 32768)
+	n := uint32(len(buf))
+	h, _, err := procFindFirstFileName.Call(uintptr(unsafe.Pointer(p)), 0, uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&buf[0])))
+	if windows.Handle(h) == windows.InvalidHandle {
+		return nil, err
+	}
+	defer windows.FindClose(windows.Handle(h))
+	names := []string{windows.UTF16ToString(buf)}
+	for {
+		n = uint32(len(buf))
+		if r, _, err := procFindNextFileName.Call(h, uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&buf[0]))); r == 0 {
+			if err == windows.ERROR_HANDLE_EOF {
+				return names, nil
+			}
+			return nil, err
+		}
+		names = append(names, windows.UTF16ToString(buf))
+	}
+}
+
+// procFindFirstFileName and procFindNextFileName are kernel32's
+// FindFirstFileNameW and FindNextFileNameW, which golang.org/x/sys/windows
+// does not wrap.
+var (
+	procFindFirstFileName = windows.NewLazySystemDLL("kernel32.dll").NewProc("FindFirstFileNameW")
+	procFindNextFileName  = windows.NewLazySystemDLL("kernel32.dll").NewProc("FindNextFileNameW")
+)
 
 // removeLink removes a junction or link itself: RemoveDirectory and
 // DeleteFile act on a reparse point's own name, not on what it leads to.

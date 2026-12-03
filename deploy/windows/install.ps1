@@ -275,8 +275,62 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 # Windows or of an administrator, and the icacls lines below, run as an
 # administrator, would then change that folder's owner and access list.
 # Other reparse points (deduplicated or cloud files) are kept as they are.
+# A file with another name (hard link) outside the folder is one file with
+# one access list, so icacls would change it wherever it is: its name in
+# the folder is removed too, and the file keeps its other names. A file
+# whose names are all in the folder is kept.
 function Remove-FolderLinks {
   param([string]$Path)
+  if (-not ('SignalithFileNames' -as [type])) {
+    Add-Type -TypeDefinition @'
+  using System;
+  using System.Collections.Generic;
+  using System.ComponentModel;
+  using System.Runtime.InteropServices;
+  using System.Text;
+  public static class SignalithFileNames {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr FindFirstFileNameW(string fileName, uint flags, ref uint length, StringBuilder linkName);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool FindNextFileNameW(IntPtr find, ref uint length, StringBuilder linkName);
+    [DllImport("kernel32.dll")]
+    static extern bool FindClose(IntPtr find);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetLongPathNameW(string shortPath, StringBuilder longPath, uint length);
+    // Long returns path with its short (8.3) parts in full, as Of names them.
+    public static string Long(string path) {
+      var full = new StringBuilder(32768);
+      uint n = GetLongPathNameW(path, full, (uint)full.Capacity);
+      if (n == 0 || n >= full.Capacity) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+      return full.ToString();
+    }
+    // Of returns every name of a file, each from the root of its volume.
+    public static string[] Of(string path) {
+      var names = new List<string>();
+      var name = new StringBuilder(32768);
+      uint length = (uint)name.Capacity;
+      IntPtr find = FindFirstFileNameW(path, 0, ref length, name);
+      if (find == new IntPtr(-1)) { throw new Win32Exception(Marshal.GetLastWin32Error()); }
+      try {
+        names.Add(name.ToString());
+        while (true) {
+          length = (uint)name.Capacity;
+          if (!FindNextFileNameW(find, ref length, name)) {
+            int e = Marshal.GetLastWin32Error();
+            if (e == 38) { break; }
+            throw new Win32Exception(e);
+          }
+          names.Add(name.ToString());
+        }
+      } finally { FindClose(find); }
+      return names.ToArray();
+    }
+  }
+'@
+  }
+  $full = [SignalithFileNames]::Long([IO.Path]::GetFullPath($Path)).TrimEnd('\')
+  $drive = ""
+  if ($full -match '^[A-Za-z]:\\') { $drive = $full.Substring(0, 2) }
   $pending = New-Object System.Collections.Stack
   $pending.Push($Path)
   while ($pending.Count -gt 0) {
@@ -290,6 +344,16 @@ function Remove-FolderLinks {
         }
       } elseif ($item.PSIsContainer) {
         $pending.Push($item.FullName)
+      } else {
+        $names = @([SignalithFileNames]::Of($item.FullName))
+        if ($names.Count -gt 1) {
+          # Without a drive (a share) a name cannot be placed, so it counts as outside.
+          $out = @($names | Where-Object { -not $drive -or -not ($drive + $_).StartsWith("$full\", [StringComparison]::OrdinalIgnoreCase) })
+          if ($out.Count -gt 0) {
+            [IO.File]::Delete($item.FullName)
+            Write-Warning "Removed $($item.FullName) from $Path, which the service may change: it was another name (hard link) of $(@($out | ForEach-Object { "$drive$_" }) -join ', '). Only this name was removed; the file keeps its other names."
+          }
+        }
       }
     }
   }

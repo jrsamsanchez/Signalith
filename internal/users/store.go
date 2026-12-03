@@ -425,18 +425,28 @@ func GeneratePasswordFor(username string) string {
 // digits that are hard to confuse, in groups of four to read out easily.
 func GeneratePassword() string {
 	const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
+	// Bytes of 248 (31*8) and above are drawn again, so every character
+	// is equally likely.
+	const limit = 256 - 256%len(alphabet)
 	var sb strings.Builder
-	for i, v := range b {
-		if i > 0 && i%4 == 0 {
-			sb.WriteByte('-')
+	buf := make([]byte, 32)
+	n := 0
+	for n < 16 {
+		if _, err := rand.Read(buf); err != nil {
+			panic(err)
 		}
-		// 256 is not a multiple of 31; rejection sampling would remove the
-		// slight bias, but it costs well under a bit of the 79.
-		sb.WriteByte(alphabet[int(v)%len(alphabet)])
+		for _, v := range buf {
+			if int(v) >= limit {
+				continue
+			}
+			if n > 0 && n%4 == 0 {
+				sb.WriteByte('-')
+			}
+			sb.WriteByte(alphabet[int(v)%len(alphabet)])
+			if n++; n == 16 {
+				break
+			}
+		}
 	}
 	return sb.String()
 }
