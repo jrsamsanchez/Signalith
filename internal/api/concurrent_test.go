@@ -287,7 +287,7 @@ func TestCaseNotesDoNotQueue(t *testing.T) {
 	statusDone := make(chan struct{})
 	go func() {
 		defer close(statusDone)
-		if code, out := callAsync(t, cl[0], srv[0], "PATCH", "/api/cases/"+ids[0], `{"status":"in_progress"}`); code != 200 {
+		if code, out := callAsync(t, cl[0], srv[0], "PATCH", "/api/cases/"+ids[0], `{"status":"in_progress","expect":{"status":"new"}}`); code != 200 {
 			t.Errorf("status = %d %v", code, out)
 		}
 	}()

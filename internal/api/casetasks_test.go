@@ -82,7 +82,8 @@ func TestCaseTasksAndTemplates(t *testing.T) {
 			t.Errorf("%s: %d %v", body, code, out)
 		}
 	}
-	code, out = do(t, ts, "PUT", "/api/case-templates", `{"templates":[{"id":"phishing","name":"Phishing","builtin":true},{"id":"ot","name":" OT incident ","severity":"critical","tasks":["Call the plant"]}]}`, true)
+	_, out = do(t, ts, "GET", "/api/case-templates", "", true)
+	code, out = doIf(t, ts, "PUT", "/api/case-templates", `{"templates":[{"id":"phishing","name":"Phishing","builtin":true},{"id":"ot","name":" OT incident ","severity":"critical","tasks":["Call the plant"]}]}`, out["etag"].(string))
 	if code != 200 {
 		t.Fatalf("put: %d %v", code, out)
 	}

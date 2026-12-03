@@ -105,7 +105,7 @@ func TestCasesAPI(t *testing.T) {
 	if code, _ := do(t, ts, "PATCH", "/api/cases/"+id, `{"close_findings":true}`, true); code != 400 {
 		t.Errorf("closing findings of an open case = %d", code)
 	}
-	code, out = do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"resolved","resolution":"Password spray; source blocked","close_findings":true,"disposition":"true_positive"}`, true)
+	code, out = do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"resolved","resolution":"Password spray; source blocked","close_findings":true,"disposition":"true_positive","expect":{"status":"new","resolution":""}}`, true)
 	if code != 200 || out["findings_closed"] != float64(2) {
 		t.Fatalf("close = %d %v", code, out)
 	}

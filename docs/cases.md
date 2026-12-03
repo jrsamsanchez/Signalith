@@ -84,8 +84,9 @@ with Phishing, Account compromise, Malware on a host, Ransomware, and Insider or
 loss. Admins add their own with **Templates** on the Investigations page. From the release after 0.4.2, if another
 admin saved the templates after you opened them, your save is refused and asks you to
 reload, so neither save undoes the other. (`GET /api/case-templates` returns an `etag`;
-send it back as `If-Match` on `PUT /api/case-templates` to get the same check, which
-answers `412` when the list changed. A save without `If-Match` replaces the list.)
+send it back as `If-Match` on `PUT /api/case-templates`, which answers `412` when the
+list changed. A save without `If-Match` is refused with `428`. A case change through the
+API must likewise send `expect`; see [Detections](detections.md).)
 
 **Tasks** are the case's checklist. Tick one off when it is done; the case records
 who did it and when. Give a task an owner to split the work, add your own with

@@ -1943,8 +1943,15 @@ changed, with `expect`, so saving a page opened earlier never undoes a teammate'
 When a case's description or resolution is edited, the case history keeps the text it
 replaced (`previous`), and the case page shows it under the edit.
 
-Without `expect`, a change is saved over whatever is there, as before, so existing scripts
-keep working; nothing is lost either way, since the history of the finding or case records
-every field's old value and, for a description or resolution, its old text. A script that
-reads an item, changes it and writes it back should send `expect` with the values it read,
-so it never undoes someone's change made in between.
+On `PATCH /api/cases/{id}`, `expect` is required from the release after 0.4.2: a change
+that sets `title`, `description`, `status`, `severity`, `owner` or `resolution` without
+naming each of them in `expect` is refused with `428` and `"code": "expect_required"`, and
+`fields` lists the ones missing. Read the case first (`GET /api/cases/{id}`) and send the
+values you read, for example `{"status": "closed", "expect": {"status": "in_progress"}}`.
+A `comment` alone needs none. Changes made inside Signalith (playbooks, ticket sync) are
+not affected.
+
+On `PATCH /api/findings/{id}`, a change without `expect` is still saved over whatever is
+there; nothing is lost, since the history records every field's old value. A script that
+reads a finding, changes it and writes it back should send `expect` with the values it
+read, so it never undoes someone's change made in between.

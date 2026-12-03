@@ -42,11 +42,11 @@ func TestCaseSizeLimit(t *testing.T) {
 		t.Errorf("refusal = %v", out)
 	}
 	// A full case can still be closed: that adds nothing to the timeline.
-	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"resolved","resolution":"Contained; see the notes","owner":"admin"}`, true); code != 200 {
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"resolved","resolution":"Contained; see the notes","owner":"admin","expect":{"status":"new","resolution":"","owner":""}}`, true); code != 200 {
 		t.Errorf("close at the limit = %d %v", code, out)
 	}
 	// A long note in the same change is still refused.
-	closing, _ := json.Marshal(map[string]string{"status": "closed", "comment": strings.Repeat("y", cases.MaxTextLen)})
+	closing, _ := json.Marshal(map[string]any{"status": "closed", "comment": strings.Repeat("y", cases.MaxTextLen), "expect": map[string]string{"status": "resolved"}})
 	if code, _ := do(t, ts, "PATCH", "/api/cases/"+id, string(closing), true); code != 413 {
 		t.Errorf("close with a note at the limit = %d", code)
 	}

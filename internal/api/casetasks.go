@@ -218,9 +218,9 @@ func templatesETag(ts []casetemplates.Template) string {
 }
 
 // handlePutCaseTemplates replaces the admins' templates; built-in ones
-// sent back are left out. With If-Match, a save based on an older list
-// than the stored one is refused with 412 (WF3-08); without it, the list
-// is replaced as before.
+// sent back are left out. It needs If-Match with the etag the list was
+// read with: a save based on an older list than the stored one is
+// refused with 412 (WF3-08), and one without If-Match with 428 (WF3-01).
 func (s *Server) handlePutCaseTemplates(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Templates []casetemplates.Template `json:"templates"`
@@ -235,19 +235,23 @@ func (s *Server) handlePutCaseTemplates(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	want := ifMatch(r)
+	if want == "" {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]any{"code": "if_match_required",
+			"error": `send If-Match with the "etag" from GET /api/case-templates, so the save cannot undo another admin's`})
+		return
+	}
 	s.caseTemplatesMu.Lock()
 	defer s.caseTemplatesMu.Unlock()
-	if want := ifMatch(r); want != "" {
-		current, err := s.caseTemplates().Get(r.Context())
-		if err != nil {
-			writeError(w, http.StatusBadGateway, err)
-			return
-		}
-		if templatesETag(current) != want {
-			writeJSON(w, http.StatusPreconditionFailed, map[string]any{"code": "stale",
-				"error": "the case templates were changed since you opened them; reload them and make your change again"})
-			return
-		}
+	current, err := s.caseTemplates().Get(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	if templatesETag(current) != want {
+		writeJSON(w, http.StatusPreconditionFailed, map[string]any{"code": "stale",
+			"error": "the case templates were changed since you opened them; reload them and make your change again"})
+		return
 	}
 	if err := s.caseTemplates().Put(r.Context(), ts); err != nil {
 		writeError(w, http.StatusBadGateway, err)

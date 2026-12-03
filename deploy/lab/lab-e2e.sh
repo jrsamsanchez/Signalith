@@ -552,11 +552,13 @@ if [ "${#FINDINGS[@]}" -gt 0 ]; then
   ids=$(printf '%s\n' "${FINDINGS[@]}" | jq -R . | jq -sc .)
   if call POST /api/cases "$(jq -nc --arg t "Lab end-to-end test $STAMP" --argjson f "$ids" '{title: $t, description: "Findings the lab end-to-end test raised on purpose.", severity: "low", findings: $f}')"; then
     case_id=$(j .case.id)
+    # A case change names the values it was based on (expect).
+    case_expect=$(j '{status: .case.status, resolution: (.case.resolution // "")} | tojson')
     n=$(j '.case.findings | length')
     [ "$n" = "${#FINDINGS[@]}" ] && pass "A case holds the test's findings" "$n findings" || fail "A case holds the test's findings" "$n of ${#FINDINGS[@]} added: $(j '.failed | tostring')"
     if [ "$KEEP" = true ]; then
       skip "Close the case and its findings" "--keep-findings"
-    elif call PATCH "/api/cases/$case_id" '{"status":"closed","resolution":"Lab end-to-end test: raised on purpose.","close_findings":true,"disposition":"benign_true_positive"}'; then
+    elif call PATCH "/api/cases/$case_id" "$(jq -nc --argjson e "$case_expect" '{status: "closed", resolution: "Lab end-to-end test: raised on purpose.", close_findings: true, disposition: "benign_true_positive", expect: $e}')"; then
       pass "Close the case and its findings" "$(j '.findings_closed // 0') findings closed as benign"
     else
       fail "Close the case and its findings" "($CODE) $(why)"

@@ -291,6 +291,24 @@ type Update struct {
 // ExpectFields are the case fields an Update's Expect may name.
 var ExpectFields = []string{"title", "description", "status", "severity", "owner", "resolution"}
 
+// Unexpected lists the fields the Update sets without saying in Expect
+// what it was based on. An API change must name each one, so a script
+// that read a case earlier cannot silently undo a teammate's change
+// (WF3-01). A note alone changes no field and needs nothing.
+func (u Update) Unexpected() []string {
+	var out []string
+	for _, f := range []struct {
+		name string
+		v    *string
+	}{{"title", u.Title}, {"description", u.Description}, {"status", u.Status},
+		{"severity", u.Severity}, {"owner", u.Owner}, {"resolution", u.Resolution}} {
+		if _, ok := u.Expect[f.name]; f.v != nil && !ok {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
 // CheckExpected refuses an Update based on values that changed since,
 // with a findings.StaleError.
 func (c *Case) CheckExpected(expect map[string]string) error {
