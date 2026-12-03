@@ -370,11 +370,13 @@
         back();
       }
     });
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel');
     fill(d, modalHead('ca-confirm', `Keep ${owner}’s certificate authority for every server?`, text, () => d.close()),
       el('div', { class: 'modal__body' }, facts([['Fingerprint', el('span', { class: 'mono ca-fp--full' }, c.ca_sha256)]]), err),
-      el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'), ok));
+      el('div', { class: 'modal__foot' }, cancel, ok));
     d.showModal();
-    ok.focus();
+    // Cancel has the focus, as in other dialogs that change every server.
+    cancel.focus();
   }
 
   // follow shows the request's progress on the card until the server

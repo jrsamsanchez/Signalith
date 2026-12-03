@@ -270,6 +270,12 @@ func (m *Manager) liftMonthBlocks(ctx context.Context, st *state) {
 		if ours, err := m.guardSet(ctx, ix.Name); err != nil {
 			m.Log.Warn("retention: could not read whether a disk guard run left the write block on this month's index; the next run tries again", "index", ix.Name, "err", err)
 			continue
+		} else if !ours && m.Claimed == nil {
+			if _, seen := m.leftBlocks.LoadOrStore(ix.Name, true); !seen {
+				m.Log.Warn("retention: left the write block on this month's index of events as it is: this server cannot tell whether a disk guard run set it; "+
+					"lift it in OpenSearch if nobody set it on purpose", "index", ix.Name)
+			}
+			continue
 		} else if !ours {
 			if _, seen := m.leftBlocks.LoadOrStore(ix.Name, true); !seen {
 				m.Log.Info("retention: left the write block on this month's index of events as it is: no disk guard run set it", "index", ix.Name)
@@ -296,11 +302,20 @@ func (m *Manager) liftMonthBlocks(ctx context.Context, st *state) {
 
 // guardSet reports whether a disk guard run set the write block on this
 // month's index: this server set it and did not lift it, or the last
-// step claimed on the index is one of a guard run's. Without Claimed,
-// every such block counts as one.
+// step claimed on the index is one of a guard run's. When it cannot tell
+// (no Claimed), the block counts as someone's on purpose, and stays. A
+// block set after this server made the index writable again, while the
+// "thawed" claim could not be written, is not the guard's either.
 func (m *Manager) guardSet(ctx context.Context, index string) (bool, error) {
-	if _, ok := m.guardBlocked.Load(index); ok || m.Claimed == nil {
+	if _, ok := m.guardBlocked.Load(index); ok {
 		return true, nil
+	}
+	if m.Claimed == nil {
+		return false, nil
+	}
+	if _, ok := m.thawPending.Load(index); ok {
+		m.noteThawed(ctx, index)
+		return false, nil
 	}
 	step, err := m.Claimed(ctx, index)
 	if err != nil {
@@ -313,14 +328,46 @@ func (m *Manager) guardSet(ctx context.Context, index string) (bool, error) {
 // writes again, so a block set after it is not taken for a guard run's.
 const stepThawed = "thawed"
 
-// monthThawed notes that this month's index takes writes again.
+// monthThawed notes that this month's index takes writes again, or that
+// a guard step on it left no block of the guard's.
 func (m *Manager) monthThawed(ctx context.Context, index string) {
 	m.guardBlocked.Delete(index)
+	m.noteThawed(ctx, index)
+}
+
+// noteThawed claims stepThawed on index. When that fails, the last claim
+// still names a guard step, so this server remembers that the index has
+// no block of the guard's (guardSet) and tries again on the next run.
+func (m *Manager) noteThawed(ctx context.Context, index string) {
 	if m.Claimed == nil {
 		return
 	}
 	if err := m.step(ctx, index, stepThawed); err != nil {
-		m.Log.Debug("retention: could not note that this month's index takes writes again", "index", index, "err", err)
+		if _, seen := m.thawPending.LoadOrStore(index, true); !seen {
+			m.Log.Warn("retention: could not note that this month's index has no disk guard block; a block set on it later is left as it is, and the note is tried again on the next run",
+				"index", index, "err", err)
+		}
+		return
+	}
+	m.thawPending.Delete(index)
+}
+
+// keepMonth is called when a disk guard step on this month's index ends
+// with the index kept. A block the step set is lifted (thaw). Otherwise
+// the step's claim must not make a block that is not the guard's look
+// like one: unless the guard set the block that was already there
+// (ours), or one this server set is still on (lifting it failed), the
+// index is noted as thawed.
+func (m *Manager) keepMonth(ctx context.Context, d Decision, set, ours bool) {
+	_, blocked := m.guardBlocked.Load(d.Index)
+	switch {
+	case set:
+		m.thaw(ctx, d, true)
+	case d.writeBlock && ours, blocked:
+	default:
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		m.noteThawed(cctx, d.Index)
 	}
 }
 

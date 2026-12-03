@@ -38,6 +38,15 @@ func TestOpenListenersWarned(t *testing.T) {
 	if !strings.Contains(logged.String(), "syslog.allow is empty") || !strings.Contains(logged.String(), "tls 0.0.0.0:6514") {
 		t.Errorf("logged %q", logged.String())
 	}
+	// In a container, the warning says Docker may hide senders' real
+	// addresses, so the private-only default may take anyone (SH-20).
+	logged.Reset()
+	r.cfg.InContainer = true
+	r.warnOpen()
+	if !strings.Contains(logged.String(), "runs in a container") || !strings.Contains(logged.String(), "firewall") || !strings.Contains(logged.String(), "tls 0.0.0.0:6514") {
+		t.Errorf("in a container, logged %q", logged.String())
+	}
+	r.cfg.InContainer = false
 	r.cfg.Allow = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
 	if got := r.openListeners(); got != nil {
 		t.Errorf("with an allow list, open listeners = %q", got)

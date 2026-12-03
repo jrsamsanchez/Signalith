@@ -624,6 +624,31 @@ func TestSyslog(t *testing.T) {
 			line: "Syslog arrives only over TLS, so it's encrypted, and is accepted only from 10.1.0.0/16."},
 		{name: "TLS only, NAT", extra: "syslog:\n  tls: 0.0.0.0:6514\n", set: func(f *Facts) { f.Runtime.SyslogNATed = true }, state: Unknown,
 			line: "Docker hides syslog senders' real addresses here, so Signalith can't limit who sends over TLS. Limit who reaches port 6514 with this computer's firewall, or list the senders' addresses as Docker shows them."},
+		// In a container before any sender was seen, Docker may show
+		// every sender as its gateway, so "a private network" would
+		// understate who can send (SH-20).
+		{name: "TLS only, container, no sender yet", extra: "syslog:\n  tls: 0.0.0.0:6514\n", set: func(f *Facts) { f.InContainer = true }, state: Attention,
+			line: "Syslog over TLS is encrypted, but it asks devices for no certificate, and Signalith runs in a container here: where Docker shows every sender with its own address, " +
+				"as Docker Desktop and rootless Docker do, anyone who can reach port 6514 could send fake events.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix == nil || c.Fix.Setting != "syslog.allow" || len(c.Fix.Steps) != 2 || !strings.Contains(c.Fix.Steps[0], "port 6514") {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "TLS only, CLI in a container", extra: "syslog:\n  tls: 0.0.0.0:6514\n", set: func(f *Facts) { f.InContainer = true; f.Runtime = nil }, state: Attention,
+			line: "Syslog over TLS is encrypted, but it asks devices for no certificate, and Signalith runs in a container here: where Docker shows every sender with its own address, " +
+				"as Docker Desktop and rootless Docker do, anyone who can reach port 6514 could send fake events."},
+		// Senders seen with their real addresses: the private network text.
+		{name: "TLS only, container, real senders", extra: "syslog:\n  tls: 0.0.0.0:6514\n", set: func(f *Facts) {
+			f.InContainer = true
+			f.Runtime.SyslogSenders = map[string]int{"tls": 2}
+		}, state: Attention,
+			line: "Syslog over TLS is encrypted, but it asks devices for no certificate, so any computer on a private network that can reach port 6514 could send fake events."},
+		{name: "TLS only, container, allow list", extra: "syslog:\n  tls: 0.0.0.0:6514\n  allow: [10.1.0.0/16]\n", set: func(f *Facts) { f.InContainer = true }, state: Good,
+			line: "Syslog arrives only over TLS, so it's encrypted, and is accepted only from 10.1.0.0/16."},
+		{name: "plain, container, no sender yet", extra: "syslog:\n  udp: 0.0.0.0:5514\n  tls: 0.0.0.0:6514\n  public_port: 514\n", set: func(f *Facts) { f.InContainer = true }, state: Attention,
+			line: "Syslog over UDP is taken from private addresses only, but Signalith runs in a container here: where Docker shows every sender with its own address, " +
+				"as Docker Desktop and rootless Docker do, anyone who can reach ports 514 and 6514 could send fake events."},
 		{name: "TLS on loopback", extra: "syslog:\n  tls: 127.0.0.1:6514\n", state: Good, line: "Syslog arrives only over TLS, so it's encrypted."},
 		{name: "loopback", extra: "syslog:\n  udp: 127.0.0.1:5514\n", state: Good, line: "Syslog is accepted only from this computer."},
 		{name: "loopback and TLS", extra: "syslog:\n  udp: 127.0.0.1:5514\n  tls: 0.0.0.0:6514\n", state: Attention,

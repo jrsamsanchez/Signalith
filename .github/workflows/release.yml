@@ -152,8 +152,8 @@ jobs:
         run: |
           echo "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "no digest from the build" >&2; exit 1; }
 
-  # The release image may not have a known critical vulnerability with a
-  # fix: publishing waits for this scan, in a job that holds no token that
+  # The release image may not have a known critical or high vulnerability
+  # with a fix: publishing waits for this scan, in a job that holds no token that
   # can push or sign. A dry run pushes no image, so has nothing to scan;
   # Image (main) scans each build of main the same way.
   image-scan:
@@ -169,12 +169,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Fail on a fixable critical vulnerability
+      - name: Fail on a fixable critical or high vulnerability
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}
           vuln-type: os,library
-          severity: CRITICAL
+          severity: CRITICAL,HIGH
           ignore-unfixed: true
           format: table
           exit-code: '1'

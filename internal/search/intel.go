@@ -6,9 +6,13 @@ package search
 import (
 	"errors"
 	"fmt"
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/intel"
 	"github.com/jrsamsanchez/signalith/internal/query"
@@ -116,6 +120,19 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 			folded[class] = vs
 		}
 	}
+	lowered := map[string][]string{}
+	for class, vs := range folded {
+		var lc []string
+		for _, v := range vs {
+			l := strings.ToLower(v)
+			lc = append(lc, l)
+			if class == intel.TypeDomain && !strings.HasSuffix(l, ".") {
+				lc = append(lc, l+".")
+			}
+		}
+		slices.Sort(lc)
+		lowered[class] = slices.Compact(lc)
+	}
 	nets := e.Intel.Networks()
 	var should []any
 	clauses := 0
@@ -128,6 +145,15 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 			for start := 0; start < len(vs); start += termsBatch {
 				should = append(should, map[string]any{"terms": map[string]any{f: vs[start:min(start+termsBatch, len(vs))]}})
 				clauses++
+			}
+			// The field's lowercased copy (datamodel.FoldedFields) matches
+			// a domain or email in any letter case, however many there
+			// are; indices from before it have the regexp clauses below.
+			if lc := lowered[class]; len(lc) > 0 && slices.Contains(datamodel.FoldedFields, f) {
+				for start := 0; start < len(lc); start += termsBatch {
+					should = append(should, map[string]any{"terms": map[string]any{f + "." + datamodel.FoldedSub: lc[start:min(start+termsBatch, len(lc))]}})
+					clauses++
+				}
 			}
 			if class != intel.TypeIP {
 				continue
@@ -189,7 +215,7 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 			})
 		}
 		ok := true
-		for _, v := range folded[class] {
+		for i, v := range folded[class] {
 			lv := strings.ToLower(v)
 			if !isASCII(lv) {
 				ok = add(func(f string) map[string]any {
@@ -205,17 +231,33 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 				batch.WriteString(alt)
 			}
 			if !ok {
+				capLogged(class, len(folded[class])-i)
 				break
 			}
 		}
-		if ok {
-			flush()
+		if ok && !flush() {
+			capLogged(class, 1)
 		}
 	}
 	if len(should) == 0 {
 		return noMatch, nil
 	}
 	return map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}, nil
+}
+
+// capNoted is when capLogged last logged, in Unix seconds.
+var capNoted atomic.Int64
+
+// capLogged says, at most once an hour, that left indicators of class
+// match in data stored before the lowercased copies (datamodel.FoldedFields)
+// only as written, in lower or in upper case.
+func capLogged(class string, left int) {
+	now := time.Now().Unix()
+	if last := capNoted.Load(); now-last < 3600 || !capNoted.CompareAndSwap(last, now) {
+		return
+	}
+	slog.Info("threatmatch: past OpenSearch's clause limit, some indicators match events stored before this version only in lower or upper case; events stored since match in any case",
+		"type", class, "indicators", left)
 }
 
 // luceneLiteral escapes v for a Lucene regexp, which with its default

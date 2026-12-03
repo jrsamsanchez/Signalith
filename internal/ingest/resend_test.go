@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -175,5 +176,91 @@ func TestResendAfterMonthClosedIsDuplicate(t *testing.T) {
 	res, err := p.IngestBody(context.Background(), "app", body)
 	if err != nil || res.Duplicates != 1 || len(s.docs) != 1 {
 		t.Fatalf("resend: %+v %v, stored %d", res, err, len(s.docs))
+	}
+}
+
+// rowMade is row with the index's creation date.
+func rowMade(index string, pri int, gb float64, made time.Time) map[string]any {
+	r := row(index, pri, gb)
+	r["creation.date"] = strconv.FormatInt(made.UnixMilli(), 10)
+	return r
+}
+
+// A spool replayed hours after its day moved to its next part, by a
+// server restarted since, is still not stored twice: events dated before
+// the switch are looked for in the part before. Events dated after it
+// cost no read (ING3-06).
+func TestResendLongAfterRolloverIsDuplicate(t *testing.T) {
+	base := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	day := "sig-other-" + dayOf(base)
+	body := []byte(`[{"message":"one","date":"` + base.Add(-time.Minute).Format(time.RFC3339) + `"}]`)
+	s := &idStore{}
+	at := base
+	r := &Rollover{Client: &catIndices{rows: []map[string]any{rowMade(day, 1, 1, base.Add(-6*time.Hour))}},
+		Prefix: "sig", MaxShardBytes: 40 << 30, Now: func() time.Time { return at }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p := &Pipeline{Store: s, Prefix: "sig", Rollover: r, Now: func() time.Time { return at }}
+	if res, err := p.IngestBody(context.Background(), "app", body); err != nil || res.Indexed != 1 {
+		t.Fatalf("first send: %+v %v", res, err)
+	}
+	// Part 2 was made a minute after; this server restarts hours later.
+	switched := base.Add(time.Minute)
+	at = base.Add(3 * time.Hour)
+	r = &Rollover{Client: &catIndices{rows: []map[string]any{
+		rowMade(day, 1, 50, base.Add(-6*time.Hour)), rowMade(day+"-2", 1, 1, switched),
+	}}, Prefix: "sig", MaxShardBytes: 40 << 30, Now: func() time.Time { return at }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p = &Pipeline{Store: s, Prefix: "sig", Rollover: r, Now: func() time.Time { return at }}
+	res, err := p.IngestBody(context.Background(), "app", body)
+	if err != nil || res.Duplicates != 1 || len(s.docs) != 1 {
+		t.Fatalf("replay: %+v %v, stored %d", res, err, len(s.docs))
+	}
+	// An event dated before the switch that was never stored goes to part 2.
+	late := []byte(`[{"message":"late","date":"` + base.Add(-time.Hour).Format(time.RFC3339) + `"}]`)
+	if res, err := p.IngestBody(context.Background(), "app", late); err != nil || res.Indexed != 1 {
+		t.Fatalf("late event: %+v %v", res, err)
+	}
+	if _, ok := s.docs[store.Ref{Index: day + "-2", ID: recordID(bodySeed("app", late), 0)}]; !ok {
+		t.Errorf("late event not in part 2: %v", s.docs)
+	}
+	// Events dated after the switch are not looked for.
+	reads := s.reads
+	if res, err := p.IngestBody(context.Background(), "app", []byte(`[{"message":"new","date":"`+at.Format(time.RFC3339)+`"}]`)); err != nil || res.Indexed != 1 {
+		t.Fatalf("new event: %+v %v", res, err)
+	}
+	if s.reads != reads {
+		t.Errorf("read for an event dated after the switch")
+	}
+}
+
+// The same holds for a month that closed: a replay hours later, after a
+// restart, is found in the month's index.
+func TestResendLongAfterMonthClosedIsDuplicate(t *testing.T) {
+	base := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	body := []byte(`[{"message":"one","date":"` + base.Add(-time.Minute).Format(time.RFC3339) + `"}]`)
+	month := "sig-other-" + base.Format("2006.01")
+	s := &idStore{docs: map[store.Ref]map[string]any{{Index: month, ID: recordID(bodySeed("app", body), 0)}: {}}}
+	at := base.Add(3 * time.Hour)
+	r := &Rollover{Client: &catIndices{rows: []map[string]any{
+		rowMade(month, 1, 1, base.Add(-48*time.Hour)), rowMade("sig-other-"+dayOf(base), 1, 1, base.Add(time.Minute)),
+	}}, Prefix: "sig", MaxShardBytes: 40 << 30, Now: func() time.Time { return at }, ByMonth: func(string) bool { return true }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p := &Pipeline{Store: s, Prefix: "sig", Rollover: r, Now: func() time.Time { return at }}
+	res, err := p.IngestBody(context.Background(), "app", body)
+	if err != nil || res.Duplicates != 1 || len(s.docs) != 1 {
+		t.Fatalf("replay: %+v %v, stored %d", res, err, len(s.docs))
+	}
+	reads := s.reads
+	if res, err := p.IngestBody(context.Background(), "app", []byte(`[{"message":"new","date":"`+at.Format(time.RFC3339)+`"}]`)); err != nil || res.Indexed != 1 {
+		t.Fatalf("new event: %+v %v", res, err)
+	}
+	if s.reads != reads {
+		t.Errorf("read for an event dated after the month closed")
 	}
 }

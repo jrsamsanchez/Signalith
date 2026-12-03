@@ -174,8 +174,12 @@ func TestPlanWarnsWhenTheGuardCannotReachThisMonth(t *testing.T) {
 	if p.Guard.State != GuardOK || p.Guard.MonthBytes != 700 {
 		t.Fatalf("guard %+v", p.Guard)
 	}
-	if len(p.Notes) != 1 || !strings.Contains(p.Notes[0], "the guard could free only 50 B now") || !strings.Contains(p.Notes[0], "opensearch.monthly_indices") {
+	if len(p.Notes) != 2 || !strings.Contains(p.Notes[0], "the guard could free only 50 B now") || !strings.Contains(p.Notes[0], "opensearch.monthly_indices") ||
+		!strings.Contains(p.Notes[1], "events of endpoint go to daily indices from today") {
 		t.Errorf("notes %q", p.Notes)
+	}
+	if len(p.CloseMonths) != 1 || p.CloseMonths[0] != busy.Name {
+		t.Errorf("closes %v", p.CloseMonths)
 	}
 	// Far from the limit, or with enough in reach: no warning.
 	snap.Disk.Available = 500
@@ -344,6 +348,9 @@ func TestRunLiftsALeftoverBlockOnThisMonth(t *testing.T) {
 	f := newFixture(t, Config{Days: 90})
 	now := f.m.now()
 	month := monthName("authentication", now)
+	claims := map[string]string{month: ActionDelete}
+	f.m.Claim = func(_ context.Context, index, step string) error { claims[index] = step; return nil }
+	f.m.Claimed = func(_ context.Context, index string) (string, error) { return claims[index], nil }
 	f.mem.AddIndex(month, GB, eventsAt(now.Add(-time.Hour))...)
 	past := monthName("endpoint", now.AddDate(0, -1, 0))
 	f.mem.AddIndex(past, GB, eventsAt(now.AddDate(0, -1, 0))...)

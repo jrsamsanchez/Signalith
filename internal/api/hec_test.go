@@ -94,6 +94,14 @@ func TestHECIntake(t *testing.T) {
 			t.Errorf("%s: %d %v", c.name, code, out)
 		}
 	}
+	// A token made for another agent is refused as disabled for HEC, and
+	// the text says which token to make (SH-19).
+	_, linux := makeToken(t, ts, "Linux hosts", "linux")
+	n := len(fos.bulk)
+	if code, out := hecSend(t, ts.URL, "/services/collector/event", "Splunk "+linux, event, nil); code != 403 ||
+		out["code"].(float64) != ingest.HECTokenDisabled || !strings.Contains(out["text"].(string), "New token") || len(fos.bulk) != n {
+		t.Errorf("purpose token: %d %v", code, out)
+	}
 	// A revoked token is refused as disabled.
 	id, revoked := makeToken(t, ts, "old", "")
 	if code, _, raw := call(t, ts, "POST", "/api/agent-tokens/"+id+"/revoke", "", "admin", adminPass, nil); code != 200 {
