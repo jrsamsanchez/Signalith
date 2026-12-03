@@ -271,7 +271,6 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 		w.Counter("signalith_syslog_spooled", "Syslog messages kept in the spool on disk because OpenSearch refused them for now.", metrics.L(float64(sy.Spooled)))
 		w.Counter("signalith_syslog_replayed", "Syslog messages written from the spool since.", metrics.L(float64(sy.Replayed)))
 		w.Counter("signalith_syslog_spool_dropped", "Syslog messages the spool dropped because it was full.", metrics.L(float64(sy.SpoolDropped)))
-		w.Counter("signalith_syslog_spool_gave_up", "Syslog messages taken out of the spool after OpenSearch kept refusing them for now, for a reason about the message, for a day while it took others.", metrics.L(float64(sy.SpoolGaveUp)))
 		w.Gauge("signalith_syslog_spool_events", "Syslog messages in the spool now.", metrics.L(float64(sy.SpoolEvents)))
 		w.Gauge("signalith_syslog_spool_bytes", "Bytes in the syslog spool now.", metrics.L(float64(sy.SpoolBytes)))
 		w.Gauge("signalith_syslog_spool_max_bytes", "The most bytes the syslog spool holds; 0 when there is no spool.", metrics.L(float64(sy.SpoolMaxBytes)))

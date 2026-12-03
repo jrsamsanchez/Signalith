@@ -53,9 +53,6 @@ type spool struct {
 	// busy is the file being replayed, which the cap leaves alone.
 	busy                       string
 	spooled, replayed, dropped int64
-	// gaveUp counts the events taken out after maxReplayTries tries
-	// that OpenSearch refused for now while it took other events.
-	gaveUp int64
 	// skipped counts the files found on start that are not batches the
 	// spool can read: links, pipes, folders, other names, too large.
 	skipped int64
@@ -195,10 +192,10 @@ func countLines(data []byte) int {
 	return n
 }
 
-// spooledEvent is how an event is kept in the spool. Received,
-// DroppedFields and Tries came later: a line without them (from an
-// older version) reads as arriving when it is read, with no fields left
-// out and no tries.
+// spooledEvent is how an event is kept in the spool. Received and
+// DroppedFields came later: a line without them (from an older version)
+// reads as arriving when it is read, with no fields left out. The tries
+// and first_try an older version wrote are ignored.
 type spooledEvent struct {
 	Time       time.Time      `json:"time"`
 	Model      string         `json:"model"`
@@ -214,49 +211,20 @@ type spooledEvent struct {
 	// was spooled; dropped_fields itself is one only Signalith sets, so
 	// it is not kept among Fields.
 	DroppedFields int64 `json:"dropped_fields,omitempty"`
-	// Tries counts the replays in which OpenSearch refused the event for
-	// now, for a reason about the event, while it took other events, and
-	// FirstTry is when the first of them was (see maxReplayTries).
-	Tries    int       `json:"tries,omitempty"`
-	FirstTry time.Time `json:"first_try,omitzero"`
 }
 
-// replayTry is a spooled event's counted tries, and when the first was.
-type replayTry struct {
-	n     int
-	first time.Time
-}
-
-// encode returns events as spool lines, and how many it could encode;
-// see encodeTries.
+// encode returns events as spool lines, and how many it could encode.
+// Each event gets a document ID when it has none, so a batch written
+// again after a write that may have arrived is stored once, and its
+// arrival: Arrived, else the Received an earlier write gave it, else
+// now. The fields only Signalith sets are left out: the pipeline sets
+// them again, from the event's origin, when the batch is written;
+// dropped_fields is kept apart, as DroppedFields.
 func encode(events []ingest.Event) ([]byte, int) {
-	return encodeTries(events, nil, time.Now())
-}
-
-// sane returns t as a try's tries, clamped: never negative, and with a
-// first try no later than now (and now when tries were counted without
-// one, as by an older version).
-func (t replayTry) sane(now time.Time) replayTry {
-	if t.n <= 0 {
-		return replayTry{}
-	}
-	if t.first.IsZero() || t.first.After(now) {
-		t.first = now
-	}
-	return t
-}
-
-// encodeTries returns events as spool lines, with the tries given (nil:
-// none), and how many it could encode. Each event gets a document ID
-// when it has none, so a batch written again after a write that may have
-// arrived is stored once, and its arrival: Arrived, else the Received an
-// earlier write gave it, else now. The fields only Signalith sets are
-// left out: the pipeline sets them again, from the event's origin, when
-// the batch is written; dropped_fields is kept apart, as DroppedFields.
-func encodeTries(events []ingest.Event, tries []replayTry, now time.Time) ([]byte, int) {
+	now := time.Now()
 	var buf bytes.Buffer
 	n := 0
-	for i, ev := range events {
+	for _, ev := range events {
 		rec := spooledEvent{Time: ev.Time, Model: ev.Model, DeviceTime: ev.DeviceTime, Origin: ev.Origin, ID: ev.ID,
 			Received: ev.Arrived, DroppedFields: ev.DroppedFields, Fields: make(map[string]any, len(ev.Fields))}
 		if rec.Received.IsZero() {
@@ -267,10 +235,6 @@ func encodeTries(events []ingest.Event, tries []replayTry, now time.Time) ([]byt
 		}
 		if d, ok := ev.Fields["dropped_fields"].(int64); ok && d > rec.DroppedFields {
 			rec.DroppedFields = d
-		}
-		if i < len(tries) {
-			t := tries[i].sane(now)
-			rec.Tries, rec.FirstTry = t.n, t.first
 		}
 		for k, v := range ev.Fields {
 			if !ingest.Reserved(k) {
@@ -294,16 +258,7 @@ func encodeTries(events []ingest.Event, tries []replayTry, now time.Time) ([]byt
 // decode reads spool lines back as events, and counts the lines it could
 // not read.
 func decode(data []byte) ([]ingest.Event, int) {
-	out, _, bad := decodeTries(data)
-	return out, bad
-}
-
-// decodeTries reads spool lines back as events, with each event's tries,
-// and counts the lines it could not read.
-func decodeTries(data []byte) ([]ingest.Event, []replayTry, int) {
-	now := time.Now()
 	var out []ingest.Event
-	var tries []replayTry
 	bad := 0
 	for line := range bytes.SplitSeq(data, []byte("\n")) {
 		line = bytes.TrimSpace(line)
@@ -332,9 +287,8 @@ func decodeTries(data []byte) ([]ingest.Event, []replayTry, int) {
 		}
 		out = append(out, ingest.Event{Time: rec.Time, Model: rec.Model, Fields: rec.Fields, DeviceTime: rec.DeviceTime, Origin: rec.Origin, ID: rec.ID,
 			Arrived: rec.Received, DroppedFields: max(rec.DroppedFields, 0)})
-		tries = append(tries, replayTry{n: rec.Tries, first: rec.FirstTry}.sane(now))
 	}
-	return out, tries, bad
+	return out, bad
 }
 
 // add spools a batch. When it does not fit, the oldest batches are
@@ -419,34 +373,15 @@ func (s *spool) nextAfter(seq uint64) (spoolFile, bool) {
 	return spoolFile{}, false
 }
 
-// take marks f busy again, when it is still in the spool, and returns it
-// as it is now.
-func (s *spool) take(f spoolFile) (spoolFile, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	i := s.indexLocked(f.name)
-	if i < 0 {
-		return spoolFile{}, false
-	}
-	s.busy = f.name
-	return s.files[i], true
-}
-
 // read returns a batch's events, and how many lines of it could not be
 // read.
 func (s *spool) read(f spoolFile) ([]ingest.Event, int, error) {
-	events, _, bad, err := s.readTries(f)
-	return events, bad, err
-}
-
-// readTries is read, with each event's tries.
-func (s *spool) readTries(f spoolFile) ([]ingest.Event, []replayTry, int, error) {
 	data, err := s.readFile(f.name)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, 0, err
 	}
-	events, tries, bad := decodeTries(data)
-	return events, tries, bad, nil
+	events, bad := decode(data)
+	return events, bad, nil
 }
 
 // release leaves a busy batch in the spool, to try again later.
@@ -461,22 +396,15 @@ func (s *spool) release() {
 // now, in its place to try again. It returns an error when rest could not
 // be kept.
 func (s *spool) done(f spoolFile, replayed int, rest []ingest.Event) error {
-	return s.doneTries(f, replayed, rest, nil, 0)
-}
-
-// doneTries is done, keeping each event of rest with its tries, and
-// counting gaveUp events taken out after too many tries.
-func (s *spool) doneTries(f spoolFile, replayed int, rest []ingest.Event, tries []replayTry, gaveUp int) error {
 	var data []byte
 	var n int
 	if len(rest) > 0 {
-		data, n = encodeTries(rest, tries, time.Now())
+		data, n = encode(rest)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = ""
 	s.replayed += int64(replayed)
-	s.gaveUp += int64(gaveUp)
 	i := s.indexLocked(f.name)
 	if i < 0 {
 		return nil
@@ -515,7 +443,7 @@ func (s *spool) empty() bool {
 
 // spoolStats is what the spool holds and has done, for Stats.
 type spoolStats struct {
-	spooled, replayed, dropped, events, bytes, max, skipped, gaveUp int64
+	spooled, replayed, dropped, events, bytes, max, skipped int64
 }
 
 func (s *spool) stats() spoolStats {
@@ -524,6 +452,5 @@ func (s *spool) stats() spoolStats {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return spoolStats{spooled: s.spooled, replayed: s.replayed, dropped: s.dropped, events: s.events, bytes: s.total, max: s.max, skipped: s.skipped,
-		gaveUp: s.gaveUp}
+	return spoolStats{spooled: s.spooled, replayed: s.replayed, dropped: s.dropped, events: s.events, bytes: s.total, max: s.max, skipped: s.skipped}
 }

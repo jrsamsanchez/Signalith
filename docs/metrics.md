@@ -110,7 +110,6 @@ Counters count from the server's start.
 | `signalith_syslog_messages_rejected_total{reason}` | counter | Messages and connections turned away: `not_allowed`, `too_large`, `bad_framing`, `too_many_connections`, `too_many_from_sender`, `proxy_untrusted`. |
 | `signalith_syslog_queue_depth`, `signalith_syslog_connections` | gauge | Messages waiting to be written; open TCP and TLS connections. |
 | `signalith_syslog_spooled_total`, `signalith_syslog_replayed_total`, `signalith_syslog_spool_dropped_total` | counter | Messages kept in the spool on disk while OpenSearch refused them, written from it since, and dropped because it was full. |
-| `signalith_syslog_spool_gave_up_total` | counter | Messages taken out of the spool, and not stored, after OpenSearch refused them for now, for a reason about the message (not its load), in 20 replays over at least a day while it took other messages; also in `write_failed`. |
 | `signalith_syslog_spool_events`, `signalith_syslog_spool_bytes`, `signalith_syslog_spool_max_bytes` | gauge | What the spool holds now, and its cap. |
 | `signalith_opensearch_status{status}` | gauge | 1 for OpenSearch's cluster health as this server sees it: `green`, `yellow`, `red`, `unreachable`, `unknown`. |
 | `signalith_opensearch_write_blocked` | gauge | 1 while OpenSearch refuses writes because of a block, as when its disk is full. |
