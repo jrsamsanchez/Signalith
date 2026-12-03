@@ -596,3 +596,6 @@ func connectSignalith(out io.Writer, l oslocal.Layout) error {
 	}
 	return nil
 }
+
+// homeInUse is for Windows: elsewhere an open file can be removed.
+func homeInUse(error) bool { return false }
