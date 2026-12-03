@@ -297,10 +297,15 @@ func mergeAudit(cur, next Settings, in *[]AuditRuleInput, now func() time.Time) 
 					kept = append(kept, id)
 				}
 			}
-			if len(kept) == 0 {
+			a, _ := FindAuditAlert(r.ID)
+			if len(kept) == 0 && !a.InApp {
 				r.Enabled = false
 			}
 			r.Channels = kept
+			if a.InApp && r.Enabled && len(kept) == 0 {
+				// What it is with no rule.
+				continue
+			}
 			out = append(out, r)
 		}
 		return out, nil
@@ -336,7 +341,7 @@ func mergeAudit(cur, next Settings, in *[]AuditRuleInput, now func() time.Time) 
 				probs = append(probs, Problem{Where: w, Field: "channels", Msg: a.Name + ": " + fmt.Sprintf("there is no channel with the ID %s", cut(cid, 60))})
 			}
 		}
-		if r.Enabled && len(r.Channels) == 0 && !unknown {
+		if r.Enabled && len(r.Channels) == 0 && !unknown && !a.InApp {
 			if removed {
 				r.Enabled = false
 			} else {
@@ -353,7 +358,14 @@ func mergeAudit(cur, next Settings, in *[]AuditRuleInput, now func() time.Time) 
 		default:
 			r.Since = old.Since
 		}
-		if r.Enabled || len(r.Channels) > 0 {
+		// An InApp alert is on with no channels when it has no rule, so
+		// only one turned off or with channels is kept; servers whose
+		// settings mean the same then compare equal (Fingerprint).
+		keep := r.Enabled || len(r.Channels) > 0
+		if a.InApp {
+			keep = !r.Enabled || len(r.Channels) > 0
+		}
+		if keep {
 			out = append(out, r)
 		}
 	}

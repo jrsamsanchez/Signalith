@@ -426,6 +426,7 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 		}
 	}
 	rt.AuditShared = s.Audit != nil && s.Audit.Shared != nil && s.Audit.Shared()
+	rt.AuditAlerts, rt.AuditAlertChannels = s.auditAlertRoute()
 	return rt
 }
 

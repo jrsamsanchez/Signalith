@@ -763,6 +763,25 @@ and give it to Signalith: a certificate in `opensearch.audit_cert_file` and
 curl -s --cacert opensearch-ca.pem --cert <state>/opensearch/audit.pem --key <state>/opensearch/audit-key.pem 'https://localhost:9200/_plugins/_security/authinfo?pretty'
 ```
 
+### Who hears of audit tampering
+
+Shown on the server that sends notifications: where the **Audit records lost or settings
+tampered with** [audit alert](notifications.md#audit-alerts) goes. It goes out when audit
+records are lost, OpenSearch keeps refusing them (a write block on the audit index among
+the causes), the hourly integrity check finds records changed or removed or cannot run, or
+settings are changed in OpenSearch outside Signalith. It is on by default and always shows
+on the **Health** page.
+
+**Looks at:** whether the alert is on, and the channels it goes to.
+
+- Good: it goes to at least one channel.
+- Needs attention: it shows only on the Health page, so nobody hears of it while no one
+  is looking.
+- At risk: an admin turned it off.
+
+**To fix:** on the **Notifications** page, add a channel your security team watches and
+pick it for the alert under **Audit alerts**.
+
 ## This server
 
 How Signalith runs on this computer.

@@ -259,7 +259,21 @@ type RuntimeFacts struct {
 	// AuditInstall when it is the audit certificate Signalith's own
 	// install made next to its client certificate.
 	AuditUser, AuditInstall bool
+	// AuditAlerts says where the audit integrity alert (Audit records
+	// lost or settings tampered with) goes: AuditAlertsOff when an admin
+	// turned it off, AuditAlertsInApp when only to the Health page, and
+	// AuditAlertsChannels to the channels AuditAlertChannels names as
+	// well. "" when this server sends no audit alerts.
+	AuditAlerts        string
+	AuditAlertChannels []string
 }
+
+// Where the audit integrity alert goes (RuntimeFacts.AuditAlerts).
+const (
+	AuditAlertsOff      = "off"
+	AuditAlertsInApp    = "in_app"
+	AuditAlertsChannels = "channels"
+)
 
 // KeyFacts is about the master key.
 type KeyFacts struct {

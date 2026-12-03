@@ -1742,6 +1742,28 @@ func TestAuditWriter(t *testing.T) {
 	})
 }
 
+// The audit integrity alert needs a channel to reach someone who is not
+// looking at the Health page.
+func TestAuditAlerts(t *testing.T) {
+	route := func(where string, channels ...string) func(*Facts) {
+		return func(f *Facts) { f.Runtime = &RuntimeFacts{AuditAlerts: where, AuditAlertChannels: channels} }
+	}
+	toNotify := func(t *testing.T, c *Check) {
+		if c.Fix == nil || c.Fix.Page == nil || c.Fix.Page.ID != "notify" || c.Fix.Docs.File != "notifications.md" {
+			t.Errorf("%+v", c.Fix)
+		}
+	}
+	runCases(t, "accounts.audit_alerts", []checkCase{
+		{name: "no audit alerts here", state: ""},
+		{name: "not this server's", set: route(""), state: ""},
+		{name: "channels", set: route(AuditAlertsChannels, "Slack #soc", "Email SOC"), state: Good,
+			line: "The Audit records lost or settings tampered with alert goes to Slack #soc and Email SOC, and shows on the Health page."},
+		{name: "health page only", set: route(AuditAlertsInApp), state: Attention, fix: toNotify,
+			line: "The Audit records lost or settings tampered with alert only shows on the Health page: it goes to no channel, so nobody is told while no one is looking."},
+		{name: "off", set: route(AuditAlertsOff), state: Risk, fix: toNotify},
+	})
+}
+
 func TestAccount(t *testing.T) {
 	runCases(t, "host.account", []checkCase{
 		{name: "own account", state: Good, line: "Signalith runs as its own account (signalith), not as root."},
