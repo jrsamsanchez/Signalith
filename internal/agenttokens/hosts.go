@@ -69,6 +69,18 @@ type hostDoc struct {
 	Address   string     `json:"address"`
 	RevokedAt *time.Time `json:"revoked_at"`
 	RevokedBy string     `json:"revoked_by"`
+	// Refused is the last enrollment refused because this key holds the
+	// name (NoteRefused): most often the computer was installed again
+	// and lost its key.
+	Refused *hostRefusal `json:"refused,omitempty"`
+}
+
+// hostRefusal is an enrollment refused for a name a key holds.
+type hostRefusal struct {
+	At      time.Time `json:"at"`
+	Address string    `json:"address"`
+	// Line is the ID of the token the refused agent sent with.
+	Line string `json:"line"`
 }
 
 func hostDocKey(host string) string {
@@ -102,11 +114,30 @@ type HostKey struct {
 	EnrolledFrom string     `json:"enrolled_from"`
 	RevokedAt    *time.Time `json:"revoked_at"`
 	RevokedBy    string     `json:"revoked_by"`
+	// Refused is the last agent refused a key because this one holds the
+	// name, when there was one: a new install of the computer, which
+	// waits until an admin releases the name.
+	Refused *HostRefusal `json:"refused,omitempty"`
+}
+
+// HostRefusal is an enrollment refused because a key holds the name:
+// when, from which address, and with which line's token.
+type HostRefusal struct {
+	At        time.Time `json:"at"`
+	From      string    `json:"from"`
+	TokenID   string    `json:"token_id"`
+	TokenName string    `json:"token_name"`
 }
 
 func (s *snapshot) hostKey(d *hostDoc) HostKey {
 	k := HostKey{ID: d.ID, Host: d.Host, TokenID: d.Line, Status: d.State, EnrolledAt: d.At, EnrolledFrom: d.Address,
 		RevokedAt: d.RevokedAt, RevokedBy: d.RevokedBy}
+	if f := d.Refused; f != nil {
+		k.Refused = &HostRefusal{At: f.At, From: f.Address, TokenID: f.Line}
+		if t := s.tokens[f.Line]; t != nil {
+			k.Refused.TokenName = t.Name
+		}
+	}
 	if t := s.tokens[d.Line]; t != nil {
 		k.TokenName = t.Name
 		if !isActive(t) && d.State == StateActive {
@@ -228,12 +259,65 @@ func (r *Registry) EnrolledShort(host string) bool {
 
 func errHostEnrolled(host string) *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeHostEnrolled,
-		Msg: fmt.Sprintf("A computer called %s already has its own key. If this is a new install of that computer, release the name on the Agents page (or signalith tokens hosts release %s), then it enrolls by itself.", host, host)}
+		Msg: fmt.Sprintf("A computer called %s already has its own key. If this is a new install of that computer, an admin releases the name on the Endpoints page (Release name, or signalith tokens hosts release %s), then it enrolls by itself.", host, host)}
 }
 
 func errHostRevoked(host string) *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeHostRevoked,
-		Msg: fmt.Sprintf("The key of the computer called %s was revoked. An admin can release the name on the Agents page (or signalith tokens hosts release %s) to let it enroll again.", host, host)}
+		Msg: fmt.Sprintf("The key of the computer called %s was revoked. An admin can release the name on the Endpoints page (Release name, or signalith tokens hosts release %s) to let it enroll again.", host, host)}
+}
+
+// refusedEvery is how often the same refusal (same name, address and
+// line) is written again: an agent asks every hour, and a line's token
+// asking many times costs one write per name in this time.
+var refusedEvery = 10 * time.Minute
+
+// NoteRefused records on the key of the computer called host that an
+// agent sending with the token lineID from addr was refused a key because
+// that key holds the name (Enroll's host_enrolled or host_revoked), so
+// the Endpoints page can say the computer may have been installed again
+// and offer to release the name. It never releases it: that stays an
+// admin's choice, as the refused agent may be another computer of the
+// line passing for this one. A key replaced or released meanwhile is left
+// alone. Failing to write only loses the note.
+func (r *Registry) NoteRefused(ctx context.Context, host, addr, lineID string) error {
+	if r.Client == nil {
+		return errStore(errors.New("no OpenSearch"))
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	d := r.current().hosts[hostDocKey(host)]
+	if d == nil || d.Host != host {
+		return nil
+	}
+	now := r.now().UTC().Truncate(time.Second)
+	if f := d.Refused; f != nil && f.Address == addr && f.Line == lineID && now.Sub(f.At) < refusedEvery && !f.At.After(now) {
+		return nil
+	}
+	src, v, found, err := r.Client.Get(ctx, r.index(), hostDocID(host))
+	if err != nil {
+		return errStore(err)
+	}
+	var cur hostDoc
+	if !found || json.Unmarshal(src, &cur) != nil || cur.Host != host || cur.Hash != d.Hash {
+		return nil
+	}
+	cur.Refused = &hostRefusal{At: now, Address: addr, Line: lineID}
+	if _, err := r.Client.PutIf(ctx, r.index(), hostDocID(host), &cur, v, true); err != nil {
+		if store.IsConflict(err) {
+			// Changed meanwhile: released, replaced or noted by another
+			// server. The agent asks again within the hour.
+			return nil
+		}
+		return errStore(err)
+	}
+	// The other servers see it at their next full read (within 5
+	// minutes): it changes no key, so they are not told at once.
+	r.apply(func(s *snapshot) {
+		if old := s.hosts[hostDocKey(host)]; old != nil && old.Hash == cur.Hash {
+			s.putHost(&cur)
+		}
+	})
+	return nil
 }
 
 // warnHosts logs, at most once an hour, that n computers have keys,

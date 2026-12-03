@@ -222,7 +222,7 @@
       if (resp.status === 401) { toSignIn(); throw new Error('Your session ended. Sign in again.'); }
       if (!resp.ok) {
         const d = await resp.json().catch(() => ({}));
-        throw new Error(d.error || resp.statusText);
+        throw new Error(d.error || plainStatus(resp.status));
       }
       return resp.text();
     };
@@ -640,6 +640,7 @@
     d.classList.add('sc-dialog');
     const err = formAlert();
     const ok = el('button', { type: 'button', class: 'btn ' + (tone === 'danger' ? 'btn--danger' : 'btn--primary') }, confirm);
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel');
     ok.addEventListener('click', async () => {
       const back = busy(ok, busyLabel);
       try {
@@ -657,9 +658,10 @@
     });
     fill(d, modalHead('sc-dialog', title, null, () => d.close()),
       el('div', { class: 'modal__body' }, err, ...[].concat(text).map((t) => (typeof t === 'string' ? el('p', { class: 'sc-dialog__text' }, t) : t)), ...(extra || [])),
-      el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'), ok));
+      el('div', { class: 'modal__foot' }, cancel, ok));
     d.showModal();
-    ok.focus();
+    // A step that removes or replaces something starts on Cancel.
+    (tone === 'danger' ? cancel : ok).focus();
     return d;
   }
 

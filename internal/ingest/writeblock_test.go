@@ -103,9 +103,10 @@ func TestWriteBlockedDayIsRefiled(t *testing.T) {
 	today := "sig-other-" + now.Format("2006.01.02")
 	b := &blockingBulk{blocked: map[string]store.BulkItemError{oldIndex: indexWriteBlock}}
 	p := &Pipeline{Store: b, Prefix: "sig", Now: func() time.Time { return now }}
+	// "current" is at now: a minute earlier is yesterday just after midnight.
 	events := []Event{
 		{Time: old, Model: "Other", ID: "late", Fields: map[string]any{"message": "late"}},
-		{Time: now.Add(-time.Minute), Model: "Other", Fields: map[string]any{"message": "current"}},
+		{Time: now, Model: "Other", Fields: map[string]any{"message": "current"}},
 	}
 	res, err := p.IngestEvents(context.Background(), events)
 	if err != nil {
@@ -146,7 +147,7 @@ func TestWriteBlockedDayIsRefiled(t *testing.T) {
 	p.Store = b
 	res, err = p.IngestEvents(context.Background(), []Event{
 		{Time: old, Model: "Other", Fields: map[string]any{"message": "late"}},
-		{Time: now.Add(-time.Minute), Model: "Other", Fields: map[string]any{"message": "current"}},
+		{Time: now, Model: "Other", Fields: map[string]any{"message": "current"}},
 	})
 	if err != nil || res.Rejected != 2 || res.Temporary != 2 || len(res.TemporaryAt) != 2 || len(res.BusyAt) != 2 || len(b.docs) != 0 {
 		t.Fatalf("both blocked: %+v %v", res, err)

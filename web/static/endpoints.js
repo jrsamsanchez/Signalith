@@ -150,7 +150,10 @@ window.sensorText = (function () {
     return el('div', { class: 'card' }, el('div', { class: 'empty' },
       el('span', { class: 'empty__icon' }, icon('laptop')),
       el('div', { class: 'empty__title' }, 'No endpoints yet'),
-      el('p', { class: 'empty__text' }, 'Install osquery on a Windows, Linux or Mac host and run the setup script from Add data. The host shows up here within a minute.'),
+      // Add data is for admins, so the others are told who can do it (UI-ACC-15).
+      el('p', { class: 'empty__text' }, can('admin')
+        ? 'Install osquery on a Windows, Linux or Mac host and run the setup script from Add data. The host shows up here within a minute.'
+        : 'Hosts show up here once an admin sets up osquery on them from Add data. Ask a Signalith admin.'),
       can('admin') ? el('div', { class: 'empty__actions' }, el('button', { class: 'btn btn--primary btn--sm', type: 'button', onclick: openOsquerySetup }, icon('plus'), 'Add endpoints')) : null));
   }
 
@@ -200,6 +203,7 @@ window.sensorText = (function () {
   }
 
   function agentStatus(a) {
+    if (a.name_held) return el('span', { class: 'badge badge--warning' }, icon('circle-alert'), 'Reinstalled? Name held');
     if (managedTrouble(a.managed) && !a.silent) return el('span', { class: 'badge badge--warning' }, icon('circle-alert'), managedTrouble(a.managed));
     if (needsConfig(a)) return el('span', { class: 'badge badge--warning' }, icon('circle-alert'), 'Needs a new configuration');
     if (a.silent) {
@@ -374,7 +378,47 @@ window.sensorText = (function () {
       ...agentFacts(a),
       can('admin') && (needsConfig(a) || a.notes.length) ? el('div', { class: 'ep-host__links' },
         el('a', { href: '#data', onclick: (ev) => { ev.preventDefault(); dlg.close(); newConfig(a); } }, icon('file-plus'), 'Get a new configuration')) : null,
+      ...nameHeldSection(a, dlg),
     ];
+  }
+
+  // nameHeldSection: a Signalith Agent of this name was refused a key
+  // lately because the computer's old key holds the name, most often a
+  // new install of the computer. The server never frees the name by
+  // itself (another computer of the line could be passing for this one);
+  // an admin releases it here.
+  function nameHeldSection(a, dlg) {
+    const f = a.name_held;
+    if (!f) return [];
+    return [
+      el('ul', { class: 'ep-agent__why', role: 'list' }, el('li', { 'data-tone': 'warning' }, icon('circle-alert'), el('span', {},
+        'Reinstalled? A new install of this computer was refused a key ' + ago(f.at) + ' (' + fmtTime(f.at) + ', from ' + (f.from || 'an unknown address') +
+        (f.token_name ? ', line “' + f.token_name + '”' : '') + ') because its name is held by the key it had before. Until the name is released, this row gets no status, updates or certificate changes. ' +
+        'If the computer was installed again, release the name: the agent gets a new key within the hour. If it was not, another computer is using this name; leave it held and check that computer.'))),
+      f.key_from && f.from && f.key_from !== f.from
+        ? el('ul', { class: 'ep-agent__why', role: 'list' }, el('li', { 'data-tone': 'danger' }, icon('circle-alert'), el('span', {},
+          'Different address: the held key enrolled from ' + f.key_from + '; this request came from ' + f.from + '. A reinstall usually keeps its address. Check the computer at ' + f.from + ' before you release the name.')))
+        : null,
+      can('admin') ? el('div', { class: 'ep-host__links' },
+        el('a', { href: '#', onclick: (ev) => { ev.preventDefault(); releaseName(a.name, dlg); } }, icon('key-round'), 'Release name')) : null,
+    ];
+  }
+
+  async function releaseName(name, dlg) {
+    dlg.close();
+    const ok = await caseConfirm({
+      title: 'Release the name ' + name + '?',
+      text: 'Its old key stops working at once, and the next Signalith Agent that asks for a key with this name gets one. Do this only for a computer that was installed again or renamed. The release is written to the audit log.',
+      confirm: 'Release name',
+    });
+    if (!ok) return;
+    try {
+      await api('api/agent-hosts/' + encodeURIComponent(name) + '/release', {});
+      toast('Released ' + name + '. Its agent gets a new key within the hour, or at once when it restarts.');
+    } catch (e) {
+      toast(e.message, null, { tone: 'danger', title: 'Couldn’t release the name' });
+    }
+    loadHosts();
   }
 
   function openAgent(a) {

@@ -231,12 +231,11 @@ function nbCard(n) {
   const meta = [plural(n.searches || 0, 'search', 'searches')];
   if (n.last_run) meta.push('ran ' + ago(n.last_run));
   if (!n.starter && n.owner && !nbIsMine(n)) meta.push(n.owner);
-  return el('article', {
-    class: 'card nb-card', tabindex: '0', role: 'link', 'data-id': n.id, 'aria-label': n.title,
-    onclick: open, onkeydown: (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } },
-  },
+  // The title is a real button, named by what it shows; the whole card
+  // still opens on a click (the button's ::after covers it).
+  return el('article', { class: 'card nb-card', 'data-id': n.id },
   el('div', { class: 'nb-card__top' }, el('span', { class: 'nb-card__icon', 'aria-hidden': 'true' }, icon(n.starter ? 'target' : 'notebook-pen')), nbSharingBadge(n)),
-  el('h4', { class: 'nb-card__title' }, n.title),
+  el('h4', { class: 'nb-card__title' }, el('button', { type: 'button', class: 'nb-card__open', onclick: open }, n.title)),
   n.description ? el('p', { class: 'nb-card__desc' }, n.description) : null,
   techs.length ? el('div', { class: 'nb-card__techs' }, ...techs.slice(0, 3).map((t) => el('code', { class: 'nb-tech' }, t)),
     techs.length > 3 ? el('span', { class: 'nb-more' }, '+' + (techs.length - 3)) : null) : null,

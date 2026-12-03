@@ -75,7 +75,7 @@
     const v = M.view;
     const editable = v.editable && !v.demo;
     const on = el('input', { type: 'checkbox', id: 'mt-enabled', checked: v.enabled, disabled: !editable });
-    const allow = el('textarea', { id: 'mt-allow', class: 'textarea input mono', rows: '3', placeholder: '10.0.5.20\n10.0.5.0/24', disabled: !editable });
+    const allow = el('textarea', { id: 'mt-allow', class: 'textarea input mono', rows: '3', placeholder: 'Any address with the token', 'aria-describedby': 'mt-allow-help', disabled: !editable });
     allow.value = (v.allow || []).join('\n');
     const status = v.on ? 'On: GET /metrics answers scrapers that send the scrape token.'
       : v.demo ? 'Off: a public demo never answers scrapes.'
@@ -125,7 +125,19 @@
         restore();
         const fields = e.fields || {};
         const msg = Object.values(fields)[0] || (e.problems && e.problems[0]) || e.message;
-        toast(sentence(msg), null, { tone: 'danger' });
+        // A refusal about the addresses or the token is shown at that
+        // field and read out with it, not only in a toast.
+        const at = fields['metrics.allow'] ? allow
+          : (fields['metrics.token_sha256'] || fields['metrics.enabled']) ? ($('mt-make') || $('mt-token')) : null;
+        if (at) {
+          const row = at.closest('.mt-row');
+          let err = row.querySelector(':scope > .field-error');
+          if (!err) { err = el('div', { class: 'field-error', id: 'mt-save-err', role: 'alert' }); row.append(err); }
+          fill(err, icon('circle-alert'), el('span', {}, sentence(msg)));
+          at.setAttribute('aria-invalid', 'true');
+          at.setAttribute('aria-describedby', [...(at.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== err.id), err.id].join(' '));
+          at.focus();
+        } else toast(sentence(msg), null, { tone: 'danger' });
       }
     });
 
@@ -136,7 +148,7 @@
       el('label', { class: 'switch' }, on, el('span', {}, 'Answer scrapes')),
       tokenRow,
       el('div', { class: 'mt-row' }, el('label', { class: 'label', for: 'mt-allow' }, 'Scrapers’ addresses'), allow,
-        el('p', { class: 'mt-help' }, 'One IP address or range per line. Empty: any address with the token.')),
+        el('p', { class: 'mt-help', id: 'mt-allow-help' }, 'One IP address or range per line, such as 10.0.5.20 or 10.0.5.0/24. Empty: any address with the token.')),
       el('div', { class: 'mt-row' }, el('span', { class: 'label' }, 'Prometheus'),
         el('pre', { class: 'mt-snippet mono' }, snippet(v.scrape_url)),
         el('p', { class: 'mt-help' }, 'Put the token in the credentials file, and Signalith’s CA certificate, from /api/tls/ca.pem, in the ca_file (not needed with a certificate the scraper already trusts). ',

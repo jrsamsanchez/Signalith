@@ -1,0 +1,17 @@
+id: sender-host-mismatch
+title: Events sent in another computer's name ($signalith_token$)
+name: Sender host mismatch
+description: Events arrived whose host names a computer other than the one that sent them, a computer with a key of its own sent by a token instead, or a name with invisible characters (signalith_token ends with "(host mismatch)"). A token or key taken from one computer may be sending fake events in another's name. A forwarder that sends other computers' events, such as a Windows Event Collector, raises it too.
+query: |
+  signalith_token="*(host mismatch)"
+  | stats count, min(_time) as first_seen, max(_time) as last_seen, values(host) as hosts by signalith_token, signalith_sender
+schedule: 15m
+lookback: 30m
+severity: low
+mitre: [T1550]
+throttle:
+  fields: [signalith_token, signalith_sender]
+  window: 24h
+enabled: true
+tags: [endpoint, integrity, nist-800-53:SI-7, nist-800-53:AU-10, cis-v8:8.2]
+guidance: Check whether the sender is meant to send these computers' events (a forwarder or collector). If it is, suppress this detection for its token. If not, revoke the token or the computer's key on the Endpoints page and give the computer a new one, then look at what the events claimed.

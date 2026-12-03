@@ -186,6 +186,21 @@ func (j *joinAPI) Answer(ctx context.Context, req *clusterjoin.Request) (string,
 		IssueLeaf: j.leaf, Credential: joinCredential(j.view, j.osca), Log: j.log}, req)
 }
 
+func (j *joinAPI) Withdraw(ctx context.Context, req *clusterjoin.WithdrawRequest) error {
+	d := clusterjoin.Deps{RT: j.rt, Tokens: j.tokens, Version: version, View: j.view, Log: j.log}
+	if j.osca != nil {
+		// The OpenSearch certificate the join issued it stops working.
+		d.Withdrawn = func(ctx context.Context, nodeID string) error {
+			_, err := j.osca.RevokeNode(ctx, "signalith join", nodeID)
+			if errors.Is(err, clusterpki.ErrShared) {
+				return nil
+			}
+			return err
+		}
+	}
+	return clusterjoin.Withdraw(ctx, d, req)
+}
+
 // joinCredential is the OpenSearch credential a joining server gets:
 // its own certificate, issued for the key of its CSR, when the cluster
 // keeps OpenSearch's certificate authority (osca); otherwise the

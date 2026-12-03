@@ -542,6 +542,7 @@ jobs:
         working-directory: deploy/lab
         run: |
           curl -fsSL -o "$RUNNER_TEMP/terraform.zip" https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip
+          echo "186e0145f5e5f2eb97cbd785bc78f21bae4ef15119349f6ad4fa535b83b10df8  $RUNNER_TEMP/terraform.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/terraform.zip" -d "$RUNNER_TEMP/tf"
           "$RUNNER_TEMP/tf/terraform" fmt -check -diff
           "$RUNNER_TEMP/tf/terraform" init -backend=false -input=false

@@ -263,8 +263,8 @@ an environment variable still overrides them. Every file belongs to the service'
 |---|---|---|
 | 2 | The token was refused: wrong, used or expired. | Make a new line in the dialog. |
 | 3 | The server at the token's address doesn't have the certificate the token names. Someone may be intercepting the connection, or the token belongs to another cluster. | Check the address the new computer reaches, and that nothing in between changes HTTPS. |
-| 4 | The new computer is not ready: it can't reach OpenSearch, OpenSearch's certificate doesn't cover its address, the sign-in is refused, the web port is taken, or its clock is off. Nothing was written. | Fix what the message says. The token is used up, so make a new line. |
-| 5 | The join could not save its files, and undid what it wrote. | The message names the file; check the disk and its permissions. |
+| 4 | The new computer is not ready: it can't reach OpenSearch, OpenSearch's certificate doesn't cover its address, the sign-in is refused, the web port is taken, or its clock is off. Nothing was written, and the cluster takes the new computer back off its list of servers. | Fix what the message says. The token is used up, so make a new line. If the message says the cluster still lists the computer (the server that answered could not be asked to take it back), remove it on the Servers page first. |
+| 5 | The join could not save its files, and undid what it wrote; the cluster takes the new computer back off its list, as for 4. | The message names the file; check the disk and its permissions. Then make a new line. |
 | 6 | It joined, but the service did not start. | `sudo journalctl -u signalith -n 50`, or the Windows event log. |
 
 In the dialog, after the join:

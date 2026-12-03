@@ -106,3 +106,74 @@ func TestResendCheckFailureStillWrites(t *testing.T) {
 		t.Fatalf("%+v %v reads %d", res, err, s.reads)
 	}
 }
+
+// A request sent again after its day moved to its next part, or its
+// month to daily indices, is not stored again in the new index
+// (ING3-06); past SwitchWindow nothing is read.
+func TestResendAfterRolloverIsDuplicate(t *testing.T) {
+	at := now.UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	day := "sig-other-" + dayOf(at)
+	body := []byte(`[{"message":"one","date":"` + at.Add(-time.Minute).Format(time.RFC3339) + `"},{"message":"two","date":"` +
+		at.Add(-time.Minute).Format(time.RFC3339) + `"}]`)
+	c := &catIndices{rows: []map[string]any{row(day, 1, 1)}}
+	r := &Rollover{Client: c, Prefix: "sig", MaxShardBytes: 40 << 30, Now: func() time.Time { return at }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s := &idStore{}
+	p := &Pipeline{Store: s, Prefix: "sig", Rollover: r, Now: func() time.Time { return at }}
+	if res, err := p.IngestBody(context.Background(), "app", body); err != nil || res.Indexed != 2 {
+		t.Fatalf("first send: %+v %v", res, err)
+	}
+	// The day fills: its events go to part 2.
+	c.rows = []map[string]any{row(day, 1, 50)}
+	at = at.Add(time.Minute)
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Index(day); got != day+"-2" {
+		t.Fatalf("writes to %s", got)
+	}
+	res, err := p.IngestBody(context.Background(), "app", body)
+	if err != nil || res.Duplicates != 2 || len(s.docs) != 2 {
+		t.Fatalf("resend: %+v %v, stored %d", res, err, len(s.docs))
+	}
+	if res, err := p.IngestBody(context.Background(), "app", []byte(`[{"message":"new","date":"`+at.Format(time.RFC3339)+`"}]`)); err != nil || res.Indexed != 1 {
+		t.Fatalf("new event: %+v %v", res, err)
+	}
+	// Past the window nothing is read.
+	at = at.Add(SwitchWindow + time.Minute)
+	reads := s.reads
+	if _, err := p.IngestBody(context.Background(), "app", []byte(`[{"message":"later","date":"`+at.Format(time.RFC3339)+`"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	if s.reads != reads {
+		t.Errorf("read past the window")
+	}
+}
+
+func TestResendAfterMonthClosedIsDuplicate(t *testing.T) {
+	at := now.UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	body := []byte(`[{"message":"one","date":"` + at.Add(-time.Minute).Format(time.RFC3339) + `"}]`)
+	r := &Rollover{Client: &catIndices{}, Prefix: "sig", MaxShardBytes: 40 << 30, Now: func() time.Time { return at },
+		ByMonth: func(string) bool { return true }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s := &idStore{}
+	p := &Pipeline{Store: s, Prefix: "sig", Rollover: r, Now: func() time.Time { return at }}
+	if res, err := p.IngestBody(context.Background(), "app", body); err != nil || res.Indexed != 1 {
+		t.Fatalf("first send: %+v %v", res, err)
+	}
+	month := "sig-other-" + at.Format("2006.01")
+	if _, ok := s.docs[store.Ref{Index: month, ID: recordID(bodySeed("app", body), 0)}]; !ok {
+		t.Fatalf("not in the month's index: %v", s.docs)
+	}
+	if !r.CloseMonth(month) {
+		t.Fatal("not closed")
+	}
+	res, err := p.IngestBody(context.Background(), "app", body)
+	if err != nil || res.Duplicates != 1 || len(s.docs) != 1 {
+		t.Fatalf("resend: %+v %v, stored %d", res, err, len(s.docs))
+	}
+}

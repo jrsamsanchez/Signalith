@@ -150,6 +150,7 @@ func (r *runner) useAudit(ctx context.Context, in *instance, c *config.Config, c
 	ret.History = &clusterarchive.History{Client: cl, Prefix: prefix, Log: r.log, Server: name, NodeID: id, Epoch: node.Lease().Epoch}
 	claims := &clusterarchive.Claimer{Client: cl, Prefix: prefix, Server: name, NodeID: id, Epoch: node.Lease().Epoch, Frozen: node.Lease().Frozen}
 	ret.Claim = claims.Claim
+	ret.Claimed = claims.Last
 	ret.Jobs = &clusterarchive.Jobs{Client: cl, Prefix: prefix, Server: name, NodeID: id, Epoch: node.Lease().Epoch}
 	if ret.Archive != nil {
 		ret.Archive.Server = name
