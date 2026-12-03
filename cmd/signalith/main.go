@@ -1463,8 +1463,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			UDP: c.Syslog.UDP, TCP: c.Syslog.TCP, TLS: c.Syslog.TLS,
 			Allow: c.Syslog.AllowList(), Ready: templateReady,
 			MaxAge: maxAge, PublicPort: c.Syslog.PublicPort,
-			Servers: indexingServers,
-			Proxy:   proxyFor(c, c.Syslog.ProxyProtocol, log),
+			InContainer: incontainer.AppHere(),
+			Servers:     indexingServers,
+			Proxy:       proxyFor(c, c.Syslog.ProxyProtocol, log),
 			// Batches OpenSearch refuses for now wait here, on this
 			// server's own disk, until it takes them.
 			SpoolDir:      filepath.Join(c.StateDir(), syslogSpoolDir),

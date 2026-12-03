@@ -226,6 +226,8 @@ others count.
   events. Syslog over TLS is encrypted but asks devices for no certificate, so it counts
   too; a new install, where plain syslog is off, shows this until you list your devices.
   Or `syslog.allow` holds `0.0.0.0/0` or `::/0`, so syslog is accepted from anywhere.
+  In a container, until a device has sent syslog, it says anyone who can reach the port
+  could send, since Docker may show every sender as the same private address.
 - Can't tell: in Docker Desktop (or another setup that hides senders' addresses), every
   device seems to come from the same address, so Signalith can't limit who sends. Limit
   who reaches the port with this computer's firewall instead.

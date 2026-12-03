@@ -49,8 +49,9 @@ day while Signalith can't be reached.
     - Fields: `title` → `description`, `severity` → `severity_id`, `instance` → `dest`,
       `remote_ip` → `src`, `access_key_user` → `user`.
     - Name it `guardduty` and save.
-2. **Make an agent token** for it on **Add data**, under **Agent tokens**, named
-   `guardduty`, with the purpose **agent**.
+2. **Make an agent token** for it on **Add data**, under **Agent tokens**: click
+   **New token** and name it `guardduty`. A token made there has no purpose, which the
+   `/api/ingest` intake takes.
 3. **Make the EventBridge connection.** In the AWS console, open EventBridge, then **API
    destinations**, then **Connections**, then **Create connection**. Pick **API key**, with
    the key name `Authorization` and the value `Bearer ` followed by the token.
@@ -78,10 +79,14 @@ day while Signalith can't be reached.
     and this template:
 
     ```json
-    {"id": "<id>", "type": "<type>", "severity": <severity>, "title": "<title>",
-     "account": "<account>", "region": "<region>", "instance": "<instance>",
-     "access_key_user": "<user>", "remote_ip": "<ip>", "updated": "<updated>"}
+    {"id": <id>, "type": <type>, "severity": <severity>, "title": <title>,
+     "account": <account>, "region": <region>, "instance": <instance>,
+     "access_key_user": <user>, "remote_ip": <ip>, "updated": <updated>}
     ```
+
+    Leave the placeholders without quotes. EventBridge then writes each value as JSON,
+    escaping quotes and backslashes, so a finding whose title holds a `"` still arrives.
+    Inside quotes it pastes the text as it is, and such a finding would be refused.
 
     Add the header parameter
     `X-Signalith-Tag` with the value `custom.guardduty`, and give it a dead-letter queue

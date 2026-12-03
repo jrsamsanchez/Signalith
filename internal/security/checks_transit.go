@@ -529,6 +529,11 @@ func checkSyslog(f *Facts) *Check {
 		reachText = "ports " + joinAnd(reachPorts)
 	}
 	natted := f.Runtime != nil && f.Runtime.SyslogNATed
+	// In a container no sender was seen yet, so whether its network shows
+	// senders' real addresses is not known: where Docker passes
+	// connections on from its own address, every sender is the
+	// container's gateway, a private address, and is taken (SH-20).
+	unseen := f.InContainer && !natted && syslogSendersSeen(f.Runtime) == 0
 	var everyone []string
 	for _, p := range s.AllowList() {
 		if p.Bits() == 0 {
@@ -560,6 +565,10 @@ func checkSyslog(f *Facts) *Check {
 			tlsPort + " with this computer's firewall, or list the senders' addresses as Docker shows them.", Fix: &Fix{
 			Steps: []string{"Allow only the devices that send syslog to reach port " + tlsPort + " in this computer's firewall."},
 			Docs:  doc(docSecSyslog)}}
+	case len(plain) == 0 && unseen:
+		c = &Check{State: Attention, Line: "Syslog over TLS is encrypted, but it asks devices for no certificate, and Signalith runs in a container here: " +
+			"where Docker shows every sender with its own address, as Docker Desktop and rootless Docker do, anyone who can reach port " +
+			tlsPort + " could send fake events.", Fix: containerSyslogFix("port " + tlsPort)}
 	case len(plain) == 0:
 		c = &Check{State: Attention, Line: "Syslog over TLS is encrypted, but it asks devices for no certificate, so any computer on a private network that can reach port " +
 			tlsPort + " could send fake events.", Fix: &Fix{
@@ -577,6 +586,10 @@ func checkSyslog(f *Facts) *Check {
 			reachText + " with this computer's firewall.", Fix: &Fix{
 			Steps: []string{"Allow only the devices that send syslog to reach " + reachText + " in this computer's firewall."},
 			Docs:  doc(docSecSyslog)}}
+	case unseen:
+		c = &Check{State: Attention, Line: "Syslog over " + joinAnd(plain) + " is taken from private addresses only, but Signalith runs in a container here: " +
+			"where Docker shows every sender with its own address, as Docker Desktop and rootless Docker do, anyone who can reach " + reachText +
+			" could send fake events.", Fix: containerSyslogFix(reachText)}
 	default:
 		// With Allowed senders empty, only private, loopback and
 		// link-local addresses are taken (SH-20).
@@ -611,6 +624,27 @@ func checkSyslog(f *Facts) *Check {
 		}
 	}
 	return c
+}
+
+// syslogSendersSeen is how many syslog senders rt saw in the last day.
+func syslogSendersSeen(rt *RuntimeFacts) int {
+	if rt == nil {
+		return 0
+	}
+	n := 0
+	for _, v := range rt.SyslogSenders {
+		n += v
+	}
+	return n
+}
+
+// containerSyslogFix is what to do about syslog with Allowed senders
+// empty in a container before any sender was seen (SH-20).
+func containerSyslogFix(ports string) *Fix {
+	return &Fix{Steps: []string{
+		"Allow only the devices that send syslog to reach " + ports + " in this computer's firewall.",
+		"Once a device has sent syslog, this page tells whether Signalith sees senders' real addresses. If it does, list them in Allowed senders, such as 10.0.0.0/8.",
+	}, Setting: "syslog.allow", Docs: doc(docSecSyslog)}
 }
 
 // checkOpenSearchTransit: transit.opensearch.
