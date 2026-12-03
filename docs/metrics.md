@@ -121,7 +121,7 @@ Counters count from the server's start.
 | `signalith_retention_disk_guard_state{state}` | gauge | 1 for the [disk guard](retention.md)'s state: `off`, `ok`, `over` its limit, `unknown` (the disk can't be read), `paused` (the retention settings have errors). |
 | `signalith_retention_disk_guard_waiting` | gauge | 1 while the guard waits for the next scheduled run, after one that could not get the disk under its limit. |
 | `signalith_retention_disk_guard_limit_percent` | gauge | The guard's limit. |
-| `signalith_retention_month_blocks_lifted` | counter | Write blocks that a disk guard run left on this month's index of events (it stopped between blocking the index and deleting it), lifted by a later run on this server. |
+| `signalith_retention_month_blocks_lifted` | counter | Write blocks that a disk guard run left on this month's index of events (it stopped between blocking the index and deleting it), lifted by a later run on this server. A block no guard run set stays. |
 
 What the server asks OpenSearch for (status, blocks, shards, disk, the
 retention history) is read at most every 30 seconds, however many scrapers
