@@ -120,7 +120,10 @@ some days of it. Retention treats a month as a day that ends on the month's last
 - the current month is never compacted or moved, and only the disk guard deletes it:
   once its newest event is older than **Min days**, as it would those days one by one.
   It first blocks writes to the index and checks again, and keeps it (writable) if an
-  event arrived meanwhile;
+  event arrived meanwhile. Under OpenSearch's flood-stage block, which it cannot add a
+  block to, it tries the block again after that check, and checks once more if it took.
+  A block a guard run left on the index (the server stopped in between) is lifted by
+  the next run; a block someone set on purpose stays;
 - **Keep** deletes a month once its last day is more than `keep_days` days old, so
   with 90 days, October goes at the start of February. A month can stay up to a month
   longer than its days would one by one;

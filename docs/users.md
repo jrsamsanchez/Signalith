@@ -1300,13 +1300,16 @@ All routes need a signed-in user (session cookie or HTTP Basic auth) except
 `POST /api/otlp/v1/logs` and the [HEC](hec.md) routes under `/services/collector` (which take an [agent token](agent-tokens.md), never a session or
 password), and osquery's routes under `/api/osquery/` (`POST /api/osquery/enroll` takes an agent
 token; the others take the node key a host got when it enrolled; see
-[Endpoints (osquery)](endpoints.md)), and the two routes a new server joins the cluster with,
+[Endpoints (osquery)](endpoints.md)), and the three routes a new server joins the cluster with,
 `GET /api/cluster/join/ca` (the certificate a join token names, which is public) and
 `POST /api/cluster/join` (which takes a proof that the new server holds a join token, never the
 token itself; it counts against the sign-in limits per token and per address, its body is at most
 16 KiB, and every refusal gets the same answer: `403`, with its own text only once the proof
 matched and the token was left unused, such as another version; `500` when the token was used but
-the join could not be finished, so the new server needs a new token), and `GET /api/cluster/join/install.sh`,
+the join could not be finished, so the new server needs a new token), `POST /api/cluster/join/withdraw` (which a
+new server that got its answer but could not finish the join on its machine calls within 30 minutes to be taken
+back off the keyring, with a proof keyed by the token's secret and the cluster key its answer carried; same
+limits, at most 4 KiB, and every refusal gets the same `403`), and `GET /api/cluster/join/install.sh`,
 `GET /api/cluster/join/install.ps1` and `GET /api/cluster/join/binary` (the install scripts and this server's
 program, which a new server downloads before it can sign in; see [Adding servers](multi-server.md)),
 `GET /api/sensor/install.sh` (the network sensor's install script, also public), and the two

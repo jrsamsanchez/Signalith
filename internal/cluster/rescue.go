@@ -5,9 +5,14 @@ package cluster
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
-	"net"
+	"io"
+	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -199,29 +204,65 @@ func (l *Lease) checkRescue(ctx context.Context) error {
 	return nil
 }
 
-// DialProbe reports whether something accepts connections at nodeURL, a
-// server's address for the other servers: nil when it does. It sends
-// nothing, so it needs no certificate or credentials; it only tells a
-// server that is up from one that is gone.
-func DialProbe(ctx context.Context, nodeURL string) error {
-	u, err := url.Parse(nodeURL)
-	if err != nil || u.Host == "" {
-		return fmt.Errorf("%q is not a web address", nodeURL)
-	}
-	host := u.Host
-	if u.Port() == "" {
-		port := "443"
-		if u.Scheme == "http" {
-			port = "80"
+// ProbeNodeParam is the query parameter of /livez that names the server
+// a probe means to reach. A server that answers /livez?node=<id> for
+// another id says so with ProbeOtherNode, so a probe that reaches another
+// server behind the same address (a load balancer) does not take it for
+// the one it meant.
+const (
+	ProbeNodeParam = "node"
+	ProbeOtherNode = http.StatusMisdirectedRequest
+)
+
+// HTTPProbe returns a probe that asks /livez at a server's node URL
+// whether that server runs, for Settings.Probe: nil when it answers,
+// an error when nothing answers in time (a server that is gone, or hung
+// though its computer still accepts connections) or another server
+// answers there (ProbeOtherNode). roots returns the certificate
+// authorities to trust, nil for the system's. A certificate this
+// server cannot verify, or any other answer (an older version that
+// does not know ProbeNodeParam, one that is starting), counts as the
+// server answering: it may be the one meant, so no other server
+// stands in for it.
+func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, nodeURL string) error {
+	return func(ctx context.Context, nodeID, nodeURL string) error {
+		u, err := url.Parse(nodeURL)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return fmt.Errorf("%q is not a web address", nodeURL)
 		}
-		host = net.JoinHostPort(u.Hostname(), port)
+		u.Path = strings.TrimSuffix(u.Path, "/") + "/livez"
+		u.RawQuery = url.Values{ProbeNodeParam: {nodeID}}.Encode()
+		var pool *x509.CertPool
+		if roots != nil {
+			pool = roots()
+		}
+		client := &http.Client{
+			Transport: &http.Transport{
+				TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+				Proxy:             nil,
+				DisableKeepAlives: true,
+			},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+		defer client.CloseIdleConnections()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			if cert := (*tls.CertificateVerificationError)(nil); errors.As(err, &cert) {
+				return nil
+			}
+			return err
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		resp.Body.Close()
+		if resp.StatusCode == ProbeOtherNode {
+			return fmt.Errorf("another server answers at %s", nodeURL)
+		}
+		return nil
 	}
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", host)
-	if err != nil {
-		return err
-	}
-	return conn.Close()
 }
 
 // probeEvery is how often, while OpenSearch refuses writes, a server
@@ -260,7 +301,7 @@ func (n *Node) maybeProbe(ctx context.Context) {
 
 // probeRound probes targets (node id to node URL), sent at sent, and
 // records which answered.
-func (n *Node) probeRound(ctx context.Context, probe func(context.Context, string) error, targets map[string]string, sent time.Duration) {
+func (n *Node) probeRound(ctx context.Context, probe func(context.Context, string, string) error, targets map[string]string, sent time.Duration) {
 	type result struct {
 		id  string
 		err error
@@ -270,7 +311,7 @@ func (n *Node) probeRound(ctx context.Context, probe func(context.Context, strin
 		go func() {
 			pctx, cancel := context.WithTimeout(ctx, requestTimeout)
 			defer cancel()
-			out <- result{id, probe(pctx, u)}
+			out <- result{id, probe(pctx, id, u)}
 		}()
 	}
 	results := map[string]error{}

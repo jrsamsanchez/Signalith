@@ -71,11 +71,21 @@
   // signedout, or none. invalid is the field the error is about, if any:
   // only a wrong or missing value marks a field, so a refusal for another
   // reason (a disabled account, say) does not look like a wrong password.
+  // describedBy adds the id of an error to a field's description while
+  // the field is marked invalid, and takes it out again, so a screen
+  // reader hears why with the field (UI-ACC-18).
+  function describedBy(f, id, on) {
+    const ids = (f.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== id);
+    if (on) ids.push(id);
+    if (ids.length) f.setAttribute('aria-describedby', ids.join(' ')); else f.removeAttribute('aria-describedby');
+  }
+
   function setView(view, invalid) {
     auth.dataset.view = view || '';
     for (const f of [user, pass]) {
       if (f === invalid) f.setAttribute('aria-invalid', 'true');
       else f.removeAttribute('aria-invalid');
+      describedBy(f, 'login-error', f === invalid);
     }
   }
 
@@ -102,7 +112,11 @@
   function locked(message, seconds) {
     $('login-locked-text').textContent = sentence(message) || 'Too many failed sign-ins. Try again later.';
     setView('locked');
+    // The button had focus; disabled, it would drop focus to the page, so
+    // focus goes to the note that says why (UI-ACC-19).
+    const had = document.activeElement === submit;
     submit.disabled = true;
+    if (had) $('login-locked').focus();
     clearTimeout(lockTimer);
     const wait = Number(seconds);
     if (wait > 0) {
@@ -181,6 +195,16 @@
     busy: ['Only admins can sign in right now.', 'Signalith can’t reach its storage. Try again later.'],
     store: ['Signalith couldn’t save your sign-in.', 'Try again. If it keeps happening, tell a Signalith admin.'],
   };
+  // A session that ended (signed out elsewhere, by an admin or after the
+  // idle timeout) comes back here with reason=ended: say so, in words
+  // that don't tell which kind of end it was.
+  if (params.get('reason') === 'ended') {
+    const sub = form.querySelector('.sub');
+    if (sub) sub.textContent = 'Your session ended. Sign in again to continue.';
+    const clean = new URL(location.href);
+    clean.searchParams.delete('reason');
+    history.replaceState(null, '', clean.pathname + clean.search + clean.hash);
+  }
   const ssoError = params.get('sso_error');
   if (ssoError) {
     const m = SSO_REFUSED[ssoError] || SSO_REFUSED.failed;
@@ -420,6 +444,7 @@
     $('code-error-text').hidden = !text;
     $('code-error').hidden = false;
     code.setAttribute('aria-invalid', 'true');
+    describedBy(code, 'code-error', true);
   }
 
   function setRecoveryMode(on) {
@@ -440,6 +465,7 @@
     $('code-or').hidden = !step.app && !on;
     $('code-error').hidden = true;
     code.removeAttribute('aria-invalid');
+    describedBy(code, 'code-error', false);
     if (!$('code-entry').hidden) code.focus();
   }
 
@@ -610,11 +636,15 @@
   const mfaSubmit = $('mfa-submit');
   let setupKey = '';
 
-  function mfaError(title, text) {
+  // mfaError shows a problem; with onCode it is about the code typed,
+  // which is then marked invalid and described by it.
+  function mfaError(title, text, onCode) {
     $('mfa-error-title').textContent = title;
     $('mfa-error-text').textContent = text || '';
     $('mfa-error-text').hidden = !text;
     $('mfa-error').hidden = false;
+    if (onCode) mfaCode.setAttribute('aria-invalid', 'true'); else mfaCode.removeAttribute('aria-invalid');
+    describedBy(mfaCode, 'mfa-error', !!onCode);
   }
 
   async function loadSetup() {
@@ -712,7 +742,7 @@
   mfaForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (mfaSubmit.disabled) return;
-    if (!/^\d{6}$/.test(mfaCode.value)) { mfaError('Enter the 6-digit code the app shows.'); mfaCode.focus(); return; }
+    if (!/^\d{6}$/.test(mfaCode.value)) { mfaError('Enter the 6-digit code the app shows.', '', true); mfaCode.focus(); return; }
     mfaSubmit.disabled = true;
     $('mfa-submit-label').textContent = 'Checking…';
     let resp;
@@ -733,7 +763,7 @@
       return;
     }
     if (data.code === 'mfa_wrong') {
-      mfaError('That code isn’t right.', 'Check the app shows Signalith, then enter the code it shows now.');
+      mfaError('That code isn’t right.', 'Check the app shows Signalith, then enter the code it shows now.', true);
       mfaCode.select();
       return;
     }
@@ -802,9 +832,10 @@
     $('change-error-text').textContent = text || '';
     $('change-error-text').hidden = !text;
     $('change-error').hidden = false;
-    [cCurrent, cNew, cAgain].forEach((el) => el.removeAttribute('aria-invalid'));
+    [cCurrent, cNew, cAgain].forEach((el) => { el.removeAttribute('aria-invalid'); describedBy(el, 'change-error', false); });
     if (input) {
       input.setAttribute('aria-invalid', 'true');
+      describedBy(input, 'change-error', true);
       input.focus();
       input.select();
     }
@@ -820,6 +851,11 @@
     $('change-error').hidden = true;
     showOnly(change);
     document.title = 'Choose a new password · Signalith';
+    // A reload then still asks for the new password (UI-ACC-06).
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.get('change') !== '1') { u.searchParams.set('change', '1'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+    } catch (_) { /* the form still works */ }
     (temporary ? cNew : cCurrent).focus();
   }
 

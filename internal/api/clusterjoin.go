@@ -41,6 +41,9 @@ type ClusterJoin interface {
 	Approve(ctx context.Context, nodeID, fingerprint, by string) (*shared.PendingDoc, error)
 	// Answer answers a new server's join (clusterjoin.Answer).
 	Answer(ctx context.Context, req *clusterjoin.Request) (string, error)
+	// Withdraw takes back the join of a new server that could not
+	// finish it (clusterjoin.Withdraw).
+	Withdraw(ctx context.Context, req *clusterjoin.WithdrawRequest) error
 	// Waiting is what the sign-in page of a server waiting for approval
 	// says, "" otherwise.
 	Waiting() string
@@ -66,12 +69,13 @@ type JoinTokenRequest struct {
 // joinPublicRoutes are the join routes that work without signing in: a
 // new server has no account. Each is size- and rate-limited and says
 // nothing about why it refused.
-var joinPublicRoutes = []string{"GET /api/cluster/join/ca", "POST /api/cluster/join"}
+var joinPublicRoutes = []string{"GET /api/cluster/join/ca", "POST /api/cluster/join", "POST /api/cluster/join/withdraw"}
 
 // routeJoinPublic adds the public join routes to the outer mux.
 func (s *Server) routeJoinPublic(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/cluster/join/ca", s.handleJoinCA)
 	mux.HandleFunc("POST /api/cluster/join", s.handleJoin)
+	mux.HandleFunc("POST /api/cluster/join/withdraw", s.handleJoinWithdraw)
 }
 
 // routeClusterJoin adds the admin's join routes.
@@ -177,6 +181,70 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	default:
 		attempt.Done()
 		s.Log.Warn("cluster.join could not be answered", slices.Concat(from.logAttrs(), []any{"err", clusterjoin.Reason(err)})...)
+		writeError(w, http.StatusServiceUnavailable, clusterjoin.ErrUnavailable)
+	}
+}
+
+// maxWithdraw bounds the body of POST /api/cluster/join/withdraw.
+const maxWithdraw = 4 << 10
+
+// handleJoinWithdraw answers POST /api/cluster/join/withdraw: a new
+// server that got its bundle but could not finish the join (its checks
+// failed before it wrote anything) takes its keyring entry back, with a
+// proof keyed by the token's secret and the cluster key the bundle
+// carried. 200 when it is out (or was not listed), 403 with the one
+// refusal text otherwise. It counts against the same limits as a join.
+func (s *Server) handleJoinWithdraw(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if s.Join == nil {
+		writeError(w, http.StatusServiceUnavailable, clusterjoin.ErrUnavailable)
+		return
+	}
+	from := s.client(r)
+	logRefused := func(reason string) {
+		s.Log.Warn("cluster.join withdrawal refused", slices.Concat([]any{"audit", true}, from.logAttrs(), []any{"reason", reason})...)
+	}
+	var req clusterjoin.WithdrawRequest
+	body := http.MaxBytesReader(w, r.Body, maxWithdraw)
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		logRefused("the request is not one: " + err.Error())
+		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
+		return
+	}
+	account := "join:" + req.TokenID
+	if !clusterjoin.ValidID(req.TokenID) {
+		account = "join:?"
+	}
+	attempt, err := s.limiter().Begin(auth.Client{Address: from.key(), Shared: from.Shared}, account)
+	var rf *auth.Refusal
+	if errors.As(err, &rf) {
+		logRefused("too many join attempts")
+		w.Header().Set("Retry-After", fmt.Sprint(int(math.Ceil(rf.Wait.Seconds()))))
+		writeError(w, http.StatusTooManyRequests, fmt.Errorf("Too many join attempts. Try again in %s.", waitText(rf.Wait)))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, clusterjoin.ErrUnavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	err = s.Join.Withdraw(ctx, &req)
+	var refused *clusterjoin.RefusedError
+	switch {
+	case err == nil:
+		attempt.Done()
+		writeJSON(w, http.StatusOK, map[string]any{"withdrawn": true})
+	case errors.As(err, &refused):
+		f := attempt.Fail()
+		logRefused(clusterjoin.Reason(err))
+		if f.AddressLocked {
+			s.noteFailure(from, f)
+		}
+		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
+	default:
+		attempt.Done()
+		s.Log.Warn("cluster.join withdrawal could not be answered", slices.Concat(from.logAttrs(), []any{"err", clusterjoin.Reason(err)})...)
 		writeError(w, http.StatusServiceUnavailable, clusterjoin.ErrUnavailable)
 	}
 }

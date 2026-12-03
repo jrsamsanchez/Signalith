@@ -76,8 +76,11 @@ Only analysts and admins can investigate. Viewers do not see the button.
   apikey, cookie, authorization, session_id or private_key.
 
 Every investigation is written to the audit log (`finding investigated with AI`, with `by`,
-`finding`, `model`, `sent_to`, `chars_sent`, `ai_searches` and `verdict`), and a failed one
-as `Investigate with AI failed`.
+`finding`, `model`, `sent_to`, `chars_sent`, `ai_searches` and `verdict`, and the
+analyst's address and sign-in method like every audit line), and a failed one as
+`Investigate with AI failed`. Each search the model chose that ran is its own line,
+`search.investigate_ai`, with the query, its time range and indices, `finding` and
+`via=investigate-ai`, under the analyst's name, as a search they ran themselves would be.
 
 ## Prompt injection
 

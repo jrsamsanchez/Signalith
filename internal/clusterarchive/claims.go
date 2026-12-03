@@ -65,3 +65,13 @@ func (c *Claimer) Claim(ctx context.Context, index, step string) error {
 	}
 	return errors.New("the claim on the index kept changing")
 }
+
+// Last returns the step last claimed on index, "" when none was. It is
+// retention.Manager.Claimed.
+func (c *Claimer) Last(ctx context.Context, index string) (string, error) {
+	cur, _, found, err := read(ctx, c.Client, c.Prefix, OpDocID(index))
+	if err != nil || !found {
+		return "", err
+	}
+	return cur.State, nil
+}

@@ -100,8 +100,9 @@ sudo dnf install ./signalith-0.4.2-1.x86_64.rpm
   Signalith made, the next sign-in with it asks for a new one, also on an install that
   has used it for a long time.
 - On removal, also with `apt purge`, stop the service and keep `/etc/signalith` and
-  `/var/lib/signalith`, so installing again picks up where you left off. To remove
-  everything, see [Uninstall completely on Linux](#uninstall-completely-on-linux).
+  `/var/lib/signalith`, so installing again picks up where you left off. `apt purge`
+  then prints the `rm` commands that delete them. To remove everything, see
+  [Uninstall completely on Linux](#uninstall-completely-on-linux).
 
 ### OpenSearch on Linux
 

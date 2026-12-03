@@ -26,8 +26,9 @@ func (rt *Runtime) raiseWaiting() (next int, blockers []Peer, ok bool) {
 		return 0, nil, false
 	}
 	next = body.Level + 1
+	counts := rt.levelCounts()
 	for _, p := range peers {
-		if p.NodeID == rt.opts.Self.NodeID || !p.Live && p.SeenAgo >= LevelSeen {
+		if !counts(p) {
 			continue
 		}
 		if max(p.LevelMax, LevelMin) < next {
@@ -53,8 +54,9 @@ func (rt *Runtime) levelWarning() *Warning {
 		versions = append(versions, rt.opts.Version)
 	}
 	peers, _ := rt.peersSeen()
+	counts := rt.levelCounts()
 	for _, p := range peers {
-		if p.NodeID == rt.opts.Self.NodeID || !p.Live && p.SeenAgo >= LevelSeen || p.Version == "" || slices.Contains(versions, p.Version) {
+		if !counts(p) || p.Version == "" || slices.Contains(versions, p.Version) {
 			continue
 		}
 		versions = append(versions, p.Version)
@@ -67,6 +69,9 @@ func (rt *Runtime) levelWarning() *Warning {
 		name := b.Name
 		if b.Version != "" {
 			name += " (" + b.Version + ")"
+		}
+		if rt.removedRunning(b) {
+			name += ", removed from the cluster but still running: stop it, and it stops counting at once"
 		}
 		if !b.Live {
 			offline = true

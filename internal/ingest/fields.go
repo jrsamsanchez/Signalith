@@ -90,7 +90,7 @@ var knownFields = func() map[string]string {
 		// Where each event came from (origin.go): mapped up front so they
 		// survive the known-fields-only retry.
 		IntakeField: kw, TokenField: kw, TokenIDField: kw, SenderField: kw, TokenPurposeField: kw,
-		ReceivedField: "date",
+		ReceivedField: "date", StoredField: "date",
 
 		// Windows and Linux parsers.
 		"src_host": kw, "logon_type_name": kw, "member": kw,
@@ -749,9 +749,9 @@ const maxKeptBytes = 64 << 10
 // message, the raw event users search as _raw, as name=value pairs in
 // name order, so their values can still be found: a record with its own
 // message would otherwise lose them. A pair whose name and value the
-// message already holds (a record stored whole as its message, or a CEF
-// line its fields came from) is not added again. At most maxKeptBytes are
-// added; the rest is marked with "...".
+// message already holds as a pair (a record stored whole as its message,
+// or a CEF line its fields came from, see holdsPair) is not added again.
+// At most maxKeptBytes are added; the rest is marked with "...".
 func keepDropped(f map[string]any, lost map[string]any) {
 	if len(lost) == 0 {
 		return
@@ -760,7 +760,7 @@ func keepDropped(f map[string]any, lost map[string]any) {
 	var sb strings.Builder
 	for _, k := range slices.Sorted(maps.Keys(lost)) {
 		v, ok := keptValue(lost[k])
-		if !ok || strings.Contains(msg, k) && strings.Contains(msg, v) {
+		if !ok || holdsPair(msg, k, v) {
 			continue
 		}
 		pair := quoteKept(k) + "=" + quoteKept(v)
@@ -779,6 +779,52 @@ func keepDropped(f map[string]any, lost map[string]any) {
 		return
 	}
 	f["message"] = msg + sb.String()
+}
+
+// holdsPair reports whether msg holds the name k with the value v right
+// after it, as k=v, k="v", "k":v or "k": "v" (a CEF line, key=value text
+// or a JSON record): the name not part of a longer name, and the value
+// not the start of a longer value. A name and a value each found
+// elsewhere in msg do not count, so a short value such as 1 or true is
+// not lost because the text holds it somewhere.
+func holdsPair(msg, k, v string) bool {
+	if k == "" {
+		return false
+	}
+	for i := 0; ; {
+		j := strings.Index(msg[i:], k)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(k)
+		i = start + 1
+		if start > 0 && pairPart(msg[start-1]) {
+			continue
+		}
+		rest := msg[end:]
+		quoted := false
+		if strings.HasPrefix(rest, `"`) && start > 0 && msg[start-1] == '"' {
+			rest, quoted = rest[1:], true
+		}
+		rest = strings.TrimLeft(rest, " ")
+		switch {
+		case strings.HasPrefix(rest, "="):
+		case quoted && strings.HasPrefix(rest, ":"):
+		default:
+			continue
+		}
+		rest = strings.TrimLeft(rest[1:], " ")
+		rest = strings.TrimPrefix(rest, `"`)
+		if strings.HasPrefix(rest, v) && (len(rest) == len(v) || !pairPart(rest[len(v)])) {
+			return true
+		}
+	}
+}
+
+// pairPart reports whether c continues a name or a value, rather than
+// ending it.
+func pairPart(c byte) bool {
+	return c == '_' || c == '.' || c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
 // keptValue is a dropped field's value as text, and false for none.

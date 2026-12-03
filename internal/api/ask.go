@@ -101,11 +101,11 @@ func (s *Server) handleAsk(w http.ResponseWriter, r *http.Request) {
 		q, err := ai.Translate(ctx, req.Question, res.Query)
 		sentTo := config.Origin(ai.URL)
 		if err != nil {
-			s.Log.Warn("AI query translation failed", "audit", true, "by", userOf(r), "model", ai.Name(), "sent_to", sentTo, "err", err)
+			s.audit(r, "AI query translation failed", "model", ai.Name(), "sent_to", sentTo, "err", err)
 			resp["ai_error"] = err.Error()
 		} else {
 			resp["query"], resp["source"], resp["ai_model"] = q, "ai", ai.Name()
-			s.Log.Info("question translated with AI", "audit", true, "by", userOf(r), "model", ai.Name(), "sent_to", sentTo, "chars_sent", len(req.Question)+len(res.Query))
+			s.audit(r, "question translated with AI", "model", ai.Name(), "sent_to", sentTo, "chars_sent", len(req.Question)+len(res.Query))
 		}
 	}
 	fansOut := false

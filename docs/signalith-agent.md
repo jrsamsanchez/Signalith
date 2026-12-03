@@ -265,8 +265,10 @@ Fluent Bit keeps events in its buffer until Signalith is back. It tries again af
 random wait of 5 seconds up to a minute, so the buffer starts to drain within about a
 minute of Signalith coming back. The buffer holds at most
 1 GB on disk, and at most a quarter of the space free on the disk it is on (at least
-64 MB), which the agent measures each time it starts and each time it gets a new
-configuration; past that, the oldest events are dropped. On a computer with little free
+64 MB, or half the free space on a disk with less than 128 MB free), which the agent
+measures each time it starts and each time it gets a new configuration. That limit is
+for the whole buffer: when the configuration has several outputs, the agent shares it
+out among them. Past it, the oldest events are dropped. On a computer with little free
 space this keeps the buffer from filling the disk, so a long outage there loses the
 oldest events sooner. The [Endpoints page](endpoints.md) shows a warning when a
 computer's buffer is nearly full or Fluent Bit said it lost events, and at startup the
@@ -528,6 +530,19 @@ sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 
 Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
+Removing the agent deletes the computer's key, but Signalith keeps the computer's name
+held by it, so nothing else can report as that computer. If you install the agent on the
+same computer again (or rebuild it), its new install is refused a key, and its row on the
+**Endpoints** page shows **Reinstalled? Name held**: an admin opens the row and clicks
+**Release name** (or runs `signalith tokens hosts release <name>` on a server), and the
+agent gets a new key within the hour, or at once when the agent restarts
+(`sudo systemctl restart signalith-agent` on Linux, `Restart-Service SignalithAgent` on
+Windows). Until then its events still arrive, but its row
+shows no status and it gets no updates. See
+[Computer keys](agent-tokens.md#computer-keys). Moving a computer to another line by
+running that line's install line over the agent, without removing it, keeps its key and
+needs nothing released.
+
 ## When something goes wrong
 
 The install line says what stopped it and how to fix it. The common ones:
@@ -540,6 +555,7 @@ The install line says what stopped it and how to fix it. The common ones:
 | Update failed | The agent went back to the version before. `sudo journalctl -u signalith-agent-update -n 50` (Linux), `C:\ProgramData\Signalith Agent\updater.log` (Windows) or `sudo tail /var/lib/signalith-agent/updater.log` (macOS) shows why. |
 | Fluent Bit is not running | `sudo journalctl -u signalith-agent -n 50` (Linux) or `agent.log` (Windows) shows Fluent Bit's last lines. |
 | osquery is not running yet | `sudo journalctl -u signalith-osquery -n 50` (Linux) or `agent.log` (Windows and macOS) shows osquery's last lines. |
+| The agent's log says Signalith answered 409: a computer called … already has its own key | The computer was installed again and lost its key. An admin releases the name: **Release name** on its row on the **Endpoints** page. |
 | No process starts from a Mac | Give osquery Full Disk Access (see [On a Mac](#on-a-mac)). |
 | The agent runs on macOS 12 or later | Update macOS, or set osquery up by hand from **Add data > osquery**. |
 | The osquery MSI has no valid signature | Check the MSI's SHA-256 against the one on osquery's download page and add `-OsquerySha256 <hex>`, or run the line without `-Osquery`. |

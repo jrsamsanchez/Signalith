@@ -18,19 +18,23 @@ func TestCapBuffer(t *testing.T) {
 	conf := "[SERVICE]\n    storage.path /x/buffer\n\n[OUTPUT]\n    Name http\n    storage.total_limit_size 1G\n    Retry_Limit False\n\n[OUTPUT]\n    Name http\n"
 	lim := func(v string) string { return "    storage.total_limit_size " + v }
 	for _, c := range []struct {
-		limit   int64
-		want    []string
-		largest int64
+		limit int64
+		want  []string
+		total int64
 	}{
-		// A small disk lowers both, and the output without one gets one.
-		{100 << 20, []string{lim("100M"), lim("100M")}, 100 << 20},
-		// A roomy one keeps 1G; unknown keeps it too.
-		{8 << 30, []string{lim("1G"), lim("1G")}, 1 << 30},
-		{0, []string{lim("1G"), lim("1G")}, 1 << 30},
+		// A small disk lowers both, sharing the limit, and the output
+		// without one gets one (INS3-03).
+		{100 << 20, []string{lim("50M"), lim("50M")}, 100 << 20},
+		{12 << 20, []string{lim("6M"), lim("6M")}, 12 << 20},
+		// Never under a megabyte each.
+		{1 << 20, []string{lim("1M"), lim("1M")}, 2 << 20},
+		// A roomy one keeps 1G each; unknown keeps it too.
+		{8 << 30, []string{lim("1G"), lim("1G")}, 2 << 30},
+		{0, []string{lim("1G"), lim("1G")}, 2 << 30},
 	} {
-		got, largest := capBuffer(conf, c.limit)
-		if strings.Count(got, c.want[0]) != 2 || strings.Count(got, "storage.total_limit_size") != 2 || largest != c.largest {
-			t.Errorf("limit %d: largest %d\n%s", c.limit, largest, got)
+		got, total := capBuffer(conf, c.limit)
+		if strings.Count(got, c.want[0]) != 2 || strings.Count(got, "storage.total_limit_size") != 2 || total != c.total {
+			t.Errorf("limit %d: total %d\n%s", c.limit, total, got)
 		}
 		// Nothing else changes, and the limit stays where it was.
 		if !strings.Contains(got, "    Name http\n"+c.want[0]+"\n    Retry_Limit False\n") || !strings.HasPrefix(got, "[SERVICE]\n    storage.path /x/buffer\n") {
@@ -39,8 +43,17 @@ func TestCapBuffer(t *testing.T) {
 	}
 	// Windows line ends stay.
 	got, _ := capBuffer(strings.ReplaceAll(conf, "\n", "\r\n"), 100<<20)
-	if strings.Count(got, "\r\n") != strings.Count(got, "\n") || strings.Count(got, lim("100M")+"\r\n") != 2 {
+	if strings.Count(got, "\r\n") != strings.Count(got, "\n") || strings.Count(got, lim("50M")+"\r\n") != 2 {
 		t.Errorf("CRLF: %q", got)
+	}
+	// Outputs that ask for different limits are lowered in proportion.
+	two := "[OUTPUT]\n    Name http\n    storage.total_limit_size 3G\n[OUTPUT]\n    Name http\n    storage.total_limit_size 1G\n"
+	if got, total := capBuffer(two, 400<<20); !strings.Contains(got, lim("300M")) || !strings.Contains(got, lim("100M")) || total != 400<<20 {
+		t.Errorf("proportion: total %d\n%s", total, got)
+	}
+	// Together under the limit, they keep what they ask.
+	if got, total := capBuffer(two, 8<<30); !strings.Contains(got, lim("3G")) || !strings.Contains(got, lim("1G")) || total != 4<<30 {
+		t.Errorf("roomy: total %d\n%s", total, got)
 	}
 	if storagePath(conf) != "/x/buffer" || storagePath("[OUTPUT]\n    storage.path /y\n") != "" {
 		t.Error("storagePath")
@@ -64,8 +77,8 @@ func TestParseSize(t *testing.T) {
 }
 
 // INS3-03: on a small disk the buffer gets a quarter of the free space
-// (what it holds counts as free), at least 64 MB, never more than the
-// server's 1 GB.
+// (what it holds counts as free), at least 64 MB or, on a disk with less
+// than 128 MB, half of it, so it never fills the disk.
 func TestBufferCap(t *testing.T) {
 	old := diskFree
 	defer func() { diskFree = old }()
@@ -86,9 +99,18 @@ func TestBufferCap(t *testing.T) {
 	if got := bufferCap(dir); got != 101<<20 || asked != dir {
 		t.Errorf("400 MB free: %d at %s", got, asked)
 	}
-	free = 10 << 20
+	free = 200 << 20
 	if got := bufferCap(dir); got != bufferFloor {
-		t.Errorf("10 MB free: %d", got)
+		t.Errorf("200 MB free: %d", got)
+	}
+	// The audit's 24 MB file system: half of it, not 64 MB.
+	free = 20 << 20
+	if got := bufferCap(dir); got != 12<<20 {
+		t.Errorf("20 MB free: %d", got)
+	}
+	free = 0
+	if got := bufferCap(dir); got != 2<<20 {
+		t.Errorf("nothing free: %d", got)
 	}
 	// A buffer folder not made yet is measured where it will be.
 	if bufferCap(filepath.Join(dir, "new", "deeper")); asked != dir {

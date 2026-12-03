@@ -306,3 +306,26 @@ func TestStorylineAndEvidenceExportAreAudited(t *testing.T) {
 	}
 	wantAudit(t, &logs, "compliance.export:", "target=pci-dss", "format=csv", "client=")
 }
+
+// Dashboard changes are audit records: any analyst may change or delete
+// the team's dashboards, so the log says who did (WF3-05).
+func TestDashboardChangesAreAudited(t *testing.T) {
+	var logs logBuffer
+	ts, _ := newTestServerWith(t, func(s *Server) { s.Log = slog.New(slog.NewTextHandler(&logs, nil)) })
+	if code, out := do(t, ts, "POST", "/api/dashboards", `{"id":"ops","title":"Ops","panels":[{"title":"Events","query":"* | stats count"}]}`, true); code != 201 {
+		t.Fatalf("create = %d %v", code, out)
+	}
+	wantAudit(t, &logs, "dashboard.create:", "target=ops", "title=Ops", "panels=1")
+	if code, out := do(t, ts, "POST", "/api/dashboards/ops/panels", `{"title":"By host","query":"* | stats count by host"}`, true); code != 200 {
+		t.Fatalf("panel = %d %v", code, out)
+	}
+	wantAudit(t, &logs, "dashboard.panel_add:", "target=ops", `panel="By host"`, "panels=2")
+	if code, out := do(t, ts, "PUT", "/api/dashboards/ops", `{"id":"ops","title":"Ops two","panels":[]}`, true); code != 200 {
+		t.Fatalf("save = %d %v", code, out)
+	}
+	wantAudit(t, &logs, "dashboard.save:", "target=ops", `title="Ops two"`)
+	if code, _ := do(t, ts, "DELETE", "/api/dashboards/ops", "", true); code != 204 {
+		t.Fatalf("delete = %d", code)
+	}
+	wantAudit(t, &logs, "dashboard.delete:", "target=ops")
+}

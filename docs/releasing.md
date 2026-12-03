@@ -50,8 +50,14 @@ scans every build of `main` the same way, so one shows up there first.
 
 ## Making a release
 
-1. Make sure CI is green on `main`, and `.github/releases/<version>.md` says what's new
-   and what to do before upgrading.
+1. In one pull request (the release commit), write `.github/releases/<version>.md`, saying
+   what's new and what to do before upgrading, and move the Docker quick start to the
+   new version: set `${SIGNALITH_VERSION:-<version>}` in `deploy/docker/docker-compose.yml`
+   and `docker-compose.server.yml`. The Release workflow refuses a tag whose quick start
+   names another version, so someone who checks out the tag runs that release. Merge it
+   and wait for CI on `main` to pass. Until the tag's image is published, which takes
+   about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
+   soon after merging.
 2. Tag and push:
 
     ```sh
@@ -61,14 +67,8 @@ scans every build of `main` the same way, so one shows up there first.
     ```
 
 3. Watch Actions > Release. When it is green, the release is on the Releases page and
-   the image on GHCR.
-4. Move the Docker quick start to it: set the version in `${SIGNALITH_VERSION:-<version>}`
-   in `deploy/docker/docker-compose.yml`, `docker-compose.server.yml` and
-   `docker-compose.cluster.yml` to the new one and merge that, so `git pull` moves
-   quick-start users to the release. It waits for the release because the image must
-   exist first (CI starts the quick start from it). Until then the quick start runs the
-   previous release, so a change to those files that needs a newer image waits for this
-   step. The release's own `signalith-<version>-docker.tar.gz` always runs its own image.
+   the image on GHCR. The release's own `signalith-<version>-docker.tar.gz` always runs
+   its own image, pinned by digest.
 
 The first time an image is pushed, check that the package is public: the repository's
 **Packages** list > **signalith** > **Package settings** > **Change visibility** >

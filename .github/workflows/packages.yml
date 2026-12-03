@@ -35,16 +35,28 @@ jobs:
       previous_release: ${{ steps.v.outputs.previous_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/package-versions.sh "${{ inputs.version }}" | tee -a "$GITHUB_OUTPUT"
+          # Passed through the environment, never pasted into the script, and
+          # checked: empty, or a version such as 0.4.2 or v0.4.2-rc.1.
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ] && ! printf '%s' "$INPUT_VERSION" | grep -Eqx 'v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?'; then
+            echo "::error::version must look like 0.4.2 or v0.4.2-rc.1"
+            exit 1
+          fi
+          .github/scripts/package-versions.sh "$INPUT_VERSION" | tee -a "$GITHUB_OUTPUT"
 
   binaries:
     needs: versions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -95,6 +107,8 @@ jobs:
     environment: ${{ inputs.sign && 'release' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -117,6 +131,8 @@ jobs:
     environment: ${{ inputs.sign && 'release' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -187,6 +203,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: binaries
@@ -197,7 +215,9 @@ jobs:
           path: agents
       - name: Build the .msi
         shell: pwsh
-        run: .\deploy\windows\msi\build.ps1 -Version "${{ needs.versions.outputs.version }}" -Exe bin\signalith-windows-amd64.exe -Agents agents -Out packages
+        env:
+          VERSION: ${{ needs.versions.outputs.version }}
+        run: .\deploy\windows\msi\build.ps1 -Version $env:VERSION -Exe bin\signalith-windows-amd64.exe -Agents agents -Out packages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-packages
@@ -219,9 +239,17 @@ jobs:
           } else {
             .\deploy\windows\msi\build.ps1 -Version $env:PREVIOUS -Exe previous-bin\signalith-windows-amd64.exe -Agents agents -Out previous
           }
+      # The .msi to upgrade from, for the Windows on ARM test below.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-previous
+          path: previous/*.msi
+          if-no-files-found: error
       - name: Install, upgrade and uninstall the .msi
         shell: pwsh
-        run: .github/scripts/test-msi.ps1 -Previous (Get-Item previous\*.msi).FullName -New (Get-Item packages\*.msi).FullName -Version "${{ needs.versions.outputs.version }}"
+        env:
+          VERSION: ${{ needs.versions.outputs.version }}
+        run: .github/scripts/test-msi.ps1 -Previous (Get-Item previous\*.msi).FullName -New (Get-Item packages\*.msi).FullName -Version $env:VERSION
       - name: Installer logs
         if: failure()
         shell: pwsh
@@ -234,3 +262,37 @@ jobs:
           Write-Host "== Service Control Manager events"
           Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Service Control Manager" } -MaxEvents 15 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
           Get-ChildItem $env:RUNNER_TEMP -Filter 'msi-*.log' | ForEach-Object { Write-Host "== $($_.Name)"; Select-String -Path $_.FullName -Pattern 'Return value 3' -Context 30,2 | Select-Object -First 1 }
+
+  # The x64 .msi on Windows on ARM (arm64), where it runs under Windows' x64
+  # emulation: the same install, upgrade and uninstall test. Not on pull
+  # requests, to spare Windows runners, and it does not fail the run while
+  # it is new: its result shows on the run's summary.
+  windows-arm:
+    needs: [versions, windows]
+    if: github.event_name != 'pull_request'
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-packages
+          path: packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-previous
+          path: previous
+      - name: Install, upgrade and uninstall the .msi under emulation
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.versions.outputs.version }}
+        run: .github/scripts/test-msi.ps1 -Previous (Get-Item previous\*.msi).FullName -New (Get-Item packages\*.msi).FullName -Version $env:VERSION
+      - name: Installer logs
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content "$env:windir\Temp\signalith-install.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramData\Signalith\signalith.log" -Tail 100 -ErrorAction SilentlyContinue

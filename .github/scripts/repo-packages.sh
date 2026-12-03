@@ -6,8 +6,11 @@
 # the apt and dnf repositories, which deploy/repos/build.sh then signs. So
 # that it signs only what the Release workflow built, each package must
 # carry that release's build provenance: an attestation made by
-# release.yml at the release's own tag. One that does not stops the run.
-# Needs the GitHub CLI and GH_TOKEN (with attestations: read).
+# release.yml at the release's own tag. The tag must also point at a
+# commit on main, and its Release run must have passed (that run first
+# checks the commit's CI on main passed), so a tag pushed on any other
+# commit is never signed into the repositories. Anything that fails a check stops the run.
+# Needs the GitHub CLI and GH_TOKEN (with attestations: read, actions: read).
 #   repo-packages.sh OUTDIR
 set -eu
 out=${1:?usage: repo-packages.sh OUTDIR}
@@ -18,6 +21,20 @@ for tag in $tags; do
   case "$tag" in
     *[!A-Za-z0-9.-]*) echo "unexpected release tag: $tag" >&2; exit 1 ;;
   esac
+  sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+  status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$sha" --jq .status)
+  case "$status" in
+    identical|behind) ;;
+    *) echo "$tag ($sha) is not on main (compare: $status); not signing it." >&2; exit 1 ;;
+  esac
+  # The tag's Release run passed, so its first job found the commit's CI run
+  # on main green (release.yml, ci-green).
+  ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$sha&event=push&status=success&per_page=100" \
+    --jq "[.workflow_runs[] | select(.name == \"Release\" and .head_branch == \"$tag\")] | length")
+  if [ "$ok" -lt 1 ]; then
+    echo "$tag ($sha) has no passing Release run, which checks CI on main; not signing it." >&2
+    exit 1
+  fi
   dir=$(mktemp -d)
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern '*.deb' --pattern '*.rpm'
   for f in "$dir"/*; do

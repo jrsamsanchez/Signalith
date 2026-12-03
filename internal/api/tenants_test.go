@@ -175,7 +175,11 @@ func TestProviderSwitchesTenants(t *testing.T) {
 	if code, body := doAs(t, ts, "pat", "role-password-long", "POST", "/api/tenants/switch", `{"tenant":"acme"}`); code != http.StatusBadRequest || body["code"] != "session_only" {
 		t.Errorf("basic switch: %d %v", code, body)
 	}
-	_, _, adaCookie := login(t, ts, "ada@acme", "role-password-long")
+	_, adaLogin, adaCookie := login(t, ts, "ada@acme", "role-password-long")
+	// The sign-in answer names the tenant user's own tenant (WF3-09).
+	if adaLogin["active_tenant"] != "acme" {
+		t.Errorf("tenant user's sign-in: %v", adaLogin)
+	}
 	if code, body, _ := call(t, ts, "POST", "/api/tenants/switch", `{"tenant":"default"}`, "", "", adaCookie); code != http.StatusForbidden || body["code"] != "provider_only" {
 		t.Errorf("tenant user switch: %d %v", code, body)
 	}

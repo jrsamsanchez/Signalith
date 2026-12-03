@@ -46,6 +46,11 @@ type Event struct {
 	// against now (see TimeUsable), but Received, and the time an event
 	// without a usable time of its own is filed under, are the arrival.
 	Arrived time.Time
+	// Stored is when the event is written, set when that is more than
+	// receivedMark from its time; stored as StoredField, which the
+	// detections look for events that came late by. It differs from
+	// Received for a syslog event kept in the spool.
+	Stored time.Time
 	// DroppedFields counts the fields an earlier write already left out
 	// of the event (a spooled event); dropped_fields adds them to those
 	// this write leaves out.
@@ -508,6 +513,10 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		if d := ev.Time.Sub(arrivedAt); d > receivedMark || d < -receivedMark {
 			ev.Received = arrivedAt
 		}
+		ev.Stored = time.Time{}
+		if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark {
+			ev.Stored = recv
+		}
 		if !ev.DeviceTime.IsZero() {
 			res.Retimed++
 		}
@@ -554,6 +563,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		}
 	}
 	p.sentBeforeMidnight(ctx, prefix, recv, events, docs, arrived)
+	p.sentBeforeSwitch(ctx, prefix, recv, events, docs)
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
@@ -702,6 +712,44 @@ func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv t
 	}
 }
 
+// sentBeforeSwitch keeps a resend from being stored twice when its day
+// moved to a new index between the sends: its next part, or daily
+// indices once its month closed (ING3-06). For SwitchWindow after such a
+// switch, the events going to the new index are looked for, by ID, in
+// the one they went to before (Rollover.Before); one found there is
+// written to that index instead, where OpenSearch refuses it as a
+// duplicate. Nothing changes when the store cannot read documents or the
+// read fails.
+func (p *Pipeline) sentBeforeSwitch(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc) {
+	vr, ok := p.Store.(versionReader)
+	if !ok || p.Rollover == nil {
+		return
+	}
+	var refs []store.Ref
+	var at []int
+	for i := range docs {
+		if docs[i].ID == "" || i >= len(events) {
+			continue
+		}
+		if prev := p.Rollover.Before(prefix, events[i].Model, events[i].Time, docs[i].Index, recv); prev != "" && prev != docs[i].Index {
+			refs = append(refs, store.Ref{Index: prev, ID: docs[i].ID})
+			at = append(at, i)
+		}
+	}
+	if len(refs) == 0 {
+		return
+	}
+	found, err := vr.MGetVersions(ctx, refs)
+	if err != nil {
+		return
+	}
+	for j, r := range refs {
+		if _, ok := found[r]; ok {
+			docs[at[j]].Index = r.Index
+		}
+	}
+}
+
 // storedSensor returns the last sensor status line among the events that
 // were stored (errs are the ones that were not). Which line is newest
 // goes by the order they came, never by the time a line gives itself: a
@@ -828,7 +876,7 @@ func (p *Pipeline) refileBlocked(errs []store.BulkItemError, events []Event, doc
 		// moment (with monthly indices it is this month's, blocked before
 		// a last check), so a refusal there is one for now (see write). A
 		// spooled event keeps its arrival in Received.
-		ev.Time, ev.Received = recv, time.Time{}
+		ev.Time, ev.Received, ev.Stored = recv, time.Time{}, time.Time{}
 		if a := ev.Arrived; !a.IsZero() && recv.Sub(a) > receivedMark {
 			ev.Received = a
 		}
@@ -893,12 +941,16 @@ func Temporary(e store.BulkItemError) bool {
 // unavailable or slow, a failure on its side (5xx), or the flood-stage
 // block of a full disk (read_only_allow_delete, block 12) or another
 // block on the whole cluster (a block on the event's index alone is
-// WriteBlocked, not temporary). Such a
-// refusal says nothing about the event, so a sender keeping events must
-// not give up on it however often it happens. A refusal that is
-// temporary but not Busy, such as the shard limit for a new day's
-// index, is about the event.
+// WriteBlocked, not temporary), or no room for a new index under the
+// shard limit (max_event_age keeps the event's day within the last few
+// days the cluster keeps, so it is room the cluster lacks, not a fault
+// of the event, and a spool must keep it until room is made). Such a refusal says
+// nothing about the event, so a sender keeping events must not give up
+// on it however often it happens.
 func Busy(e store.BulkItemError) bool {
+	if shardLimit(e) {
+		return true
+	}
 	switch e.Type {
 	case "es_rejected_execution_exception", "circuit_breaking_exception", "unavailable_shards_exception",
 		"process_cluster_event_timeout_exception", "timeout_exception":
@@ -1039,6 +1091,9 @@ func (e Event) Document() map[string]any {
 	}
 	if !e.Received.IsZero() {
 		doc[ReceivedField] = e.Received.UTC().Format(time.RFC3339Nano)
+	}
+	if !e.Stored.IsZero() {
+		doc[StoredField] = FormatStored(e.Stored)
 	}
 	return doc
 }
