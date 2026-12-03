@@ -207,10 +207,10 @@ indices this month's, which retention may block for a moment), make senders send
 again later.
 
 Within that window the sender's time is the event's time, so a sender can date an event
-days back or up to an hour ahead. When that time is more than 30 seconds (5 minutes before the release after 0.4.2) from
+days back or up to an hour ahead. When that time is more than 30 seconds (5 minutes before 0.4.3) from
 when the event arrived, the arrival is stored with it in `signalith_received` (as Splunk's
 `_indextime`), so `signalith_received=*` finds events whose time came from the sender
-and differs from when Signalith got them. From the release after 0.4.2, when an event is written more than 30 seconds
+and differs from when Signalith got them. From 0.4.3, when an event is written more than 30 seconds
 from its time, `signalith_stored` says when it was written; it differs from
 `signalith_received` for a syslog event kept in the spool. Detections use it to look at
 events that are written after their time has passed (see
@@ -359,7 +359,7 @@ Over UDP the sender address can be forged, so for trusted senders use TCP or TLS
 restrict the port with a firewall as well. The Windows installer limits its firewall
 rules to the `syslog.allow` senders.
 
-From the release after 0.4.2, without `syslog.allow`, syslog is taken only from private, loopback and link-local
+From 0.4.3, without `syslog.allow`, syslog is taken only from private, loopback and link-local
 addresses: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `127.0.0.0/8`,
 `::1`, `169.254.0.0/16` and `fe80::/10`. A sender on any other address is dropped,
 counted as rejected on the **Health** page, and named in the server log at most once a
@@ -373,7 +373,7 @@ To take syslog from every address, set `syslog.allow` to
 `[0.0.0.0/0, "::/0"]`; the log and the Security page then say that syslog is accepted from
 anywhere.
 
-**Upgrading to the release after 0.4.2:** before this was the default, an empty `syslog.allow` took syslog from every
+**Upgrading to 0.4.3:** before this was the default, an empty `syslog.allow` took syslog from every
 address. Devices that send from public addresses (across the internet, or through a NAT
 or cloud load balancer that keeps their public address) are now dropped. So are devices
 on `100.64.0.0/10` (carrier-grade NAT, and Tailscale addresses), which is not treated as

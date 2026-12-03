@@ -430,7 +430,7 @@ identity provider", and the server log names what the provider sent. Upgrade eve
 before turning a check on: a server from before this release does not check.
 
 **Admins need the check.** While **Require two-step sign-in** is `admins` (the default
-from the release after 0.4.2, also for installs made before) or `everyone`, someone whose
+from 0.4.3, also for installs made before) or `everyone`, someone whose
 groups make them an admin gets in with single sign-on only when the check above is on:
 Signalith cannot ask them for a code of its own, and without the check it cannot tell
 whether the provider asked for one. They see "Signalith can't let you in with single

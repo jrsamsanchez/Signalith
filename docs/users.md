@@ -67,9 +67,9 @@ allow, the page reloads to match the new role and says why.
 
 ## Locked out or forgot a password
 
-!!! note "Arriving with the next release"
+!!! note "New in 0.4.3"
     Temporary passwords that stop working after 24 hours, and `signalith passwd -reset-mfa`,
-    are on `main` and come with the release after 0.4.2.
+    came with 0.4.3.
 
 Signalith has no "forgot password" email. Every reset is done by an admin, or on the
 server itself, so a reset never depends on someone's inbox.
@@ -242,14 +242,14 @@ role (Viewer if you don't). Usernames are 1 to 64 lower-case letters, digits, do
 dashes, underscores or `@`, starting with a letter or digit; they are not case
 sensitive. Signalith makes up a temporary password and shows it once (or you can
 type one that follows the [password rules](#password-rules)). Give it to the person: at their first sign-in they
-must choose their own password before they can do anything else. From the release after 0.4.2, a
+must choose their own password before they can do anything else. From 0.4.3, a
 temporary password works for 24 hours (**Temporary passwords work for**, `auth.temp_password_max_age`,
 from 1 hour to 30 days); after that the Users page shows **Temporary password
 expired** and the person cannot sign in with it until an admin resets the password
 again.
 
 **Change a user.** Edit their name and email, change their role, disable or enable
-them, reset their password (they get a new temporary password, which from the release after 0.4.2 works for 24
+them, reset their password (they get a new temporary password, which from 0.4.3 works for 24
 hours, and must change it at the next sign-in), or delete them. Disabling, deleting or resetting a password signs
 that user out everywhere at once. Resetting a password also removes their
 [passkeys](#passkeys).
@@ -355,7 +355,7 @@ they do not reveal which usernames exist. Other answers are:
 | `disabled` (403) | The account is disabled in Signalith |
 | `not_in_group` (403) | A directory user in no group mapped to a role: *"Your directory account is not in a group that can use Signalith."* |
 | `password_expired` (403) | Active Directory says the password expired or must be changed |
-| `temporary_password_expired` (403) | From the release after 0.4.2: a local user's temporary password is older than `auth.temp_password_max_age` (24 hours by default); an admin resets it again |
+| `temporary_password_expired` (403) | From 0.4.3: a local user's temporary password is older than `auth.temp_password_max_age` (24 hours by default); an admin resets it again |
 | `directory_unavailable` (503) | The directory server could not be reached, or too many directory sign-ins are being checked at once |
 | `busy` (503) | Many passwords are being checked at once on this server; try again after `Retry-After` (5 seconds) |
 | `locked_out` (429) | Too many wrong passwords; see below |
@@ -500,7 +500,7 @@ accounts disabled in the directory are picked up as described in
 says `"must_change_password": true` and the sign-in page asks for a new password.
 Until it is changed, every request other than `GET /api/me` and
 `POST /api/me/password` answers `403` with code `password_change_required`.
-From the release after 0.4.2, a temporary password works for `auth.temp_password_max_age` (24 hours by default),
+From 0.4.3, a temporary password works for `auth.temp_password_max_age` (24 hours by default),
 counted from when an admin set it (editing the user's name, role or state does not restart it). After that, signing in
 with it, and changing it at `POST /api/me/password`, answer `403` with code
 `temporary_password_expired`, and an admin resets the password again. A password the
@@ -562,13 +562,13 @@ does not keep it, so during a rolling upgrade the count may start again.
 **Lost your phone and your recovery codes?** An admin opens **Settings > Users** and
 chooses **Reset two-step sign-in** on your row. You then sign in with your password
 alone, and set it up again. Admins cannot reset their own; another admin can. The
-built-in admin can also be reset by another admin, or (from the release after 0.4.2) with
+built-in admin can also be reset by another admin, or (from 0.4.3) with
 `signalith passwd -reset-mfa` on a server when no other admin can sign in (see
 [Locked out or forgot a password](#locked-out-or-forgot-a-password)).
 
 **Require it.** On the **Settings** page, **Require two-step sign-in**
-(`auth.mfa_required`) is `off`, `admins` (every admin) or `everyone`. From the
-release after 0.4.2 it is `admins` unless set: left out of `signalith.yaml` (as in
+(`auth.mfa_required`) is `off`, `admins` (every admin) or `everyone`. From 0.4.3
+it is `admins` unless set: left out of `signalith.yaml` (as in
 installs made before, and in files written by hand) or left empty, it means `admins`.
 Only `off` turns it off: to keep the old behavior after an upgrade, set
 `auth.mfa_required: "off"` in `signalith.yaml`, `server.config.auth.mfa_required: "off"`

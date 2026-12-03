@@ -77,7 +77,7 @@ Only analysts and admins can investigate. Viewers do not see the button.
   credential is also replaced with `[masked]` in every field, the title and analyst notes:
   `password=...`, Bearer tokens, cookie headers, passwords in URLs, private keys, and
   access keys such as `AKIA...` or `ghp_...`.
-- **Masked by default** (from the release after 0.4.2): when **Fields never sent** is empty, user names and email
+- **Masked by default** (from 0.4.3): when **Fields never sent** is empty, user names and email
   addresses are masked: `user`, `src_user`, `dest_user`, `parent_user` and `*email*`. Your
   own list replaces this default. Enter `none` to mask only what is always masked.
 
