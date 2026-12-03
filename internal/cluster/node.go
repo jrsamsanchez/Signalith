@@ -115,6 +115,10 @@ type Settings struct {
 	// background jobs is gone, and should run the disk guard in its
 	// place; nil never does.
 	Probe func(ctx context.Context, nodeID, nodeURL string) error
+	// GuardHeld, when set, says why this server, while it stands in for
+	// the holder, deletes nothing now (retention.Manager.StandInHeld);
+	// "" when it does. It must not call the node or the lease.
+	GuardHeld func() string
 }
 
 // SharedStatus is how a server uses the shared configuration in
@@ -2044,6 +2048,11 @@ func fullDiskWarning(jobs JobsStatus, g guardView) (text, banner string) {
 	case jobs.Holder == "":
 		return head + "No server runs the disk guard right now, so nothing frees space by itself. Give OpenSearch more disk, or start a server that runs the background jobs.",
 			head + "No server is deleting old days to free space."
+	case g.Rescuing && g.Held != "":
+		return head + fmt.Sprintf("%s, which holds the background jobs, has not been heard from for %s and seems to have stopped, so %s stands in for it, but deletes nothing for now: %s. "+
+				"If %s still runs, start it again or check the network between them; otherwise give OpenSearch more disk.",
+				holder, seconds(g.Unheard), g.SelfName, g.Held, holder),
+			head + fmt.Sprintf("%s stands in for %s, but deletes nothing for now.", g.SelfName, holder)
 	case g.Rescuing:
 		return head + fmt.Sprintf("%s, which holds the background jobs, has not been heard from for %s and seems to have stopped, so %s runs the retention disk guard in its place: %s%s",
 				holder, seconds(g.Unheard), g.SelfName, guard, after),

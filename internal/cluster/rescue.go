@@ -525,6 +525,8 @@ type guardView struct {
 	// otherStandsIn is true when that is because another server does.
 	Why           string
 	otherStandsIn bool
+	// Held says why this server, standing in, deletes nothing now.
+	Held string
 }
 
 // UnattendedAlert is how long, while OpenSearch refuses writes, the
@@ -535,10 +537,11 @@ const UnattendedAlert = 10 * time.Minute
 
 // unattended is how long the holder has gone unheard with nobody standing
 // in for it as far as this server knows: not this one, and not another
-// it would leave the rescue to. Zero when the holder answers, or this
-// server holds the lease or stands in.
+// it would leave the rescue to, and not this one while it holds off
+// (Held). Zero when the holder answers, or this server holds the lease or
+// stands in and deletes.
 func (g guardView) unattended() time.Duration {
-	if g.Mine || g.Rescuing || g.Answers || g.Unheard == 0 || g.otherStandsIn {
+	if g.Mine || (g.Rescuing && g.Held == "") || g.Answers || g.Unheard == 0 || g.otherStandsIn {
 		return 0
 	}
 	return g.Unheard
@@ -548,6 +551,9 @@ func (g guardView) unattended() time.Duration {
 func (n *Node) guardViewLocked(view LeaseView) guardView {
 	g := guardView{Mine: view.Mine, Rescuing: view.Rescuing, SelfName: n.Name(), Why: view.RescueWhy,
 		otherStandsIn: strings.HasSuffix(view.RescueWhy, " stands in for "+holderName(view.Doc))}
+	if g.Rescuing && n.settings.GuardHeld != nil {
+		g.Held = n.settings.GuardHeld()
+	}
 	if view.Mine || !view.Found || view.Doc.Holder == "" {
 		return g
 	}

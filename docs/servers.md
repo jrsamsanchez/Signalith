@@ -268,9 +268,19 @@ When the server that runs the jobs has not been heard from for 10 minutes and no
 runs the disk guard in its place, each server logs an error once and its
 `signalith_disk_guard_unattended_seconds` metric rises above 0, for an
 [alert](metrics.md#alerts-to-start-with).
-If the network splits so that the server that runs the jobs still reaches OpenSearch
-but another server can't reach it, both may run the disk guard at once. Both delete
-from the oldest days, so their deletions overlap rather than add up.
+A server that stands in cannot keep the other one out: moving the job lease to it
+would be a write, which OpenSearch refuses while its disk is full. So before it deletes
+anything, it watches the indices for four and a half minutes, and once a day or month
+of events that it did not delete goes away, it deletes nothing for as long again. That
+most likely means the server that runs the jobs still runs its own disk guard, and only
+this server can't reach it; the log and the full disk warning say so, and after 10
+minutes the metric above rises too. A day an admin deletes by hand holds it off only
+for those minutes. This leaves one accepted gap: if the network splits (or someone on it
+drops the checks) so that the server that runs the jobs still reaches OpenSearch but
+another server can't reach it, and the first one's guard has nothing to delete while
+the other watches, both may run the disk guard later. Both only delete days older than
+**Min days**, from the oldest, so their deletions overlap rather than add up, and the
+standing in ends as soon as OpenSearch takes writes again.
 
 ## Clocks
 

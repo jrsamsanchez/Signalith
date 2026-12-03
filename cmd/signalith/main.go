@@ -2276,7 +2276,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		// RunsGuard: while OpenSearch refuses writes, a server may run the
 		// disk guard in place of a job holder that is gone.
 		ret.Leader = func() (bool, string) { return r.node.RunsGuard(), r.node.JobHolder() }
-		ret.Fence = r.node.Check
+		ret.Fence, ret.StandIn = r.node.Check, r.node.Lease().Rescuing
 		snaps.Allowed, snaps.Fence = r.node.RunsJobs, r.node.Check
 		// The scheduler, the feeds and the notifications ask before each
 		// run, download or message, so a server that lost the job lease
@@ -2407,7 +2407,8 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			DetReleased: r.detPrints.released,
 			// While OpenSearch refuses writes, whether the job holder still
 			// runs is told by its node URL.
-			Probe: cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
+			Probe:     cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
+			GuardHeld: ret.StandInHeld,
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {
