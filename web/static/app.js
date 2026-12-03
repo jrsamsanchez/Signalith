@@ -140,7 +140,9 @@ const toSignIn = (change, mfa) => {
   if (signingIn) return;
   signingIn = true;
   if (!change && !mfa) clearUserStorage();
-  location.assign('login?' + (change ? 'change=1&' : '') + (mfa ? 'mfa=setup&' : '') + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+  // reason=ended has the sign-in page say why it is shown, without
+  // saying which kind of end it was.
+  location.assign('login?' + (change ? 'change=1&' : '') + (mfa ? 'mfa=setup&' : '') + (change || mfa ? '' : 'reason=ended&') + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash));
 };
 // A request made with no one using the page in the last few seconds,
 // such as a refresh on a timer, is marked as background so the server does
@@ -225,7 +227,16 @@ async function apiRaw(path, opts) {
     // The tenant this page shows: the server refuses the request if the
     // session has moved to another since (a switch in another tab).
     if (pageTenant) headers.set('X-Signalith-Tenant', pageTenant);
-    return fetch(path.replace(/^\//, ''), { ...opts, headers });
+    // fetch fails with the browser's own words ("Failed to fetch", "Load
+    // failed", "NetworkError when attempting…"): say it plainly instead.
+    // A cancelled request keeps its AbortError, which callers look for.
+    return fetch(path.replace(/^\//, ''), { ...opts, headers }).catch((e) => {
+      if (e && e.name === 'AbortError') throw e;
+      const err = new Error('Signalith could not be reached. Check your connection, then try again.');
+      err.status = 0;
+      err.code = 'unreachable';
+      throw err;
+    });
   };
   let resp = await send();
   noteConfig(resp);
@@ -236,6 +247,18 @@ async function apiRaw(path, opts) {
   }
   apiVersion(resp);
   return resp;
+}
+
+// plainStatus says what an answer with no message of its own means (a
+// proxy's or load balancer's page, not this server's JSON).
+function plainStatus(status) {
+  if (status === 401) return 'Your session ended. Sign in again to continue.';
+  if (status === 403) return 'Your account can’t do that here.';
+  if (status === 404) return 'That was not found. It may have been removed.';
+  if (status === 413) return 'That is too large for the server to take.';
+  if (status === 429) return 'Too many requests just now. Wait a moment, then try again.';
+  if (status >= 500) return 'The server could not answer just now. Try again in a moment; if it keeps happening, an admin can check the server log.';
+  return 'The request did not work (HTTP ' + status + '). Try again.';
 }
 
 async function api(path, body, method, extraHeaders, signal) {
@@ -271,7 +294,7 @@ async function api(path, body, method, extraHeaders, signal) {
   // OpenSearch was slow): the session still stands, so the page stays.
   if (resp.status === 503 && data.code === 'session_unchecked') sessionUnchecked(data.error);
   if (!resp.ok) {
-    const err = new Error(data.error || resp.statusText);
+    const err = new Error(data.error || plainStatus(resp.status));
     err.status = resp.status;
     err.pos = data.pos;
     err.problems = data.problems;
@@ -532,6 +555,16 @@ function syncSettingsTabs(inSettings) {
   const cur = tabs.find((t) => t.hasAttribute('aria-current'));
   if (inSettings && cur) revealSettingsTab(list, cur, true);
   syncSettingsTabEdges(bar, list);
+  // A provider admin working in a tenant is told whether this page is the
+  // tenant's own or the whole install's (UI-ADM-19).
+  const scope = $('set-scope');
+  const working = me && !me.tenant && pageTenant && pageTenant !== 'default';
+  scope.classList.toggle('hidden', !(inSettings && cur && working));
+  if (inSettings && cur && working) {
+    const t = ($('tenant-name') && $('tenant-name').textContent.trim()) || pageTenant;
+    scope.replaceChildren(icon(providerOnly(cur.dataset.page) ? 'globe' : 'layers', 'icon--sm'),
+      providerOnly(cur.dataset.page) ? 'For every tenant: this page is about the whole install.' : `For ${t} only.`);
+  }
 }
 
 // revealSettingsTab scrolls the row, when it scrolls, so the tab is
@@ -863,6 +896,35 @@ function sidePanel(panel, key) {
   if ($(id)) sidePanel($(id), key);
 });
 
+// ---------- app shell: scroll boxes a keyboard can reach ----------
+// A table or code block wider than the screen scrolls sideways in its
+// box. When it does, the box takes focus (so arrow keys scroll it) and is
+// a named region; when it fits, it is left out of the Tab order.
+const SCROLL_BOXES = '.table-wrap, pre.mt-snippet, pre.code-block';
+function markScrollBox(box) {
+  const scrolls = box.scrollWidth > box.clientWidth + 1;
+  if (scrolls && !box.hasAttribute('tabindex')) {
+    const t = box.querySelector('table');
+    const cap = t && (t.getAttribute('aria-label') || (t.caption && t.caption.textContent));
+    const sec = box.closest('section, .card, .page');
+    const head = sec && sec.querySelector('h1, h2, h3, h4');
+    box.setAttribute('tabindex', '0');
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', (cap || (head && head.textContent) || 'Table').trim() + ', scrolls sideways');
+    box.dataset.scrollBox = '';
+  } else if (!scrolls && 'scrollBox' in box.dataset) {
+    ['tabindex', 'role', 'aria-label', 'data-scroll-box'].forEach((a) => box.removeAttribute(a));
+  }
+}
+let scrollBoxTimer = null;
+const markScrollBoxes = () => {
+  if (scrollBoxTimer) return;
+  scrollBoxTimer = setTimeout(() => { scrollBoxTimer = null; document.querySelectorAll(SCROLL_BOXES).forEach(markScrollBox); }, 300);
+};
+new MutationObserver(markScrollBoxes).observe(document.body, { childList: true, subtree: true });
+addEventListener('resize', markScrollBoxes);
+addEventListener('hashchange', markScrollBoxes);
+
 // ---------- app shell: page jumper ----------
 // Typing in the sidebar box filters the nav; Enter opens the first match.
 // Ctrl+K (Cmd+K on a Mac), or / when not typing, focuses it.
@@ -903,8 +965,28 @@ function jumpMatches() {
   });
   document.querySelectorAll('#sidebar .nav__group').forEach((g) => g.classList.toggle('hidden', !g.querySelector('.nav__item:not(.hidden)')));
   $('jump-empty').classList.toggle('hidden', hits.length > 0);
-  return hits;
+  // Enter opens the best match: a page named exactly what was typed, then
+  // one whose name starts with it, then one with a word that does, then
+  // the rest in nav order. It is marked, so Enter's target is visible.
+  const rank = (a) => {
+    const t = a.textContent.trim().toLowerCase();
+    if (t === q) return 0;
+    if (t.startsWith(q)) return 1;
+    if (t.split(/[\s&,]+/).some((w) => w.startsWith(q))) return 2;
+    return 3;
+  };
+  const best = q ? hits.reduce((b, a) => (rank(a) < rank(b) ? a : b), hits[0]) : null;
+  document.querySelectorAll('#sidebar .nav__item.is-best').forEach((a) => a.classList.remove('is-best'));
+  if (best) best.classList.add('is-best');
+  // Screen readers hear how many pages match, once typing pauses.
+  clearTimeout(jumpSayTimer);
+  jumpSayTimer = setTimeout(() => {
+    $('jump-count').textContent = !q ? '' : hits.length === 0 ? 'No page matches.'
+      : `${hits.length} ${hits.length === 1 ? 'page matches' : 'pages match'}. Enter opens ${best.textContent.trim()}.`;
+  }, 400);
+  return q && best ? [best, ...hits.filter((a) => a !== best)] : hits;
 }
+let jumpSayTimer = null;
 function clearJump() {
   jump.value = '';
   jumpMatches();
@@ -920,12 +1002,24 @@ jump.addEventListener('keydown', (ev) => {
       showPage(first.dataset.page);
     }
   } else if (ev.key === 'ArrowDown') {
-    const first = jumpMatches()[0];
+    const first = visibleNavItems()[0];
     if (first) { ev.preventDefault(); first.focus(); }
   } else if (ev.key === 'Escape') {
     ev.stopPropagation();
     if (jump.value) clearJump(); else jump.blur();
   }
+});
+// Up and Down move through the pages shown while something is typed; Up
+// from the first goes back to the box.
+const visibleNavItems = () => [...document.querySelectorAll('#sidebar .nav__item[data-page]:not(.hidden)')].filter((a) => !a.closest('.nav__group.hidden'));
+$('nav').addEventListener('keydown', (ev) => {
+  if (!jump.value || (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp')) return;
+  const items = visibleNavItems();
+  const i = items.indexOf(document.activeElement);
+  if (i < 0) return;
+  ev.preventDefault();
+  if (ev.key === 'ArrowUp' && i === 0) jump.focus();
+  else (items[i + (ev.key === 'ArrowDown' ? 1 : -1)] || items[i]).focus();
 });
 jump.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== jump && !$('sidebar').contains(document.activeElement)) clearJump(); }, 150); });
 
@@ -1042,7 +1136,7 @@ function showUser(m) {
   $('user-menu-name').textContent = name;
   const meta = [m.name && m.name !== m.username ? m.username : '', m.role_label, SOURCE_NOTE[m.source] || ''].filter(Boolean);
   $('user-menu-meta').textContent = meta.join(' · ');
-  $('user-menu').querySelector('summary').setAttribute('aria-label', `Account menu: ${name}, ${m.role_label || m.role}`);
+  $('user-menu').querySelector('summary').setAttribute('aria-label', `${name}, account menu, ${m.role_label || m.role}`);
   $('change-password').classList.toggle('hidden', !m.can_change_password);
   // Single sign-on users get the second step from where they sign in.
   $('mfa-open').classList.toggle('hidden', !['local', 'builtin', 'directory'].includes(m.source) || m.auth === 'token');
@@ -1078,6 +1172,23 @@ aboutBox.querySelector('[data-close]').addEventListener('click', () => aboutBox.
 aboutBox.addEventListener('pointerdown', (ev) => { aboutPressedBackdrop = ev.target === aboutBox; });
 aboutBox.addEventListener('click', (ev) => { if (aboutPressedBackdrop && ev.target === aboutBox) aboutBox.close(); });
 aboutBox.addEventListener('close', () => $('user-menu').querySelector('summary').focus());
+
+// The other dialogs opened from the account menu (Change password,
+// Signed-in sessions, Two-step sign-in, AI accounts) do the same: when the
+// dialog closes and focus would fall to the page itself, it goes back to
+// the account menu, so a keyboard user does not start again from the top.
+// Close events don't bubble, so this listens in the capture phase.
+let menuDialog = false;
+$('user-menu').addEventListener('click', (ev) => { if (ev.target.closest('button')) menuDialog = true; });
+document.addEventListener('close', (ev) => {
+  if (!menuDialog || !(ev.target instanceof HTMLDialogElement)) return;
+  setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return;
+    menuDialog = false;
+    const a = document.activeElement;
+    if (!a || a === document.body) $('user-menu').querySelector('summary').focus();
+  }, 0);
+}, true);
 
 // ---------- app shell: sidebar health ----------
 // One calm line about OpenSearch and when the last event arrived; the
@@ -1135,9 +1246,24 @@ function withCode(text) {
   return parts;
 }
 
+function showVersion(v) {
+  if (/^v\d+\.\d+\.\d+$/.test(v || '')) docsRef = v;
+  if (!v) return;
+  $('user-menu-version').textContent = v;
+  $('about-version').textContent = 'Version ' + v;
+  $('about-version').classList.remove('hidden');
+}
+
 // renderHealthCard draws the card from an api/health reply. The Health page
 // passes its own replies here too, so the card and the page never disagree.
 function renderHealthCard(h) {
+  if (h.tenant) {
+    // A tenant's users get no word on the provider's server (api/health
+    // gives them the version only), so there is no card to show.
+    $('health-card').classList.add('hidden');
+    showVersion(h.version);
+    return;
+  }
   const os = h.opensearch || {};
   const ing = h.ingest || {};
   const warnings = h.warnings || [];
@@ -1147,7 +1273,6 @@ function renderHealthCard(h) {
   // events, the servers' red problems or config warnings change the card.
   let state = '';
   let title = 'Healthy';
-  if (/^v\d+\.\d+\.\d+$/.test(h.version || '')) docsRef = h.version;
   if (!os.status || os.status === 'red' || os.status === 'unreachable' || os.status === 'refused') {
     // Too busy is amber, as on the Health page, unless something is down.
     state = os.status === 'refused' && os.problem === 'busy' && !banners.length ? 'warn' : 'down';
@@ -1164,18 +1289,18 @@ function renderHealthCard(h) {
   const pulse = $('health-pulse');
   if (state) pulse.dataset.state = state; else delete pulse.dataset.state;
   $('health-title').textContent = title;
-  const meta = [ing.last_seen ? 'Last event ' + ago(ing.last_seen) : 'No events since start'];
+  // The counts are of events this server received since it started:
+  // loaded sample data and events stored before a restart aren't in them.
+  const sampleOn = typeof sampleInfo !== 'undefined' && sampleInfo && sampleInfo.loaded;
+  const meta = [ing.last_seen ? 'Last event ' + ago(ing.last_seen) : sampleOn ? 'Sample data only, none received' : 'None received since start'];
   if (failed) meta.push(failed.toLocaleString() + ' failed');
   $('health-meta').textContent = meta.join(' · ');
   const card = $('health-card');
   card.title = visibleText([osTitle(os), os.error, ...banners, h.backup && h.backup.alert, ...warnings].filter(Boolean).join('\n'));
-  card.setAttribute('aria-label', `Health: ${title}, ${osTitle(os)}, ${meta.join(', ')}`);
+  // The name starts with what the card shows, so voice control finds it.
+  card.setAttribute('aria-label', `${title}, ${meta.join(', ')}. Health: ${osTitle(os)}`);
   card.classList.remove('hidden');
-  if (h.version) {
-    $('user-menu-version').textContent = h.version;
-    $('about-version').textContent = 'Version ' + h.version;
-    $('about-version').classList.remove('hidden');
-  }
+  showVersion(h.version);
   clusterBanner.list = banners;
   meReady.then(renderClusterBanner);
   renderSecurityCount(h.security);
@@ -1438,6 +1563,9 @@ function renderQuery(box, text, opts = {}) {
 }
 
 const queryBox = $('query');
+// linkQuery is the query a link filled in, until the analyst edits it
+// (searchFromLink).
+let linkQuery = null;
 let queryErrorAt = null;
 function renderEditor() {
   renderQuery($('query-hl'), queryBox.value, { lines: true, errorAt: queryErrorAt });
@@ -1669,7 +1797,7 @@ function acceptSuggestion(i) {
 queryBox.addEventListener('keydown', (ev) => {
   const enter = ev.key === 'Enter' && !ev.isComposing && !ev.altKey;
   if (enter && !ev.shiftKey && (ev.ctrlKey || ev.metaKey || !(suggestions.length && suggestPicked))) {
-    ev.preventDefault(); suggestions = []; renderSuggestions(); runSearch({ writeLookups: true }); return;
+    ev.preventDefault(); suggestions = []; renderSuggestions(); runSearch({ writeLookups: mayWriteLookups() }); return;
   }
   if (!suggestions.length) return;
   if (ev.key === 'ArrowDown') { ev.preventDefault(); suggestIndex = (suggestIndex + 1) % suggestions.length; suggestPicked = true; renderSuggestions(); }
@@ -1684,6 +1812,7 @@ queryBox.addEventListener('blur', () => setTimeout(() => { suggestions = []; ren
 
 let parseTimer = null;
 function onQueryInput() {
+  if (linkQuery !== null && queryBox.value !== linkQuery) linkQuery = null;
   clearQueryError();
   hideExplanation();
   saveDraft();
@@ -1954,7 +2083,7 @@ async function runSearch(opts) {
     if (searchAbort === abort) searchAbort = null;
   }
 }
-$('run').addEventListener('click', () => runSearch({ writeLookups: true }));
+$('run').addEventListener('click', () => runSearch({ writeLookups: mayWriteLookups() }));
 function stopSearch() {
   if (searchAbort) searchAbort.abort();
 }
@@ -1973,6 +2102,7 @@ function searchLink(query, e) {
   if (e) p.set('earliest', e);
   return '#search?' + p;
 }
+const mayWriteLookups = () => linkQuery === null || queryBox.value !== linkQuery;
 function searchFromLink(query) {
   const p = new URLSearchParams(query);
   const q = (p.get('q') || '').slice(0, 20000);
@@ -1984,13 +2114,21 @@ function searchFromLink(query) {
     pickedTime = e;
     try { localStorage.setItem('signalith.time', e); } catch (_) { /* ignore */ }
   }
+  // The linked query is not kept as this browser's draft, so a reload
+  // does not turn it into the analyst's own query.
+  let draft = null;
+  try { draft = localStorage.getItem('signalith.query'); } catch (_) { /* ignore */ }
   setQuery(q);
+  try { if (draft == null) localStorage.removeItem('signalith.query'); else localStorage.setItem('signalith.query', draft); } catch (_) { /* ignore */ }
+  linkQuery = queryBox.value;
   syncTimePicker();
   // A link fills the search but does not run it: a link from someone
   // else should not start a heavy search, or a lookup at an outside
-  // provider, before the analyst has read the query.
+  // provider, before the analyst has read the query. Nor does pressing
+  // Search write the lookups its outputlookup names until the analyst
+  // edits the query and makes it their own (mayWriteLookups).
   $('run').focus();
-  toast('Opened from a link. Read the query, then press Search to run it.', null, { title: 'Search not run yet' });
+  toast('Opened from a link. Read the query, then press Search to run it. Lookups it would write are not written unless you edit it first.', null, { title: 'Search not run yet' });
 }
 $('time').addEventListener('change', () => {
   const v = $('time').value;
@@ -3496,7 +3634,9 @@ function agentTokClusterCA() {
       $('agent-token-help').after(line);
     }
     const fp = t.ca_sha256.split(':').slice(0, 8).join(':') + '…';
-    fill(line, 'Agents trust the cluster’s certificate authority (fingerprint ', el('span', { class: 'mono', title: t.ca_sha256 }, fp), '); one file works for every server.');
+    // One span, so the hint's flex layout keeps it a single flowing line
+    // on phones, not three columns (UI-ACC-11).
+    fill(line, el('span', {}, 'Agents trust the cluster’s certificate authority (fingerprint ', el('span', { class: 'mono', title: t.ca_sha256 }, fp), '); one file works for every server.'));
   });
 }
 
@@ -4477,7 +4617,7 @@ async function syslogLoadCA(h) {
   if (st.ca && st.ca.fp === fp && st.ca.next === next) return;
   try {
     const resp = await apiRaw(next ? 'api/tls/ca.pem?which=both' : 'api/tls/ca.pem');
-    if (!resp.ok) throw new Error(resp.statusText);
+    if (!resp.ok) throw new Error(plainStatus(resp.status));
     st.ca = { fp, next, own: !!h.tls.own_ca, pem: await resp.text() };
   } catch (_) {
     st.ca = null; // the setups fall back to TCP or UDP
@@ -5278,7 +5418,7 @@ function healthPageRender(h) {
 
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const kpis = el('div', { class: 'kpis hp-kpis' },
-    healthPageKpi('inbox', 'Events received', healthPageNum(received), 'Since the server started'),
+    healthPageKpi('inbox', 'Events received', healthPageNum(received), 'By this server since it started'),
     healthPageKpi('database', 'Indexed', healthPageNum(indexed), received ? Math.floor((indexed / received) * 1000) / 10 + '% of received' : 'Stored in OpenSearch'),
     healthPageKpi('circle-x', 'Failed', healthPageNum(failed), failed ? 'Not stored' : refused ? `None lost; ${healthPageNum(refused)} refused for now` : 'None since start', failed ? 'warning' : ''),
     healthPageKpi('clock', 'Last event', lastAgo ? cap(lastAgo) : el('span', { class: 'kpi__none' }, el('span', { 'aria-hidden': 'true' }, '–'), el('span', { class: 'sr-only' }, 'None')), ing.last_seen ? fmtTime(ing.last_seen) : 'No events since start'));
@@ -5298,7 +5438,7 @@ function healthPageRender(h) {
   if (failed) ingRow = ['warn', 'Some events failed', `${healthPageNum(failed)} of ${healthPageNum(received)} events since start could not be stored.`];
   else if (recent) ingRow = ['', 'Receiving', `Last event ${lastAgo}.`];
   else if (ing.last_seen) ingRow = ['idle', 'Quiet', `Last event ${lastAgo}.`];
-  else ingRow = ['idle', 'Waiting', ['No events since the server started. ', el('a', { href: '#data', 'data-page': 'data', 'data-min-role': 'admin' }, 'Add data')]];
+  else ingRow = ['idle', 'Waiting', ['This server has received no events since it started (stored and sample events don’t count here). ', el('a', { href: '#data', 'data-page': 'data', 'data-min-role': 'admin' }, 'Add data')]];
   // Events kept, but adjusted: say so, so it is never silent.
   const adjusted = [];
   if (ing.retimed) adjusted.push(`${healthPageNum(ing.retimed)} ${ing.retimed === 1 ? 'event was' : 'events were'} dated too far back or ahead and filed under the time ${ing.retimed === 1 ? 'it' : 'they'} arrived (search device_time=* to find them).`);
@@ -5317,7 +5457,7 @@ function healthPageRender(h) {
         h.config_file ? ['Config file ', el('code', {}, h.config_file)] : can('admin') ? 'No config file.' : ''),
       h.sensors ? healthSensorRow(h.sensors) : null));
   const card = el('div', { class: 'card' },
-    el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'Components'))),
+    el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'Components'))),
     el('div', { class: 'table-wrap' }, table),
     el('div', { class: 'table-foot' }, el('span', { class: 'live', id: 'health-live' })));
   const box = $('health');
@@ -5353,7 +5493,7 @@ function healthClusterCard(c) {
   const sub = `${n} running ${n === 1 ? 'server' : 'servers'}, each since it last started` +
     (t.no_figures ? `; ${t.no_figures} more on an older version ${t.no_figures === 1 ? 'is' : 'are'} not counted.` : '.');
   return [el('div', { class: 'card hp-cluster' },
-    el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'All servers'), el('p', { class: 'card__sub' }, sub))),
+    el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'All servers'), el('p', { class: 'card__sub' }, sub))),
     el('div', { class: 'table-wrap' }, el('table', { class: 'table hp-cluster__table' }, head, el('tbody', {}, ...rows, total))))];
 }
 
@@ -5409,7 +5549,7 @@ function healthBackupCard(b) {
     el('tbody', {}, healthPageRow('archive', 'OpenSearch snapshots', sn.policy || '', tone, label, details), filesRow));
   const docs = el('a', { href: 'https://github.com/jrsamsanchez/signalith/blob/' + docsRef + '/docs/backup.md', target: '_blank', rel: 'noopener noreferrer' }, 'How to restore');
   return [el('div', { class: 'card hp-backups' },
-    el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'Backups'),
+    el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'Backups'),
       el('p', { class: 'card__sub' }, 'Events, findings, cases and shared settings are in OpenSearch’s snapshots; each server’s keys and files in its signalith backup. ', docs, '.'))),
     el('div', { class: 'table-wrap' }, table))];
 }
@@ -5429,7 +5569,7 @@ function healthSensorRow(c) {
 // with the messages, and the senders it heard from lately. Host names
 // come from the network, so everything is set as text.
 function healthSyslogCard(sl) {
-  const title = el('h3', { class: 'card__title' }, 'Syslog');
+  const title = el('h2', { class: 'card__title' }, 'Syslog');
   if (!sl.enabled) {
     return el('div', { class: 'card hp-syslog' },
       el('div', { class: 'card__head' }, el('div', {}, title)),
@@ -5597,7 +5737,7 @@ function healthPageSkeleton() {
   healthPageState.key = '';
   box.setAttribute('aria-busy', 'true');
   box.replaceChildren(el('div', { class: 'kpis hp-kpis' }, kpi(), kpi(), kpi(), kpi()),
-    el('div', { class: 'card' }, el('div', { class: 'card__head' }, el('div', {}, el('h3', { class: 'card__title' }, 'Components'))),
+    el('div', { class: 'card' }, el('div', { class: 'card__head' }, el('div', {}, el('h2', { class: 'card__title' }, 'Components'))),
       el('div', { class: 'table-wrap' }, el('table', { class: 'table hp-table', 'aria-busy': 'true' }, el('tbody', {}, row(), row(), row())))));
 }
 

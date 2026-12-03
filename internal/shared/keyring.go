@@ -37,6 +37,11 @@ type KeyringMember struct {
 	Fingerprint string `json:"fingerprint"`
 	AddedAt     string `json:"added_at"`
 	AddedBy     string `json:"added_by"`
+	// AddedWith is the id of the join token whose join added the server
+	// (AddedBy is AddedByJoin), so that only that join can be taken back
+	// (WithdrawJoin); empty for any other way in, and for servers that
+	// joined before it was kept.
+	AddedWith string `json:"added_with,omitempty"`
 }
 
 // KeyringBody is the body of the keyring document.

@@ -242,7 +242,11 @@ showing them as they were last seen instead of marking them all as not answering
 
 If the server that runs the jobs stops while the disk is full, nobody can take the
 jobs over until OpenSearch takes writes again. So the other servers check whether it
-still answers at its address for the other servers (`server.node_url`). Once it has
+still answers at its address for the other servers (`server.node_url`): they ask its
+`/livez` for that server by node id, so a server that is hung (its computer still
+accepts connections, but nothing answers) counts as gone, and so does an answer from
+another server behind the same address (a load balancer). A certificate the asking
+server can't check counts as an answer. Once it has
 not answered for 30 seconds, one server that may run the jobs (the one with the
 lowest node id of those up, whose files are the same) runs the disk guard in its
 place. It writes nothing to the cluster's records, and stops as soon as writes work
@@ -417,7 +421,9 @@ part:
   normally and allowed to run the jobs.
 - **Remove from the cluster** takes a server out for good: off the list of servers and
   out of the keyring, so it gets no new cluster key. Drain it or stop it first; a
-  server that just went offline can be removed after 10 minutes. A server cannot
+  server that just went offline can be removed after 10 minutes. A drained server
+  removed while it still runs counts for the cluster's level until you stop it (it
+  may still write events in its version's format); then it stops counting at once. A server cannot
   remove itself from its own page: use another server's page, or run
   `signalith cluster leave` on it while it is stopped.
 
@@ -1095,7 +1101,8 @@ feature turns on; the Servers page names the servers it still waits for. After t
 raise, a server of an older version refuses to start. From this version on, its
 message names the version to install; an older release says only which level the
 shared settings are at, and that a newer version wrote them. A server you took away for good still counts for 24 hours:
-remove it on the Servers page so it stops counting at once.
+remove it on the Servers page so it stops counting at once (a server removed while it
+still runs counts until it stops).
 
 ### Going back to the previous version
 

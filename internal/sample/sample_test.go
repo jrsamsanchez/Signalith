@@ -4,6 +4,8 @@
 package sample
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"reflect"
@@ -244,7 +246,7 @@ func TestRecipeEveryEnabledDetectionHasData(t *testing.T) {
 			// Disabled by default: the sample still includes matching data, so
 			// enabling it fires. Assert the data exists but do not require a
 			// story to claim it.
-			if !anyMatch(d, q, indicatorValues) {
+			if !anyMatch(t, d, det, q, indicatorValues) {
 				t.Errorf("disabled detection %s has no matching sample data", det.ID)
 			}
 			continue
@@ -253,7 +255,7 @@ func TestRecipeEveryEnabledDetectionHasData(t *testing.T) {
 		if !claimed[det.ID] {
 			t.Errorf("enabled detection %s is not named by any story", det.ID)
 		}
-		if !anyMatch(d, q, indicatorValues) {
+		if !anyMatch(t, d, det, q, indicatorValues) {
 			t.Errorf("enabled detection %s has no matching sample data", det.ID)
 		}
 	}
@@ -270,30 +272,42 @@ func TestRecipeEveryEnabledDetectionHasData(t *testing.T) {
 	}
 }
 
-// anyMatch reports whether any sample event matches the query's leading
-// search (datamodel + filter, evaluated as OpenSearch would by
-// search.MatchDoc, so =~ and numeric comparisons count too), or, for a threatmatch query, carries a value
-// that is in the sample threat intel.
-func anyMatch(d *Data, q *query.Query, indicators map[string]bool) bool {
+// anyMatch reports whether a run of the detection would return a row
+// over the sample: some events match the query's leading search
+// (datamodel + filter, evaluated as OpenSearch would by search.MatchDoc,
+// so =~ and numeric comparisons count too), and the query's commands
+// (stats, where and so on, run in memory by search.RunCommands) leave a
+// row over the events of one run's window, the window ending just after
+// one of them (DET3-09). For a threatmatch query, an event must carry a
+// value that is in the sample threat intel; a query whose commands read
+// other data (lookup, enrich) is judged by its filter alone.
+func anyMatch(t *testing.T, d *Data, det *detect.Detection, q *query.Query, indicators map[string]bool) bool {
+	t.Helper()
 	threat := false
 	for _, c := range q.Commands {
 		if _, ok := c.(*query.ThreatMatch); ok {
 			threat = true
 		}
 	}
+	type hit struct {
+		at  time.Time
+		doc map[string]any
+	}
+	var hits []hit
 	for _, e := range d.Events {
 		if q.Datamodel != "" && !strings.EqualFold(e.Model, q.Datamodel) {
 			continue
 		}
 		doc := e.Document()
 		// The origin the loader stamps on the stored event.
-		for k, v := range map[string]string{ingest.IntakeField: e.Origin.Intake, ingest.TokenPurposeField: e.Origin.Purpose} {
+		for k, v := range map[string]string{ingest.IntakeField: e.Origin.Intake, ingest.TokenPurposeField: e.Origin.Purpose,
+			ingest.TokenField: e.Origin.TokenName, ingest.TokenIDField: e.Origin.TokenID, ingest.SenderField: e.Origin.Sender} {
 			if v != "" {
 				doc[k] = v
 			}
 		}
 		if ok, err := search.MatchDoc(q.Search, doc); err != nil {
-			panic(fmt.Sprintf("search %v: %v", q.Search, err))
+			t.Fatalf("%s: search %v: %v", det.ID, q.Search, err)
 		} else if !ok {
 			continue
 		}
@@ -303,9 +317,50 @@ func anyMatch(d *Data, q *query.Query, indicators map[string]bool) bool {
 			}
 			continue
 		}
-		return true
+		hits = append(hits, hit{e.Time, doc})
+	}
+	if len(hits) == 0 {
+		return false
+	}
+	slices.SortFunc(hits, func(a, b hit) int { return a.at.Compare(b.at) })
+	for _, h := range hits {
+		from, to, err := detect.Window(det, h.at.Add(time.Second))
+		if err != nil {
+			t.Fatalf("%s: window: %v", det.ID, err)
+		}
+		var docs []map[string]any
+		for _, o := range hits {
+			if !o.at.Before(from) && o.at.Before(to) {
+				docs = append(docs, stored(t, o.doc))
+			}
+		}
+		rows, err := search.RunCommands(context.Background(), docs, q.Commands)
+		if err != nil {
+			if strings.Contains(err.Error(), "reads other data") {
+				return true
+			}
+			t.Fatalf("%s: commands: %v", det.ID, err)
+		}
+		if len(rows) > 0 {
+			return true
+		}
 	}
 	return false
+}
+
+// stored is doc as a search reads it back: through JSON, so a list of
+// values is a []any, as the commands expect.
+func stored(t *testing.T, doc map[string]any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func eventHitsIntel(e ingest.Event, indicators map[string]bool) bool {
@@ -333,7 +388,7 @@ func eventHitsIntel(e ingest.Event, indicators map[string]bool) bool {
 func TestStories(t *testing.T) {
 	d := genData(t, SizeSmall)
 	want := []string{"linux-ssh-intrusion", "phishing-to-c2", "ransomware-prep", "domain-persistence", "benign-lookalikes",
-		"malware-outbreak", "antivirus-housekeeping", "vulnerability-scan", "dns-tunnel-and-scan", "network-hygiene", "sensor-upkeep", "source-stopped", "agent-silent", "plant-intrusion", "exposed-plc"}
+		"malware-outbreak", "antivirus-housekeeping", "vulnerability-scan", "dns-tunnel-and-scan", "network-hygiene", "sensor-upkeep", "source-stopped", "agent-silent", "host-mismatch", "plant-intrusion", "exposed-plc"}
 	if len(d.Stories) != len(want) {
 		t.Errorf("%d stories, want %d", len(d.Stories), len(want))
 	}

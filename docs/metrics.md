@@ -105,7 +105,7 @@ Counters count from the server's start.
 | `signalith_syslog_enabled` | gauge | 1 when the server receives syslog. The syslog metrics below are there only then. |
 | `signalith_syslog_messages_received_total` | counter | Messages accepted from allowed senders. |
 | `signalith_syslog_messages_dropped_total` | counter | Messages lost because the queue was full or the server was stopping. |
-| `signalith_syslog_udp_kernel_dropped_total` | counter | UDP messages the operating system dropped before the server read them, because the socket's buffer was full (Linux only; 0 elsewhere). |
+| `signalith_syslog_udp_kernel_dropped_total` | counter | UDP messages the operating system dropped before the server read them, because the socket's buffer was full. On Windows, the whole computer's UDP receive errors since syslog started; 0 on other systems than Linux and Windows. |
 | `signalith_syslog_messages_write_failed_total` | counter | Messages OpenSearch did not store and the spool did not keep. |
 | `signalith_syslog_messages_rejected_total{reason}` | counter | Messages and connections turned away: `not_allowed`, `too_large`, `bad_framing`, `too_many_connections`, `too_many_from_sender`, `proxy_untrusted`. |
 | `signalith_syslog_queue_depth`, `signalith_syslog_connections` | gauge | Messages waiting to be written; open TCP and TLS connections. |
@@ -121,7 +121,7 @@ Counters count from the server's start.
 | `signalith_retention_disk_guard_state{state}` | gauge | 1 for the [disk guard](retention.md)'s state: `off`, `ok`, `over` its limit, `unknown` (the disk can't be read), `paused` (the retention settings have errors). |
 | `signalith_retention_disk_guard_waiting` | gauge | 1 while the guard waits for the next scheduled run, after one that could not get the disk under its limit. |
 | `signalith_retention_disk_guard_limit_percent` | gauge | The guard's limit. |
-| `signalith_retention_month_blocks_lifted` | counter | Write blocks that a disk guard run left on this month's index of events (it stopped between blocking the index and deleting it), lifted by a later run on this server. |
+| `signalith_retention_month_blocks_lifted` | counter | Write blocks that a disk guard run left on this month's index of events (it stopped between blocking the index and deleting it), lifted by a later run on this server. A block no guard run set stays. |
 
 What the server asks OpenSearch for (status, blocks, shards, disk, the
 retention history) is read at most every 30 seconds, however many scrapers

@@ -396,6 +396,43 @@ func (t *Tokens) Consume(ctx context.Context, id string, used UsedBy, proofCheck
 	return &Consumed{Body: b, Secret: secret}, nil
 }
 
+// Spent reads the token id from OpenSearch now and returns it with its
+// secret when a join used it, for a joining server that takes back a join
+// it could not finish (Withdraw). Its errors are ErrTokenUnknown, or
+// ErrTokenUsed for a token no join used yet. Clear the secret once used.
+func (t *Tokens) Spent(ctx context.Context, id string) (*Consumed, error) {
+	if err := t.writable(); err != nil {
+		return nil, err
+	}
+	h, c, err := t.parts()
+	if err != nil {
+		return nil, err
+	}
+	if !ValidID(id) {
+		return nil, ErrTokenUnknown
+	}
+	if err := c.Refresh(ctx, id); err != nil {
+		return nil, err
+	}
+	b, _, ok := c.Get(id)
+	if !ok {
+		return nil, ErrTokenUnknown
+	}
+	if b.UsesLeft > 0 || b.UsedBy == nil {
+		return nil, fmt.Errorf("%w: no join used it yet", ErrTokenUsed)
+	}
+	plain, err := opener(h.Keys()).Open(SecretField(id), b.Secret)
+	if err != nil {
+		return nil, fmt.Errorf("%w: its secret cannot be opened with this server's cluster keys (%v)", ErrTokenUnknown, err)
+	}
+	secret, err := base64.RawURLEncoding.DecodeString(plain)
+	if err != nil || len(secret) != SecretSize {
+		return nil, fmt.Errorf("%w: its secret is damaged", ErrTokenUnknown)
+	}
+	b.Secret = ""
+	return &Consumed{Body: b, Secret: secret}, nil
+}
+
 // opener opens values sealed with any of the cluster keys this server
 // has.
 func opener(keys *shared.KeySet) secrets.Opener {

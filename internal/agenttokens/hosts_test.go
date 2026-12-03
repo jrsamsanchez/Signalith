@@ -448,3 +448,81 @@ func TestRevokeLineKeepsRevokedAndMovedKeys(t *testing.T) {
 		t.Errorf("the moved computer's new key: %v", res)
 	}
 }
+
+// A computer installed again lost its key: its new enrollment is
+// refused, and noted on the key that holds the name, for the Endpoints
+// page (INS3-09). The name is never released by it.
+func TestNoteRefused(t *testing.T) {
+	fake := ostest.New(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	r := newReg(t, fake.URL, "n1")
+	r.Now = func() time.Time { return now }
+	line, _, err := r.Create(ctx, "Web servers", PurposeAgent, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := r.Create(ctx, "Other servers", PurposeAgent, "sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, key, err := r.Enroll(ctx, line.ID, "web-01", "10.0.0.5", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Refused != nil {
+		t.Fatalf("refused before any refusal: %+v", k.Refused)
+	}
+	_, _, err = r.Enroll(ctx, other.ID, "web-01", "10.0.0.9", "")
+	wantCode(t, err, CodeHostEnrolled)
+	if err := r.NoteRefused(ctx, "WEB-01", "10.0.0.9", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := r.Host("web-01")
+	if f := h.Refused; f == nil || !f.At.Equal(now) || f.From != "10.0.0.9" || f.TokenID != other.ID || f.TokenName != "Other servers" {
+		t.Fatalf("refused %+v", h.Refused)
+	}
+	// The key still works and the name stays held.
+	if _, res := r.Check(key); res != Valid || !r.Enrolled("web-01") {
+		t.Fatalf("check %v", res)
+	}
+	// Another server reads it from OpenSearch.
+	r2 := newReg(t, fake.URL, "n2")
+	if err := r2.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := r2.Host("web-01"); h.Refused == nil || h.Refused.From != "10.0.0.9" {
+		t.Fatalf("other server: %+v", h.Refused)
+	}
+	// The same refusal is written again only after refusedEvery.
+	now = now.Add(time.Minute)
+	if err := r.NoteRefused(ctx, "web-01", "10.0.0.9", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := r.Host("web-01"); !h.Refused.At.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("written again within refusedEvery: %v", h.Refused.At)
+	}
+	if err := r.NoteRefused(ctx, "web-01", "10.0.0.10", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := r.Host("web-01"); h.Refused.From != "10.0.0.10" || !h.Refused.At.Equal(now) {
+		t.Fatalf("new address: %+v", h.Refused)
+	}
+	// The same computer, with its key, replaces it: the note goes.
+	if k, _, err := r.Enroll(ctx, other.ID, "web-01", "10.0.0.5", key); err != nil || k.Refused != nil {
+		t.Fatalf("replaced %+v %v", k, err)
+	}
+	// A name with no key, and a released one, are left alone.
+	if err := r.NoteRefused(ctx, "web-02", "10.0.0.9", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.ReleaseHost(ctx, "web-01", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.NoteRefused(ctx, "web-01", "10.0.0.9", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.Host("web-01"); ok || fake.Source("tt_runtime", hostDocID("web-01")) != nil {
+		t.Fatal("a released name was written again")
+	}
+}

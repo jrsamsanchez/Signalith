@@ -4,7 +4,7 @@ A detection is a Signalith query that runs on a schedule. Every row the query
 returns becomes a finding, unless the throttle says the same thing was already
 raised recently.
 
-Signalith ships 60 built-in detections mapped to MITRE ATT&CK: brute force, password
+Signalith ships 61 built-in detections mapped to MITRE ATT&CK: brute force, password
 spray, encoded PowerShell, Office spawning shells, shadow copy deletion, credential
 dumping, privileged group changes, malware and more, plus two risk incident rules. 55
 are on by default. With both [content packs](#content-packs) on, rules are tagged with
@@ -100,7 +100,9 @@ Rules of thumb:
 - A window includes its start and leaves out its end, as Splunk's `earliest` and
   `latest` do, so an event stamped exactly at the end of one run's window is counted
   by the next run only.
-- Without `throttle.fields`, the whole result row is the throttle key.
+- Without `throttle.fields`, a rule that ends in `stats ... by` fields is throttled by
+  those fields, so one ongoing activity whose count grows run by run is one finding.
+  Any other rule's whole result row is the throttle key.
 - Without `throttle.window`, a rule whose `lookback` is longer than its `schedule`
   holds each row back for `lookback`, so a row that overlapping runs both see raises
   one finding.
@@ -170,22 +172,30 @@ Some events reach Signalith well after they happened: the buffer an agent sends 
 Signalith or the network comes back after an outage, a laptop that was offline, a slow
 relay. By then the runs whose windows they fall in have run.
 
-Signalith stores when such an event arrived in `signalith_received` (for every event
-more than 30 seconds from its own time; see
-[Sending data](sending-data.md)). Each scheduled run also takes the events that
-arrived since the run before it and that are older than its own window, and runs the
-detection over them together with its window. So:
+Signalith stores when such an event was written in `signalith_stored` (for every
+event written more than 30 seconds from its own time; see
+[Sending data](sending-data.md)). That includes a syslog event the server kept in its
+spool while OpenSearch refused writes: it keeps the time it arrived, and is written
+when the spool is replayed. Each scheduled run also takes the events written since the
+run before it that are older than its own window. So:
 
-- An event that arrives late is looked at once, by the first run after it arrives, as
+- An event that arrives late is looked at once, by the first run after it is written, as
   it would have been on time. A rule that looks at single events raises a finding for
   it as usual.
-- A rule that counts (`stats count by src | where count > 10`) counts the late events
-  with its window's, so a burst that arrives in a buffer is counted when it arrives.
-- Its findings are raised with the run's time, and the drilldown reaches back to the
-  oldest late event. Notifications and playbooks pick them up like any other finding.
+- A rule that counts (`stats`, `eventstats`, `streamstats`, `timechart`, `chart`,
+  `transaction`) counts the late events by their own time: in stretches as long as its
+  window, each searched on its own. A burst that arrives in a buffer is counted as the
+  window it happened in would have counted it, and a day of backlog is never added up
+  into one count. Each stretch raises its own findings. A run looks at up to 48
+  stretches on its own; older late events of the same run are counted together.
+  Late events are counted with each other, not with the events of the same stretch that
+  were written in time.
+- Findings are raised when the run runs, and the drilldown covers the late events'
+  time. Notifications and playbooks pick them up like any other finding.
 - Events that arrive more than a day after they happened are stored and searchable but
-  raise nothing. Queries that read other sources too (a subsearch, `join`, `append`,
-  `inputlookup`) look only at their window.
+  raise nothing; **Backtest** on the detection shows what they would have raised. Queries that read other sources too (a subsearch, `join`, `append`,
+  `inputlookup`) look only at their window, because the other source's time range would
+  not match the late events'.
 - The detection's details say how many late events its last run and all its runs took
   (`last_late_events` and `late_events` in `GET /api/detections`).
 
@@ -1932,3 +1942,9 @@ has changed since, nothing is saved and the answer is 412 with `"code": "stale"`
 changed, with `expect`, so saving a page opened earlier never undoes a teammate's change.
 When a case's description or resolution is edited, the case history keeps the text it
 replaced (`previous`), and the case page shows it under the edit.
+
+Without `expect`, a change is saved over whatever is there, as before, so existing scripts
+keep working; nothing is lost either way, since the history of the finding or case records
+every field's old value and, for a description or resolution, its old text. A script that
+reads an item, changes it and writes it back should send `expect` with the values it read,
+so it never undoes someone's change made in between.

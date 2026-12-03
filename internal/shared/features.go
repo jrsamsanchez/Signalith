@@ -72,8 +72,9 @@ func (rt *Runtime) FeatureStates() []FeatureState {
 			st.Why = "This server is not a member of a cluster"
 		case level < f.Level:
 			st.Why = "Available when every server runs " + cmp.Or(rt.opts.Version, "the new version") + " or later"
+			counts := rt.levelCounts()
 			for _, p := range peers {
-				if p.NodeID == rt.opts.Self.NodeID || !p.Live && p.SeenAgo >= LevelSeen {
+				if !counts(p) {
 					continue
 				}
 				if max(p.LevelMax, LevelMin) < f.Level {

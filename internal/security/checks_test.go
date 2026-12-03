@@ -611,9 +611,29 @@ func TestAgentsPlain(t *testing.T) {
 func TestSyslog(t *testing.T) {
 	runCases(t, "transit.syslog", []checkCase{
 		{name: "off", state: ""},
-		{name: "TLS only", extra: "syslog:\n  tls: 0.0.0.0:6514\n", state: Good, line: "Syslog arrives only over TLS, so it's encrypted."},
+		// TLS asks devices for no certificate: with Allowed senders empty,
+		// any private address may send (SH-20).
+		{name: "TLS only", extra: "syslog:\n  tls: 0.0.0.0:6514\n", state: Attention,
+			line: "Syslog over TLS is encrypted, but it asks devices for no certificate, so any computer on a private network that can reach port 6514 could send fake events.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix == nil || c.Fix.Setting != "syslog.allow" {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "TLS only, allow list", extra: "syslog:\n  tls: 0.0.0.0:6514\n  allow: [10.1.0.0/16]\n", state: Good,
+			line: "Syslog arrives only over TLS, so it's encrypted, and is accepted only from 10.1.0.0/16."},
+		{name: "TLS only, NAT", extra: "syslog:\n  tls: 0.0.0.0:6514\n", set: func(f *Facts) { f.Runtime.SyslogNATed = true }, state: Unknown,
+			line: "Docker hides syslog senders' real addresses here, so Signalith can't limit who sends over TLS. Limit who reaches port 6514 with this computer's firewall, or list the senders' addresses as Docker shows them."},
+		{name: "TLS on loopback", extra: "syslog:\n  tls: 127.0.0.1:6514\n", state: Good, line: "Syslog arrives only over TLS, so it's encrypted."},
 		{name: "loopback", extra: "syslog:\n  udp: 127.0.0.1:5514\n", state: Good, line: "Syslog is accepted only from this computer."},
-		{name: "loopback and TLS", extra: "syslog:\n  udp: 127.0.0.1:5514\n  tls: 0.0.0.0:6514\n", state: Good,
+		{name: "loopback and TLS", extra: "syslog:\n  udp: 127.0.0.1:5514\n  tls: 0.0.0.0:6514\n", state: Attention,
+			line: "Syslog over TLS is encrypted, but it asks devices for no certificate, so any computer on a private network that can reach port 6514 could send fake events.",
+			fix: func(t *testing.T, c *Check) {
+				if len(c.Details) == 0 || c.Details[0] != "Syslog over UDP is accepted only from this computer." {
+					t.Errorf("%q", c.Details)
+				}
+			}},
+		{name: "loopback and TLS on loopback", extra: "syslog:\n  udp: 127.0.0.1:5514\n  tls: 127.0.0.1:6514\n", state: Good,
 			line: "Syslog over TLS is encrypted, and syslog over UDP is accepted only from this computer."},
 		// Only the listener other computers can reach is named.
 		{name: "loopback UDP, open TCP", extra: "syslog:\n  udp: 127.0.0.1:514\n  tcp: 0.0.0.0:5514\n", state: Attention,

@@ -217,18 +217,18 @@ and how many devices sent over each protocol in the last day. A listener on a lo
 address, such as `127.0.0.1:5514`, takes syslog only from this computer, so only the
 others count.
 
-- Good: syslog arrives only over TLS, as on a new install, where plain syslog is off
-  until it is turned on (Add data > Syslog); or plain syslog is accepted only from this
-  computer, or only from the addresses in `syslog.allow`. Plain syslog isn't encrypted,
-  which is normal for devices that can't use TLS.
-- Needs attention: plain syslog is accepted from any computer on a private network that
-  can reach the port (with `syslog.allow` empty, Signalith takes syslog only from private,
-  loopback and link-local addresses), so any of them could send fake events. Or
-  `syslog.allow` holds `0.0.0.0/0` or `::/0`, so syslog, over TLS too, is accepted from
-  anywhere.
-- Can't tell: in Docker Desktop, every device seems to come from the same address, so
-  Signalith can't limit who sends. Limit who reaches the port with this computer's
-  firewall instead.
+- Good: syslog is accepted only from this computer, or only from the addresses in
+  `syslog.allow`. Plain syslog isn't encrypted, which is normal for devices that can't
+  use TLS.
+- Needs attention: syslog, plain or over TLS, is accepted from any computer on a private
+  network that can reach the port (with `syslog.allow` empty, Signalith takes syslog only
+  from private, loopback and link-local addresses), so any of them could send fake
+  events. Syslog over TLS is encrypted but asks devices for no certificate, so it counts
+  too; a new install, where plain syslog is off, shows this until you list your devices.
+  Or `syslog.allow` holds `0.0.0.0/0` or `::/0`, so syslog is accepted from anywhere.
+- Can't tell: in Docker Desktop (or another setup that hides senders' addresses), every
+  device seems to come from the same address, so Signalith can't limit who sends. Limit
+  who reaches the port with this computer's firewall instead.
 
 **To fix:** list the addresses or ranges of the devices that send syslog under
 `syslog.allow`, such as `10.0.0.0/8`. Devices that can use TLS, such as rsyslog,

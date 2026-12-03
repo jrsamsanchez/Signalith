@@ -287,7 +287,7 @@ func TestAISearchesBounded(t *testing.T) {
 	for range 10 {
 		steps = append(steps, investigate.Step{By: "ai", Query: long})
 	}
-	n, q, refused := aiSearches(steps)
+	n, q, refused := summarizeAISearches(steps)
 	if n != 12 || len(refused) != 1 || !strings.HasPrefix(q, "a b c\nxxx") || strings.Contains(q, "not the model's") || len(q) > maxAIQueries+40 {
 		t.Errorf("aiSearches: %d, %d refused, %d bytes: %.40q", n, len(refused), len(q), q)
 	}

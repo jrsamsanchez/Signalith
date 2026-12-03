@@ -36,9 +36,9 @@ type flaky struct {
 	// with an error, as when a connection resets after OpenSearch took a
 	// batch.
 	storeThenFail int
-	// stuck refuses, for now, every document whose message has it, for
-	// a reason about the event (the shard limit for its day's new
-	// index), as OpenSearch might one event among others it takes;
+	// stuck refuses, for now, every document whose message has it with
+	// the shard limit for a new index, as OpenSearch might one event
+	// among others it takes;
 	// busyFor refuses them as too busy (429), a reason about OpenSearch's
 	// load; blockIndex refuses every document for that index as one with
 	// index.blocks.write set (what retention's compaction does).
@@ -202,11 +202,15 @@ func TestSpoolReplaysAfterRestart(t *testing.T) {
 		t.Fatalf("after stop: %+v", s)
 	}
 
+	// The replay starts as soon as OpenSearch is ready: hold it until the
+	// count is read, or a fast first batch makes it 1100.
 	fo := &flaky{}
-	r2, _ := startSpooled(t, dir, fo, Config{})
+	ready := make(chan struct{})
+	r2, _ := startSpooled(t, dir, fo, Config{Ready: ready})
 	if s := r2.Stats(); s.SpoolEvents != 1200 {
 		t.Errorf("found %d events in the spool", s.SpoolEvents)
 	}
+	close(ready)
 	waitFor(t, "all written", func() bool { return len(fo.stored()) == 1200 })
 	waitFor(t, "the spool empty", func() bool { return r2.Stats().SpoolEvents == 0 })
 	if s := r2.Stats(); s.Replayed != 1200 || s.WriteFailed != 0 {
@@ -502,6 +506,39 @@ func TestSpoolKeepsArrivalAndDroppedFields(t *testing.T) {
 	}
 }
 
+// TestSpooledEventSaysWhenItWasStored: an event that came in on time and
+// was kept in the spool while OpenSearch refused writes keeps its arrival
+// as its time, and says when it was written, which the detections look
+// for events that came late by (signalith_stored), so the runs after the
+// spool's replay look at it.
+func TestSpooledEventSaysWhenItWasStored(t *testing.T) {
+	arrived := time.Now().Add(-20 * time.Minute).UTC()
+	ev := ingest.Event{Time: arrived, Arrived: arrived, Model: "Other", Fields: map[string]any{"message": "held"}}
+	dir := t.TempDir()
+	sp, err := openSpool(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.add([]ingest.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	fo := &flaky{}
+	startSpooled(t, dir, fo, Config{})
+	waitFor(t, "the spooled event", func() bool { return len(fo.stored()) == 1 })
+	fo.mu.Lock()
+	doc := fo.docs[0].Doc
+	fo.mu.Unlock()
+	if doc["@timestamp"] != arrived.Format(time.RFC3339Nano) || doc[ingest.ReceivedField] != nil {
+		t.Errorf("time %v, received %v: want the arrival and no received mark", doc["@timestamp"], doc[ingest.ReceivedField])
+	}
+	s, _ := doc[ingest.StoredField].(string)
+	stored, err := time.Parse(ingest.StoredFormat, s)
+	if err != nil || stored.Before(before.Truncate(time.Millisecond)) || stored.After(time.Now()) {
+		t.Errorf("stored %q (%v), want the replay's time", s, err)
+	}
+}
+
 // TestWriteBlockedDayDoesNotStopSyslog: a late event for a day whose index
 // takes no more writes is stored under its arrival, and syslog goes on;
 // nothing goes to the spool (ING3-02).
@@ -539,11 +576,11 @@ func startFastClock(t *testing.T, dir string, fo *flaky, cfg Config) *Receiver {
 }
 
 // TestSpoolDoesNotStallBehindOneEvent: an event OpenSearch refuses for
-// now, for a reason about the event, while it takes the others neither
-// holds back the newer batches nor sends new ones to the spool, and once
-// it was refused in maxReplayTries replays while OpenSearch took others,
-// over at least minGiveUpAge, it is taken out and counted. While
-// OpenSearch takes nothing, the tries do not count (ING3-02).
+// now while it takes the others (here the shard limit for its index)
+// neither holds back the newer batches nor sends new ones to the spool.
+// The shard limit is room the cluster lacks, so however many replays
+// it is refused in, the spool keeps the event until room is made and
+// stores it then (ING3-02).
 func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	dir := t.TempDir()
 	fo := &flaky{down: errDown, stuck: "stuck"}
@@ -583,21 +620,31 @@ func TestSpoolDoesNotStallBehindOneEvent(t *testing.T) {
 	if s := r.Stats(); s.Spooled != 25 {
 		t.Errorf("spooled %d", s.Spooled)
 	}
-	// It is given up on once OpenSearch took others in enough replays.
-	i := 0
-	waitFor(t, "the stuck event given up", func() bool {
-		i++
+	// Many replays in which OpenSearch took others: still kept.
+	for i := range 40 {
 		handleAll(r, [][]byte{fmt.Appendf(nil, "<13>1 %s h app - - - more %d", time.Now().UTC().Format(time.RFC3339), i)})
-		return r.Stats().SpoolGaveUp == 1
-	})
+		time.Sleep(5 * time.Millisecond)
+	}
+	waitFor(t, "the others after it written", func() bool { return len(fo.stored()) == 69 })
+	if s := r.Stats(); s.SpoolGaveUp != 0 || s.SpoolEvents != 1 || s.WriteFailed != 0 {
+		t.Fatalf("with the shard limit: %+v", s)
+	}
+	// Room made: it is stored.
+	fo.mu.Lock()
+	fo.stuck = ""
+	fo.mu.Unlock()
 	waitFor(t, "the spool empty", func() bool { return r.Stats().SpoolEvents == 0 })
-	if s := r.Stats(); s.WriteFailed != 1 || s.Replayed != 24 {
+	if s := r.Stats(); s.SpoolGaveUp != 0 || s.WriteFailed != 0 || s.Replayed != 25 {
 		t.Errorf("after: %+v", s)
 	}
+	n := 0
 	for _, m := range fo.stored() {
 		if strings.Contains(m, "stuck") {
-			t.Errorf("stored %q", m)
+			n++
 		}
+	}
+	if n != 1 {
+		t.Errorf("stuck stored %d times", n)
 	}
 }
 

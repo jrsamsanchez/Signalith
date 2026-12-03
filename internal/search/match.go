@@ -71,7 +71,11 @@ func evalDSL(q map[string]any, doc map[string]any) (bool, error) {
 		case "regexp":
 			for field, spec := range b {
 				s, _ := spec.(map[string]any)
-				return evalRegexp(field, fmt.Sprint(s["value"]), doc)
+				pat := fmt.Sprint(s["value"])
+				if s["case_insensitive"] == true {
+					pat = "(?i)" + pat
+				}
+				return evalRegexp(field, pat, doc)
 			}
 			return false, nil
 		case "range":

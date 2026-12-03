@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # The config (/etc/signalith) and the state folder with the master key,
 # certificates and settings (/var/lib/signalith) are kept, so reinstalling
-# picks up where it left off. Delete them by hand to remove everything;
-# events stay in OpenSearch.
+# picks up where it left off, even on purge, which prints the commands to
+# delete them. Delete them by hand to remove everything; events stay in
+# OpenSearch.
 set -e
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload || true
@@ -25,4 +26,12 @@ case "$1" in
     fi
     echo "Signalith was removed. Its config (/etc/signalith) and data (/var/lib/signalith) were kept." ;;
 esac
+if [ "$1" = purge ]; then
+  # Purge keeps them too (they hold the master key), so say how to delete
+  # them: on a server being retired, the key and the first admin password
+  # must not be left behind.
+  echo "To delete them as well (the master key, the settings and the first admin password; there is no undo):"
+  echo "  sudo rm -rf /etc/signalith"
+  echo "  sudo rm -rf /var/lib/signalith"
+fi
 exit 0

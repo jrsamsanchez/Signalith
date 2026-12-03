@@ -45,3 +45,16 @@ func TestCommandAuditLinesReachTheServer(t *testing.T) {
 		}
 	}
 }
+
+// Inbox names keep the order lines were left in, even when the clock
+// has not moved between them.
+func TestInboxStampRises(t *testing.T) {
+	prev := inboxStamp()
+	for range 1000 {
+		n := inboxStamp()
+		if n <= prev {
+			t.Fatalf("stamp %d after %d", n, prev)
+		}
+		prev = n
+	}
+}

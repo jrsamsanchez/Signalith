@@ -158,6 +158,10 @@ send itself:
 signalith_token="*(host mismatch)" | stats count by signalith_token, host, signalith_sender
 ```
 
+The built-in detection `sender-host-mismatch` (low) raises a finding for them, at most
+once a day for each token and sending address. For a forwarder that is meant to send
+other computers' events, add an exception for its token.
+
 Search by `signalith_token_id` to find all of a line's events, its computers' included.
 
 **Names a sender can't set.** These fields are Signalith's own. Whatever a sender puts
@@ -250,7 +254,7 @@ fixed token in the configuration. New agents should get their own token instead.
 | `POST /api/agent-tokens/{id}/revoke` | Admin | Revokes it; answers `hosts_removed`, the osquery hosts removed with it |
 | `POST /api/agent-tokens/legacy/{id}/refuse` | Admin | Stops accepting a shared token |
 | `POST /api/agent-tokens/legacy/{id}/accept` | Admin | Accepts it again |
-| `GET /api/agent-hosts` | Analyst | Lists the computers with keys of their own: name, status, line, when and from where it enrolled. Never a key |
+| `GET /api/agent-hosts` | Analyst | Lists the computers with keys of their own: name, status, line, when and from where it enrolled, and `refused`, the last agent refused a key because this one holds the name (when, from where, which line). Never a key |
 | `POST /api/agent-hosts/{host}/revoke` | Admin | Revokes one computer's key; its name stays taken. Answers `hosts_removed`, its osquery hosts |
 | `POST /api/agent-hosts/{host}/release` | Admin | Revokes the key if it is active and frees the name |
 
@@ -291,11 +295,18 @@ osquery send with the key.
   agent shows the key it has (`X-Signalith-Host-Key`), which proves it is the same
   computer, and gets a key for the new line; its old key stops working.
 - **A computer installed from scratch**, or renamed, keeps asking for a key every hour and sends
-  with the line's token meanwhile. If the name already has a key, the server says so and
-  logs it (`an agent asked for the key of a computer that has one`). Free the name with
-  `signalith tokens hosts release <name>`; the agent then gets a new key by itself. An
-  agent whose key was released goes back to the line's token and asks for a new key at
-  once.
+  with the line's token meanwhile (`--uninstall` deletes the key, and so does a rebuilt
+  disk). If the name already has a key, the server refuses (`409`, `host_enrolled`), logs
+  it (`an agent asked for the key of a computer that has one`) and notes it on that key:
+  when, from which address and with which line (`refused` in `GET /api/agent-hosts`).
+  The computer's row on the **Endpoints** page then shows **Reinstalled? Name held** for
+  24 hours after the last refusal; until the name is freed, the row gets no status,
+  updates or certificate changes, though its events still arrive. An admin frees the name
+  with **Release name** on that row, or `signalith tokens hosts release <name>`; the agent
+  then gets a new key within the hour, or at once when it restarts. Signalith never frees
+  a name by itself: the refused agent could be another computer of the line passing for
+  this one. An agent whose key was released goes back to the line's token and asks for a
+  new key at once.
 - **At most 20,000 keys**, revoked ones included. From 16,000 on, the server logs a
   warning about once an hour; at 20,000 new computers get no key and keep sending with
   their line's token (`409`, `too_many`).

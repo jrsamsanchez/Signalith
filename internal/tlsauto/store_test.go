@@ -9,6 +9,7 @@ import (
 	"crypto"
 	"crypto/x509"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -188,9 +189,17 @@ func TestUseStoreRetiresAndReissues(t *testing.T) {
 	// Restart without the cluster: the same certificate, no CA made, no
 	// key to renew with.
 	leaf := b.Leaf()
-	d, err := New(Options{Dir: dir, Names: []string{"siem-b.corp.lan"}, Now: c.now})
+	var logged bytes.Buffer
+	d, err := New(Options{Dir: dir, Names: []string{"siem-b.corp.lan"}, Now: c.now, Log: slog.New(slog.NewTextHandler(&logged, nil))})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// It serves a certificate from the cluster's CA while the shared
+	// settings load: no error, and nothing about OpenSearch being out
+	// of reach (STO3-11).
+	if l := logged.String(); !strings.Contains(l, "level=INFO") || !strings.Contains(l, "not loaded yet") ||
+		strings.Contains(l, "level=ERROR") || strings.Contains(l, "cannot be reached") {
+		t.Errorf("detached start logged %q", l)
 	}
 	if d.Store() != KindCluster || d.Fingerprint() != a.Fingerprint() || !bytes.Equal(d.Leaf().Raw, leaf.Raw) {
 		t.Errorf("detached start: store %s fp %s", d.Store(), d.Fingerprint())
@@ -562,9 +571,13 @@ func TestDetachedStartWithoutLeaf(t *testing.T) {
 			} else {
 				c.t = b.Leaf().NotAfter.Add(time.Hour)
 			}
-			d, err := New(Options{Dir: dir, Names: []string{"siem-b.corp.lan"}, Now: c.now})
+			var logged bytes.Buffer
+			d, err := New(Options{Dir: dir, Names: []string{"siem-b.corp.lan"}, Now: c.now, Log: slog.New(slog.NewTextHandler(&logged, nil))})
 			if err != nil {
 				t.Fatalf("start: %v", err)
+			}
+			if l := logged.String(); !strings.Contains(l, "level=WARN") || !strings.Contains(l, "stand-in") || strings.Contains(l, "level=ERROR") {
+				t.Errorf("start with a stand-in logged %q", l)
 			}
 			leaf := d.Leaf()
 			if leaf == nil || leaf.IsCA || leaf.CheckSignatureFrom(a.ca) == nil {

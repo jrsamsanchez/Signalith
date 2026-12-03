@@ -274,3 +274,62 @@ func TestOsqueryEnrollRespectsHostKeys(t *testing.T) {
 		t.Errorf("%d osquery hosts, want 2", n)
 	}
 }
+
+// INS3-09: a computer installed again lost its key, and its new install
+// is refused a key because the old one holds the name. The refusal shows
+// on the computer's row on the Endpoints page, and an admin releases the
+// name there; nothing releases it by itself.
+func TestAgentNameHeldAfterReinstall(t *testing.T) {
+	ts, _ := newSensorServer(t)
+	_, line := makeToken(t, ts, "Web servers", "agent")
+	st := `{"version":"0.4.0","os":"linux","arch":"amd64","components":[{"name":"fluentbit","state":"running"}]}`
+	code, _, body := agentDo(t, ts, "POST", agentproto.RouteEnroll, line, "web-01", "{}", nil)
+	var e agentproto.Enrolled
+	if code != 200 || json.Unmarshal([]byte(body), &e) != nil {
+		t.Fatalf("enroll: %d %s", code, body)
+	}
+	if code, _, body := agentDo(t, ts, "POST", agentproto.RouteStatus, e.Key, "web-01", st, nil); code != http.StatusNoContent {
+		t.Fatalf("status: %d %s", code, body)
+	}
+	held := func(user, pass string) map[string]any {
+		t.Helper()
+		code, out, raw := call(t, ts, "GET", "/api/agents", "", user, pass, nil)
+		agents, _ := out["agents"].([]any)
+		if code != 200 || len(agents) != 1 {
+			t.Fatalf("agents: %d %s", code, raw)
+		}
+		h, _ := agents[0].(map[string]any)["name_held"].(map[string]any)
+		return h
+	}
+	if h := held("andy", "role-password"); h != nil {
+		t.Fatalf("held before any refusal: %v", h)
+	}
+	// The new install, with no key: refused, and noted.
+	if code, _, body := agentDo(t, ts, "POST", agentproto.RouteEnroll, line, "WEB-01", "{}", nil); code != http.StatusConflict || !strings.Contains(body, "Endpoints page") {
+		t.Fatalf("enroll again: %d %s", code, body)
+	}
+	h := held("andy", "role-password")
+	if h == nil || h["token_name"] != "Web servers" || h["from"] == "" || h["at"] == "" || h["key_from"] != h["from"] {
+		t.Fatalf("name_held: %v", h)
+	}
+	if code, out, raw := call(t, ts, "GET", "/api/agent-hosts", "", "andy", "role-password", nil); code != 200 || !strings.Contains(raw, `"refused"`) || strings.Contains(raw, e.Key[4:]) {
+		t.Fatalf("hosts: %d %v", code, out)
+	}
+	// The key still works: the name was not released.
+	if code, _, body := agentDo(t, ts, "POST", agentproto.RouteStatus, e.Key, "web-01", st, nil); code != http.StatusNoContent {
+		t.Fatalf("status with the old key: %d %s", code, body)
+	}
+	// Releasing is an admin's.
+	if code, _, raw := call(t, ts, "POST", "/api/agent-hosts/web-01/release", "", "andy", "role-password", nil); code != http.StatusForbidden {
+		t.Fatalf("analyst release: %d %s", code, raw)
+	}
+	if code, _, raw := call(t, ts, "POST", "/api/agent-hosts/web-01/release", "", "admin", adminPass, nil); code != 200 {
+		t.Fatalf("release: %d %s", code, raw)
+	}
+	if h := held("admin", adminPass); h != nil {
+		t.Fatalf("held after release: %v", h)
+	}
+	if code, _, body := agentDo(t, ts, "POST", agentproto.RouteEnroll, line, "web-01", "{}", nil); code != 200 {
+		t.Fatalf("enroll after release: %d %s", code, body)
+	}
+}

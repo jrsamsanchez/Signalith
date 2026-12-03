@@ -171,7 +171,7 @@ func (s *Server) handleOsqueryEnroll(w http.ResponseWriter, r *http.Request) {
 			s.Log.Warn("osquery enrollment refused: the computer has its own key and the request came without it (logged once an hour per host)",
 				"audit", true, "host", host, "client", from.String(), "token", who.Name)
 		}
-		writeJSON(w, http.StatusForbidden, map[string]any{"node_invalid": true, "error": "a computer with this name has its own key, so its osquery must enroll with that key; if the computer was installed again, release its name on the Agents page"})
+		writeJSON(w, http.StatusForbidden, map[string]any{"node_invalid": true, "error": "a computer with this name has its own key, so its osquery must enroll with that key; if the computer was installed again, an admin releases its name on the Endpoints page (Release name)"})
 		return
 	}
 	key, id := endpoint.NewNodeKey()
