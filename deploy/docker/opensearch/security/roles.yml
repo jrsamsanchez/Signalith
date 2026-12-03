@@ -1,10 +1,28 @@
 # What Signalith may do in OpenSearch. It signs in with its client
 # certificate (CN=signalith; see roles_mapping.yml) and may do anything to
 # its own indices, signalith* (events, risk, findings, investigations and
-# threat intel), and read cluster health, disk use and its own tasks. It
-# cannot read or change other indices or OpenSearch's security settings.
+# threat intel), except the audit records, and read cluster health, disk
+# use and its own tasks. It cannot read or change other indices or
+# OpenSearch's security settings.
 #
-# Every OpenSearch call Signalith makes, and the permission that allows it:
+# The audit records (signalith_audit-YYYY.MM, docs/audit.md) are
+# append-only for it: signalith_server may read them, change the audit
+# indices' settings and delete a whole month (retention), but not write,
+# change or delete a single record. Records are written by a login of
+# their own with signalith_audit_writer, below: each server's
+# CN=signalith-audit-<name> certificate, which the cluster issues next to
+# CN=signalith-server-<name> once it keeps OpenSearch's CA (docs/servers.md),
+# or the certificate opensearch.audit_cert_file names. OpenSearch has no
+# permission that only creates: the writer's indices:data/write/index can
+# also overwrite a record by its id, which the records' hash chain and
+# signatures show (signalith audit verify, and the hourly check), but it
+# can't delete one. Until the cluster keeps OpenSearch's CA, servers
+# share CN=signalith, which roles_mapping.yml gives both roles: it can then
+# add and overwrite records, but still not delete one.
+#
+# Every OpenSearch call Signalith makes, and the permission that allows it
+# (index permissions name signalith_server's on signalith* other than the
+# audit indices; those on the audit indices are listed after):
 #   GET    _cluster/health                         cluster_monitor
 #   GET    _cluster/state/blocks (full disk)       cluster_monitor
 #   GET    _nodes/stats/fs (retention disk guard)  cluster_monitor
@@ -36,8 +54,44 @@
 #   POST   <index>/_refresh, <index>/_forcemerge   manage
 #   DELETE <index> (retention)                     manage
 #
-# With an opensearch.index_prefix other than signalith, change signalith*
-# below to match it.
+# On the audit indices, <prefix>_audit-YYYY.MM, signalith_server may only:
+#   POST   <index>/_search, _count, GET _doc, _mget, _search/scroll
+#          (the Audit page, signalith audit verify, the hourly check, the
+#          audit alerts)                           read
+#   GET    _cat/indices, <index>/_settings, _stats indices:monitor/*
+#   GET    <index>/_mapping                        indices:admin/mappings/get
+#   PUT    <index>/_settings (write blocks, copies on other nodes, and
+#          taking off an ingest pipeline Signalith never sets)
+#                                                  indices:admin/settings/update
+#   POST   <index>/_refresh, <index>/_forcemerge   indices:admin/refresh*,
+#                                                  indices:admin/forcemerge*
+#   PUT    <index>, PUT <index>/_mapping (_meta) (an archived month
+#          restored)                               indices:admin/create,
+#                                                  indices:admin/mapping/put
+#   DELETE <index> (retention deletes whole months, never the current one)
+#                                                  indices:admin/delete
+#   PUT    _index_template/<prefix>_audit          indices:admin/index_template/*
+# and signalith_audit_writer may only:
+#   POST   _bulk (create records; the month's index is made from the
+#          template on its first record)           indices:data/write/bulk
+#                                                  (cluster), and on the index
+#                                                  indices:data/write/bulk*,
+#                                                  indices:data/write/index,
+#                                                  indices:admin/create,
+#                                                  indices:admin/auto_create
+#          indices:admin/mapping/auto_put is OpenSearch's own call when a
+#          record adds a field to an index made without the template; it
+#          has no REST API, so no one can send it.
+# Neither may run _update, _delete, _delete_by_query or _update_by_query
+# on them.
+#
+# The patterns below cover every opensearch.index_prefix that starts
+# with signalith: signalith_server's "/signalith(?!.*_audit-).*/" is a
+# regular expression, between slashes, that OpenSearch matches whole
+# index names against (any name starting with signalith that holds no
+# _audit-), and "signalith*_audit-*" the audit indices, in both roles.
+# With a prefix that does not start with signalith, change signalith in
+# all three to match it.
 #
 # signalith_snapshots is for scheduled snapshots (Settings > Server >
 # Backups, docs/backup.md). The server that runs the background jobs keeps
@@ -88,7 +142,7 @@ _meta:
   config_version: 2
 
 signalith_server:
-  description: "Signalith: its own indices (signalith*) and cluster health"
+  description: "Signalith: its own indices (signalith*), reading but not writing its audit records, and cluster health"
   cluster_permissions:
     - "cluster_monitor"
     - "cluster_composite_ops"
@@ -96,11 +150,37 @@ signalith_server:
     - "indices:admin/index_template/*"
   index_permissions:
     - index_patterns:
-        - "signalith*"
+        - "/signalith(?!.*_audit-).*/"
       allowed_actions:
         - "crud"
         - "create_index"
         - "manage"
+    - index_patterns:
+        - "signalith*_audit-*"
+      allowed_actions:
+        - "read"
+        - "indices:monitor/*"
+        - "indices:admin/mappings/get"
+        - "indices:admin/settings/update"
+        - "indices:admin/refresh*"
+        - "indices:admin/forcemerge*"
+        - "indices:admin/create"
+        - "indices:admin/mapping/put"
+        - "indices:admin/delete"
+
+signalith_audit_writer:
+  description: "Signalith audit records: add them (signalith*_audit-*), nothing else"
+  cluster_permissions:
+    - "indices:data/write/bulk"
+  index_permissions:
+    - index_patterns:
+        - "signalith*_audit-*"
+      allowed_actions:
+        - "indices:data/write/bulk*"
+        - "indices:data/write/index"
+        - "indices:admin/create"
+        - "indices:admin/auto_create"
+        - "indices:admin/mapping/auto_put"
 
 signalith_snapshots:
   description: "Signalith scheduled snapshots: its Snapshot Management policy, <prefix>-daily, and the snapshots it takes"

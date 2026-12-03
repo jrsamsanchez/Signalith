@@ -74,6 +74,32 @@ func ClientName(name string) (string, error) {
 	return cn, nil
 }
 
+// AuditName is the common name of the server name's audit certificate:
+// signalith-audit-<Norm(name)>, which roles_mapping.yml gives only
+// AuditRole.
+func AuditName(name string) (string, error) {
+	cn, err := ospki.AuditClientName(Norm(name))
+	if err != nil {
+		return "", fmt.Errorf("server name %q cannot name an OpenSearch certificate: %w", name, err)
+	}
+	if cn == ospki.ClientName || cn == ospki.AdminName || strings.HasPrefix(cn, ospki.ServerClientPrefix) {
+		return "", fmt.Errorf("%s is reserved", cn)
+	}
+	return cn, nil
+}
+
+// auditKeyPrefix starts the key of a server's audit certificate in
+// Body.Issued, next to its server certificate's, Norm(name): Norm never
+// makes a colon, so the two never meet. Revocations, which go by node id,
+// take both.
+const auditKeyPrefix = "audit:"
+
+// IsAuditKey reports whether a key of Body.Issued is an audit
+// certificate's, and returns the server's normed name.
+func IsAuditKey(key string) (string, bool) {
+	return strings.CutPrefix(key, auditKeyPrefix)
+}
+
 // Issue signs a certificate for the server name, whose node id is
 // nodeID, with the key of the certificate request csrPEM (the key never
 // leaves the server that uses it): CN=signalith-server-<Norm(name)>, for
@@ -81,6 +107,16 @@ func ClientName(name string) (string, error) {
 // osca document, and refuses a name another server holds a valid
 // certificate for (ErrNameTaken).
 func (o *OSCA) Issue(ctx context.Context, name, nodeID string, csrPEM []byte, now time.Time) (certPEM []byte, notAfter time.Time, err error) {
+	return o.issue(ctx, name, nodeID, csrPEM, now, false)
+}
+
+// IssueAudit is Issue for the server's audit certificate,
+// CN=signalith-audit-<Norm(name)>, which only adds audit records.
+func (o *OSCA) IssueAudit(ctx context.Context, name, nodeID string, csrPEM []byte, now time.Time) (certPEM []byte, notAfter time.Time, err error) {
+	return o.issue(ctx, name, nodeID, csrPEM, now, true)
+}
+
+func (o *OSCA) issue(ctx context.Context, name, nodeID string, csrPEM []byte, now time.Time, audit bool) (certPEM []byte, notAfter time.Time, err error) {
 	_, d, err := o.parts()
 	if err != nil {
 		return nil, time.Time{}, err
@@ -96,10 +132,14 @@ func (o *OSCA) Issue(ctx context.Context, name, nodeID string, csrPEM []byte, no
 		now = time.Now()
 	}
 	cn, err := ClientName(name)
+	key := Norm(name)
+	if audit {
+		cn, err = AuditName(name)
+		key = auditKeyPrefix + key
+	}
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	key := Norm(name)
 	if taken(b, key, nodeID, now) {
 		return nil, time.Time{}, ErrNameTaken
 	}

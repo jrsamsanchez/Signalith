@@ -308,6 +308,16 @@ type OSIdentityStatus struct {
 	// CRL is the revocation list OpenSearch checks client certificates
 	// against (opensearch.crl_file), nil when none is set.
 	CRL *CRLStatus `json:"crl,omitempty"`
+	// AuditCN is the common name of the certificate its audit records are
+	// written with, and AuditNotAfter when that expires; "" when they are
+	// written with the sign-in above. AuditManaged is true when the
+	// cluster issued it (CN=signalith-audit-<name>), false for
+	// opensearch.audit_cert_file. AuditProblem says why it could not get
+	// or renew one.
+	AuditCN       string     `json:"audit_cn,omitempty"`
+	AuditNotAfter *time.Time `json:"audit_not_after,omitempty"`
+	AuditManaged  bool       `json:"audit_managed,omitempty"`
+	AuditProblem  string     `json:"audit_problem,omitempty"`
 }
 
 // CRLStatus is the revocation list a server keeps for OpenSearch.

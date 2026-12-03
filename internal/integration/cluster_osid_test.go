@@ -133,6 +133,143 @@ func trySignIn(url, caFile, dir string) (string, []string, error) {
 	return info.User, info.Roles, nil
 }
 
+// signInWith asks OpenSearch who the certificate cert, with key, signs
+// in as.
+func signInWith(url, caFile, cert, key string) (string, []string, error) {
+	code, body, err := osAs(url, caFile, cert, key, http.MethodGet, "/_plugins/_security/authinfo", "")
+	if err != nil {
+		return "", nil, err
+	}
+	if code != http.StatusOK {
+		return "", nil, fmt.Errorf("status %d: %s", code, body)
+	}
+	var info struct {
+		User  string   `json:"user_name"`
+		Roles []string `json:"roles"`
+	}
+	json.Unmarshal(body, &info)
+	return info.User, info.Roles, nil
+}
+
+// osAs sends one request to OpenSearch with the certificate cert and its
+// key, and returns the status and body.
+func osAs(url, caFile, cert, key, method, path, body string) (int, []byte, error) {
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return 0, nil, err
+	}
+	caPEM, err := os.ReadFile(caFile)
+	if err != nil {
+		return 0, nil, err
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	cl := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, Certificates: []tls.Certificate{pair}}}}
+	defer cl.CloseIdleConnections()
+	req, err := http.NewRequest(method, strings.TrimSuffix(url, "/")+path, strings.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+		if strings.HasSuffix(strings.SplitN(path, "?", 2)[0], "_bulk") {
+			req.Header.Set("Content-Type", "application/x-ndjson")
+		}
+	}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b, nil
+}
+
+// auditRecordsAppendOnly checks, against the security settings the CI
+// loads (roles.yml), that a's audit records reach OpenSearch through its
+// audit certificate, that its own certificate may read them but not
+// write, change or delete one, and that the audit certificate may add
+// one but not read or delete any. This is where OpenSearch itself proves
+// the regular expression in signalith_server's index patterns.
+func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url, caFile, osDir string) {
+	t.Helper()
+	waitUntil(t, 2*time.Minute, "siem-a keeps its audit records in OpenSearch", func() bool {
+		v, ok := a.audit("size=1")
+		return ok && v.Enabled
+	})
+	a.addUser("audited", "analyst", "a-long-password-for-the-audit-login")
+	waitUntil(t, time.Minute, "siem-a's audit record in OpenSearch", func() bool {
+		v, _ := a.audit("server=siem-a&size=200")
+		for _, e := range v.Events {
+			if e.Target == "audited" {
+				return true
+			}
+		}
+		return false
+	})
+	mainCert, mainKey := filepath.Join(osDir, "client.pem"), filepath.Join(osDir, "client-key.pem")
+	auditCert, auditKey := filepath.Join(osDir, "audit.pem"), filepath.Join(osDir, "audit-key.pem")
+	pattern := h.prefix + "_audit-*"
+	code, body, err := osAs(url, caFile, mainCert, mainKey, http.MethodPost, "/"+pattern+"/_search?size=1", `{"query":{"match_all":{}}}`)
+	if err != nil || code != http.StatusOK {
+		t.Fatalf("siem-a's own certificate cannot read the audit records: %d %s %v", code, body, err)
+	}
+	var res struct {
+		Hits struct {
+			Hits []struct {
+				Index string `json:"_index"`
+				ID    string `json:"_id"`
+			} `json:"hits"`
+		} `json:"hits"`
+	}
+	json.Unmarshal(body, &res)
+	if len(res.Hits.Hits) == 0 {
+		t.Fatalf("no audit record: %s", body)
+	}
+	idx, id := res.Hits.Hits[0].Index, res.Hits.Hits[0].ID
+	refused := func(who, cert, key, method, path, body string) {
+		t.Helper()
+		code, out, err := osAs(url, caFile, cert, key, method, path, body)
+		if err != nil {
+			t.Fatalf("%s %s %s: %v", who, method, path, err)
+		}
+		if code == http.StatusOK && strings.Contains(path, "_bulk") && strings.Contains(string(out), `"status":403`) {
+			return
+		}
+		if code != http.StatusForbidden {
+			t.Errorf("%s may %s %s: %d %s", who, method, path, code, out)
+		}
+	}
+	own := "siem-a's own certificate"
+	refused(own, mainCert, mainKey, http.MethodDelete, "/"+idx+"/_doc/"+id, "")
+	refused(own, mainCert, mainKey, http.MethodPost, "/"+idx+"/_update/"+id, `{"doc":{"message":"changed"}}`)
+	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_doc/"+id, `{"message":"replaced"}`)
+	refused(own, mainCert, mainKey, http.MethodPost, "/"+pattern+"/_delete_by_query", `{"query":{"match_all":{}}}`)
+	refused(own, mainCert, mainKey, http.MethodPost, "/"+pattern+"/_update_by_query", `{"query":{"match_all":{}}}`)
+	refused(own, mainCert, mainKey, http.MethodPost, "/_bulk", `{"delete":{"_index":"`+idx+`","_id":"`+id+`"}}`+"\n")
+	refused(own, mainCert, mainKey, http.MethodPost, "/_bulk", `{"create":{"_index":"`+idx+`","_id":"probe-main"}}`+"\n"+`{"message":"probe"}`+"\n")
+	// The rest of its indices stay its own.
+	if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/"+h.prefix+"_runtime/_doc/audit-probe", `{"probe":true}`); err != nil || code/100 != 2 {
+		t.Errorf("siem-a's own certificate cannot write its runtime index: %d %s %v", code, out, err)
+	}
+	writer := "siem-a's audit certificate"
+	refused(writer, auditCert, auditKey, http.MethodPost, "/"+pattern+"/_search", `{"query":{"match_all":{}}}`)
+	refused(writer, auditCert, auditKey, http.MethodGet, "/"+idx+"/_doc/"+id, "")
+	refused(writer, auditCert, auditKey, http.MethodDelete, "/"+idx+"/_doc/"+id, "")
+	refused(writer, auditCert, auditKey, http.MethodPost, "/_bulk", `{"delete":{"_index":"`+idx+`","_id":"`+id+`"}}`+"\n")
+	refused(writer, auditCert, auditKey, http.MethodPost, "/"+pattern+"/_delete_by_query", `{"query":{"match_all":{}}}`)
+	refused(writer, auditCert, auditKey, http.MethodPut, "/"+idx+"/_settings", `{"index":{"number_of_replicas":0}}`)
+	refused(writer, auditCert, auditKey, http.MethodDelete, "/"+idx, "")
+	refused(writer, auditCert, auditKey, http.MethodPost, "/_bulk", `{"create":{"_index":"`+h.prefix+`_runtime","_id":"probe-writer"}}`+"\n"+`{"probe":true}`+"\n")
+	// It may add one: a record of no chain, which the integrity check
+	// counts as unsigned.
+	code, out, err := osAs(url, caFile, auditCert, auditKey, http.MethodPost, "/_bulk",
+		`{"create":{"_index":"`+idx+`","_id":"probe-writer"}}`+"\n"+`{"message":"probe","node_id":"integration-probe","@timestamp":"`+time.Now().UTC().Format(time.RFC3339)+`"}`+"\n")
+	if err != nil || code != http.StatusOK || strings.Contains(string(out), `"errors":true`) {
+		t.Errorf("siem-a's audit certificate cannot add an audit record: %d %s %v", code, out, err)
+	}
+}
+
 // putCRL puts the revocation list b where the quick start's OpenSearch
 // reads it, and returns what was there.
 func putCRL(t *testing.T, compose []string, b []byte) []byte {
@@ -208,6 +345,20 @@ func TestClusterOSIdentity(t *testing.T) {
 	// It still works with it.
 	waitUntil(t, 30*time.Second, "siem-a ready with its own certificate", func() bool { return a.readyz() == http.StatusOK })
 
+	// Next to it, an audit certificate that may only add audit records
+	// (ASVS V7.3.3, AU-9), which OpenSearch lets in with
+	// signalith_audit_writer alone.
+	osDir := filepath.Join(a.dir, "opensearch")
+	auditCert, auditKey := filepath.Join(osDir, "audit.pem"), filepath.Join(osDir, "audit-key.pem")
+	waitUntil(t, 2*time.Minute, "siem-a's audit certificate", func() bool {
+		_, err := os.Stat(auditCert)
+		return err == nil
+	})
+	if user, roles, err := signInWith(url, caFile, auditCert, auditKey); err != nil || user != "signalith-audit-siem-a" ||
+		!slices.Contains(roles, "signalith_audit_writer") || slices.Contains(roles, "signalith_server") {
+		t.Errorf("OpenSearch lets siem-a's audit certificate in as %q with %v (%v)", user, roles, err)
+	}
+
 	// A second server that starts with the shared certificate gets its
 	// own too.
 	b := h.start("siem-b", serverOptions{noJobs: true})
@@ -217,6 +368,10 @@ func TestClusterOSIdentity(t *testing.T) {
 	if user, _ := signsInAs(t, url, caFile, filepath.Join(b.dir, "opensearch")); user != "signalith-server-siem-b" {
 		t.Errorf("OpenSearch lets siem-b's certificate in as %q", user)
 	}
+
+	// The audit records: siem-a writes them with its audit certificate,
+	// as its own may not, and neither can delete one.
+	auditRecordsAppendOnly(t, h, a, url, caFile, osDir)
 
 	// Revoking siem-b: the revocation list siem-a keeps names its
 	// certificate, and once OpenSearch reads it, siem-b's certificate is

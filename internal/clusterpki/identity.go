@@ -32,6 +32,10 @@ import (
 // Role is the OpenSearch role roles_mapping.yml gives Signalith's servers.
 const Role = "signalith_server"
 
+// AuditRole is the role it gives their audit certificates: it adds audit
+// records and nothing else, and Role cannot change or delete them.
+const AuditRole = "signalith_audit_writer"
+
 // RetryAfter is how long a server waits before it tries again to issue
 // itself a certificate after a failure.
 var RetryAfter = 10 * time.Minute
@@ -48,6 +52,14 @@ type Options struct {
 	// ImportDir is the folder OpenSearch's certificate authority is
 	// handed over in (<state>/import, ospki.ImportDir).
 	ImportDir string
+	// AuditCertFile and AuditKeyFile are where this server keeps the
+	// audit certificate the cluster issues it
+	// (config.ManagedOpenSearchAuditFiles), which its audit records are
+	// written with; "" issues none.
+	AuditCertFile, AuditKeyFile string
+	// OwnAuditCert is opensearch.audit_cert_file, an audit certificate the
+	// admin gave this server: while it is set, the cluster issues none.
+	OwnAuditCert string
 	// CRLFile is opensearch.crl_file, the revocation list OpenSearch
 	// checks client certificates against, which this server keeps
 	// (syncCRL); "" when it is not set.
@@ -79,10 +91,12 @@ type Identity struct {
 	mu sync.Mutex
 	// next is when a failed issue may be tried again.
 	next time.Time
-	// importProblem and issueProblem say what went wrong last, for the
-	// heartbeat; logged is the last of each logged.
-	importProblem, issueProblem string
-	logged                      map[string]string
+	// importProblem, issueProblem and auditProblem say what went wrong
+	// last, for the heartbeat; logged is the last of each logged.
+	importProblem, issueProblem, auditProblem string
+	logged                                    map[string]string
+	// nextAudit is when a failed audit certificate may be tried again.
+	nextAudit time.Time
 
 	smu    sync.Mutex
 	status *cluster.OSIdentityStatus
@@ -124,6 +138,7 @@ func (i *Identity) Sync(ctx context.Context) {
 	defer i.mu.Unlock()
 	i.importProblem = i.note("import", i.importFiles(ctx))
 	i.issueProblem = i.note("issue", i.ensure(ctx))
+	i.auditProblem = i.note("audit", i.ensureAudit(ctx))
 	st := i.describe()
 	st.CRL = i.syncCRL()
 	i.smu.Lock()
@@ -138,9 +153,12 @@ func (i *Identity) note(what string, err error) string {
 		msg = err.Error()
 	}
 	if msg != "" && i.logged[what] != msg {
-		if what == "import" {
+		switch what {
+		case "import":
 			i.o.Log.Warn("could not hand OpenSearch's certificate authority to the cluster", "err", msg)
-		} else {
+		case "audit":
+			i.o.Log.Warn("could not get or renew this server's OpenSearch audit certificate; without one, its audit records are written with its own login", "err", msg)
+		default:
 			i.o.Log.Warn("this server keeps its OpenSearch client certificate for now", "err", msg)
 		}
 	}
@@ -429,6 +447,16 @@ func (i *Identity) describe() *cluster.OSIdentityStatus {
 	if st.Problem == "" {
 		st.Problem = i.importProblem
 	}
+	if i.o.OwnAuditCert != "" {
+		if c := readCert(i.o.OwnAuditCert); c != nil {
+			t := c.NotAfter.UTC()
+			st.AuditCN, st.AuditNotAfter = c.Subject.CommonName, &t
+		}
+	} else if c := readCert(i.o.AuditCertFile); c != nil && now.Before(c.NotAfter) {
+		t := c.NotAfter.UTC()
+		st.AuditCN, st.AuditNotAfter, st.AuditManaged = c.Subject.CommonName, &t, true
+	}
+	st.AuditProblem = i.auditProblem
 	return st
 }
 

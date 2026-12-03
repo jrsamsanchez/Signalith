@@ -56,6 +56,10 @@ func (x *clusterCLI) osCARevoke(ctx context.Context, server string, yes bool) er
 	}
 	nodeID, name := "", server
 	for n, is := range b.Issued {
+		if _, audit := clusterpki.IsAuditKey(n); audit {
+			// Its audit certificate, revoked with the rest.
+			continue
+		}
 		if is.NodeID == server || n == clusterpki.Norm(server) {
 			nodeID, name = is.NodeID, n
 			break
@@ -214,11 +218,11 @@ func (x *clusterCLI) osCAStatus(ctx context.Context, asJSON bool) error {
 		fmt.Fprintln(w, "OpenSearch's certificate authority:\tnot kept by the cluster, so servers share one OpenSearch credential")
 	}
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "SERVER\tSIGNS IN AS\tEXPIRES\tNOTE")
+	fmt.Fprintln(w, "SERVER\tSIGNS IN AS\tEXPIRES\tAUDIT RECORDS WRITTEN AS\tNOTE")
 	for _, hb := range hbs {
 		id := hb.OSIdentity
 		if id == nil {
-			fmt.Fprintf(w, "%s\t(not reported)\t\t\n", hb.Name)
+			fmt.Fprintf(w, "%s\t(not reported)\t\t\t\n", hb.Name)
 			continue
 		}
 		who, until, note := cmp.Or(id.CN, id.User), "", id.Problem
@@ -231,7 +235,20 @@ func (x *clusterCLI) osCAStatus(ctx context.Context, asJSON bool) error {
 		case id.Shared:
 			who += " (shared)"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", hb.Name, who, until, note)
+		audit := "(the same)"
+		if id.AuditCN != "" {
+			audit = id.AuditCN
+			if id.AuditNotAfter != nil {
+				audit += " until " + id.AuditNotAfter.Format(time.DateOnly)
+			}
+		}
+		if id.AuditProblem != "" {
+			if note != "" {
+				note += "; "
+			}
+			note += "audit certificate: " + id.AuditProblem
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", hb.Name, who, until, audit, note)
 	}
 	return w.Flush()
 }

@@ -122,6 +122,7 @@ func backupRoots(c *config.Config, archive bool) []backupRoot {
 		return p
 	}
 	ca, cert, key := c.OpenSearchTLSFiles()
+	auditCert, auditKey := c.OpenSearchAuditFiles()
 	tlsCert, tlsKey := c.TLSFiles()
 	roots := []backupRoot{
 		{Role: "config", Path: c.Path()},
@@ -143,6 +144,8 @@ func backupRoots(c *config.Config, archive bool) []backupRoot {
 		{Role: "opensearch-ca", Path: ca},
 		{Role: "opensearch-cert", Path: cert},
 		{Role: "opensearch-key", Path: key},
+		{Role: "opensearch-audit-cert", Path: auditCert},
+		{Role: "opensearch-audit-key", Path: auditKey},
 	}
 	if c.Auth.LDAP != nil {
 		roots = append(roots, backupRoot{Role: "ldap-ca", Path: c.Auth.LDAP.CACertFile})

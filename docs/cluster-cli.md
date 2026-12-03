@@ -659,8 +659,10 @@ signalith cluster opensearch-ca crl    [-c file] [-o file]
 
 `opensearch-ca` shows OpenSearch's certificate authority, if the cluster keeps one, and
 who each server signs in to OpenSearch as: its own certificate, the shared one or a user
-name, when that expires, and why it could not get or renew its own. `-json` prints the
-same as JSON, without the CA's key.
+name, when that expires, which certificate it writes its audit records with
+(`CN=signalith-audit-<name>`, or `(the same)` when it writes them with that sign-in), and
+why it could not get or renew either. `-json` prints the same as JSON, without the CA's
+key.
 
 `opensearch-ca import` hands OpenSearch's certificate authority to the cluster, so each
 server gets its own OpenSearch certificate (see
@@ -674,7 +676,8 @@ certificates were made again under a new CA (see
 until then it is refused. In Docker, use `bootstrap-docker -export-ca-key` instead.
 
 `opensearch-ca revoke` ends a server's OpenSearch access at once: every certificate the
-cluster issued it that has not expired goes on the revocation list, and it gets no new
+cluster issued it that has not expired, its audit certificate included, goes on the
+revocation list, and it gets no new
 one unless it joins the cluster again. Name the server by its name or node id; it asks
 first unless `-yes` is given, and refuses this server itself. Removing a server does the
 same. OpenSearch hears of it through the revocation list (see

@@ -2747,9 +2747,13 @@ func newCertificates(c *config.Config, log *slog.Logger) (*tlsauto.Manager, erro
 func newRetention(c *config.Config, cl *store.Client, log *slog.Logger) *retention.Manager {
 	files := casefiles.NewOpenSearch(cl, c.OpenSearch.IndexPrefix)
 	caseIndex := cases.NewOpenSearch(cl, c.OpenSearch.IndexPrefix).Index
+	// An archived month of audit records goes back with their own login
+	// (auditwriter.go).
+	osc := retention.NewOpenSearch(cl)
+	osc.ImportClient = newAuditWriter(c).importClient(c.OpenSearch.IndexPrefix, cl)
 	return &retention.Manager{
 		PruneCaseFiles: func(ctx context.Context) (int64, error) { return files.Prune(ctx, caseIndex, time.Now()) },
-		Cluster:        retention.NewOpenSearch(cl),
+		Cluster:        osc,
 		Prefix:         c.OpenSearch.IndexPrefix,
 		Config:         c.RetentionPolicies(),
 		Store:          retention.NewStore(filepath.Join(c.LookupsDir(), "retention.yaml")),

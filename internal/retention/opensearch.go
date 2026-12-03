@@ -28,6 +28,10 @@ type Doer interface {
 // OpenSearch implements Cluster over the OpenSearch REST API.
 type OpenSearch struct {
 	Client Doer
+	// ImportClient, when set, gives the client Import writes an index's
+	// documents with: the audit indices' own login for an archived month
+	// of audit records, which Client may not write (roles.yml).
+	ImportClient func(index string) Doer
 	// PageSize is how many documents an export reads per request.
 	PageSize int
 	// Poll is how often long-running tasks (force merges, deletes by
@@ -368,7 +372,11 @@ func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error
 			} `json:"error"`
 		} `json:"items"`
 	}
-	if err := o.Client.Do(ctx, http.MethodPost, "/_bulk", buf.Bytes(), &out); err != nil {
+	c := o.Client
+	if o.ImportClient != nil {
+		c = o.ImportClient(index)
+	}
+	if err := c.Do(ctx, http.MethodPost, "/_bulk", buf.Bytes(), &out); err != nil {
 		return err
 	}
 	if !out.Errors {
