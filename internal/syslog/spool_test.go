@@ -264,15 +264,18 @@ func TestTooLargeIsSpooled(t *testing.T) {
 // TestSpoolCap: a full spool drops its oldest batches, counts them, and
 // never holds more than its cap.
 func TestSpoolCap(t *testing.T) {
+	// One time, to the second, so every batch encodes to the same size:
+	// Windows' clock gives a varying number of fraction digits.
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
 	batch := func(tag string, n int) []ingest.Event {
 		var evs []ingest.Event
 		for i := range n {
-			evs = append(evs, ingest.Event{Time: time.Now().Add(-time.Hour), Model: "Other",
+			evs = append(evs, ingest.Event{Time: at, Model: "Other",
 				Fields: map[string]any{"message": fmt.Sprintf("%s %d %s", tag, i, strings.Repeat("x", 200))}})
 		}
 		return evs
 	}
-	one, _ := encode(batch("a", 10))
+	one, _ := encode(batch("b0", 10))
 	dir := t.TempDir()
 	sp, err := openSpool(dir, int64(len(one))*3+100)
 	if err != nil {
