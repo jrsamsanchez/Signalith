@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jrsamsanchez/signalith/internal/assistant"
+	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/oidc"
 	"github.com/jrsamsanchez/signalith/internal/redact"
 	"github.com/jrsamsanchez/signalith/internal/saml"
@@ -267,6 +268,11 @@ var Registry = []Setting{
 	{Key: "ingest.hec", Scope: ScopeCluster, Section: "general", Label: "Splunk HEC senders", Type: TypeBool,
 		Help: "Accept events from senders built for Splunk's HTTP Event Collector (HEC), such as Splunk logging libraries and the OpenTelemetry Collector's splunk_hec exporter, " +
 			"at /services/collector on the agent port, over HTTPS only. Each sender uses an agent token made with no purpose (New token under Agent tokens) or for an OpenTelemetry Collector, sent as Authorization: Splunk <token>."},
+	{Key: "ingest.unpinned_fields", Scope: ScopeCluster, Section: "general", Label: "Fields whose type is not kept", Type: TypeList,
+		Help: "Before midnight (UTC) Signalith makes each data model's next index with the number fields senders added that today's and yesterday's indices store as numbers, " +
+			"so a text value sent first cannot make them text for a day. The audit log lists them (ingest.pin_types). " +
+			"Fields named here are left out from the next indices on: each new index takes the type of their first value, as before.",
+		Placeholder: "response_code", EmptyMeans: "none", check: checkFieldNames},
 	{Key: "ingest.url_query", Scope: ScopeCluster, Section: "general", Label: "Query strings in web addresses", Type: TypeChoice,
 		Help: "The part of a web address after the ? can carry tokens, session IDs and passwords. As web requests are stored (from a network sensor, a web server's log or an IDS alert), " +
 			"Hide values keeps the parameter names (?user=REDACTED&token=REDACTED), and Remove keeps only the address up to the ?, in the url, uri_query and http_referrer fields and the raw event. " +
@@ -373,6 +379,14 @@ var Registry = []Setting{
 	{Key: "opensearch.audit_key_file", Scope: ScopeBootstrap, File: true, Section: "opensearch", Label: "Audit key file", Type: TypeText, Restart: true,
 		Help:        "Full path of the audit certificate's PEM private key.",
 		Placeholder: "/etc/signalith/opensearch-audit-key.pem"},
+	{Key: "opensearch.audit_username", Scope: ScopeBootstrap, Section: "opensearch", Label: "Audit username", Type: TypeText, Restart: true,
+		Help:       "For an OpenSearch that signs in with passwords: a second user, with only the signalith_audit_writer role, that writes the audit records. It may add them but not change or delete them, so the Username above needs no right to.",
+		EmptyMeans: "the audit certificate, or Signalith's own sign-in", Env: "SIGNALITH_OPENSEARCH_AUDIT_USERNAME"},
+	{Key: "opensearch.audit_password", Scope: ScopeBootstrap, Section: "opensearch", Label: "Audit password", Type: TypeSecret, Restart: true,
+		Help: "The audit user's password. Only sent to the address it was entered for.", Env: "SIGNALITH_OPENSEARCH_AUDIT_PASSWORD",
+		SentWith: []string{"opensearch.url", "opensearch.urls"}, sentTo: func(c *Config) string {
+			return strings.Join(append([]string{c.OpenSearch.URL}, c.OpenSearch.URLs...), ",")
+		}},
 	{Key: "opensearch.crl_file", Scope: ScopeBootstrap, File: true, Section: "opensearch", Label: "Revocation list file", Type: TypeText, Restart: true,
 		Help:        "Full path of the revocation list OpenSearch checks client certificates against (plugins.security.ssl.http.crl.file_path). Signalith keeps it, so a removed server's certificate stops working at once.",
 		Placeholder: "/etc/opensearch/crl.pem", EmptyMeans: "none: a removed server's certificate works until it expires", Env: "SIGNALITH_OPENSEARCH_CRL_FILE"},
@@ -1236,6 +1250,18 @@ func addressListProblem(list []string) string {
 		return bad[0] + " isn't an IP address or a range like 10.0.0.0/8."
 	}
 	return joinWords(bad) + " aren't IP addresses or ranges like 10.0.0.0/8."
+}
+
+// checkFieldNames takes a list of field names: letters, digits, _, - and
+// dots.
+func checkFieldNames(v any) error {
+	for _, f := range v.([]string) {
+		f = strings.TrimSpace(f)
+		if !ingest.ValidFieldName(f) {
+			return fmt.Errorf("“%s” isn't a field name", f)
+		}
+	}
+	return nil
 }
 
 func checkAddressList(v any) error {

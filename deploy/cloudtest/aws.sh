@@ -129,15 +129,19 @@ opensearch() {
     fi
     master=$(openssl rand -base64 24 | tr -d '/+=')A1!
     umask 077; printf '%s' "$master" >"$DIR/master-password"
+    # The master password goes to the AWS CLI in a file, never in argv.
+    M=$master python3 -c 'import json,os;print(json.dumps({"Enabled":True,"InternalUserDatabaseEnabled":True,"MasterUserOptions":{"MasterUserName":"admin","MasterUserPassword":os.environ["M"]}}))' >"$DIR/advanced-security.json"
+    unset master
     aws opensearch create-domain --domain-name sig-test --engine-version "$ver" \
       --cluster-config InstanceType=$OS_TYPE,InstanceCount=2,ZoneAwarenessEnabled=true,ZoneAwarenessConfig={AvailabilityZoneCount=2} \
       --ebs-options EBSEnabled=true,VolumeType=gp3,VolumeSize=20 \
       --vpc-options SubnetIds=$subnets,SecurityGroupIds=$sg \
       --encryption-at-rest-options Enabled=true --node-to-node-encryption-options Enabled=true \
       --domain-endpoint-options EnforceHTTPS=true,TLSSecurityPolicy=Policy-Min-TLS-1-2-PFS-2023-10 \
-      --advanced-security-options "Enabled=true,InternalUserDatabaseEnabled=true,MasterUserOptions={MasterUserName=admin,MasterUserPassword=$master}" \
+      --advanced-security-options "file://$DIR/advanced-security.json" \
       --access-policies "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"*\"},\"Action\":\"es:ESHttp*\",\"Resource\":\"arn:aws:es:$REGION:$ACCOUNT:domain/sig-test/*\"}]}" \
       --tag-list Key=purpose,Value=signalith-test >/dev/null
+    rm -f "$DIR/advanced-security.json"
   fi
   until [ "$(aws opensearch describe-domain --domain-name sig-test --query 'DomainStatus.Endpoints.vpc' --output text)" != None ]; do sleep 30; done
   until [ "$(aws opensearch describe-domain --domain-name sig-test --query 'DomainStatus.Processing' --output text)" = False ]; do sleep 30; done
@@ -148,36 +152,68 @@ endpoint() { aws opensearch describe-domain --domain-name sig-test --query 'Doma
 # os_call METHOD PATH [BODY]: a call to the domain as its master user, from
 # a pod in the cluster (the domain has no public address).
 os_call() {
-  # The master password reaches the pod as a Secret file, never in its
-  # spec or on a command line outside it.
+  # The master password reaches the pod as a Secret file, a curl config
+  # that curl reads with -K: never in its spec or on a command line.
   if ! kubectl -n default get pod os-client >/dev/null 2>&1; then
-    kubectl -n default create secret generic os-master --from-file=p="$DIR/master-password" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    P=$(cat "$DIR/master-password") python3 -c 'import os;print("user = \"admin:%s\"" % os.environ["P"].replace("\\","\\\\").replace("\"","\\\""))' >"$DIR/master-curl"
+    kubectl -n default create secret generic os-master --from-file=k="$DIR/master-curl" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    rm -f "$DIR/master-curl"
     kubectl -n default run os-client --restart=Never --image=curlimages/curl:8.15.0 --overrides='{"spec":{"containers":[{"name":"os-client","image":"curlimages/curl:8.15.0","command":["sleep","3600"],"volumeMounts":[{"name":"m","mountPath":"/m","readOnly":true}]}],"volumes":[{"name":"m","secret":{"secretName":"os-master","defaultMode":288}}],"securityContext":{"fsGroup":101}}}' >/dev/null
     kubectl -n default wait pod/os-client --for=condition=Ready --timeout=120s >/dev/null
   fi
   # Amazon OpenSearch Service resets TLS handshakes that offer X25519 key
   # shares (seen 2026-12 with Policy-Min-TLS-1-2-PFS-2023-10): use P-256.
   printf '%s' "${3:-}" | kubectl -n default exec -i os-client -- sh -c \
-    "curl -sS --curves prime256v1 -u \"admin:\$(cat /m/p)\" -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+--data-binary @-}"
+    "curl -sS --curves prime256v1 -K /m/k -X $1 -H 'Content-Type: application/json' 'https://$(endpoint)$2' ${3:+--data-binary @-}"
   echo
 }
 os_done() { kubectl -n default delete pod/os-client secret/os-master --ignore-not-found >/dev/null; }
 
-# A least-privilege user for Signalith, as internal/ospki/security/roles.yml
-# defines signalith_server, kept in Secrets Manager.
+# Signalith's two least-privilege users, as internal/ospki/security/roles.yml
+# defines their roles: signalith (signalith_server) and signalith-audit
+# (signalith_audit_writer, which only adds audit records), kept in Secrets
+# Manager; and the audit retention policy, which only the master user may
+# change, as deploy/docker/opensearch/load-security.sh makes it.
 aos_user() {
-  say "Signalith's own user on the domain"
-  if ! aws secretsmanager describe-secret --secret-id signalith/opensearch >/dev/null 2>&1; then
-    pw=$(openssl rand -base64 24 | tr -d '/+=')B2!
-    os_call PUT /_plugins/_security/api/roles/signalith_server '{"cluster_permissions":["cluster_monitor","cluster_composite_ops","indices:data/read/scroll*","indices:admin/index_template/*"],"index_permissions":[{"index_patterns":["signalith*"],"allowed_actions":["crud","create_index","manage"]}]}'
-    os_call PUT /_plugins/_security/api/internalusers/signalith "{\"password\":\"$pw\"}"
-    os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
-    os_done
-    ca=$(for n in 1 2 3 4; do curl -fsSL "https://www.amazontrust.com/repository/AmazonRootCA$n.pem"; done)
-    PW=$pw CA=$ca python3 -c 'import json,os; print(json.dumps({"username":"signalith","password":os.environ["PW"],"ca":os.environ["CA"]}))' >"$DIR/os-secret.json"
-    aws secretsmanager create-secret --name signalith/opensearch --secret-string "file://$DIR/os-secret.json" --tags Key=purpose,Value=signalith-test >/dev/null
-    rm -f "$DIR/os-secret.json"
+  say "Signalith's users on the domain"
+  if aws secretsmanager describe-secret --secret-id signalith/opensearch >/dev/null 2>&1; then
+    aws secretsmanager get-secret-value --secret-id signalith/opensearch --query SecretString --output text >"$DIR/os-secret.json"
+    store=put
+  else
+    echo '{}' >"$DIR/os-secret.json"
+    store=create
   fi
+  CA=$(for n in 1 2 3 4; do curl -fsSL "https://www.amazontrust.com/repository/AmazonRootCA$n.pem"; done) python3 - "$DIR/os-secret.json" <<'PY'
+import json, os, secrets, sys
+p = sys.argv[1]
+s = json.load(open(p))
+s.setdefault("username", "signalith")
+s.setdefault("password", secrets.token_urlsafe(24) + "B2!")
+s.setdefault("auditUsername", "signalith-audit")
+s.setdefault("auditPassword", secrets.token_urlsafe(24) + "C3!")
+s["ca"] = s.get("ca") or os.environ["CA"]
+json.dump(s, open(p, "w"))
+PY
+  os_call PUT /_plugins/_security/api/roles/signalith_server '{"cluster_permissions":["cluster_monitor","cluster_composite_ops","indices:data/read/scroll*","indices:admin/index_template/*","cluster:admin/opendistro/ism/policy/get"],"index_permissions":[{"index_patterns":["/signalith(?!.*_audit-).*/"],"allowed_actions":["crud","create_index","manage"]},{"index_patterns":["signalith*_audit-*"],"allowed_actions":["read","indices:monitor/*","indices:admin/mappings/get","indices:admin/refresh*"]}]}'
+  os_call PUT /_plugins/_security/api/roles/signalith_audit_writer '{"cluster_permissions":["indices:data/write/bulk"],"index_permissions":[{"index_patterns":["signalith*_audit-*"],"allowed_actions":["indices:data/write/bulk*","indices:data/write/index","indices:admin/create","indices:admin/auto_create","indices:admin/mapping/auto_put"]}]}'
+  # The passwords go to the pod through stdin (os_call), never argv.
+  for u in username:password auditUsername:auditPassword; do
+    name=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$DIR/os-secret.json" "${u%:*}")
+    body=$(python3 -c 'import json,sys;print(json.dumps({"password":json.load(open(sys.argv[1]))[sys.argv[2]]}))' "$DIR/os-secret.json" "${u#*:}")
+    os_call PUT "/_plugins/_security/api/internalusers/$name" "$body"
+    unset body
+  done
+  os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
+  os_call PUT /_plugins/_security/api/rolesmapping/signalith_audit_writer '{"users":["signalith-audit"]}'
+  # The policy of internal/audit/ism.go, ISMPolicy("signalith", 400).
+  os_call PUT /_plugins/_ism/policies/signalith_audit-retention '{"policy":{"description":"Signalith audit records (signalith_audit-*): keep_days 400, deleted 445 days after the month began","default_state":"keep","states":[{"name":"keep","actions":[],"transitions":[{"state_name":"delete","conditions":{"min_index_age":"445d"}}]},{"name":"delete","actions":[{"delete":{}}],"transitions":[]}],"ism_template":[{"index_patterns":["signalith_audit-*"],"priority":100}]}}'
+  os_done
+  if [ $store = create ]; then
+    aws secretsmanager create-secret --name signalith/opensearch --secret-string "file://$DIR/os-secret.json" --tags Key=purpose,Value=signalith-test >/dev/null
+  else
+    aws secretsmanager put-secret-value --secret-id signalith/opensearch --secret-string "file://$DIR/os-secret.json" >/dev/null
+  fi
+  rm -f "$DIR/os-secret.json"
 }
 
 # The External Secrets Operator, as docs/cloud-secrets.md shows.
@@ -211,6 +247,8 @@ spec:
   data:
     - { secretKey: username, remoteRef: { key: signalith/opensearch, property: username } }
     - { secretKey: password, remoteRef: { key: signalith/opensearch, property: password } }
+    - { secretKey: auditUsername, remoteRef: { key: signalith/opensearch, property: auditUsername } }
+    - { secretKey: auditPassword, remoteRef: { key: signalith/opensearch, property: auditPassword } }
     - { secretKey: ca.crt,   remoteRef: { key: signalith/opensearch, property: ca } }
 EOF
   kubectl -n sig-aos wait externalsecret/signalith-opensearch --for=condition=Ready --timeout=120s
@@ -279,6 +317,13 @@ api() {
     curl -sk -K "$DIR/curl-admin" "https://localhost:29000$2"
   fi
 }
+# ingest_curl writes the release's ingest token as a curl config (0600),
+# so it never shows in curl's argv.
+ingest_curl() {
+  T=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d) \
+    python3 -c 'import os;print("header = \"Authorization: Bearer %s\"" % os.environ["T"].strip().replace("\\","\\\\").replace("\"","\\\""))' >"$DIR/curl-ingest"
+  chmod 600 "$DIR/curl-ingest"
+}
 forward() {
   rel=$( [ "$1" = signalith ] && echo sig || echo aos)
   kubectl -n "$1" port-forward "service/$rel-signalith" 29000:9000 29779:7779 >/dev/null 2>&1 &
@@ -299,10 +344,10 @@ test_aos() {
     else bad "the first admin password could not be changed"; fi
     unset body new
   fi
-  token=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
+  ingest_curl
   host=aos$(date +%s)
   for i in 1 2 3; do
-    curl -sfk -o /dev/null -H "Authorization: Bearer $token" "https://localhost:29779/api/ingest?tag=linux_secure" \
+    curl -sfk -o /dev/null -K "$DIR/curl-ingest" "https://localhost:29779/api/ingest?tag=linux_secure" \
       -d "[{\"log\":\"$(date -u '+%b %e %H:%M:%S') $host sshd[1]: Failed password for bob from 10.9.9.$i port 22 ssh2\"}]" || bad "ingest $i"
   done
   sleep 20
@@ -332,7 +377,7 @@ guardduty() {
   cat >"$DIR/targets.json" <<EOF
 [{"Id":"logs","Arn":"arn:aws:logs:$REGION:$ACCOUNT:log-group:/aws/events/signalith-guardduty",
   "InputTransformer":{"InputPathsMap":{"id":"\$.detail.id","type":"\$.detail.type","severity":"\$.detail.severity","title":"\$.detail.title","account":"\$.detail.accountId","region":"\$.detail.region","instance":"\$.detail.resource.instanceDetails.instanceId","user":"\$.detail.resource.accessKeyDetails.userName","ip":"\$.detail.service.action.networkConnectionAction.remoteIpDetails.ipAddressV4","updated":"\$.detail.updatedAt"},
-  "InputTemplate":"{\"id\": \"<id>\", \"type\": \"<type>\", \"severity\": <severity>, \"title\": \"<title>\", \"account\": \"<account>\", \"region\": \"<region>\", \"instance\": \"<instance>\", \"access_key_user\": \"<user>\", \"remote_ip\": \"<ip>\", \"updated\": \"<updated>\"}"}}]
+  "InputTemplate":"{\"id\": <id>, \"type\": <type>, \"severity\": <severity>, \"title\": <title>, \"account\": <account>, \"region\": <region>, \"instance\": <instance>, \"access_key_user\": <user>, \"remote_ip\": <ip>, \"updated\": <updated>}"}}]
 EOF
   aws events put-targets --rule signalith-test-guardduty --targets "file://$DIR/targets.json" >/dev/null
   aws guardduty create-sample-findings --detector-id "$det"
@@ -362,8 +407,8 @@ gd_parse() {
   forward sig-aos
   parser='{"name":"guardduty","sourcetype":"aws:guardduty","vendor_product":"GuardDuty","model":"Alerts","format":"json","time_field":"updated","time_format":"iso8601","mappings":[{"from":"title","to":"description"},{"from":"severity","to":"severity_id"},{"from":"instance","to":"dest"},{"from":"remote_ip","to":"src"},{"from":"access_key_user","to":"user"}]}'
   api sig-aos /api/parsers/guardduty "$parser" PUT >"$DIR/gd-parser.json"
-  token=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
-  code=$(curl -sk -o "$DIR/gd-ingest.json" -w '%{http_code}' -H "Authorization: Bearer $token" -H "X-Signalith-Tag: custom.guardduty" \
+  ingest_curl
+  code=$(curl -sk -o "$DIR/gd-ingest.json" -w '%{http_code}' -K "$DIR/curl-ingest" -H "X-Signalith-Tag: custom.guardduty" \
     --data-binary "@$DIR/gd-lines.json" https://localhost:29779/api/ingest)
   [ "$code" = 200 ] && ok "findings accepted with the custom.guardduty tag" || bad "ingest answered $code"
   sleep 20
@@ -419,7 +464,7 @@ down() {
   aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
   # Volumes the cluster tagged as its own, should any be left.
   for v in $(aws ec2 describe-volumes --filters Name=tag:KubernetesCluster,Values=$NAME Name=status,Values=available --query 'Volumes[].VolumeId' --output text); do aws ec2 delete-volume --volume-id "$v"; done
-  rm -f "$DIR/master-password" "$DIR/curl-admin" "$DIR"/admin-pw-*
+  rm -f "$DIR/master-password" "$DIR/curl-admin" "$DIR/curl-ingest" "$DIR"/admin-pw-*
   cost
 }
 

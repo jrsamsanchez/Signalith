@@ -117,7 +117,7 @@ func newSharedRetentionServer(t *testing.T, change func(s *Server)) (*reqShared,
 	m := &retention.Manager{
 		Cluster: mem, Prefix: "signalith", Config: retention.Config{Days: 30},
 		Store:       retention.NewStore(filepath.Join(dir, "retention.yaml")),
-		Archive:     &retention.Archive{Dir: filepath.Join(dir, "archive")},
+		Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")},
 		HistoryFile: filepath.Join(dir, "retention_history.json"),
 	}
 	t.Cleanup(m.Wait)

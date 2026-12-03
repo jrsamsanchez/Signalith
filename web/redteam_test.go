@@ -172,3 +172,58 @@ console.log(JSON.stringify(out));
 		}
 	}
 }
+
+// A search opened from a #search?q= link does not write the lookups its
+// query names until the analyst edits it: Search and Enter ask
+// mayWriteLookups, which is false while the box holds the linked query,
+// and only runSearch's writeLookups option sends write_lookups.
+func TestSearchLinkDoesNotWriteLookups(t *testing.T) {
+	src := readScript(t, "app.js")
+	if n := strings.Count(src, "write_lookups: true"); n != 1 {
+		t.Errorf("write_lookups is sent from %d places, want only runSearch", n)
+	}
+	if !strings.Contains(src, "writeLookups ? { query, earliest, time_zone: viewerZone(), write_lookups: true }") {
+		t.Error("runSearch does not send write_lookups only when asked to")
+	}
+	for _, call := range []string{
+		"runSearch({ writeLookups: mayWriteLookups() }); return;",
+		"$('run').addEventListener('click', () => runSearch({ writeLookups: mayWriteLookups() }));",
+	} {
+		if !strings.Contains(src, call) {
+			t.Errorf("no %q: Enter and Search must ask mayWriteLookups", call)
+		}
+	}
+	if n := strings.Count(src, "writeLookups: "); n != 2 {
+		t.Errorf("writeLookups is passed from %d places, want 2 (Enter and Search)", n)
+	}
+	from := cut(t, src, "function searchFromLink(query) {", "}")
+	if !strings.Contains(from, "linkQuery = queryBox.value;") {
+		t.Error("searchFromLink does not remember the linked query")
+	}
+	if strings.Contains(from, "runSearch(") {
+		t.Error("searchFromLink runs the search")
+	}
+	may := regexp.MustCompile(`(?m)^const mayWriteLookups = .*$`).FindString(src)
+	guard := regexp.MustCompile(`(?m)^  if \(linkQuery !== null && queryBox\.value !== linkQuery\) linkQuery = null;$`).FindString(src)
+	if may == "" || guard == "" {
+		t.Fatal("no mayWriteLookups or no guard in onQueryInput")
+	}
+	var got []bool
+	runNode(t, `let linkQuery = null; const queryBox = { value: '' };
+`+may+`
+function edit(v) { queryBox.value = v;
+`+guard+`
+}
+const out = [];
+queryBox.value = 'x | outputlookup t'; linkQuery = queryBox.value; out.push(mayWriteLookups());
+edit('x | outputlookup t'); out.push(mayWriteLookups());
+edit('x | outputlookup t2'); out.push(mayWriteLookups());
+linkQuery = null; queryBox.value = 'y'; out.push(mayWriteLookups());
+console.log(JSON.stringify(out));`, &got)
+	want := []bool{false, false, true, true}
+	for i := range want {
+		if i >= len(got) || got[i] != want[i] {
+			t.Fatalf("mayWriteLookups = %v, want %v (linked, unchanged, edited, no link)", got, want)
+		}
+	}
+}

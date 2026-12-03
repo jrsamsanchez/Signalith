@@ -484,3 +484,64 @@ func TestBootstrapCRL(t *testing.T) {
 		t.Errorf("after -new-ca: %v", err)
 	}
 }
+
+// The audit certificate, CN=signalith-audit, next to Signalith's own:
+// made for a new install, made on the upgrade of one from before it, kept
+// after that, and, where the CA's key was not kept, missing with a note
+// (the audit records then wait in the spool).
+func TestBootstrapAuditCertificate(t *testing.T) {
+	o := caVolumes(t)
+	mustBootstrap(t, o)
+	ca := certIn(t, o.CADir, ospki.RootCAFile)
+	audit := certIn(t, o.SigDir, ospki.AuditCertFile)
+	if audit.Subject.CommonName != ospki.AuditName || audit.CheckSignatureFrom(ca) != nil {
+		t.Fatalf("audit certificate %s", audit.Subject)
+	}
+	if runtime.GOOS != "windows" {
+		for _, name := range []string{ospki.AuditCertFile, ospki.AuditKeyFile} {
+			if fi, err := os.Stat(filepath.Join(o.SigDir, name)); err != nil || fi.Mode().Perm() != 0o400 {
+				t.Errorf("%s: %v %v", name, fi.Mode(), err)
+			}
+		}
+	}
+	// An install from before: its other certificates are kept, and it
+	// gets one.
+	os.Remove(filepath.Join(o.SigDir, ospki.AuditCertFile))
+	os.Remove(filepath.Join(o.SigDir, ospki.AuditKeyFile))
+	client := readAll(t, o.SigDir)[ospki.ClientCertFile]
+	out := mustBootstrap(t, o)
+	if !strings.Contains(out, "made a new "+ospki.AuditCertFile) || strings.Count(out, "made a new") != 1 {
+		t.Errorf("upgrade:\n%s", out)
+	}
+	if readAll(t, o.SigDir)[ospki.ClientCertFile] != client {
+		t.Error("the client certificate was made again")
+	}
+	if out := mustBootstrap(t, o); !strings.Contains(out, "OpenSearch certificates: kept.") {
+		t.Errorf("kept:\n%s", out)
+	}
+
+	// A CA from before its key was kept: no audit certificate, a note,
+	// and everything else as it was.
+	o = caVolumes(t)
+	set, err := ospki.New(ospki.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(o.OSDir, 0o700)
+	os.MkdirAll(o.SigDir, 0o700)
+	writeFiles(o.OSDir, set.OpenSearchFiles())
+	set.Audit = nil
+	writeFiles(o.SigDir, set.SignalithFiles())
+	out = mustBootstrap(t, o)
+	if !strings.Contains(out, "no OpenSearch CA key to make one") || !strings.Contains(out, "spool") {
+		t.Errorf("legacy CA:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(o.SigDir, ospki.AuditCertFile)); err == nil {
+		t.Error("an audit certificate without the CA's key")
+	}
+	// The same without a CA folder at all (a compose file from before).
+	o.CADir = ""
+	if out := mustBootstrap(t, o); !strings.Contains(out, "no OpenSearch CA key to make one") {
+		t.Errorf("no CA folder:\n%s", out)
+	}
+}

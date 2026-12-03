@@ -22,49 +22,87 @@ import (
 
 // The audit records' own OpenSearch login (ASVS V7.3.3, NIST 800-53
 // AU-9; SH-03 follow-up). roles.yml lets signalith_server read the audit
-// indices, change their settings and delete whole months, but not write,
-// change or delete a record: records are added by a login with
-// signalith_audit_writer alone. That is opensearch.audit_cert_file when
-// set, else the audit certificate the cluster issued this server
-// (CN=signalith-audit-<name>, internal/clusterpki), while it is valid.
-// Without either, records are written with Signalith's own login, as
-// before; the Security page says they are then not append-only.
+// indices, but not write, change or delete a record, change their
+// settings or delete one: records are added by a login with
+// signalith_audit_writer alone. That is, first found:
+//   - opensearch.audit_cert_file and audit_key_file;
+//   - opensearch.audit_username and audit_password, for an OpenSearch
+//     that signs in with passwords;
+//   - the audit certificate the cluster issued this server
+//     (CN=signalith-audit-<name>, internal/clusterpki), while it is valid;
+//   - the audit certificate Signalith's own installs keep next to the
+//     client certificate (CN=signalith-audit, ospki.AuditCertFile), while
+//     it is valid.
+// Without one, records are written with Signalith's own login, which
+// roles_mapping.yml no longer lets add them: they wait in the spool, and
+// the Security page says what to do.
 
-// auditLogin returns the certificate and key the audit records are
-// written with now, and false when there is none.
-func auditLogin(c *config.Config, now time.Time) (cert, key string, ok bool) {
-	if cert, key := c.OpenSearchAuditFiles(); cert != "" && key != "" {
-		return cert, key, true
+// auditCreds is the audit login: a certificate and key, or a user name
+// and password.
+type auditCreds struct {
+	cert, key string
+	user      string
+	password  secrets.Secret
+	// how says where it comes from, for the heartbeat: "own" (a setting),
+	// "managed" (the cluster's), or "install" (next to the client
+	// certificate).
+	how string
+}
+
+// id tells one login from another, to make a new client when it changes.
+func (a auditCreds) id() string {
+	if a.user != "" {
+		return "user:" + a.user
 	}
-	cert, key = c.ManagedOpenSearchAuditFiles()
+	return "cert:" + a.cert
+}
+
+// auditLogin returns the login the audit records are written with now,
+// and false when there is none.
+func auditLogin(c *config.Config, now time.Time) (auditCreds, bool) {
+	if cert, key := c.OpenSearchAuditFiles(); cert != "" && key != "" {
+		return auditCreds{cert: cert, key: key, how: "own"}, true
+	}
+	if user, pw := c.OpenSearchAuditLogin(); user != "" && pw.Reveal() != "" {
+		return auditCreds{user: user, password: pw, how: "own"}, true
+	}
+	if cert, key := c.ManagedOpenSearchAuditFiles(); validPair(cert, key, now) {
+		return auditCreds{cert: cert, key: key, how: "managed"}, true
+	}
+	if cert, key := c.SiblingOpenSearchAuditFiles(); cert != "" && validPair(cert, key, now) {
+		return auditCreds{cert: cert, key: key, how: "install"}, true
+	}
+	return auditCreds{}, false
+}
+
+// validPair reports whether cert and key are a matching pair whose
+// certificate is valid at now.
+func validPair(cert, key string, now time.Time) bool {
 	b, err := os.ReadFile(cert)
 	if err != nil {
-		return "", "", false
+		return false
 	}
 	kb, err := os.ReadFile(key)
 	if err != nil {
-		return "", "", false
+		return false
 	}
 	defer clear(kb)
 	pair, err := tls.X509KeyPair(b, kb)
 	if err != nil || len(pair.Certificate) == 0 {
-		return "", "", false
+		return false
 	}
 	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil || now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
-		return "", "", false
-	}
-	return cert, key, true
+	return err == nil && !now.Before(leaf.NotBefore) && now.Before(leaf.NotAfter)
 }
 
 // auditWriter gives the client the audit records are written with: one
 // that signs in with the audit login, made again when that changes
 // files, or nil while there is none.
 type auditWriter struct {
-	c    *config.Config
-	mu   sync.Mutex
-	cl   *store.Client
-	cert string
+	c  *config.Config
+	mu sync.Mutex
+	cl *store.Client
+	id string
 }
 
 func newAuditWriter(c *config.Config) *auditWriter { return &auditWriter{c: c} }
@@ -74,29 +112,38 @@ func (w *auditWriter) client() *store.Client {
 	if w == nil {
 		return nil
 	}
-	cert, key, ok := auditLogin(w.c, time.Now())
+	a, ok := auditLogin(w.c, time.Now())
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !ok {
 		if w.cl != nil {
 			w.cl.CloseIdleConnections()
-			w.cl, w.cert = nil, ""
+			w.cl, w.id = nil, ""
 		}
 		return nil
 	}
-	if w.cl == nil || w.cert != cert {
+	if w.cl == nil || w.id != a.id() {
 		if w.cl != nil {
 			w.cl.CloseIdleConnections()
 		}
-		conn := w.c.OpenSearchConnection()
-		// The audit certificate alone: no password, and not the server's
-		// own certificate. Its files are read again when they change, so
-		// a renewal needs no new client.
-		conn.CertFile, conn.KeyFile, conn.ManagedCertFile, conn.ManagedKeyFile = cert, key, "", ""
-		conn.Username, conn.Password = "", secrets.New("opensearch.password", "")
-		w.cl, w.cert = store.New(conn), cert
+		w.cl, w.id = store.New(auditConnection(w.c, a)), a.id()
 	}
 	return w.cl
+}
+
+// auditConnection is the OpenSearch connection of the audit login: its
+// certificate alone, without the server's own certificate or password,
+// or its user and password alone, without any client certificate. Its
+// files are read again when they change, so a renewal needs no new
+// client.
+func auditConnection(c *config.Config, a auditCreds) store.Config {
+	conn := c.OpenSearchConnection()
+	conn.CertFile, conn.KeyFile, conn.ManagedCertFile, conn.ManagedKeyFile = a.cert, a.key, "", ""
+	conn.Username, conn.Password = a.user, a.password
+	if a.user == "" {
+		conn.Password = secrets.New("opensearch.password", "")
+	}
+	return conn
 }
 
 // bulker is the audit sink's writer (audit.Sink.SetWriter).

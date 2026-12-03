@@ -95,6 +95,7 @@ Counters count from the server's start.
 | `signalith_ingest_events_received_total` | counter | Events received, before they are written. |
 | `signalith_ingest_events_retimed_total` | counter | Events filed under their arrival time, as their own time was too old or ahead. |
 | `signalith_ingest_fields_dropped_total` | counter | Fields left out of events (invalid names, too many fields). |
+| `signalith_ingest_values_not_indexed_total` | counter | Field values kept in the event but not indexed, because the field holds another type in that index (see [Any other log](custom-logs.md#limits-and-checks)). |
 | `signalith_ingest_last_indexed_timestamp_seconds` | gauge | When the server last stored an event. |
 | `signalith_opensearch_rejected_events_total{reason}` | counter | Events OpenSearch turned away: `too_many_requests` (429, full write queues, a tripped circuit breaker), `shard_limit` (the cluster holds the most shards it allows), `read_only` (a block, as at the flood-stage disk watermark), `mapping`, `unavailable`, `other`. Agents send `too_many_requests`, `shard_limit` and `read_only` events again later; syslog keeps them in its spool. |
 | `signalith_opensearch_bulk_failures_total{reason}` | counter | Writes that failed as a whole: `busy`, `blocked`, `auth`, `forbidden`, `not_initialized`, `unavailable`, `other`, `timeout`, `unreachable`. |
@@ -110,10 +111,10 @@ Counters count from the server's start.
 | `signalith_syslog_messages_rejected_total{reason}` | counter | Messages and connections turned away: `not_allowed`, `too_large`, `bad_framing`, `too_many_connections`, `too_many_from_sender`, `proxy_untrusted`. |
 | `signalith_syslog_queue_depth`, `signalith_syslog_connections` | gauge | Messages waiting to be written; open TCP and TLS connections. |
 | `signalith_syslog_spooled_total`, `signalith_syslog_replayed_total`, `signalith_syslog_spool_dropped_total` | counter | Messages kept in the spool on disk while OpenSearch refused them, written from it since, and dropped because it was full. |
-| `signalith_syslog_spool_gave_up_total` | counter | Messages taken out of the spool, and not stored, after OpenSearch refused them for now, for a reason about the message (not its load), in 20 replays over at least a day while it took other messages; also in `write_failed`. |
 | `signalith_syslog_spool_events`, `signalith_syslog_spool_bytes`, `signalith_syslog_spool_max_bytes` | gauge | What the spool holds now, and its cap. |
 | `signalith_opensearch_status{status}` | gauge | 1 for OpenSearch's cluster health as this server sees it: `green`, `yellow`, `red`, `unreachable`, `unknown`. |
 | `signalith_opensearch_write_blocked` | gauge | 1 while OpenSearch refuses writes because of a block, as when its disk is full. |
+| `signalith_disk_guard_unattended_seconds` | gauge | While OpenSearch refuses writes, how long the server that holds the background jobs has not been heard from while no server runs the [disk guard](servers.md#when-opensearchs-disk-is-full) in its place, from 10 minutes on; otherwise 0. Nothing frees space by itself then. |
 | `signalith_opensearch_shards`, `signalith_opensearch_shards_limit` | gauge | Shards the cluster holds, and the most it allows (`cluster.max_shards_per_node` times the data nodes). |
 | `signalith_opensearch_disk_used_percent` | gauge | How full the fullest OpenSearch data disk is. |
 | `signalith_retention_running` | gauge | 1 while a retention run or restore is in progress on this server. |
@@ -138,6 +139,8 @@ groups:
         for: 15m
       - alert: SignalithWritesBlocked
         expr: signalith_opensearch_write_blocked == 1
+      - alert: SignalithDiskGuardUnattended
+        expr: max(signalith_disk_guard_unattended_seconds) > 0
       - alert: SignalithNearShardLimit
         expr: signalith_opensearch_shards / signalith_opensearch_shards_limit > 0.8
       - alert: SignalithSyslogDropping

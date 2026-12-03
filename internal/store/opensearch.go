@@ -847,6 +847,12 @@ func (c *Client) ListIndices(ctx context.Context, pattern string) ([]string, err
 	return names, nil
 }
 
+// CreateIndex creates one index with body (settings, mappings), as PUT
+// <name> does: an index or alias of that name already there is an error.
+func (c *Client) CreateIndex(ctx context.Context, name string, body any) error {
+	return c.Do(ctx, http.MethodPut, "/"+url.PathEscape(name), body, nil)
+}
+
 // DeleteIndex deletes one index.
 func (c *Client) DeleteIndex(ctx context.Context, name string) error {
 	return c.Do(ctx, http.MethodDelete, "/"+url.PathEscape(name), nil, nil)

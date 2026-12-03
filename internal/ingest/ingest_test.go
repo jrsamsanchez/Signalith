@@ -6,7 +6,9 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -846,3 +848,176 @@ func TestMitigationsUserModeEvents(t *testing.T) {
 		t.Errorf("user mode block = %v", ev.Fields)
 	}
 }
+
+// slowBulk takes took of the clock at each write.
+type slowBulk struct {
+	fakeBulk
+	clock *time.Time
+	took  time.Duration
+}
+
+func (f *slowBulk) Bulk(ctx context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error) {
+	*f.clock = f.clock.Add(f.took)
+	return f.fakeBulk.Bulk(ctx, docs)
+}
+
+// After a slow write, every event written for a while says when it was
+// written, so the detections still find one stored after the run whose
+// window it falls in (re-check 5d).
+func TestSlowWritesStampEveryEvent(t *testing.T) {
+	clock := time.Now().UTC()
+	fb := &slowBulk{clock: &clock, took: 20 * time.Second}
+	p := &Pipeline{Store: fb, Prefix: "sig", Now: func() time.Time { return clock }}
+	write := func() map[string]any {
+		t.Helper()
+		ev := Event{Time: clock, Model: "Other", Fields: map[string]any{"message": "x"}}
+		if res, err := p.IngestEvents(context.Background(), []Event{ev}); err != nil || res.Indexed != 1 {
+			t.Fatalf("%+v %v", res, err)
+		}
+		return fb.docs[len(fb.docs)-1].Doc
+	}
+	if d := write(); d[StoredField] != nil {
+		t.Errorf("an on-time event before any slow write is stamped: %v", d[StoredField])
+	}
+	fb.took = 0
+	at := clock
+	if d := write(); d[StoredField] != FormatStored(at) {
+		t.Errorf("after a slow write: stored %v, want %s", d[StoredField], FormatStored(at))
+	}
+	clock = clock.Add(slowFor + time.Second)
+	if d := write(); d[StoredField] != nil {
+		t.Errorf("long after the slow write: stored %v", d[StoredField])
+	}
+}
+
+// recDoer records the requests a pipeline sends with Do.
+type recDoer struct {
+	mu   sync.Mutex
+	reqs []string
+	done chan struct{}
+}
+
+func (r *recDoer) Do(_ context.Context, method, path string, body any, _ any) error {
+	b, _ := json.Marshal(body)
+	r.mu.Lock()
+	r.reqs = append(r.reqs, method+" "+path+" "+string(b))
+	r.mu.Unlock()
+	r.done <- struct{}{}
+	return nil
+}
+
+// The events a slow write stored without StoredField are stamped once it
+// ends, so one searchable only after its detections ran is found late
+// (round 2 re-check, 4).
+func TestSlowWriteStampsWhatItStored(t *testing.T) {
+	clock := time.Now().UTC()
+	fb := &slowBulk{clock: &clock, took: 40 * time.Second}
+	rd := &recDoer{done: make(chan struct{}, 4)}
+	p := &Pipeline{Store: fb, ByQuery: rd, Prefix: "sig", Now: func() time.Time { return clock }}
+	at := clock
+	ev := Event{Time: at, Model: "Other", Fields: map[string]any{"message": "x"}}
+	if res, err := p.IngestEvents(context.Background(), []Event{ev}); err != nil || res.Indexed != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	select {
+	case <-rd.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no stamp was sent")
+	}
+	rd.mu.Lock()
+	defer rd.mu.Unlock()
+	req := rd.reqs[0]
+	idx := fb.docs[0].Index
+	for _, want := range []string{"POST /" + idx + "/_update_by_query?conflicts=proceed", `"must_not":[{"exists":{"field":"` + StoredField + `"}}]`,
+		`"at":"` + FormatStored(at.Add(40*time.Second)) + `"`, `"gte":"` + at.Format(time.RFC3339Nano) + `"`} {
+		if !strings.Contains(req, want) {
+			t.Errorf("stamp %s lacks %s", req, want)
+		}
+	}
+	// A quick write sends none.
+	fb.took = 0
+	clock = clock.Add(slowFor + time.Minute)
+	if _, err := p.IngestEvents(context.Background(), []Event{{Time: clock, Model: "Other", Fields: map[string]any{"message": "y"}}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-rd.done:
+		t.Error("a quick write stamped")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// A stamp names the batch's events by ID when they have one, and is
+// otherwise kept to the batch's senders and twice its size; it runs
+// throttled (round 3 re-check, 3).
+func TestStampKeepsToTheBatch(t *testing.T) {
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	ided := &stampSet{from: at, to: at, n: 2, ids: []string{"a", "b"}, senders: map[string]bool{}}
+	b, _ := json.Marshal(stampBody(ided, at))
+	if !strings.Contains(string(b), `"ids":{"values":["a","b"]}`) || strings.Contains(string(b), `"range"`) || !strings.Contains(string(b), `"max_docs":4`) {
+		t.Errorf("by ID: %s", b)
+	}
+	ranged := &stampSet{from: at, to: at.Add(time.Second), n: 3, noID: true, senders: map[string]bool{TokenIDField + "=t1": true, SenderField + "=10.0.0.1": true}}
+	b, _ = json.Marshal(stampBody(ranged, at))
+	for _, want := range []string{`"range"`, `{"terms":{"` + TokenIDField + `":["t1"]}}`, `{"terms":{"` + SenderField + `":["10.0.0.1"]}}`, `"max_docs":6`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("by range lacks %s: %s", want, b)
+		}
+	}
+}
+
+// A stamp waits out a pause instead of being dropped, and one that
+// fails is kept, with what comes meanwhile, for after the pause (round 3
+// security review, B1).
+func TestStampsWaitOutAPause(t *testing.T) {
+	clock := time.Now().UTC()
+	fb := &slowBulk{clock: &clock, took: 40 * time.Second}
+	rd := &recDoer{done: make(chan struct{}, 4)}
+	p := &Pipeline{Store: fb, ByQuery: rd, Prefix: "sig", Now: func() time.Time { return clock }}
+	p.stampMu.Lock()
+	p.stampHeld = time.Now().Add(300 * time.Millisecond)
+	p.stampMu.Unlock()
+	if _, err := p.IngestEvents(context.Background(), []Event{{Time: clock, Model: "Other", Fields: map[string]any{"message": "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-rd.done:
+		t.Fatal("stamped during the pause")
+	case <-time.After(100 * time.Millisecond):
+	}
+	select {
+	case <-rd.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stamp was dropped, not kept for after the pause")
+	}
+}
+
+func TestFailedStampIsKept(t *testing.T) {
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	m := mergeStamp(nil, "i", &stampSet{from: at, to: at, n: 1, ids: []string{"a"}, senders: map[string]bool{"x=1": true}})
+	m = mergeStamp(m, "i", &stampSet{from: at.Add(time.Minute), to: at.Add(time.Minute), n: 2, noID: true, senders: map[string]bool{"x=2": true}})
+	got := m["i"]
+	if got.n != 3 || !got.noID || got.ids != nil || !got.to.Equal(at.Add(time.Minute)) || len(got.senders) != 2 {
+		t.Errorf("merged %+v", got)
+	}
+	fail := &failDoer{}
+	p := &Pipeline{ByQuery: fail, Now: time.Now}
+	p.stampSlow([]store.IndexedDoc{{Index: "sig-other-2026.03.01", ID: "a", Doc: map[string]any{"@timestamp": at.Format(time.RFC3339Nano)}}})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		p.stampMu.Lock()
+		kept, held := len(p.stamps), p.stampHeld.After(time.Now())
+		p.stampMu.Unlock()
+		if kept == 1 && held {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after a failed stamp: kept %d, paused %v", kept, held)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+type failDoer struct{}
+
+func (failDoer) Do(context.Context, string, string, any, any) error { return errors.New("busy") }

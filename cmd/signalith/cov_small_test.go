@@ -64,7 +64,7 @@ func TestRunnerWithoutCluster(t *testing.T) {
 		t.Errorf("a clean stop was logged: %s", logs.String())
 	}
 	archiveCrypto(nil, nil, nil)
-	if err := recordLegacyArchives(nil, nil); err != nil {
-		t.Errorf("no archive: %v", err)
+	if ids, err := untrustedLegacyArchives(nil, nil); err != nil || ids != nil {
+		t.Errorf("no archive: %q %v", ids, err)
 	}
 }

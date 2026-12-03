@@ -27,7 +27,7 @@ func TestApplyRefusesWhatMustNeverChange(t *testing.T) {
 		{"another prefix", Decision{Index: "other-endpoint-2026.01.01", Category: "endpoint", Action: ActionDelete}, "not a Signalith daily or monthly index"},
 		{"wrong category", Decision{Index: day(40), Category: "authentication", Action: ActionDelete}, "not a Signalith daily or monthly index"},
 		{"today", Decision{Index: day(0), Category: "endpoint", Action: ActionDelete}, "today's and future days are never deleted"},
-		{"this month", Decision{Index: month, Category: Audit, Action: ActionArchive}, "the current month is never deleted"},
+		{"this month", Decision{Index: month, Category: Audit, Action: ActionArchive, ArchiveOnly: true}, "the current month is never deleted"},
 		{"compact yesterday", Decision{Index: day(1), Category: "endpoint", Action: ActionCompact}, "today and yesterday are never compacted"},
 		{"cold yesterday", Decision{Index: day(1), Category: "endpoint", Action: ActionCold}, "never move to cold storage"},
 		{"mount without snapshot", Decision{Index: day(40), Category: "endpoint", Action: ActionMount}, "no cold storage snapshot named"},

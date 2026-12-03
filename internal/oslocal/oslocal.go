@@ -686,7 +686,7 @@ func MakeCerts(l Layout, now time.Time) error {
 		}
 		ca, cert, key := l.ClientFiles()
 		if haveAll(ca, cert, key) {
-			return nil
+			return makeAudit(l, now)
 		}
 		return remakeClient(l, now)
 	}
@@ -780,8 +780,43 @@ func remakeClient(l Layout, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	set := ospki.Set{CA: ca, Client: client}
+	audit, err := ospki.IssueClient(ca, ospki.AuditName, now, ospki.Validity)
+	if err != nil {
+		return err
+	}
+	set := ospki.Set{CA: ca, Client: client, Audit: audit}
 	return writeFiles(l.Client, set.SignalithFiles())
+}
+
+// makeAudit issues Signalith its audit certificate (CN=signalith-audit)
+// from the CA kept in l.CA() when it has none: an install from before
+// the audit records had a login of their own. It goes next to the client
+// certificate, where Signalith finds it.
+func makeAudit(l Layout, now time.Time) error {
+	cert, key := l.AuditFiles()
+	if haveAll(cert, key) {
+		return nil
+	}
+	ca, err := ospki.LoadCA(l.CA())
+	if errors.Is(err, ospki.ErrNoCAKey) || errors.Is(err, fs.ErrNotExist) {
+		// Nothing to issue it with: the audit records wait in the spool,
+		// and the Security page says so.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("Signalith's audit certificate for OpenSearch cannot be made: %w", err)
+	}
+	audit, err := ospki.IssueClient(ca, ospki.AuditName, now, ospki.Validity)
+	if err != nil {
+		return err
+	}
+	return writeFiles(l.Client, map[string][]byte{ospki.AuditCertFile: audit.CertPEM(), ospki.AuditKeyFile: audit.KeyPEM()})
+}
+
+// AuditFiles are the audit certificate and key Signalith writes its
+// audit records with, next to ClientFiles.
+func (l Layout) AuditFiles() (cert, key string) {
+	return filepath.Join(l.Client, ospki.AuditCertFile), filepath.Join(l.Client, ospki.AuditKeyFile)
 }
 
 // ClientFiles are the files Signalith signs in to OpenSearch with:

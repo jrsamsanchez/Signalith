@@ -411,6 +411,11 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 		servers := s.Cluster.Status().Servers
 		if len(servers) > 1 {
 			rt.ClusterServer = s.serverName()
+			for _, sv := range servers {
+				if sv.Detail != nil && cluster.PlainNodeURL(sv.Detail.NodeURL) {
+					rt.PlainNodeURLs = append(rt.PlainNodeURLs, sv.Name)
+				}
+			}
 		}
 		for _, sv := range servers {
 			if sv.Self && sv.Detail != nil && sv.Detail.OSIdentity != nil && sv.Detail.OSIdentity.CRL != nil {
@@ -420,11 +425,13 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 				id := sv.Detail.OSIdentity
 				rt.AuditReported = true
 				rt.AuditCN, rt.AuditProblem = id.AuditCN, id.AuditProblem
-				rt.AuditOwn = id.AuditCN != "" && !id.AuditManaged
+				rt.AuditOwn = id.AuditCN != "" && !id.AuditManaged && !id.AuditUser && !id.AuditInstall
+				rt.AuditUser, rt.AuditInstall = id.AuditUser, id.AuditInstall
 			}
 		}
 	}
 	rt.AuditShared = s.Audit != nil && s.Audit.Shared != nil && s.Audit.Shared()
+	rt.AuditAlerts, rt.AuditAlertChannels = s.auditAlertRoute()
 	return rt
 }
 

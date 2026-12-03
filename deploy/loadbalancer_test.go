@@ -86,3 +86,25 @@ func TestKeepalivedChecksReadyz(t *testing.T) {
 		}
 	}
 }
+
+// TestClusterComposeImageByDigest checks that the load balancer lab runs
+// Signalith's image by digest, the same one everywhere (SH-37), unless
+// SIGNALITH_IMAGE names another.
+func TestClusterComposeImageByDigest(t *testing.T) {
+	b, err := os.ReadFile("docker/docker-compose.cluster.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^\s*image: (.*signalith.*)$`)
+	pinned := regexp.MustCompile(`^\$\{SIGNALITH_IMAGE:-ghcr\.io/jrsamsanchez/signalith:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}\}$`)
+	images := map[string]bool{}
+	for _, m := range re.FindAllStringSubmatch(lf(b), -1) {
+		if !pinned.MatchString(m[1]) {
+			t.Errorf("image %q is not a release's image by digest", m[1])
+		}
+		images[m[1]] = true
+	}
+	if len(images) != 1 {
+		t.Errorf("images %v, want one", images)
+	}
+}

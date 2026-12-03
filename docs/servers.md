@@ -243,10 +243,20 @@ showing them as they were last seen instead of marking them all as not answering
 If the server that runs the jobs stops while the disk is full, nobody can take the
 jobs over until OpenSearch takes writes again. So the other servers check whether it
 still answers at its address for the other servers (`server.node_url`): they ask its
-`/livez` for that server by node id, so a server that is hung (its computer still
-accepts connections, but nothing answers) counts as gone, and so does an answer from
-another server behind the same address (a load balancer). A certificate the asking
-server can't check counts as an answer. Once it has
+`/livez` for that server by node id, and only an answer in which it names itself
+counts. Only no answer at all counts as gone: nothing listens (the connection is
+refused), or nothing answers in time (a server that is hung while its computer still
+accepts connections). Any other answer proves nothing either way, a connection
+closed or reset once it was made, a TLS alert or plain HTTP among them: one from another server behind the same address (a
+load balancer), from a server of an earlier version, with a certificate the asking
+server can't check, or from something in front of it (a reverse proxy's `502`, a
+sign-in prompt, a `404`). It does not count as an answer, but a server is never taken
+for gone while such answers come back. So `server.node_url` must be each server's own
+address: when it is a load balancer's, nobody stands in for that server, and the
+Servers page and the log say so. It must also be `https://`: over plain `http://`
+anyone on the network could answer for a server or hide it, so nobody stands in for a
+server reached that way, and the Security page says so
+([Addresses between servers](security.md#addresses-between-servers)). Once it has
 not answered for 30 seconds, one server that may run the jobs (the one with the
 lowest node id of those up, whose files are the same) runs the disk guard in its
 place. It writes nothing to the cluster's records, and stops as soon as writes work
@@ -254,9 +264,23 @@ again; it then takes the jobs over as usual. The alert says when the server that
 the jobs has not been heard from, and which server runs the guard instead, or why
 none does. A server whose address the others don't know (a container without
 `server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
-If the network splits so that the server that runs the jobs still reaches OpenSearch
-but another server can't reach it, both may run the disk guard at once. Both delete
-from the oldest days, so their deletions overlap rather than add up.
+When the server that runs the jobs has not been heard from for 10 minutes and no server
+runs the disk guard in its place, each server logs an error once and its
+`signalith_disk_guard_unattended_seconds` metric rises above 0, for an
+[alert](metrics.md#alerts-to-start-with).
+A server that stands in cannot keep the other one out: moving the job lease to it
+would be a write, which OpenSearch refuses while its disk is full. So before it deletes
+anything, it watches the indices for four and a half minutes, and once a day or month
+of events that it did not delete goes away, it deletes nothing for as long again. That
+most likely means the server that runs the jobs still runs its own disk guard, and only
+this server can't reach it; the log and the full disk warning say so, and after 10
+minutes the metric above rises too. A day an admin deletes by hand holds it off only
+for those minutes. This leaves one accepted gap: if the network splits (or someone on it
+drops the checks) so that the server that runs the jobs still reaches OpenSearch but
+another server can't reach it, and the first one's guard has nothing to delete while
+the other watches, both may run the disk guard later. Both only delete days older than
+**Min days**, from the oldest, so their deletions overlap rather than add up, and the
+standing in ends as soon as OpenSearch takes writes again.
 
 ## Clocks
 
@@ -768,9 +792,10 @@ records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)). It
 once the server has its own certificate, after the same check (OpenSearch must let it in
 with `signalith_audit_writer` and without `signalith_server`), and renewed and revoked with
 it. While OpenSearch's security settings predate `signalith_audit_writer`, the server keeps
-the audit certificate it was issued aside, tries it again every 10 minutes, and writes its
-audit records with its own certificate meanwhile. With `opensearch.audit_cert_file` set, the
-cluster issues it none.
+the audit certificate it was issued aside, tries it again every 10 minutes, and uses
+`CN=signalith-audit` next to its client certificate meanwhile, if the setup made one;
+without any audit login, its audit records wait in its spool. With
+`opensearch.audit_cert_file` or `opensearch.audit_username` set, the cluster issues it none.
 
 Each server renews its own certificate 30 days before it expires. A server that no
 longer has the cluster key can't renew, so its access to OpenSearch ends when its
@@ -785,7 +810,7 @@ it tries again every 10 minutes.
 
 The **OpenSearch sign-in** card on the Servers page shows who each server signs in as.
 Once none uses `CN=signalith`, it suggests removing `"signalith"` from the
-`signalith_server` and `signalith_audit_writer` users in `roles_mapping.yml` (in Docker,
+`signalith_server` users in `roles_mapping.yml` (in Docker,
 `deploy/docker/opensearch/security/roles_mapping.yml`), then loading the security
 settings again, so the shared certificate opens nothing any more.
 
@@ -920,8 +945,9 @@ its archive manifests into OpenSearch; the other servers keep their own until it
   settings and retention) to monthly indices, `<prefix>_audit-YYYY.MM`, as well as
   to its log. Lines wait in a small spool on disk (`audit-spool` in the state folder, at
   most 50 MB) while OpenSearch is away, so none are lost. Search them on the
-  [Audit](audit.md) page. They are kept 400 days by default, by the **Audit records**
-  policy on the Data retention page.
+  [Audit](audit.md) page. They are kept 400 days by default, and deleted by OpenSearch's
+  audit retention policy, never by Signalith (see [Keeping audit
+  records](opensearch-security.md#keeping-audit-records)).
 - **One retention history.** Retention runs and actions are audit records too, so every
   server shows the same history, with the server that took each action, and it survives
   a takeover.
@@ -1185,7 +1211,7 @@ the server.
 | Address | Answer | Use it for |
 | --- | --- | --- |
 | `GET /readyz` | `200 {"ready":true}` when the server should get traffic; `503 {"ready":false,"reason":"…"}` when it should not | Load balancer health checks, Kubernetes readiness probes |
-| `GET /livez` | `200 {"live":true}` while the process runs | Restarting a process that hangs, Kubernetes liveness probes |
+| `GET /livez` | `200 {"live":true}` while the process runs (`/livez?node=<node id>`, which the servers ask each other, answers `421` from another server, and names the node id in a `Signalith-Node` header otherwise) | Restarting a process that hangs, Kubernetes liveness probes |
 
 The reasons `/readyz` gives:
 

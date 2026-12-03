@@ -4,6 +4,7 @@
 package detect
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -342,8 +343,14 @@ func TestCatchUpLimitSkips(t *testing.T) {
 	s := newTestScheduler(lib, run, clock)
 	s.RunDue(context.Background())
 	last := mustState(t, s, "catch").LastSlot
+	var logged bytes.Buffer
+	s.Log = slog.New(slog.NewTextHandler(&logged, nil))
 	clock.Add(8 * time.Hour)
 	s.RunDue(context.Background())
+	// The skip is an audit record the detection_data alert matches.
+	if l := logged.String(); !strings.Contains(l, "audit=true") || !strings.Contains(l, "action="+ActionGaveUp) || !strings.Contains(l, "kind=catch_up") || !strings.Contains(l, "skipped=120") {
+		t.Errorf("catch-up skip not audited: %s", l)
+	}
 	st := s.Status()["catch"]
 	sk := st.Skipped
 	if sk == nil || sk.Count != 120 || !sk.From.Equal(last) || !sk.To.Equal(last.Add(2*time.Hour)) || !sk.At.Equal(clock.Now()) {

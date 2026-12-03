@@ -40,7 +40,7 @@ day while Signalith can't be reached.
    JSON object):
 
     ```json
-    {"id":"a1b2c3","type":"UnauthorizedAccess:EC2/SSHBruteForce","severity":8,"title":"203.0.113.7 is performing SSH brute force attacks against i-0abc.","account":"123456789012","region":"us-east-1","instance":"i-0abc","access_key_user":"","remote_ip":"203.0.113.7","updated":"2026-12-02T18:04:11.000Z"}
+    {"id":"a1b2c3","type":"UnauthorizedAccess:EC2/SSHBruteForce","severity":8,"title":"203.0.113.7 is performing SSH brute force attacks against i-0abc.","account":"123456789012","region":"us-east-1","instance":"i-0abc","access_key_user":null,"remote_ip":"203.0.113.7","updated":"2026-12-02T18:04:11.000Z"}
     ```
 
     Set:
@@ -49,8 +49,9 @@ day while Signalith can't be reached.
     - Fields: `title` → `description`, `severity` → `severity_id`, `instance` → `dest`,
       `remote_ip` → `src`, `access_key_user` → `user`.
     - Name it `guardduty` and save.
-2. **Make an agent token** for it on **Add data**, under **Agent tokens**, named
-   `guardduty`, with the purpose **agent**.
+2. **Make an agent token** for it on **Add data**, under **Agent tokens**: click
+   **New token** and name it `guardduty`. A token made there has no purpose, which the
+   `/api/ingest` intake takes.
 3. **Make the EventBridge connection.** In the AWS console, open EventBridge, then **API
    destinations**, then **Connections**, then **Create connection**. Pick **API key**, with
    the key name `Authorization` and the value `Bearer ` followed by the token.
@@ -78,10 +79,17 @@ day while Signalith can't be reached.
     and this template:
 
     ```json
-    {"id": "<id>", "type": "<type>", "severity": <severity>, "title": "<title>",
-     "account": "<account>", "region": "<region>", "instance": "<instance>",
-     "access_key_user": "<user>", "remote_ip": "<ip>", "updated": "<updated>"}
+    {"id": <id>, "type": <type>, "severity": <severity>, "title": <title>,
+     "account": <account>, "region": <region>, "instance": <instance>,
+     "access_key_user": <user>, "remote_ip": <ip>, "updated": <updated>}
     ```
+
+    Leave the placeholders without quotes. EventBridge then writes each value as JSON,
+    escaping quotes and backslashes, so a finding whose title holds a `"` still arrives.
+    Inside quotes it pastes the text as it is, and such a finding would be refused.
+    A field the finding does not have (an EC2 finding has no access key, an IAM one no
+    instance) is expected to arrive as `null`, as in the sample above, and the parser
+    leaves a `null` field out.
 
     Add the header parameter
     `X-Signalith-Tag` with the value `custom.guardduty`, and give it a dead-letter queue

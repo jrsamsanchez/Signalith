@@ -141,7 +141,31 @@ whole or not) when its value is a JSON number. A number sent as text, such as `"
 compares as a number in `status>=400`. Numbers are stored as doubles, so whole numbers above
 2^53 (9,007,199,254,740,992), such as some 64-bit IDs, are rounded: send those as text. A day
 whose first value of a field is a number keeps a later text value of it in the raw event, but
-not as that field.
+not as that field. JSON `true` and `false` are stored as a boolean.
+
+When one day stores a field as a number or a boolean and another as text, searches keep
+working: text compared with it matches nothing on the days it cannot, `stats ... by` it groups
+its values as text, `sum`, `avg`, `min`, `max`, percentiles and the like read numbers written
+as text (`"404"`) on the days that store it as text, and a search that still fails on a day
+runs without that day. The result says so (**Mixed field types** or **Partial** on the search
+page, and **Partial** on a detection's health, which the Health page also lists), and the
+**Detections miss data** audit alert names the detection. Send a field the same way every day
+to avoid it.
+
+To keep a sender from retyping a field by writing first, Signalith makes each data model's
+next index itself, with the types it should keep ("pins" them): three hours before midnight
+(UTC) the next day's index, or the next month's for a model stored by month, and a day's next
+part as the day moves to it. A field senders added is pinned as a number when the current and
+the previous index both store it as one and the current one holds values of it, up to 100
+fields: those the current index pinned first, then the most used. Every candidate's use is
+counted, so made-up names cannot push out a field that is already pinned. True or
+false is not pinned. A value of another kind is then kept in the event but not as the field:
+each one is counted (`signalith_ingest_values_not_indexed_total` on the metrics page), and the
+**Detections miss data** alert names the sender. Each pin is in the audit log
+(`ingest.pin_types`, with the index and its fields), and so is a full budget
+(`ingest.pin_budget_full`, naming fields left out). To stop pinning
+a field, add it to **Fields whose type is not kept** (`ingest.unpinned_fields`, Settings >
+General); it applies from the next index made.
 
 Field names must be valid Signalith field names, and a parser cannot write the fields
 Signalith sets itself (`datamodel`, `@timestamp`, risk fields and the like). A parser that

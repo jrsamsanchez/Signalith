@@ -106,6 +106,7 @@ spec:
             - -c
             - |
               [ -f "$SIGNALITH_ADMIN_PASSWORD_FILE" ] || unset SIGNALITH_ADMIN_PASSWORD_FILE
+              [ -z "${SIGNALITH_OPENSEARCH_AUDIT_PASSWORD_FILE:-}" ] || [ -f "$SIGNALITH_OPENSEARCH_AUDIT_PASSWORD_FILE" ] || unset SIGNALITH_OPENSEARCH_AUDIT_PASSWORD_FILE
               exec signalith serve -c /etc/signalith/signalith.yaml
           env:
             # Kubernetes' container runtimes leave none of the files Docker
@@ -154,6 +155,13 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ $v.opensearch.external.existingSecret }}, key: username } }
             - name: SIGNALITH_OPENSEARCH_PASSWORD_FILE
               value: /run/signalith/opensearch/password
+            # The audit records' own login, when the Secret has one.
+            - name: SIGNALITH_OPENSEARCH_AUDIT_USERNAME
+              valueFrom: { secretKeyRef: { name: {{ $v.opensearch.external.existingSecret }}, key: auditUsername, optional: true } }
+            # Read from the Secret's copy, not passed in the environment;
+            # unset at the start when the Secret has none.
+            - name: SIGNALITH_OPENSEARCH_AUDIT_PASSWORD_FILE
+              value: /run/signalith/opensearch/auditPassword
             {{- end }}
             {{- with $p.extraEnv }}
             {{- toYaml . | nindent 12 }}

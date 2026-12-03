@@ -17,14 +17,17 @@
 # before each connection, so Signalith sees each browser, agent and device's
 # own address. Each server still makes its own HTTPS certificate here, so the
 # browser may ask about the certificate again when HAProxy picks the other
-# server. Signalith's image comes from GitHub; to build it from the code you
-# checked out, set SIGNALITH_IMAGE=signalith:local after
+# server. Signalith's image comes from GitHub, locked to the digest the
+# release built, scanned and signed, so a tag moved later does not change
+# what runs (.github/scripts/pin-cluster-image.sh moves it to the next
+# release). To build it from the code you checked out, set
+# SIGNALITH_IMAGE=signalith:local after
 #   docker build -f deploy/docker/Dockerfile -t signalith:local .
 # To remove the lab and its data:
 #   docker compose -f deploy/docker/docker-compose.cluster.yml down -v
 
 x-signalith: &signalith
-  image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.2}
+  image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.2@sha256:52b469baeff8329389b5e4f72006940df571568616edc0b42db7aaf3c9b54432}
   restart: unless-stopped
   depends_on:
     setup: { condition: service_completed_successfully }
@@ -47,7 +50,7 @@ x-signalith: &signalith
 
 services:
   setup:
-    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.2}
+    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.2@sha256:52b469baeff8329389b5e4f72006940df571568616edc0b42db7aaf3c9b54432}
     user: "0:0"
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
@@ -63,7 +66,7 @@ services:
   # The cluster key both servers share their settings with: 32 random bytes,
   # made once, readable by Signalith only (docs/cluster-cli.md).
   cluster-key:
-    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.2}
+    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.2@sha256:52b469baeff8329389b5e4f72006940df571568616edc0b42db7aaf3c9b54432}
     user: "0:0"
     cap_drop: [ALL]
     cap_add: [CHOWN, FOWNER]
@@ -114,6 +117,9 @@ services:
     entrypoint: ["sh", "-c", "tr -d '\\r' < /usr/share/opensearch/load-security.sh > /tmp/load-security.sh && exec sh /tmp/load-security.sh"]
     environment:
       - JAVA_OPTS=-Xms32m -Xmx256m
+      # How many days OpenSearch keeps the audit records (0: forever;
+      # docs/audit.md, Keeping audit records).
+      - SIGNALITH_AUDIT_KEEP_DAYS=${SIGNALITH_AUDIT_KEEP_DAYS:-400}
     volumes:
       - opensearch-certs:/usr/share/opensearch/config/certs:ro
       - ./opensearch/load-security.sh:/usr/share/opensearch/load-security.sh:ro

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -115,11 +116,22 @@ var ErrBusy = errors.New("Signalith is busy running other searches; try again in
 type QueryError struct {
 	Msg string
 	Err error
+	// data is set when the search failed on what some indices hold
+	// rather than on what it asks: shards failed on it, or OpenSearch
+	// could not merge what the shards gave. partial says some shards
+	// answered, indices names those that failed.
+	data, partial bool
+	indices       []string
 }
 
 func (e *QueryError) Error() string { return e.Msg }
 
 func (e *QueryError) Unwrap() error { return e.Err }
+
+// OnData reports whether the search failed on what the indices hold
+// rather than on what it asks, so the same search may run once they
+// hold something else.
+func (e *QueryError) OnData() bool { return e.data }
 
 type backgroundKey struct{}
 
@@ -255,9 +267,23 @@ type Result struct {
 	// Estimated is set when OpenSearch estimated some numbers: a
 	// percentile or median, or a distinct count above 3,000.
 	Estimated bool `json:"estimated,omitempty"`
-	// MixedFields lists fields that some indices store as numbers, so
-	// the search's text comparisons on them skipped those indices.
+	// MixedFields lists fields that some indices store as numbers or
+	// booleans and others as text: text comparisons on them skipped the
+	// indices where they cannot run, groups by them used their values as
+	// text, and sums and the like read their numbers from text.
 	MixedFields []string `json:"mixed_fields,omitempty"`
+	// MixedCompared are those of MixedFields that a text comparison
+	// could not run on everywhere, so it matched nothing on some days.
+	MixedCompared []string `json:"-"`
+	// SkippedIndices lists indices the search failed on and so left out,
+	// as a field one sender stores differently can make a search fail
+	// there: the result covers the rest.
+	SkippedIndices []string `json:"skipped_indices,omitempty"`
+	// IntelCaseLimited lists the fields on which threatmatch, past
+	// OpenSearch's clause limit, matched some domains or emails only in
+	// lower or upper case; OlderDataNote marks those where that is so
+	// only in data stored before their lowercased copy.
+	IntelCaseLimited []string `json:"intel_case_limited,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -285,6 +311,8 @@ type Plan struct {
 	SampleLimit int `json:"sample_limit,omitempty"`
 
 	transform query.Command
+	// intelLimited is Result.IntelCaseLimited of a threatmatch.
+	intelLimited []string
 	// headCapped is set when a leading head asks for more events than a
 	// search returns, so a result with fewer rows than matched is cut.
 	headCapped bool
@@ -337,6 +365,21 @@ func (e *Engine) opts() Options {
 // however the query arrived (search, dashboards, detections, the API).
 func (e *Engine) IndexPattern(q *query.Query) (string, error) {
 	o := e.opts()
+	// index= terms (index=a OR index=b) filter inside the pattern, so
+	// each must name Signalith's indices as a leading index= would.
+	terms := indexTerms(q.Search)
+	for _, v := range terms {
+		v = strings.ToLower(v)
+		if v == "*" {
+			continue
+		}
+		if err := query.CheckIndex(v); err != nil {
+			return "", &QueryError{Msg: err.Error()}
+		}
+		if !strings.HasPrefix(v, o.IndexPrefix+"-") {
+			return "", &QueryError{Msg: fmt.Sprintf("index=%q is outside Signalith's events: index patterns must start with %q, for example %s-* or %s-authentication-*", v, o.IndexPrefix+"-", o.IndexPrefix, o.IndexPrefix)}
+		}
+	}
 	if q.Index != "" && q.Index != "*" {
 		v := strings.ToLower(q.Index)
 		if err := query.CheckIndex(v); err != nil {
@@ -354,8 +397,51 @@ func (e *Engine) IndexPattern(q *query.Query) (string, error) {
 		return o.IndexPrefix + "-" + strings.ToLower(q.Datamodel) + "-*", nil
 	}
 	// All data except risk events, which are derived from other events;
-	// index=* means the same.
+	// index=* means the same. An index= term that names risk events
+	// reads them too.
+	if namesRisk(terms, o.IndexPrefix) {
+		return o.IndexPrefix + "-*", nil
+	}
 	return o.IndexPrefix + "-*,-" + o.IndexPrefix + "-risk-*", nil
+}
+
+// indexTerms returns the values of the index= terms of a search, not
+// those under NOT, which only leave indices out.
+func indexTerms(e query.Expr) []string {
+	var out []string
+	var walk func(query.Expr)
+	walk = func(e query.Expr) {
+		switch e := e.(type) {
+		case *query.And:
+			for _, c := range e.Children {
+				walk(c)
+			}
+		case *query.Or:
+			for _, c := range e.Children {
+				walk(c)
+			}
+		case *query.Compare:
+			if strings.EqualFold(e.Field, IndexField) && !e.Ref && e.Op == "=" {
+				out = append(out, e.Value)
+			}
+		}
+	}
+	walk(e)
+	return out
+}
+
+// namesRisk reports whether an index pattern among terms matches the
+// risk events' indices.
+func namesRisk(terms []string, prefix string) bool {
+	for _, v := range terms {
+		v = strings.ToLower(v)
+		for _, name := range []string{prefix + "-risk-2026.01.01", prefix + "-risk-2026.01"} {
+			if ok, _ := path.Match(v, name); ok && v != "*" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Compile builds the OpenSearch request for a query without running it.
@@ -499,10 +585,11 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	// threatmatch right after the search becomes a filter too.
 	var threat *query.ThreatMatch
 	var threatDSL map[string]any
+	var intelLimited []string
 	if len(cmds) > 0 {
 		if tm, ok := cmds[0].(*query.ThreatMatch); ok {
 			var err error
-			if threatDSL, err = e.threatFilter(tm); err != nil {
+			if threatDSL, intelLimited, err = e.threatFilter(tm); err != nil {
 				return nil, err
 			}
 			threat = tm
@@ -569,7 +656,7 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	if err := checkPatterns(q); err != nil {
 		return nil, err
 	}
-	p := &Plan{Index: index, threat: threat, sum: sum, maxRows: o.MaxBuckets}
+	p := &Plan{Index: index, threat: threat, sum: sum, maxRows: o.MaxBuckets, intelLimited: intelLimited}
 	if q.MaxRows > p.maxRows {
 		p.maxRows = min(q.MaxRows, MaxRowsLimit)
 	}
@@ -890,6 +977,7 @@ var ErrInternal = errors.New("the search stopped on an internal error; the detai
 
 func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 	start := time.Now()
+	ctx, notes := withNotes(ctx)
 	// A search a search runs (a subsearch, map) keeps its time zone.
 	if z := zoneFrom(ctx); q.TimeZone == "" && z != time.UTC {
 		withZoneName := *q
@@ -915,6 +1003,7 @@ func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 			return nil, err
 		}
 	}
+	notes.addIntel(p.intelLimited)
 	res, err := e.run(ctx, q, p)
 	if err != nil {
 		return nil, err
@@ -928,6 +1017,7 @@ func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 		}
 	}
 	evaluatorFor(ctx).sub.mark(res)
+	notes.apply(res)
 	res.TookMS = time.Since(start).Milliseconds()
 	if loc := zoneOf(q.TimeZone); loc != time.UTC {
 		res.TimeZone = loc.String()
@@ -1065,7 +1155,6 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries}
-	res.MixedFields, _ = resp[mixedFieldsKey].([]string)
 	summed := p.sum != nil
 	if summed {
 		aggs, _ := resp["aggregations"].(map[string]any)

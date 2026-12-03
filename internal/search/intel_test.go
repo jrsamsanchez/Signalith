@@ -232,9 +232,9 @@ func TestThreatMatchMixedCaseCoversLargeFeeds(t *testing.T) {
 	if err := s.Add(context.Background(), inds); err != nil {
 		t.Fatal(err)
 	}
-	filter, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query"}})
-	if err != nil {
-		t.Fatal(err)
+	filter, limited, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query"}})
+	if err != nil || len(limited) != 0 {
+		t.Fatal(err, limited)
 	}
 	if n := strings.Count(asJSON(filter), `{"regexp":`); n == 0 || n > maxIntelClauses {
 		t.Fatalf("%d regexp clauses", n)
@@ -262,5 +262,56 @@ func TestThreatMatchMixedCaseCoversLargeFeeds(t *testing.T) {
 		if ok != want {
 			t.Errorf("%s: matched %v", doc, ok)
 		}
+	}
+}
+
+// Domains and emails also match the fields' lowercased copies, in terms
+// clauses of any size, so mixed case is matched past the regexp clauses'
+// limit (re-check 4a).
+func TestThreatMatchUsesLowercasedCopies(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	if err := s.Add(context.Background(), []intel.Indicator{
+		{Type: intel.TypeDomain, Value: "Evil-Audit.Example", Source: "x"},
+		{Type: intel.TypeEmail, Value: "Bad@Evil-Audit.example", Source: "x"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	filter, _, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := asJSON(filter)
+	for _, want := range []string{
+		`{"terms":{"query.lc":["evil-audit.example","evil-audit.example."]}}`,
+		`{"terms":{"sender.lc":["bad@evil-audit.example"]}}`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lacks %s", want)
+		}
+	}
+	if strings.Contains(body, `"url.lc"`) || strings.Contains(body, `"src.lc"`) {
+		t.Error("a field without a lowercased copy is asked for one")
+	}
+}
+
+// Past the clause limit, a search says on which fields some indicators
+// match only in lower or upper case: always on a field without a
+// lowercased copy, and on one with it only in older data (re-check
+// round 2, 3).
+func TestThreatMatchSaysWhereCaseIsLimited(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	var inds []intel.Indicator
+	for i := range 120000 {
+		inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: fmt.Sprintf("very-long-host-name-%d.evil.example", i), Source: "big"})
+	}
+	if err := s.Add(context.Background(), inds); err != nil {
+		t.Fatal(err)
+	}
+	_, limited, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query", "my_domain"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(limited, []string{"my_domain", "query" + OlderDataNote}) {
+		t.Errorf("limited = %q", limited)
 	}
 }

@@ -14,16 +14,17 @@ signalith_server:
     - "signalith"
     - "signalith-server-*"
 
-# signalith_audit_writer only adds audit records (roles.yml). Each server's
-# own audit certificate gets it (CN=signalith-audit-<name>, issued with its
-# CN=signalith-server-<name> one), and so does the shared CN=signalith,
-# which servers use until the cluster keeps OpenSearch's CA. Once no server
-# signs in as CN=signalith (the Servers page says so), remove "signalith"
-# here and from signalith_server: the audit records then take a login of
-# their own to add, and none to delete.
+# signalith_audit_writer only adds audit records (roles.yml). The audit
+# certificate Signalith's own installs make next to CN=signalith gets it
+# (CN=signalith-audit), and so does each server's own one
+# (CN=signalith-audit-<name>, issued with its CN=signalith-server-<name>
+# one). Signalith's own login, CN=signalith, does not: an install whose
+# audit certificate is missing keeps its audit records in its spool,
+# with an audit.refused record and alert, until it has one
+# (docs/opensearch-security.md).
 signalith_audit_writer:
   users:
-    - "signalith"
+    - "signalith-audit"
     - "signalith-audit-*"
 
 # signalith_snapshots (roles.yml, for scheduled snapshots) is not mapped

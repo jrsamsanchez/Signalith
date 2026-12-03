@@ -561,9 +561,10 @@ const RT_ACTION = {
   compact: ['layers', 'Compacted'], archive: ['archive', 'Archived'], delete: ['trash-2', 'Deleted'],
   delete_records: ['trash-2', 'Deleted'], restore: ['rotate-ccw', 'Restored'],
   cold: ['cloud', 'Moved to cold storage'], mount: ['cloud-download', 'Mounted from cold storage'],
+  close_month: ['calendar', 'Moved the rest of the month to daily indices'],
 };
 const RT_FAILED = { compact: 'Compaction failed', archive: 'Archive failed', delete: 'Delete failed', delete_records: 'Delete failed', restore: 'Restore failed',
-  cold: 'Move to cold storage failed', mount: 'Mount failed' };
+  cold: 'Move to cold storage failed', mount: 'Mount failed', close_month: 'Move to daily indices failed' };
 
 // rtGroupActions folds the actions of one run that share a kind, category
 // and reason into one row: "Compacted 60 days". Actions closer than ten
@@ -747,11 +748,12 @@ function rtPreviewLine(tone, name, title, sub) {
 function rtPreviewView(p, guard) {
   const s = p.summary;
   const out = [];
-  const removes = p.steps.filter((d) => d.action === 'archive' || d.action === 'delete');
+  const removes = p.steps.filter((d) => (d.action === 'archive' || d.action === 'delete') && !d.archive_only);
+  const keeps = p.steps.filter((d) => d.archive_only);
   const compacts = p.steps.filter((d) => d.action === 'compact');
   const colds = p.steps.filter((d) => d.action === 'cold');
   const dueSteps = p.due_steps || [];
-  const dueRemoves = dueSteps.filter((d) => d.action === 'archive' || d.action === 'delete');
+  const dueRemoves = dueSteps.filter((d) => (d.action === 'archive' || d.action === 'delete') && !d.archive_only);
   const dueCompacts = dueSteps.filter((d) => d.action === 'compact');
   const dueRecords = p.due_records || [];
   if (removes.length) {
@@ -765,6 +767,12 @@ function rtPreviewView(p, guard) {
     let sub = rtRange(removes.map((d) => d.day));
     if (guardSteps) sub += ` · ${guardSteps.toLocaleString()} by the disk guard`;
     out.push(rtPreviewLine('warning', s.archive_days === s.delete_days ? 'archive' : 'trash-2', t, sub));
+  }
+  if (keeps.length) {
+    // Months of audit records: archived and kept. OpenSearch's audit
+    // retention policy deletes them, never Signalith (docs/audit.md).
+    out.push(rtPreviewLine('', 'archive', `Saving archives ${plural(keeps.length, 'month')} of audit records.`,
+      `${rtRange(keeps.map((d) => d.day))} · kept in OpenSearch until its audit retention policy deletes them.`));
   }
   if (compacts.length) {
     out.push(rtPreviewLine('', 'layers', `Saving compacts ${rtDays(s.compact_days)} (${rtBytes(s.compact_bytes)}).`,

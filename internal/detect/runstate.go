@@ -66,6 +66,13 @@ type DetState struct {
 	// Sampled of SampledOf matching events.
 	Sampled   int   `json:"sampled,omitempty"`
 	SampledOf int64 `json:"sampled_of,omitempty"`
+	// Partial says what the last run's search left out.
+	Partial string `json:"partial,omitempty"`
+	// PartialRuns counts the runs that left part of their data out,
+	// GaveUp the slots moved past after a query error, a setup error or
+	// a third timeout or data failure.
+	PartialRuns Degraded `json:"partial_runs,omitzero"`
+	GaveUp      Degraded `json:"gave_up,omitzero"`
 	// Attempts counts the runs of the slot after LastSlot that timed out.
 	Attempts int       `json:"attempts"`
 	LagMS    int64     `json:"lag_ms"`
@@ -80,6 +87,30 @@ type DetState struct {
 	// looked at, and LateEvents how many all runs have (see lateSince).
 	LastLateEvents int64 `json:"last_late_events,omitempty"`
 	LateEvents     int64 `json:"late_events,omitempty"`
+	// LateSlots are the earlier slots still to run again for late events,
+	// LateFrom where to ask for written events from when the last
+	// question failed, LateError why it or a run of a slot failed, and
+	// LateDropped how many slots waiting were dropped (see late.go).
+	LateSlots   []lateSlot `json:"late_queue,omitempty"`
+	LateFrom    time.Time  `json:"late_from,omitzero"`
+	LateError   string     `json:"late_error,omitempty"`
+	LateDropped int64      `json:"late_dropped,omitempty"`
+	// LateRecent are the slots that ran again lately, and when.
+	// LateHour and LateHourRuns are the rule's hour of lateRunsPerHour.
+	// LateExpired counts the slots given up, waiting longer than
+	// LateHorizon; LateMissedAt is when slots were last dropped or given
+	// up, LateHeldAt when the bounds last held slots back, LateSenders
+	// who sent most of those late events (asked at LateSendersAt), and
+	// LateNoted when the rule last wrote LateAuditMessage.
+	LateRecent    []lateRan `json:"late_recent,omitempty"`
+	LateHour      time.Time `json:"late_hour,omitzero"`
+	LateHourRuns  int       `json:"late_hour_runs,omitempty"`
+	LateExpired   int64     `json:"late_expired,omitempty"`
+	LateMissedAt  time.Time `json:"late_missed_at,omitzero"`
+	LateHeldAt    time.Time `json:"late_held_at,omitzero"`
+	LateSenders   string    `json:"late_senders,omitempty"`
+	LateSendersAt time.Time `json:"late_senders_at,omitzero"`
+	LateNoted     time.Time `json:"late_noted,omitzero"`
 	// Schedule and Enabled are what the rule said when this server last
 	// saw it: a change of either resets the watermark.
 	Schedule  string    `json:"schedule"`
@@ -94,6 +125,29 @@ type DetState struct {
 	Epoch    int64  `json:"epoch"`
 	DetEpoch int64  `json:"det_epoch,omitempty"`
 	Node     string `json:"node,omitempty"`
+}
+
+// lateWork is the late work a run of the rule carries over.
+func (st DetState) lateWork() lateWork {
+	return lateWork{slots: st.LateSlots, from: st.LateFrom, recent: st.LateRecent, hour: st.LateHour, hourRuns: st.LateHourRuns,
+		senders: st.LateSenders, sendersAt: st.LateSendersAt}
+}
+
+// setLateWork keeps w for the rule's next run.
+func (st *DetState) setLateWork(w lateWork) {
+	st.LateSlots = w.slots
+	st.LateFrom, st.LateRecent, st.LateHour, st.LateHourRuns = w.from, w.recent, w.hour, w.hourRuns
+	st.LateSenders, st.LateSendersAt = w.senders, w.sendersAt
+}
+
+// keepAsking makes the next run ask for the late events written since
+// the slot ending at slot was due, which moved on without its run asking
+// (it failed, timed out or was skipped).
+func (st *DetState) keepAsking(slot time.Time, sched time.Duration) {
+	from := slot.Add(-sched - lateOverlap).UTC()
+	if st.LateFrom.IsZero() || from.Before(st.LateFrom) {
+		st.LateFrom = from
+	}
 }
 
 // fence is the detection epoch the document was written under.
@@ -525,9 +579,12 @@ func runStateOf(st DetState) RunState {
 		LastResults: st.LastResults, LastFindings: st.LastFindings, LastRisk: st.LastRisk,
 		LastThrottled: st.LastThrottled, LastDuplicates: st.LastDuplicates, LastSuppressed: st.LastSuppressed,
 		LastError: st.LastError, ErrorKind: st.ErrorKind, TimedOut: st.TimedOut, Capped: st.Capped,
-		Sampled: st.Sampled, SampledOf: st.SampledOf,
+		Sampled: st.Sampled, SampledOf: st.SampledOf, Partial: st.Partial,
+		PartialRuns: st.PartialRuns.ptr(), GaveUp: st.GaveUp.ptr(),
 		Lag: st.LagMS, LateRuns: st.LateRuns, LastLate: st.LastLate, LateNode: st.LateNode, Node: st.Node,
 		Since: st.Created, LastLateEvents: st.LastLateEvents, LateEvents: st.LateEvents,
+		LateWaiting: len(st.LateSlots), LateError: st.LateError, LateDropped: st.LateDropped,
+		LateExpired: st.LateExpired, LateMissedAt: st.LateMissedAt, LateHeldAt: st.LateHeldAt, LateSenders: st.LateSenders,
 	}
 	if st.Skipped.Count > 0 {
 		sk := st.Skipped

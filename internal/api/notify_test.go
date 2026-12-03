@@ -214,9 +214,12 @@ func TestNotifyAuditAlerts(t *testing.T) {
 	if code != 200 || len(alerts) != len(notify.AuditAlerts) || body["audit_from"] != "server" || body["audit_link"] != "https://siem.example.com/#audit" {
 		t.Fatalf("audit alerts: %d %v", code, body)
 	}
+	// The audit integrity and detection data and late alerts alone are on until
+	// turned off: they show on the Health page with no channel.
 	for _, a := range alerts {
-		if a.(map[string]any)["enabled"] != false {
-			t.Errorf("an audit alert is on before anyone turned it on: %v", a)
+		a := a.(map[string]any)
+		if want := a["id"] == "audit_integrity" || a["id"] == "detection_data" || a["id"] == "detections_late"; a["enabled"] != want {
+			t.Errorf("audit alert on is %v, want %v: %v", a["enabled"], want, a)
 		}
 	}
 	save := `{"channels":[{"id":"hook","name":"SOAR","type":"webhook","url":"https://soar.example.com/hook"}],"rules":[],

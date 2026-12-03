@@ -48,8 +48,8 @@ done
 # Valid-Until: apt refuses a copy of the repository older than 14 days, so
 # whoever could serve an old, signed copy cannot hold clients on an old
 # release for longer than that. The Website workflow rebuilds and signs the
-# repositories every week (and after each release), so one failed weekly run
-# still leaves a week to fix it; the Package repositories workflow
+# repositories twice a week (and after each release), so even two failed
+# runs in a row leave several days to fix it; the Package repositories workflow
 # (install-from-repos.sh) fails once a rebuild is overdue, before apt would.
 # Do not make this shorter than twice the rebuild interval.
 # apt-ftparchive does not write the field itself, so it goes in after Date.
@@ -89,7 +89,10 @@ done
 # (install-from-repos.sh does), and metadata_expire makes dnf and yum fetch
 # it again after 6 hours instead of dnf's 48, so a client is never more than
 # that behind what signalith.io serves. Neither stops a replay of an old,
-# signed copy by whoever controls what the client downloads.
+# signed copy by whoever controls what the client downloads; the Security
+# page's Package repository check (internal/security/repo.go) reads the
+# revision of the copy the server's dnf, yum or zypper last accepted and
+# says when it is more than 14 days old, as apt would (SH-26).
 createrepo_c --quiet --revision "$built" "$rpm"
 sign --armor --detach-sign -o "$rpm/repodata/repomd.xml.asc" "$rpm/repodata/repomd.xml"
 cat > "$rpm/signalith.repo" <<REPO

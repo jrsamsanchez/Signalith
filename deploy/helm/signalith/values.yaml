@@ -203,13 +203,24 @@ opensearch:
   # delete snapshots in any repository of this OpenSearch. Off until you
   # want them (docs/backup.md).
   snapshotRole: false
+  # How many days OpenSearch keeps the audit records (0: forever). Neither
+  # of Signalith's logins may delete them, so an OpenSearch policy does,
+  # which the chart sets as each OpenSearch pod starts: changing this
+  # restarts the pods. Set the Audit records' Keep days on the Data
+  # retention page to the same (docs/audit.md, Keeping audit records).
+  auditKeepDays: 400
   # OpenSearch you run yourself, when enabled is false. It must use HTTPS
   # and a sign-in (docs/multi-server.md, What a new server needs).
   external:
     # One or more addresses, such as https://opensearch.example.com:9200.
     urls: []
     # A Secret with ca.crt, the CA to check OpenSearch with, and the
-    # sign-in: username and password, or tls.crt and tls.key.
+    # sign-in: username and password, or tls.crt and tls.key. The audit
+    # records take a login of their own, a user with only the
+    # signalith_audit_writer role (docs/kubernetes.md): auditUsername and
+    # auditPassword, or, with certificates, opensearch-audit.pem and
+    # opensearch-audit-key.pem. Without it they wait in each server's
+    # spool, and the Security page says so.
     existingSecret: ""
     # password or certificate: which sign-in the Secret holds.
     auth: password

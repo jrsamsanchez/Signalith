@@ -70,9 +70,10 @@ func TestThreatMatchIgnoresCaseAndForm(t *testing.T) {
 		}
 		inds = append(inds, intel.Indicator{Type: typ, Value: v, Source: intel.ManualSource, Weight: 1})
 	}
-	// A feed of thousands of domains: the mixed-case forms share regexp
-	// clauses, and the one that matters sorts after the rest.
-	for i := range 5000 {
+	// A feed of 20,000 domains, past what regexp clauses hold: the
+	// lowercased copy of each field matches the one that matters, which
+	// sorts after the rest.
+	for i := range 20000 {
 		inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: fmt.Sprintf("aaa-%d.example", i), Source: intel.ManualSource, Weight: 1})
 	}
 	if err := store.Add(ctx, inds); err != nil {

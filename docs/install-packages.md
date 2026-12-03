@@ -75,6 +75,12 @@ sudo signalith initial-password
 On SUSE: `sudo zypper addrepo https://signalith.io/rpm/signalith.repo`, then
 `sudo zypper install signalith`.
 
+dnf, yum and zypper check the repository's signature but, unlike apt, accept a signed
+copy however old it is, so whoever controls what the server downloads could hold it on
+an older release. `signalith.repo` has dnf and yum fetch the repository data every 6
+hours, and the Security page's [Package repository](security.md#package-repository)
+check says when the copy the server last accepted was built more than 14 days ago.
+
 Or install a downloaded package (upgrades are then by hand, with the next one):
 
 ```sh

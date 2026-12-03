@@ -104,7 +104,7 @@ func TestBootstrapDocker(t *testing.T) {
 	if got := keysOf(osFiles); !slices.Equal(got, []string{"admin-key.pem", "admin.pem", "node-key.pem", "node.pem", "root-ca.pem"}) {
 		t.Errorf("OpenSearch files %v", got)
 	}
-	if got := keysOf(sigFiles); !slices.Equal(got, []string{"ingest-token", "initial-admin-password", "opensearch-ca.pem", "opensearch-client-key.pem", "opensearch-client.pem"}) {
+	if got := keysOf(sigFiles); !slices.Equal(got, []string{"ingest-token", "initial-admin-password", "opensearch-audit-key.pem", "opensearch-audit.pem", "opensearch-ca.pem", "opensearch-client-key.pem", "opensearch-client.pem"}) {
 		t.Errorf("Signalith files %v", got)
 	}
 
@@ -399,7 +399,8 @@ func TestOpenSearchCerts(t *testing.T) {
 		"opensearch/certs/admin-key.pem", "opensearch/certs/admin.pem", "opensearch/certs/node-key.pem", "opensearch/certs/node.pem", "opensearch/certs/root-ca.pem",
 		"opensearch/opensearch-security/audit.yml", "opensearch/opensearch-security/config.yml", "opensearch/opensearch-security/internal_users.yml",
 		"opensearch/opensearch-security/roles.yml", "opensearch/opensearch-security/roles_mapping.yml",
-		"signalith/add-to-signalith.yaml", "signalith/opensearch-ca.pem", "signalith/opensearch-client-key.pem", "signalith/opensearch-client.pem",
+		"signalith/add-to-signalith.yaml", "signalith/opensearch-audit-key.pem", "signalith/opensearch-audit.pem",
+		"signalith/opensearch-ca.pem", "signalith/opensearch-client-key.pem", "signalith/opensearch-client.pem",
 	}
 	if !slices.Equal(files, want) {
 		t.Errorf("files:\n%v\nwant:\n%v", files, want)

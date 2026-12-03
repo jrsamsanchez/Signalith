@@ -142,6 +142,8 @@ func (h *clusterHarness) eventCount(t *testing.T) int {
 
 // wipeIndices deletes every index of the harness's prefix, as a lost
 // OpenSearch has none.
+// The audit months stay: Signalith's own login may not delete them, and
+// the restore closes and replaces them.
 func (h *clusterHarness) wipeIndices(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -153,13 +155,20 @@ func (h *clusterHarness) wipeIndices(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("the server made no indices to wipe")
 	}
+	audit := h.prefix + "_audit-"
 	for _, n := range names {
+		if strings.HasPrefix(n, audit) {
+			continue
+		}
 		if err := h.os.DeleteIndex(ctx, n); err != nil {
 			t.Fatalf("deleting %s: %v", n, err)
 		}
 	}
-	if left, _ := h.os.ListIndices(ctx, h.prefix+"-*,"+h.prefix+"_*"); len(left) != 0 {
-		t.Fatalf("indices left after the wipe: %v", left)
+	left, _ := h.os.ListIndices(ctx, h.prefix+"-*,"+h.prefix+"_*")
+	for _, n := range left {
+		if !strings.HasPrefix(n, audit) {
+			t.Fatalf("indices left after the wipe: %v", left)
+		}
 	}
 }
 

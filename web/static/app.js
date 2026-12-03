@@ -2453,7 +2453,8 @@ function renderResult() {
   if (res.sampled) stats.push(el('span', { class: 'badge badge--warning', title: `${(res.matched || 0).toLocaleString()} events matched, but the commands after the search ran over only the newest ${res.sampled.toLocaleString()}, so these results cover only those. Narrow the search, or put stats right after it to count every event.` }, 'Sampled'));
   if (res.approximate) stats.push(el('span', { class: 'badge badge--warning', title: 'The series were picked from each shard\'s most common values, and some shard had more than it sends, so a series near the cut may be missing. Narrow the search or the time range for exact series.' }, 'Approximate'));
   if (res.estimated) stats.push(el('span', { class: 'badge badge--warning', title: 'OpenSearch estimated some numbers: percentiles and medians come from a summary of the values, and distinct counts above 3,000 are close but not exact.' }, 'Estimated'));
-  if (res.mixed_fields && res.mixed_fields.length) stats.push(el('span', { class: 'badge badge--warning', title: 'Some days store ' + res.mixed_fields.join(', ') + ' as a number. Text compared with these fields matched nothing on those days. Compare them with numbers, or send them as text every day.' }, 'Mixed field types'));
+  if (res.mixed_fields && res.mixed_fields.length) stats.push(el('span', { class: 'badge badge--warning', title: 'Some days store ' + res.mixed_fields.join(', ') + ' as a number or true/false and others as text. Text compared with these fields matched nothing on the days it could not run, groups by them use their values as text, and sums and averages read numbers written as text. Send them the same way every day.' }, 'Mixed field types'));
+  if (res.skipped_indices && res.skipped_indices.length) stats.push(el('span', { class: 'badge badge--warning', title: 'The search failed on ' + res.skipped_indices.join(', ') + ', usually because a field there is stored as another type, and ran without them: these results leave those indices out.' }, 'Partial'));
   if (res.truncated) {
     const why = res.ranked
       ? 'There were more groups than the server keeps, so it kept those with the most events (or that rank first in the sort that follows). Narrow the search to see the rest.'
@@ -5688,12 +5689,11 @@ function healthSyslogRejected(sl) {
 }
 // healthSyslogSpool says what the spool on disk did while OpenSearch
 // refused syslog events for now: a warning when it dropped events because
-// it was full, gave up on events OpenSearch kept refusing while it took
-// others, or is more than half full, a note while it holds events, and
+// it was full, or is more than half full, a note while it holds events, and
 // null otherwise.
 function healthSyslogSpool(sl) {
   const max = sl.spool_max_bytes || 0;
-  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped || sl.spool_gave_up)) return null;
+  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped)) return null;
   const size = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(b ? 1 : 0, Math.round(b / 1048576)).toLocaleString() + ' MB');
   const events = (n) => `${healthPageNum(n)} ${n === 1 ? 'event' : 'events'}`;
   const pct = Math.round((100 * (sl.spool_bytes || 0)) / max);
@@ -5701,16 +5701,12 @@ function healthSyslogSpool(sl) {
   const counts = `Since the server started, ${events(sl.spooled || 0)} went to the spool and ${events(sl.replayed || 0)} were written from it.`;
   const where = can('admin') ? ['Its size is ', el('button', { type: 'button', class: 'link-btn', onclick: () => openSetting('syslog.spool_mb') }, 'Spool size (MB)'), ' on the Settings page, under Syslog.']
     : ['Its size is Spool size (MB) on the Settings page, under Syslog.'];
-  const gaveUp = sl.spool_gave_up
-    ? ` ${events(sl.spool_gave_up)} ${sl.spool_gave_up === 1 ? 'was' : 'were'} taken out of the spool, not stored, after OpenSearch kept refusing ${sl.spool_gave_up === 1 ? 'it' : 'them'} for a day, for a reason about the event, while it took others; the server log says why.`
-    : '';
-  if (sl.spool_dropped || sl.spool_gave_up || pct > 50) {
+  if (sl.spool_dropped || pct > 50) {
     let head = `The syslog spool is ${pct}% full.`;
     if (sl.spool_dropped) head = `${events(sl.spool_dropped)} ${sl.spool_dropped === 1 ? 'was' : 'were'} dropped because the syslog spool was full.`;
-    else if (sl.spool_gave_up) head = `${events(sl.spool_gave_up)} from the syslog spool ${sl.spool_gave_up === 1 ? 'was' : 'were'} not stored.`;
     return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'warning' }, icon('triangle-alert'), el('div', {},
       el('b', {}, head),
-      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped.', gaveUp, ' ', holds, ' ', counts, ' ', ...where)));
+      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped.', ' ', holds, ' ', counts, ' ', ...where)));
   }
   if (!sl.spool_events) return null;
   return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'info' }, icon('info'), el('div', {},

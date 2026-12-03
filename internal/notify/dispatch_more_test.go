@@ -22,7 +22,14 @@ import (
 // flakyDeliveries is a Memory whose calls fail while their error is set.
 type flakyDeliveries struct {
 	*Memory
-	due, purge, update, claim error
+	due, purge, update, claim, existing error
+}
+
+func (f *flakyDeliveries) Existing(ctx context.Context, ids []string) (map[string]bool, error) {
+	if f.existing != nil {
+		return nil, f.existing
+	}
+	return f.Memory.Existing(ctx, ids)
 }
 
 func (f *flakyDeliveries) Due(ctx context.Context, now, stale time.Time) ([]Stored, []Stored, error) {

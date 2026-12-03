@@ -205,6 +205,10 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 		w.Gauge("signalith_start_time_seconds", "When this server started, in Unix seconds.", metrics.L(unixSeconds(s.Started)))
 	}
 	w.Gauge("signalith_jobs_holder", "1 when this server runs the background jobs (detections, retention, feeds), else 0.", metrics.L(boolValue(s.runsJobs())))
+	if s.Cluster != nil {
+		w.Gauge("signalith_disk_guard_unattended_seconds", "While OpenSearch refuses writes: how long the server that holds the background jobs has not been heard from with no server running the disk guard in its place, from 10 minutes on; else 0.",
+			metrics.L(s.Cluster.Status().GuardUnattended.Seconds()))
+	}
 
 	// Ingest: every pipeline of this server, every tenant's included.
 	m := ingest.Metrics()
@@ -216,13 +220,14 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 			metrics.L(float64(e.Failed), "intake", e.Intake, "result", "failed"))
 	}
 	w.Counter("signalith_ingest_events", "Events written to OpenSearch, by how they arrived (intake) and the outcome: indexed, rejected by OpenSearch, or failed with the whole write.", events...)
-	var received, retimed, dropped float64
+	var received, retimed, dropped, notIndexed float64
 	var lastIndexed time.Time
 	for _, p := range s.pipelines() {
 		st := p.Stats()
 		received += float64(st.Received)
 		retimed += float64(st.Retimed)
 		dropped += float64(st.FieldsDropped)
+		notIndexed += float64(st.ValuesNotIndexed)
 		if st.LastIndexed.After(lastIndexed) {
 			lastIndexed = st.LastIndexed
 		}
@@ -230,6 +235,7 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 	w.Counter("signalith_ingest_events_received", "Events received from agents, senders and syslog, before they are written.", metrics.L(received))
 	w.Counter("signalith_ingest_events_retimed", "Events filed under the time they arrived, because their own time was too old or too far ahead.", metrics.L(retimed))
 	w.Counter("signalith_ingest_fields_dropped", "Fields left out of events: invalid names, too many fields, or too many new field names in a day.", metrics.L(dropped))
+	w.Counter("signalith_ingest_values_not_indexed", "Field values kept in the event but not indexed, because the field holds another type in that index.", metrics.L(notIndexed))
 	if !lastIndexed.IsZero() {
 		w.Gauge("signalith_ingest_last_indexed_timestamp_seconds", "When this server last stored an event, in Unix seconds.", metrics.L(unixSeconds(lastIndexed)))
 	}
@@ -271,7 +277,6 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 		w.Counter("signalith_syslog_spooled", "Syslog messages kept in the spool on disk because OpenSearch refused them for now.", metrics.L(float64(sy.Spooled)))
 		w.Counter("signalith_syslog_replayed", "Syslog messages written from the spool since.", metrics.L(float64(sy.Replayed)))
 		w.Counter("signalith_syslog_spool_dropped", "Syslog messages the spool dropped because it was full.", metrics.L(float64(sy.SpoolDropped)))
-		w.Counter("signalith_syslog_spool_gave_up", "Syslog messages taken out of the spool after OpenSearch kept refusing them for now, for a reason about the message, for a day while it took others.", metrics.L(float64(sy.SpoolGaveUp)))
 		w.Gauge("signalith_syslog_spool_events", "Syslog messages in the spool now.", metrics.L(float64(sy.SpoolEvents)))
 		w.Gauge("signalith_syslog_spool_bytes", "Bytes in the syslog spool now.", metrics.L(float64(sy.SpoolBytes)))
 		w.Gauge("signalith_syslog_spool_max_bytes", "The most bytes the syslog spool holds; 0 when there is no spool.", metrics.L(float64(sy.SpoolMaxBytes)))

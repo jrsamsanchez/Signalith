@@ -134,8 +134,12 @@ func (s *Server) handleHEC(w http.ResponseWriter, r *http.Request, raw bool) {
 		return
 	}
 	if !purposeFits(ingest.IntakeHEC, who) {
+		// A real token, not for this intake: Splunk's "Token disabled"
+		// (code 1), not "Invalid token" (4), so the sender's log points
+		// at the token's use rather than a typo, and the text says which
+		// token to make.
 		s.notePurposeRefused(r, ingest.IntakeHEC, who)
-		writeHEC(w, http.StatusForbidden, ingest.HECInvalidToken, purposeRefused(ingest.IntakeHEC, who), -1)
+		writeHEC(w, http.StatusForbidden, ingest.HECTokenDisabled, purposeRefused(ingest.IntakeHEC, who), -1)
 		return
 	}
 	enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))

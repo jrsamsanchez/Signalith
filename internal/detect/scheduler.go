@@ -156,6 +156,13 @@ type Scheduler struct {
 	houseAt time.Time
 	workers chan struct{}
 	spare   chan struct{}
+
+	// LateLimiter bounds how many earlier slots the rules run again for
+	// late events in a minute; the server gives every tenant's Scheduler
+	// the same one. nil: one of its own, of DefaultLateRunsPerMinute.
+	LateLimiter *LateLimiter
+	lateMu      sync.Mutex
+	ownLate     *LateLimiter
 }
 
 type runFlags struct{ running, queued bool }
@@ -166,7 +173,7 @@ const (
 	MaxRunTimeout = 5 * time.Minute
 )
 
-// Late events (see lateSince).
+// Late events (see late.go).
 const (
 	// DefaultSettle is the Settle the server runs with: well past an
 	// agent's flush (5s) and OpenSearch's refresh (5s), and past the
@@ -217,6 +224,11 @@ const (
 	// does not have yet, such as a GeoIP database for iplocation: like
 	// ErrorQuery the slot is not run again, but the rule is not wrong.
 	ErrorSetup = "setup"
+	// ErrorData is a search that failed on what its indices hold (a
+	// field stored as another type there, say) rather than on what it
+	// asks: like a timeout the slot is tried again, up to three times,
+	// and then the next one goes on, with a GaveUp record.
+	ErrorData = "data"
 )
 
 // RuleError is a detection that cannot run as written: its query or its
@@ -258,12 +270,30 @@ func ErrorKind(err error) string {
 		return ErrorTransient
 	case errors.Is(err, geoip.ErrNoDatabase):
 		return ErrorSetup
+	case errors.As(err, &qe) && qe.OnData():
+		return ErrorData
 	case errors.As(err, &re), errors.As(err, &qe), errors.As(err, &pe):
 		return ErrorQuery
 	case errors.As(err, &sr) && errors.As(sr.Err, &se) && se.Status == http.StatusBadRequest:
 		return ErrorQuery
 	}
 	return ErrorTransient
+}
+
+// partialNote says what a run's search left out, or "".
+func partialNote(res *search.Result) string {
+	var parts []string
+	if len(res.MixedCompared) > 0 {
+		parts = append(parts, "some days store "+strings.Join(res.MixedCompared, ", ")+" as a number or true/false: text compared with them matched nothing there")
+	}
+	if len(res.SkippedIndices) > 0 {
+		parts = append(parts, "the search failed on, and ran without, "+strings.Join(res.SkippedIndices, ", "))
+	}
+	if len(res.IntelCaseLimited) > 0 {
+		parts = append(parts, "threatmatch has more threat intel domains or emails than one search can match in any letter case, so some matched "+
+			"only in lower or upper case on "+strings.Join(res.IntelCaseLimited, ", "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Behind reports whether d, with run state st, is falling behind its
@@ -298,7 +328,7 @@ type RunState struct {
 	LastThrottled  int    `json:"last_throttled"`
 	LastDuplicates int    `json:"last_duplicates"`
 	LastError      string `json:"last_error,omitempty"`
-	// ErrorKind is ErrorQuery, ErrorSetup, ErrorTimeout or ErrorTransient.
+	// ErrorKind is ErrorQuery, ErrorSetup, ErrorTimeout, ErrorData or ErrorTransient.
 	ErrorKind string `json:"error_kind,omitempty"`
 	// TimedOut says the last run was stopped for taking longer than its
 	// timeout; LastError says how long that was.
@@ -308,7 +338,13 @@ type RunState struct {
 	// only the newest Sampled of SampledOf matching events (SL-01).
 	Sampled   int   `json:"sampled,omitempty"`
 	SampledOf int64 `json:"sampled_of,omitempty"`
-	Running   bool  `json:"running,omitempty"`
+	// Partial says what the last run's search left out (see RunResult).
+	Partial string `json:"partial,omitempty"`
+	// PartialRuns are the runs that left part of their data out, and
+	// GaveUp the slots moved past without a search of their data.
+	PartialRuns *Degraded `json:"partial_runs,omitempty"`
+	GaveUp      *Degraded `json:"gave_up,omitempty"`
+	Running     bool      `json:"running,omitempty"`
 	// Lag is how long after its slot ended the last scheduled run
 	// started. LateRuns counts the runs that started more than one
 	// schedule interval late, LastLate is when the latest one did.
@@ -321,6 +357,21 @@ type RunState struct {
 	// the last run looked at, LateEvents how many all runs have.
 	LastLateEvents int64 `json:"last_late_events,omitempty"`
 	LateEvents     int64 `json:"late_events,omitempty"`
+	// LateWaiting is how many earlier slots wait to run again for late
+	// events, LateError why asking for them or running one last failed,
+	// LateDropped how many waiting slots were dropped (see late.go).
+	LateWaiting int    `json:"late_waiting,omitempty"`
+	LateError   string `json:"late_error,omitempty"`
+	LateDropped int64  `json:"late_dropped,omitempty"`
+	// LateExpired is how many waiting slots were given up, waiting
+	// longer than LateHorizon; LateMissedAt is when slots were last
+	// dropped or given up or written events not asked for. LateHeldAt is
+	// when the bounds last held slots back, and LateSenders who sent most
+	// of those late events.
+	LateExpired  int64     `json:"late_expired,omitempty"`
+	LateMissedAt time.Time `json:"late_missed_at,omitzero"`
+	LateHeldAt   time.Time `json:"late_held_at,omitzero"`
+	LateSenders  string    `json:"late_senders,omitempty"`
 	// Skipped is the latest stretch of missed slots older than
 	// detections.catch_up, which were not run.
 	Skipped *Skipped `json:"skipped,omitempty"`
@@ -349,18 +400,36 @@ type RunResult struct {
 	// Duplicates counts findings the slot had already raised, in an
 	// earlier run of the same slot.
 	Duplicates int `json:"duplicates"`
-	// LateEvents is how many events that arrived after their time the
-	// run looked at, beyond its own window (see lateSince).
-	LateEvents int64 `json:"late_events,omitempty"`
+	// LateEvents is how many events written after their time the run
+	// found, beyond its own window, LateRuns how many earlier slots it
+	// ran again for them (see late.go), LateDropped how many slots
+	// waiting to run again it dropped, and LateError why asking for them
+	// or running one failed (the next run tries again).
+	LateEvents  int64  `json:"late_events,omitempty"`
+	LateRuns    int    `json:"late_slot_runs,omitempty"`
+	LateDropped int64  `json:"late_dropped,omitempty"`
+	LateError   string `json:"late_error,omitempty"`
+	// LateExpired is how many waiting slots it gave up, older than
+	// LateHorizon; LateHeld says its bounds held slots back; LateUnasked
+	// is when the events written that were never asked for begin.
+	LateExpired int64     `json:"late_expired,omitempty"`
+	LateHeld    bool      `json:"late_held,omitempty"`
+	LateUnasked time.Time `json:"late_unasked,omitzero"`
+	latePressed bool
+	late        lateWork
 	// Suppressed counts the results an exception matched.
 	Suppressed int  `json:"suppressed,omitempty"`
 	Capped     bool `json:"capped,omitempty"`
 	// Sampled is how many events the commands after the search saw when
 	// more matched (SampledOf): the counts come from the newest ones.
-	Sampled   int       `json:"sampled,omitempty"`
-	SampledOf int64     `json:"sampled_of,omitempty"`
-	Earliest  time.Time `json:"earliest"`
-	Latest    time.Time `json:"latest"`
+	Sampled   int   `json:"sampled,omitempty"`
+	SampledOf int64 `json:"sampled_of,omitempty"`
+	// Partial says what the search left out: fields some days store
+	// differently, which it compared only where it could, and indices
+	// it failed on and ran without.
+	Partial  string    `json:"partial,omitempty"`
+	Earliest time.Time `json:"earliest"`
+	Latest   time.Time `json:"latest"`
 }
 
 // ErrNotAllowed stops a scheduled run on a server that no longer runs the
@@ -717,7 +786,8 @@ func (s *Scheduler) plan(ctx context.Context, d *Detection, now time.Time, limit
 			e.doc.LastSlot, e.doc.NextSlot, e.doc.Attempts = to, NextSlot(d.ID, S, to), 0
 			s.log().Warn(fmt.Sprintf("detections were not running from %s to %s; %d runs of %q skipped",
 				last.UTC().Format("2006-01-02 15:04 UTC"), to.UTC().Format("2006-01-02 15:04 UTC"), e.doc.Skipped.Count, d.Title),
-				"detection", d.ID, "catch_up", limit)
+				"audit", true, "action", ActionGaveUp, "kind", "catch_up", "detection", d.ID, "catch_up", limit,
+				"from", last.UTC(), "to", to.UTC(), "skipped", e.doc.Skipped.Count)
 			if !s.save(ctx, e, epoch) {
 				return batch{}, false
 			}
@@ -769,6 +839,7 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		// Late events are only told apart from those in time when runs
 		// wait for the settle (see DefaultSettle).
 		spec.arrived = sched
+		spec.late = e.doc.lateWork()
 	}
 	res, err := s.run(rctx, d, spec)
 	timedOut := err != nil && errors.Is(rctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
@@ -788,7 +859,7 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		kind = ErrorTimeout
 		err = fmt.Errorf("timed out after %s, so this run was stopped; narrow the query or shorten its lookback so it finishes in time", timeout)
 	}
-	advance := false
+	advance, gaveUp := false, false
 	switch kind {
 	case "":
 		advance = true
@@ -797,25 +868,57 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		if res.LateEvents > 0 {
 			st.LateEvents += res.LateEvents
 		}
+		st.setLateWork(res.late)
+		st.LateError = res.LateError
+		if !res.LateUnasked.IsZero() {
+			st.LateError = strings.TrimPrefix(st.LateError+"; ", "; ") + "events written from " +
+				res.LateUnasked.UTC().Format("2006-01-02 15:04 UTC") + " were not asked for in time"
+		}
+		st.LateDropped += res.LateDropped
+		st.LateExpired += res.LateExpired
+		if res.LateDropped > 0 || res.LateExpired > 0 || !res.LateUnasked.IsZero() {
+			st.LateMissedAt = start.UTC()
+		}
+		if res.LateHeld {
+			st.LateHeldAt = start.UTC()
+		}
+		s.noteLate(d, &st, res, start)
 		st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = res.Throttled, res.Duplicates, res.Suppressed, res.Capped
 		st.Sampled, st.SampledOf = res.Sampled, res.SampledOf
+		st.Partial = res.Partial
+		if res.Partial != "" {
+			if st.PartialRuns.note(start, res.Partial) {
+				s.log().Warn("detection ran on part of its data", "audit", true, "action", ActionPartial, "detection", d.ID,
+					"slot", slot.Format(time.RFC3339), "runs", st.PartialRuns.Count, "since", st.PartialRuns.Since.Format(time.RFC3339), "partial", res.Partial)
+			}
+		} else {
+			st.PartialRuns.end()
+		}
+		st.GaveUp.end()
 		if res.Sampled > 0 {
 			s.log().Warn("detection counted only the newest events", "detection", d.ID, "counted", res.Sampled, "matched", res.SampledOf)
 		}
 		st.LastError, st.ErrorKind, st.TimedOut, st.Attempts = "", "", false, 0
 	case ErrorQuery, ErrorSetup:
-		advance = true
+		advance, gaveUp = true, true
+		st.keepAsking(slot, sched)
 		st.LastResults, st.LastFindings, st.LastRisk, st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = 0, 0, 0, 0, 0, 0, false
-		st.Sampled, st.SampledOf = 0, 0
+		st.Sampled, st.SampledOf, st.Partial = 0, 0, ""
 		st.LastError, st.ErrorKind, st.TimedOut, st.Attempts = err.Error(), kind, false, 0
-	case ErrorTimeout:
+	case ErrorTimeout, ErrorData:
 		st.Attempts++
-		st.LastError, st.ErrorKind, st.TimedOut = err.Error(), kind, true
+		st.LastError, st.ErrorKind, st.TimedOut = err.Error(), kind, kind == ErrorTimeout
 		if st.Attempts >= maxAttempts {
-			advance, st.Attempts = true, 0
+			advance, gaveUp, st.Attempts = true, true, 0
+			st.keepAsking(slot, sched)
 		}
 	default:
 		st.LastError, st.ErrorKind = err.Error(), kind
+	}
+	if gaveUp && st.GaveUp.note(start, err.Error()) {
+		// Never a silent skip: the slot's events were not searched.
+		s.log().Warn("detection moved past a time slot it could not search", "audit", true, "action", ActionGaveUp, "detection", d.ID,
+			"slot", slot.Format(time.RFC3339), "kind", kind, "slots", st.GaveUp.Count, "since", st.GaveUp.Since.Format(time.RFC3339), "err", err.Error())
 	}
 	if advance {
 		st.LastSlot, st.NextSlot = slot, NextSlot(d.ID, sched, slot)
@@ -1063,9 +1166,15 @@ type runSpec struct {
 	// after its group's throttle document, which the next slot reads.
 	fallback bool
 	// arrived, for a scheduled run, is the slot length: the run also
-	// looks at the events that arrived late during the slot (see
-	// lateSince).
+	// looks at the events written late since the run before (see
+	// late.go), and late what the run before left it.
 	arrived time.Duration
+	late    lateWork
+	// lateRaised are, by group key, the earlier slots this run raised a
+	// finding or risk for when it ran them again: one of them holds
+	// another within the throttle window, as the throttle document
+	// keeps only the newest slot.
+	lateRaised map[string][]time.Time
 }
 
 func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunResult, error) {
@@ -1077,59 +1186,35 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 	// keep the detection's own query for their drilldown.
 	own := q.Search
 	ScopeSample(q, s.SampleMark)
-	var late lateEvents
 	scoped := q.Search
-	if spec.arrived > 0 {
-		late, err = s.lateSince(ctx, q, spec.slot, spec.arrived, earliest)
-		if err != nil {
-			q.Search = own
-			return nil, &searchError{Err: err}
-		}
-		late.scope(q, spec.slot, earliest)
-		if late.n > 0 && len(late.spans) == 0 {
-			earliest = late.oldest
-		}
+	late := spec.arrived > 0 && takesLate(q)
+	if late {
+		// Events written after the slot ended are a later run's (late.go).
+		q.Search = andExpr(scoped, inTime(spec.slot))
 	}
 	res, err := s.Engine.Execute(ctx, q)
-	q.Search, q.Earliest = own, earliest.UTC().Format(time.RFC3339)
+	q.Search = own
 	if err != nil {
 		return nil, &searchError{Err: err}
 	}
-	out := &RunResult{Results: len(res.Rows), Earliest: earliest, Latest: latest, Findings: []*findings.Finding{}, LateEvents: late.n}
+	out := &RunResult{Results: len(res.Rows), Earliest: earliest, Latest: latest, Findings: []*findings.Finding{}}
 	if res.Sampled > 0 {
 		// SL-01: a rule like eval ... | stats counted only the newest
 		// events, so its counts may be low. Say so on the rule.
 		out.Sampled, out.SampledOf = res.Sampled, res.Matched
 	}
+	out.Partial = partialNote(res)
 	if err := s.raise(ctx, d, spec, q, res.Rows, spec.slot, earliest, latest, out); err != nil {
 		return nil, err
 	}
-	// A counting rule's late events, each span of them on its own, raise
-	// findings keyed by the span's end, as the run of a slot ending there
-	// would have (see lateSpans).
-	for _, sp := range late.spans {
-		if out.Capped {
-			break
+	if late {
+		lo := s.runLate(ctx, d, spec, q, scoped, out)
+		if errors.Is(ctx.Err(), context.Canceled) || !s.allowed(ctx) {
+			return nil, ErrNotAllowed
 		}
-		lq := late.spanQuery(q, scoped, sp)
-		lres, err := s.Engine.Execute(ctx, lq)
-		if err != nil {
-			return nil, &searchError{Err: err}
-		}
-		out.Results += len(lres.Rows)
-		if lres.Sampled > 0 {
-			out.Sampled, out.SampledOf = out.Sampled+lres.Sampled, out.SampledOf+lres.Matched
-		}
-		key := sp.to
-		if spec.slot.IsZero() {
-			key = time.Time{}
-		}
-		if err := s.raise(ctx, d, spec, q, lres.Rows, key, sp.from, sp.to, out); err != nil {
-			return nil, err
-		}
-		if sp.from.Before(out.Earliest) {
-			out.Earliest = sp.from
-		}
+		out.LateEvents, out.LateRuns, out.LateDropped, out.LateError = lo.events, lo.runs, lo.dropped, lo.err
+		out.LateExpired, out.LateHeld, out.LateUnasked, out.latePressed = lo.expired, lo.held, lo.unasked, lo.pressed
+		out.late = lo.work
 	}
 	return out, nil
 }
@@ -1181,6 +1266,10 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 				fid = SlotFindingID(d.ID, key, slot)
 			}
 		}
+		if window > 0 && slotted && slot.Before(spec.slot) && heldByLate(spec.lateRaised[key], slot, window) {
+			out.Throttled++
+			continue
+		}
 		if window > 0 {
 			exists := func() (bool, error) {
 				since := spec.at.Add(-window)
@@ -1211,12 +1300,23 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 				out.Throttled++
 				continue
 			}
+			if slotted && slot.Before(spec.slot) && spec.lateRaised != nil {
+				spec.lateRaised[key] = append(spec.lateRaised[key], slot)
+			}
 		}
 		if !s.allowed(ctx) {
 			return ErrNotAllowed
 		}
 		if d.Risk != nil && s.Risk != nil {
-			evs := RiskEvents(d, row, key, lists, spec.at)
+			// A slot's risk is timed by the slot, also when it runs again
+			// later for late events: the risk store files an event by its
+			// day, and its ID is the slot's, so a run again after UTC
+			// midnight lands on the same document, not a second one.
+			at := spec.at
+			if slotted {
+				at = slot
+			}
+			evs := RiskEvents(d, row, key, lists, at)
 			for i := range evs {
 				if s.SampleMark != "" {
 					evs[i].Sample = s.SampleMark
@@ -1236,6 +1336,7 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 		f := NewFinding(d, q, row, key, earliest, latest, slot, spec.raised)
 		f.ID = fid
 		f.Sample = s.SampleMark
+		f.Partial = out.Partial
 		f.Context = EntityContext(lists, f.Entities)
 		f.Urgency = Urgency(f.Severity, f.Context)
 		err := s.Findings.Create(ctx, f)
@@ -1275,6 +1376,17 @@ func throttleWindow(d *Detection) time.Duration {
 	return w
 }
 
+// heldByLate says whether a slot run again is held back by one of the
+// earlier slots the same run raised its group for: within window of it.
+func heldByLate(raised []time.Time, slot time.Time, window time.Duration) bool {
+	for _, t := range raised {
+		if d := t.Sub(slot); d < window && d > -window {
+			return true
+		}
+	}
+	return false
+}
+
 // SlotFindingID is the ID of the finding a slot raises for a group key:
 // the slot's end in UTC, then a hash of the rule, the key and the slot.
 // It sorts by time like NewID, and every server, and every run of the
@@ -1298,10 +1410,12 @@ func GroupKey(d *Detection, row map[string]any) string {
 		for _, f := range d.Throttle.Fields {
 			fmt.Fprintf(h, "\x00%s=%v", f, row[f])
 		}
-	} else if by := statsBy(d.Query); len(by) > 0 && hasAll(row, by) {
+	} else if by := statsBy(d.Query); by != nil && hasAll(row, by) {
 		// A rule that counts by fields: its groups, so the counts of one
 		// ongoing activity that overlapping runs see are one finding,
-		// not one per count (DET3-08).
+		// not one per count (DET3-08). A rule that counts with no by
+		// fields has one group: a run of a slot again that counts late
+		// events too finds the same group, not a new finding.
 		h.Write([]byte("\x00by"))
 		for _, f := range by {
 			fmt.Fprintf(h, "\x00%s=%v", f, row[f])
@@ -1315,8 +1429,10 @@ func GroupKey(d *Detection, row map[string]any) string {
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// statsBy is the by-fields of a rule's last stats command, which name its
-// result rows' groups, or nil. Queries are parsed once each.
+// statsBy is the by-fields of a rule's last stats or top command, which
+// name its result rows' groups: empty, not nil, for a stats with none
+// (one group). nil when the rule ends in neither. Queries are parsed
+// once each.
 func statsBy(q string) []string {
 	if v, ok := statsByCache.Load(q); ok {
 		return v.([]string)
@@ -1326,7 +1442,9 @@ func statsBy(q string) []string {
 		for _, c := range pq.Commands {
 			switch c := c.(type) {
 			case *query.Stats:
-				by = slices.Clone(c.By)
+				by = append([]string{}, c.By...)
+			case *query.Top:
+				by = append(slices.Clone(c.By), c.Fields...)
 			case *query.Timechart, *query.Chart, *query.Transaction, *query.Geostats:
 				by = nil
 			}

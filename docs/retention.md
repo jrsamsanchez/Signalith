@@ -46,7 +46,7 @@ the run in progress already skips anything the new settings keep. The same setti
 | Risk events | `risk` | `<prefix>-risk-YYYY.MM.DD` | Event policy |
 | Findings | `findings` | `<prefix>_findings` | Delete closed findings after N days |
 | Investigations | `cases` | `<prefix>_cases` (files: `<prefix>_case_files`) | Delete closed cases, and their files, after N days |
-| Audit records | `audit` | `<prefix>_audit-YYYY.MM` | Kept by month, 400 days by default; listed once it has data or a policy |
+| Audit records | `audit` | `<prefix>_audit-YYYY.MM` | Kept by month, 400 days by default, deleted by OpenSearch; listed once it has data or a policy |
 | Threat intel | `intel` | `<prefix>_intel` | Managed by feeds: indicators expire through each feed's `max_age` |
 
 Days are UTC days, the same days the index names use.
@@ -54,10 +54,16 @@ Days are UTC days, the same days the index names use.
 **Audit records** are the server's audit log lines (who signed in, who changed a
 user, a setting, a feed or a retention policy), kept in OpenSearch once servers
 share one as a cluster (see [Audit](audit.md)). They are stored by month, not by
-day. Their policy has **Keep** and **Archive before deleting** only: a month is
-deleted, or archived and then deleted, once its last day is more than `keep_days`
-days old, and the current month is never deleted. Size caps, compaction and the
-disk guard leave audit records alone.
+day. Their policy has **Keep** and **Archive before deleting** only. Signalith never
+deletes audit records: its OpenSearch login may not. OpenSearch's audit retention policy
+does, a month's index `keep_days + 45` days after the month began (see [Keeping audit
+records](opensearch-security.md#keeping-audit-records)). Retention archives a month, with
+**Archive before deleting**, once its last day is more than `keep_days` days old, or the
+policy's days if those are fewer, and leaves it in place; the plan says when the two
+differ or OpenSearch has no such policy. Set both to the same days. The current month is
+never archived or deleted. Size caps, compaction and the disk guard leave audit records
+alone. A restored audit month is made again through the audit login and is deleted by the
+same policy, `keep_days + 45` days after it is restored.
 
 ## Event policies
 
@@ -123,7 +129,8 @@ some days of it. Retention treats a month as a day that ends on the month's last
   event arrived meanwhile. Under OpenSearch's flood-stage block, which it cannot add a
   block to, it tries the block again after that check, and checks once more if it took.
   A block a guard run left on the index (the server stopped in between) is lifted by
-  the next run; a block someone set on purpose stays;
+  the next run; a block someone set on purpose stays, and so does one a server cannot
+  tell the setter of;
 - **Keep** deletes a month once its last day is more than `keep_days` days old, so
   with 90 days, October goes at the start of February. A month can stay up to a month
   longer than its days would one by one;
@@ -139,8 +146,15 @@ or sends rarely, shows only those days. The compliance evidence counts a month's
 from its last day too, so events kept by this rule are not reported as overdue.
 
 While most of the data sits in this month's indices, the disk guard can free little
-until the month ends. Close to the guard's limit, the page warns when that is so. Add
-disk space, or turn the setting off so new months are stored by day.
+until the month ends. Close to the guard's limit (within 10 points), or above it with
+too little in its reach, the page warns, and a run moves the rest of the month of the
+biggest such models to daily indices: it creates today's index of each, and every
+server stores that model by day for the rest of the month. The monthly index stops
+growing, and the guard deletes it once its newest event is older than **Min days**;
+nothing newer is ever deleted. Each move shows in the activity list (and in the audit
+records when servers share OpenSearch). Runs do not do this above 90% (OpenSearch's default
+high watermark), where a new index may find no room. Add disk space, or turn the
+setting off so new months are stored by day.
 
 Where days must go exactly on time, set a size cap on the category, or turn the setting
 off (in the OpenSearch card of the Settings page); policies of 30 days or fewer are
@@ -351,27 +365,42 @@ encrypted". An **encrypted** archive needs a MAC too: decrypting it proves your 
 wrote it, but not which day it holds, so without a MAC one day's file and manifest
 could be copied over another's.
 
-Encrypted archives written by 0.3.0 to 0.4.1, before manifests had MACs, keep reading
-after the upgrade without any setting: the first time this version starts, each
-server lists the encrypted archives without a MAC that are in the archive folder then
-(their IDs and SHA-256 checksums), in its state folder
-(`archive-legacy-<id>.json`), which the archive folder's owner can't write. Such an
-archive reads only while it still has the checksum it had then. An encrypted archive
-without a MAC that was not in the folder at the upgrade (copied back in from a backup
-later, say, or with the folder not mounted when the server first started) needs the
-setting below to restore.
+Archives written before manifests had MACs (encrypted ones by 0.3.0 to 0.4.1, plain
+ones by any version before 0.4.3) are refused until you trust them. The server does
+**not** trust any by itself: a plain file needs no key to make, and anyone who can
+write to the archive folder could copy a genuine encrypted file under another
+archive's name with a manifest naming another day. 0.4.2 listed the encrypted ones it
+found at its first start by their file's checksum alone; that list is no longer
+trusted (the command below shows it, as a hint). Instead, each start logs a warning
+naming the archives without a MAC that are not trusted yet, and a restore of one
+fails with a message naming the command below. After you have checked that they are
+yours (they were written before the upgrade, and nobody else could write to the
+archive folder), trust them, as the server's account and with the server's config,
+archive folder and state folder (these are the .deb and .rpm package's):
 
-From the release after 0.4.2, with encryption off, plain archives need a MAC as well, since otherwise anyone who
-can write to the archive folder could add a day of their own. Plain archives
-without a MAC are listed the same way, the first time a version with this check
-starts (by their whole manifest, so a listed one can't be changed to name another
-day), and keep reading while encryption stays off. A plain archive without a MAC
-that wasn't listed then needs the setting below.
+```sh
+sudo -u signalith env SIGNALITH_STATE_DIR=/var/lib/signalith signalith archive trust-legacy \
+  -c /etc/signalith/signalith.yaml -dir /var/lib/signalith/archive -all    # shows them and a digest; changes nothing
+# then, after checking them: the same with -yes -digest <the digest it printed> before -all
+```
+
+It reads each archive in full first and refuses one whose file doesn't match its
+manifest (checksum, event count, and, for an encrypted one, a key here opens it), and
+one whose file is the same as another archive's (a copy under another day). It shows
+each archive's index and days: compare them with your own records, since the dates
+it shows come from the archive folder too. The run with `-yes` trusts only what the
+run without it showed: if anything was added or changed since, the digest doesn't
+match and nothing is trusted. It then lists each archive in the state folder
+(`archive-legacy-<id>.json`, which the archive folder's owner can't write) by the
+digest of its whole manifest, so a trusted one can't be changed to name another index
+or day, and leaves an audit line (`legacy archives trusted`) that the server logs.
+Servers that restore from a shared archive folder each keep their own list: run it on
+each. Listed plain archives read while encryption stays off.
 
 Plain archives written before encryption was turned on, or by a version before
-manifests had MACs, are refused while encryption is on, and so are the
-encrypted ones above that were not listed at the upgrade. If you know where such an
-archive came from, let this server read them for as long as you restore them:
+manifests had MACs, are refused while encryption is on (trust-legacy doesn't list
+them then), and so are encrypted archives without a MAC that are not trusted. If you know where such an archive came from, let this server read them for
+as long as you restore them:
 
 ```yaml
 retention:
@@ -382,7 +411,9 @@ or, with the CLI, add `-allow-unauthenticated` to `signalith archive verify` or
 `signalith archive restore -offline`. A manifest whose MAC doesn't match is refused
 even then. Only signalith.yaml can set this, never the page or the shared settings.
 A plain archive whose only MAC was made with a master key you have since removed
-(`signalith secrets rotate-master -prune`) needs it too.
+(`signalith secrets rotate-master -prune`) needs it too. A program that reads
+archives without loading any key (none of Signalith's own commands do) reads none
+unless it allows unauthenticated archives.
 
 ### Snapshots are not archives
 
@@ -536,7 +567,7 @@ retention:
 | `retention.interval` | `1h` | How often policies are enforced (5m to 24h) |
 | `retention.archive_dir` | `archive` next to `lookups.dir` | Archive folder; relative paths are relative to signalith.yaml. `SIGNALITH_ARCHIVE_DIR` overrides it |
 | `retention.encrypt_archives` | `true` | Encrypt archive files ([Encryption](#encryption)); only signalith.yaml can turn it off |
-| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC not listed at the upgrade ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
+| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC not trusted with `signalith archive trust-legacy` ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
 | `retention.default` | none | Default event policy: `keep_days`, `max_size_gb`, `compact_after_days`, `cold_after_days`, `archive` |
 | `retention.policies.<id>` | none | Policy for one category (IDs above). Findings and cases accept only `keep_days` |
 | `retention.guard.enabled` | `true` | Disk guard on or off |

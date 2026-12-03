@@ -130,12 +130,12 @@ func TestArchiveWritesThroughTheStore(t *testing.T) {
 	mem.AddIndex(index, 100, retention.Doc{ID: "1", Source: json.RawMessage(`{"a":1}`)})
 	// Two servers share the folder; one archive of the index exists.
 	store := &Manifests{Client: cl, Prefix: prefix, Server: "a", NodeID: "na"}
-	ar := &retention.Archive{Dir: dir, Manifests: store, Server: "a"}
+	ar := &retention.Archive{AllowUnauthenticated: true, Dir: dir, Manifests: store, Server: "a"}
 	m1, err := ar.Write(context.Background(), mem, retention.Source{Index: index, Category: "authentication", Day: "2026-07-01"}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := &retention.Archive{Dir: dir, Server: "b", Manifests: &Manifests{Client: cl, Prefix: prefix, Server: "b", NodeID: "nb"}}
+	other := &retention.Archive{AllowUnauthenticated: true, Dir: dir, Server: "b", Manifests: &Manifests{Client: cl, Prefix: prefix, Server: "b", NodeID: "nb"}}
 	m2, err := other.Write(context.Background(), mem, retention.Source{Index: index, Category: "authentication", Day: "2026-07-01"}, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestImporters(t *testing.T) {
 	mem := retention.NewMemory()
 	const index = "signalith-authentication-2026.07.01"
 	mem.AddIndex(index, 100, retention.Doc{ID: "1", Source: json.RawMessage(`{"a":1}`)})
-	ar := &retention.Archive{Dir: filepath.Join(dir, "archive")}
+	ar := &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")}
 	if _, err := ar.Write(context.Background(), mem, retention.Source{Index: index, Category: "authentication", Day: "2026-07-01"}, 1); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestRestoreHandler(t *testing.T) {
 	const index = "signalith-authentication-2026.07.01"
 	docs := []retention.Doc{{ID: "1", Source: json.RawMessage(`{"a":1}`)}, {ID: "2", Source: json.RawMessage(`{"a":2}`)}}
 	mem.AddIndex(index, 100, docs...)
-	m := &retention.Manager{Cluster: mem, Prefix: prefix, Archive: &retention.Archive{Dir: dir},
+	m := &retention.Manager{Cluster: mem, Prefix: prefix, Archive: &retention.Archive{AllowUnauthenticated: true, Dir: dir},
 		Store: retention.NewStore(filepath.Join(dir, "retention.yaml")), HistoryFile: filepath.Join(dir, "h.json")}
 	man, err := m.Archive.Write(context.Background(), mem, retention.Source{Index: index, Category: "authentication", Day: "2026-07-01"}, 2)
 	if err != nil {

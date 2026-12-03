@@ -67,49 +67,68 @@ type Rollover struct {
 	months  map[string]bool
 	full    map[string]bool
 	checked bool
-	// from is, for an index events of a day went to only since a recent
-	// switch (the next part of a day, or a day's index once its month
-	// closed), the index they went to before, and when; closedAt is when
-	// each monthly index closed. Before reads them (ING3-06).
+	// from is, for a part (2 and on) of the days a check covers, the part
+	// before it and when the switch to it happened; closedAt is when each
+	// monthly index of the months a check covers closed. Both come from
+	// the indices' creation dates in OpenSearch, so they hold for every
+	// server and after a restart. Before reads them (ING3-06).
 	from     map[string]switched
 	closedAt map[string]time.Time
+	// carried holds the next indices carryTypes made or had nothing to
+	// pin in; pins the pinned fields of the indices the last check saw
+	// (loadPins); releasedFields those never to pin.
+	carried        map[string]bool
+	pins           map[string]map[string]byte
+	releasedFields map[string]bool
 }
 
 // switched is the index events of a day went to before a switch, and
-// when this server saw it.
+// when the switch happened.
 type switched struct {
 	index string
 	at    time.Time
 }
 
 // SwitchWindow is how long after a day moved to its next part, or a
-// month to daily indices, a resend is looked for in the index its events
-// went to before (see Before): HEC senders resend after their
+// month to daily indices, every event going to the new index is looked
+// for in the one before (see Before), whatever its time: an event with no
+// usable time of its own is filed under the time it arrived, so its
+// resend is dated after the switch. HEC senders resend after their
 // Retry-After, and agents within minutes.
 const SwitchWindow = 10 * time.Minute
 
 // Before returns the index an event of model at t, now going to index,
-// would have gone to before a switch this server saw less than
-// SwitchWindow before now: the day's previous part, or its month's index
-// once the month closed. "" when there was none. A resend of an event
+// may have gone to before a switch: the day's previous part, or its
+// month's index once the month closed. An event dated before the switch
+// is looked for there however late it comes (a spool replayed hours
+// later, or after a restart); any event is for SwitchWindow after the
+// switch. "" when there is nothing to look in. A resend of an event
 // stored before the switch is found there, by its document ID, rather
-// than stored again (ING3-06).
+// than stored again (ING3-06). Events dated after the switch, nearly all
+// of them once the window has passed, cost no read.
 func (r *Rollover) Before(prefix, model string, t time.Time, index string, now time.Time) string {
 	if r == nil {
 		return ""
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if f, ok := r.from[index]; ok && now.Sub(f.at) < SwitchWindow {
+	if f, ok := r.from[index]; ok && beforeSwitch(t, f.at, now) {
 		return f.index
 	}
 	if r.ByMonth != nil && r.ByMonth(model) {
 		name := datamodel.MonthIndexName(prefix, model, datamodel.MonthOf(t))
-		if at, ok := r.closedAt[name]; ok && name != index && now.Sub(at) < SwitchWindow {
+		if at, ok := r.closedAt[name]; ok && name != index && beforeSwitch(t, at, now) {
 			return name
 		}
 	}
 	return ""
+}
+
+// beforeSwitch reports whether an event at t, arriving at now, may have
+// been stored before a switch at at: it is dated before it, or arrives
+// within SwitchWindow of it.
+func beforeSwitch(t, at, now time.Time) bool {
+	return t.Before(at) || now.Sub(at) < SwitchWindow
 }
 
 // now is the time by r.Now.
@@ -304,7 +323,7 @@ func (r *Rollover) Check(ctx context.Context) error {
 	pats = append(pats, monthPats...)
 	var rows []catRow
 	err := r.Client.Do(ctx, http.MethodGet, "/_cat/indices/"+strings.Join(pats, ",")+
-		"?format=json&h=index,pri,pri.store.size&bytes=b&expand_wildcards=open", nil, &rows)
+		"?format=json&h=index,pri,pri.store.size,creation.date&bytes=b&expand_wildcards=open", nil, &rows)
 	var se *store.Error
 	if errors.As(err, &se) && se.Status == http.StatusNotFound {
 		rows, err = nil, nil
@@ -319,13 +338,22 @@ func (r *Rollover) Check(ctx context.Context) error {
 	}
 	parts := map[string]newest{}
 	fullMonths, bySize := map[string]bool{}, map[string]bool{}
+	// created is when each index was made; firstDaily, per monthly index
+	// name, when the first daily index of its model and month seen was.
+	created, firstDaily := map[string]time.Time{}, map[string]time.Time{}
+	monthRows, exists := map[string]bool{}, map[string]bool{}
 	for _, row := range rows {
+		exists[row.Index] = true
+		if ms, err := strconv.ParseInt(row.Created, 10, 64); err == nil && ms > 0 {
+			created[row.Index] = time.UnixMilli(ms).UTC()
+		}
 		pri, _ := strconv.Atoi(row.Pri)
 		size, err := strconv.ParseInt(row.Size, 10, 64)
 		// An index whose size is unknown (a primary shard not assigned) is
 		// not full: it is written to again once OpenSearch has it.
 		full := err == nil && pri > 0 && r.MaxShardBytes > 0 && size/int64(pri) >= r.MaxShardBytes
 		if stem, month, ok := datamodel.SplitMonth(row.Index); ok {
+			monthRows[row.Index] = true
 			if months[month] && strings.HasPrefix(stem, r.Prefix+"-") && full {
 				fullMonths[row.Index], bySize[row.Index] = true, true
 			}
@@ -339,7 +367,11 @@ func (r *Rollover) Check(ctx context.Context) error {
 		// rest of its month, as another server (or this one, earlier)
 		// chose.
 		ds := day[len(day)-len("2006.01.02"):]
-		fullMonths[day[:len(day)-len(ds)]+ds[:len("2006.01")]] = true
+		monthName := day[:len(day)-len(ds)] + ds[:len("2006.01")]
+		fullMonths[monthName] = true
+		if c, ok := created[row.Index]; ok && (firstDaily[monthName].IsZero() || c.Before(firstDaily[monthName])) {
+			firstDaily[monthName] = c
+		}
 		if !days[ds] {
 			continue
 		}
@@ -358,6 +390,25 @@ func (r *Rollover) Check(ctx context.Context) error {
 			write[day] = datamodel.PartName(day, n)
 		}
 	}
+	// A day moving to its next part: that part is made first, with the
+	// day's field types pinned (see carryTypes).
+	r.mu.RLock()
+	prevWrite := r.write
+	r.mu.RUnlock()
+	for day, idx := range write {
+		if prevWrite[day] == idx || exists[idx] {
+			continue
+		}
+		if t, ok := partTarget(day, idx); ok {
+			// Bounded: the switch to the part waits for it.
+			pctx, cancel := context.WithTimeout(ctx, partPinTimeout)
+			err := r.pinIndex(pctx, t)
+			cancel()
+			if err != nil && r.Log != nil {
+				r.Log.Warn("could not make a day's next part with the day's field types; the first value of each field types it", "index", idx, "err", err)
+			}
+		}
+	}
 	r.mu.Lock()
 	old, oldFull := r.write, r.full
 	// A month this server closed itself (CloseMonth) stays closed until
@@ -367,32 +418,39 @@ func (r *Rollover) Check(ctx context.Context) error {
 			fullMonths[name] = true
 		}
 	}
-	// Switches since the last check, for Before; none on the first one,
-	// which cannot tell when they happened.
+	// The switches of the days and months checked, for Before: when the
+	// part written to was made, or the first daily index of a closed
+	// month. A switch whose new index is not made yet happens now; the
+	// time first given to it is kept.
 	now := r.now()
 	from, closedAt := map[string]switched{}, map[string]time.Time{}
-	for idx, f := range r.from {
-		if now.Sub(f.at) < SwitchWindow {
-			from[idx] = f
+	for day, nw := range parts {
+		idx := cmp.Or(write[day], day)
+		n, _ := strconv.Atoi(strings.TrimPrefix(idx[len(day):], "-"))
+		if n < 2 {
+			continue
 		}
+		f := switched{index: datamodel.PartName(day, n-1), at: now}
+		if c, ok := created[idx]; ok && idx == nw.index {
+			f.at = c
+		} else if o, ok := r.from[idx]; ok && o.index == f.index {
+			f.at = o.at
+		}
+		from[idx] = f
 	}
-	for name, at := range r.closedAt {
-		if now.Sub(at) < SwitchWindow {
-			closedAt[name] = at
+	for name := range fullMonths {
+		// Only a monthly index that exists holds events to look for.
+		if !monthRows[name] && !oldFull[name] {
+			continue
 		}
-	}
-	if r.checked {
-		for day, idx := range write {
-			prev := cmp.Or(old[day], day)
-			if prev != idx {
-				from[idx] = switched{index: prev, at: now}
-			}
+		at := now
+		if o, ok := r.closedAt[name]; ok {
+			at = o
 		}
-		for name := range fullMonths {
-			if _, seen := closedAt[name]; !seen && !oldFull[name] {
-				closedAt[name] = now
-			}
+		if c, ok := firstDaily[name]; ok && c.Before(at) {
+			at = c
 		}
+		closedAt[name] = at
 	}
 	r.write, r.full, r.months, r.checked = write, fullMonths, months, true
 	r.from, r.closedAt = from, closedAt
@@ -411,7 +469,27 @@ func (r *Rollover) Check(ctx context.Context) error {
 			}
 		}
 	}
+	r.carryTypes(ctx, rows, now)
+	r.loadPins(ctx, rows)
 	return nil
+}
+
+// partPinTimeout bounds how long a day's move to its next part waits to
+// make the part with pins; past it, the part is typed by its first values.
+const partPinTimeout = 15 * time.Second
+
+// partTarget is the target that makes part, the next part of the day's
+// index day: it pins the fields of the day's parts so far that the day
+// before also stores as numbers.
+func partTarget(day, part string) (target, bool) {
+	ds := day[len(day)-len("2006.01.02"):]
+	t, err := time.Parse("2006.01.02", ds)
+	if err != nil {
+		return target{}, false
+	}
+	stem := day[:len(day)-len(ds)]
+	prev := t.Add(-24 * time.Hour)
+	return target{next: part, from: day + "*", before: stem + dayOf(prev) + "*," + stem + datamodel.MonthOf(prev)}, true
 }
 
 // catRow is a row of _cat/indices as Check reads it.
@@ -419,4 +497,6 @@ type catRow struct {
 	Index string `json:"index"`
 	Pri   string `json:"pri"`
 	Size  string `json:"pri.store.size"`
+	// Created is when the index was made, in milliseconds since 1970.
+	Created string `json:"creation.date"`
 }

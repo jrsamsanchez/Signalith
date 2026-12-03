@@ -1646,7 +1646,8 @@ type front struct {
 	// with (see runner.probeMoves).
 	confirmMove func(*http.Request, string) bool
 	// nodeID returns this server's node id, for /livez?node= (see
-	// cluster.HTTPProbe); nil or "" answers every such probe.
+	// cluster.HTTPProbe); nil or "" answers every such probe without
+	// saying which server this is.
 	nodeID func() string
 }
 
@@ -1698,9 +1699,16 @@ func (f *front) probe(w http.ResponseWriter, r *http.Request) bool {
 	status, body := http.StatusOK, `{"live":true}`
 	if want := r.URL.Query().Get(cluster.ProbeNodeParam); want != "" && r.URL.Path == "/livez" && f.nodeID != nil {
 		// Another server's probe of the one that holds the background
-		// jobs: say when this is not that one (behind a load balancer).
-		if id := f.nodeID(); id != "" && subtle.ConstantTimeCompare([]byte(id), []byte(want)) != 1 {
-			status, body = cluster.ProbeOtherNode, `{"live":true,"node":false}`
+		// jobs: say whether this is that one, so a probe that a load
+		// balancer or reverse proxy answers is not taken for it. The
+		// header repeats only the node id the probe named.
+		if id := f.nodeID(); id != "" {
+			if subtle.ConstantTimeCompare([]byte(id), []byte(want)) != 1 {
+				status, body = cluster.ProbeOtherNode, `{"live":true,"node":false}`
+			} else {
+				w.Header().Set(cluster.ProbeNodeHeader, id)
+				body = `{"live":true,"node":true}`
+			}
 		}
 	}
 	if t := r.URL.Query().Get("move"); t != "" && r.URL.Path == "/readyz" && f.confirmMove != nil {

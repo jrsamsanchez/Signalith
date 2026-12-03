@@ -96,6 +96,39 @@ func TimeUsable(t, recv time.Time, maxAge time.Duration) bool {
 	return !t.IsZero() && !t.Before(recv.Add(-maxAge)) && !t.After(recv.Add(MaxEventAhead))
 }
 
+// slowWrite is how long a write may take before the events written next
+// all say when they were written (StoredField): from the stamp to being
+// searchable, an event not stamped has receivedMark and the detections'
+// settle between them (30s), and one stamped the detections' overlap
+// (two minutes). slowFor is how long that lasts after a slow write.
+const (
+	slowWrite = 10 * time.Second
+	slowFor   = 5 * time.Minute
+)
+
+// noteWrite records a write that began at began and ended at ended.
+func (p *Pipeline) noteWrite(began, ended time.Time) {
+	if ended.Sub(began) > slowWrite {
+		if p.slowAt.Swap(ended.UnixNano()) == 0 && p.Log != nil {
+			p.Log.Warn("writes to OpenSearch are slow; events written meanwhile say when they were written, so the detections still find them",
+				"took", ended.Sub(began).Round(time.Second))
+		}
+	}
+}
+
+// writesSlow says whether a write at now follows a slow one.
+func (p *Pipeline) writesSlow(now time.Time) bool {
+	at := p.slowAt.Load()
+	if at == 0 {
+		return false
+	}
+	if now.Sub(time.Unix(0, at)) > slowFor {
+		p.slowAt.CompareAndSwap(at, 0)
+		return false
+	}
+	return true
+}
+
 // receivedMark is how far an event's own time may be from when it
 // arrived before the arrival is stored with it (Event.Received): more
 // than an agent's usual delay of a few seconds, so most events don't
@@ -140,6 +173,9 @@ type Pipeline struct {
 	// (CustomTagPrefix); nil leaves them to the built-in parsers. Set it
 	// before the pipeline takes records.
 	Custom CustomParsers
+	// ByQuery, when set, runs the _update_by_query that stamps events a
+	// slow write stored without StoredField (see stampSlow).
+	ByQuery Doer
 	// Log, when set, gets a warning (at most once a minute per kind) when
 	// events are refiled under their arrival time or lose fields.
 	Log *slog.Logger
@@ -165,10 +201,19 @@ type Pipeline struct {
 	// strings of web addresses, 1 hides their values, 2 drops them.
 	urlQuery atomic.Int32
 
-	stats   Stats
-	names   fieldBudget
-	procs   ProcessTracker
+	stats Stats
+	names fieldBudget
+	procs ProcessTracker
+	// slowAt is when the last write that took longer than slowWrite
+	// ended, in Unix nanoseconds; zero when none lately.
+	slowAt  atomic.Int64
 	counter fieldCounter
+	// stamps are the time ranges, by index, of events a slow write
+	// stored without StoredField, still to stamp (see stampSlow).
+	stampMu   sync.Mutex
+	stamps    map[string]*stampSet
+	stampBusy bool
+	stampHeld time.Time
 	// ownLimits are the pipeline's own Limits, when Limits is nil.
 	ownLimitsOnce sync.Once
 	ownLimits     *Limits
@@ -206,29 +251,35 @@ type Stats struct {
 	// many fields, names over an index's budget, or names Signalith sets
 	// itself (Reserved).
 	FieldsDropped atomic.Int64
+	// ValuesNotIndexed counts field values kept in the event but not
+	// indexed, because the field holds another type in that index.
+	ValuesNotIndexed atomic.Int64
 }
 
 // Snapshot is a JSON-friendly copy of Stats.
 type Snapshot struct {
-	Received      int64     `json:"received"`
-	Indexed       int64     `json:"indexed"`
-	Failed        int64     `json:"failed"`
-	RefusedForNow int64     `json:"refused_for_now"`
-	Retimed       int64     `json:"retimed"`
-	FieldsDropped int64     `json:"fields_dropped"`
-	LastSeen      time.Time `json:"last_seen,omitzero"`
-	LastIndexed   time.Time `json:"last_indexed,omitzero"`
+	Received      int64 `json:"received"`
+	Indexed       int64 `json:"indexed"`
+	Failed        int64 `json:"failed"`
+	RefusedForNow int64 `json:"refused_for_now"`
+	Retimed       int64 `json:"retimed"`
+	FieldsDropped int64 `json:"fields_dropped"`
+	// ValuesNotIndexed is as in Stats.
+	ValuesNotIndexed int64     `json:"values_not_indexed"`
+	LastSeen         time.Time `json:"last_seen,omitzero"`
+	LastIndexed      time.Time `json:"last_indexed,omitzero"`
 }
 
 // Stats returns current counters.
 func (p *Pipeline) Stats() Snapshot {
 	s := Snapshot{
-		Received:      p.stats.Received.Load(),
-		Indexed:       p.stats.Indexed.Load(),
-		Failed:        p.stats.Failed.Load(),
-		RefusedForNow: p.stats.RefusedForNow.Load(),
-		Retimed:       p.stats.Retimed.Load(),
-		FieldsDropped: p.stats.FieldsDropped.Load(),
+		Received:         p.stats.Received.Load(),
+		Indexed:          p.stats.Indexed.Load(),
+		Failed:           p.stats.Failed.Load(),
+		RefusedForNow:    p.stats.RefusedForNow.Load(),
+		Retimed:          p.stats.Retimed.Load(),
+		FieldsDropped:    p.stats.FieldsDropped.Load(),
+		ValuesNotIndexed: p.stats.ValuesNotIndexed.Load(),
 	}
 	if ls := p.stats.LastSeen.Load(); ls > 0 {
 		s.LastSeen = time.Unix(ls, 0).UTC()
@@ -440,6 +491,10 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		prefix = "signalith"
 	}
 	recv := p.now()
+	// While writes are slow, every event says when it was written: one
+	// that is stored well after that is then still found late by the
+	// detections (see slowWrite).
+	slow := p.writesSlow(recv)
 	oldest := dayOf(recv.Add(-p.maxAge() - 24*time.Hour))
 	res := &Result{Received: len(events)}
 	docs := make([]store.IndexedDoc, 0, len(events))
@@ -514,7 +569,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			ev.Received = arrivedAt
 		}
 		ev.Stored = time.Time{}
-		if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark {
+		if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark || slow {
 			ev.Stored = recv
 		}
 		if !ev.DeviceTime.IsZero() {
@@ -540,6 +595,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			}
 			full[index] = isFull
 		}
+		p.names.usePins(p.Rollover)
 		var lost map[string]any
 		n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull, func(k string, v any) {
 			if lost == nil {
@@ -567,6 +623,12 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
+	p.noteWrite(recv, p.now())
+	if err == nil && !slow && p.now().Sub(recv) > slowWrite {
+		// The events not stamped may be searchable only after their
+		// detections ran: stamp them now they are stored.
+		p.stampSlow(docs)
+	}
 	if err != nil {
 		p.notStored(len(docs), err)
 		countFailed(intakes)
@@ -644,10 +706,20 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	// Each once per index and field (fieldBudget.limitTo), so a sender
 	// whose values another sender's typed out of the index can be told
 	// (ING-07).
-	for _, c := range p.names.takeClashes() {
+	clashes, rejected := p.names.takeClashes()
+	if rejected > 0 {
+		p.stats.ValuesNotIndexed.Add(rejected)
+		p.warn("typeclash", "some field values were not indexed: their field holds another type in that index (a number, say), so they are kept in the event but are not searchable by the field",
+			"values", rejected)
+	}
+	for _, c := range clashes {
 		if p.Log != nil {
-			p.Log.Warn("a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field",
-				"index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
+			msg := "a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field"
+			if c.First == PinnedBy {
+				msg = "a field's value could not be indexed: Signalith pinned the field as a number in that index, so values of other kinds are kept in the event but are not searchable by the field"
+			}
+			p.Log.Warn(msg,
+				"audit", true, "action", "ingest.type_clash", "index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
 		}
 	}
 	if len(reserved) > 0 {
@@ -714,12 +786,13 @@ func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv t
 
 // sentBeforeSwitch keeps a resend from being stored twice when its day
 // moved to a new index between the sends: its next part, or daily
-// indices once its month closed (ING3-06). For SwitchWindow after such a
-// switch, the events going to the new index are looked for, by ID, in
-// the one they went to before (Rollover.Before); one found there is
-// written to that index instead, where OpenSearch refuses it as a
-// duplicate. Nothing changes when the store cannot read documents or the
-// read fails.
+// indices once its month closed (ING3-06). The events going to the new
+// index that are dated before the switch (and, for SwitchWindow after
+// it, all of them) are looked for, by ID, in the one they went to before
+// (Rollover.Before), in one read per batch; one found there is written
+// to that index instead, where OpenSearch refuses it as a duplicate.
+// Nothing changes when the store cannot read documents or the read
+// fails.
 func (p *Pipeline) sentBeforeSwitch(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc) {
 	vr, ok := p.Store.(versionReader)
 	if !ok || p.Rollover == nil {

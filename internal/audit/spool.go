@@ -132,11 +132,19 @@ type Sink struct {
 	lastErr   string
 	lastFlush time.Time
 	failing   bool
-	// refusedSince is when OpenSearch began refusing this server's
-	// login for audit writes, and refusedTold whether that has been
-	// raised as an audit.refused record since.
-	refusedSince time.Time
-	refusedTold  bool
+	// templateCheck turns on the audit template check (CheckTemplate),
+	// with the replicas the template is saved with.
+	templateCheck    bool
+	templateReplicas string
+	// failSince is when the flushes began failing, whatever the cause,
+	// and failTold whether that has been raised as an audit.refused
+	// record since. Only a flush that succeeds ends the episode.
+	failSince time.Time
+	failTold  bool
+	// toTap are the records the sink made itself (audit.lost) that the
+	// tap has not been handed yet: it is handed them once the lock is let
+	// go (unlockAndTap).
+	toTap []Event
 
 	// The chain (see chain.go): the key events are signed with now and
 	// the function giving it, where the chain is, whether that changed
@@ -160,8 +168,18 @@ type Sink struct {
 	heldBytes   int64
 	heldTried   time.Time
 	lastRefusal string
-	// healed is when the audit index was last checked for a pipeline.
-	healed time.Time
+	// healed is when the audit index was last checked for a pipeline
+	// and a write block, and tampered the tampering found that is still
+	// there (see noteTamper), told once.
+	healed   time.Time
+	tampered map[string]bool
+	// tamperedAt is when tampering that is raised again while it lasts
+	// was last raised (see noteTamperRepeat), checks the checks that
+	// fail (see noteCheck), and made the audit indices this process made
+	// or found made before writing to them (see makeIndices).
+	tamperedAt map[string]time.Time
+	checks     map[string]*checkFailures
+	made       map[string]bool
 }
 
 // segment is one closed spool file, with its first and last chained
@@ -429,11 +447,28 @@ func (s *Sink) Add(ev Event) {
 		e = epoch()
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if ev.Epoch == 0 {
 		ev.Epoch = e
 	}
 	s.addLocked(ev)
+	s.unlockAndTap()
+}
+
+// unlockAndTap lets go of the lock and hands the tap the records the
+// sink made meanwhile (audit.lost), so an alert about them does not wait
+// for OpenSearch, which may refuse them as well.
+func (s *Sink) unlockAndTap() {
+	evs := s.toTap
+	s.toTap = nil
+	s.mu.Unlock()
+	if len(evs) == 0 {
+		return
+	}
+	if tap := s.tapped(); tap != nil {
+		for _, ev := range evs {
+			tap(ev)
+		}
+	}
 }
 
 func (s *Sink) addLocked(ev Event) {
@@ -562,9 +597,15 @@ func (s *Sink) lostLocked(ref chainRef, reason string) {
 func (s *Sink) writeLostLocked(epoch int64) {
 	runs := s.pending
 	s.pending = nil
-	for i, r := range runs {
-		ev := s.fillLocked(lostEvent(r))
+	for i := range runs {
+		r := &runs[i]
+		ev := s.fillLocked(lostEvent(*r))
 		ev.Time, ev.Epoch, ev.Level = s.now().UTC(), epoch, slog.LevelWarn.String()
+		if !r.tapped {
+			// Handed to the tap once, even when it cannot be spooled now.
+			r.tapped = true
+			s.toTap = append(s.toTap, ev)
+		}
 		ref, ok := s.appendLocked(ev)
 		if !ok {
 			// The record that failed is in s.pending now, after these.
@@ -784,17 +825,21 @@ func (s *Sink) Flush(ctx context.Context) error {
 			s.lastErr = err.Error()
 			first := !s.failing
 			s.failing = true
-			news := s.loginRefusedLocked(err)
-			s.mu.Unlock()
+			news := s.failingLocked(err)
+			s.unlockAndTap()
 			if first {
 				s.log.Warn("audit: cannot write the audit records to OpenSearch, keeping them spooled", "err", err)
 			}
 			if news != nil {
-				s.log.Warn("audit: OpenSearch keeps refusing this server's login for audit records; they stay in the spool", "err", err)
+				s.log.Warn("audit: the audit records have not been written to OpenSearch for a while; they stay in the spool", "err", err, "cause", news.Fields["cause"])
 				if tap := s.tapped(); tap != nil {
 					tap(*news)
 				}
 			}
+			// A write block or a pipeline set on the audit index is what
+			// may keep the flushes failing: it is looked for now, at the
+			// start of the episode, and every HealEvery while it lasts.
+			s.healNow(ctx, first)
 			return err
 		}
 		s.mu.Lock()
@@ -812,14 +857,14 @@ func (s *Sink) Flush(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 	}
-	s.healNow(ctx)
+	s.healNow(ctx, false)
 	s.retryHeld(ctx)
 	s.mu.Lock()
 	if s.failing {
 		s.log.Info("audit: writing the audit records to OpenSearch again")
 	}
 	s.failing = false
-	s.refusedSince, s.refusedTold = time.Time{}, false
+	s.failSince, s.failTold = time.Time{}, false
 	s.lastErr = ""
 	s.lastFlush = s.now()
 	s.mu.Unlock()
@@ -857,10 +902,16 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 		docs = append(docs, store.IndexedDoc{Index: IndexName(prefix, ev.Time), ID: ev.ID(), Doc: ev.doc()})
 		evs = append(evs, ev)
 	}
+	if err := s.makeIndices(ctx, client, docs); err != nil {
+		return err
+	}
 	for len(docs) > 0 {
 		batch := docs[:min(bulkSize, len(docs))]
 		batchEvs := evs[:len(batch)]
 		docs, evs = docs[len(batch):], evs[len(batch):]
+		if err := createOnly(batch); err != nil {
+			return err
+		}
 		errs, err := client.Bulk(ctx, batch)
 		if err != nil {
 			return err
@@ -873,6 +924,9 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 			case loginRefusal(e):
 				return fmt.Errorf("opensearch refused an audit record for now: %s: %w", e.Reason, ErrLoginRefused)
 			case retryable(e):
+				if e.Type != "" {
+					return fmt.Errorf("opensearch refused an audit record for now: %s: %s", e.Type, e.Reason)
+				}
 				return fmt.Errorf("opensearch refused an audit record for now: %s", e.Reason)
 			default:
 				if e.Pos >= 0 && e.Pos < len(batchEvs) {
@@ -903,7 +957,7 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 			// as OpenSearch may refuse it too.
 			s.addLocked(*news)
 		}
-		s.mu.Unlock()
+		s.unlockAndTap()
 		if news != nil {
 			if tap := s.tapped(); tap != nil {
 				tap(*news)
@@ -922,10 +976,12 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 // written with.
 var ErrLoginRefused = errors.New("the login may not write audit records")
 
-// LoginRefusedAlert is how long OpenSearch may refuse the login for audit
-// writes before an audit.refused record says so: the records stay in the
-// spool meanwhile, and would be lost once it is full.
-var LoginRefusedAlert = 15 * time.Minute
+// RefusedAlert is how long the flushes of the audit records to
+// OpenSearch may fail, whatever the cause (a login OpenSearch refuses, a
+// write block on the audit index, a full disk, no answer), before an
+// audit.refused record says so: the records stay in the spool meanwhile,
+// and would be lost once it is full. A variable for tests.
+var RefusedAlert = 15 * time.Minute
 
 func loginRefusal(e store.BulkItemError) bool {
 	// A write block (a full disk) is a 403 too, but not the login's.
@@ -935,31 +991,50 @@ func loginRefusal(e store.BulkItemError) bool {
 	return e.Status == http.StatusForbidden || e.Status == http.StatusUnauthorized || e.Type == "security_exception"
 }
 
-// loginRefusedLocked notes a failed flush and returns the audit.refused
-// record to raise once OpenSearch has refused the login for
-// LoginRefusedAlert, once until a flush succeeds.
-func (s *Sink) loginRefusedLocked(err error) *Event {
-	if !isLoginRefused(err) {
-		s.refusedSince, s.refusedTold = time.Time{}, false
-		return nil
-	}
+// failingLocked notes a failed flush and returns the audit.refused
+// record to raise once the flushes have failed for RefusedAlert, once
+// for each episode. A failure of any kind keeps the episode going, so
+// errors that take turns do not put the record off; only a flush that
+// succeeds ends it (Flush).
+func (s *Sink) failingLocked(err error) *Event {
 	now := s.now()
-	if s.refusedSince.IsZero() {
-		s.refusedSince = now
+	if s.failSince.IsZero() {
+		s.failSince = now
 	}
-	if s.refusedTold || now.Sub(s.refusedSince) < LoginRefusedAlert {
+	if s.failTold || now.Sub(s.failSince) < RefusedAlert {
 		return nil
 	}
-	s.refusedTold = true
+	s.failTold = true
+	cause, msg := failureCause(err)
 	ev := s.fillLocked(Event{
 		Action: ActionRefused, Level: slog.LevelWarn.String(),
-		Message: "audit.refused: OpenSearch refuses this server's login for audit records; they stay in the spool, and the oldest are lost once it is full",
-		Fields: map[string]string{"reason": cut(err.Error(), 500), "since": s.refusedSince.UTC().Format(time.RFC3339),
+		Message: "audit.refused: " + msg + "; the audit records stay in the spool, and the oldest are lost once it is full",
+		Fields: map[string]string{"reason": cut(err.Error(), 500), "cause": cause, "since": s.failSince.UTC().Format(time.RFC3339),
 			"spooled_bytes": strconv.FormatInt(s.total, 10)},
 	})
 	ev.Time = now.UTC()
 	s.addLocked(ev)
 	return &ev
+}
+
+// failureCause names why a flush failed, for the audit.refused record:
+// a cause and a sentence.
+func failureCause(err error) (string, string) {
+	text := err.Error()
+	var se *store.Error
+	if errors.As(err, &se) {
+		text += " " + se.Body
+	}
+	switch {
+	case isLoginRefused(err):
+		return "login", "OpenSearch refuses this server's login for audit records"
+	case strings.Contains(text, "read-only-allow-delete") || strings.Contains(text, "flood-stage") || strings.Contains(text, "flood stage"):
+		return "disk_full", "OpenSearch refuses writes to the audit index because its disk is full (flood-stage watermark)"
+	case strings.Contains(text, "cluster_block_exception") || strings.Contains(text, "blocked by"):
+		return "write_block", "OpenSearch refuses writes to the audit index: a write block is set on it"
+	default:
+		return "unavailable", "the audit records cannot be written to OpenSearch"
+	}
 }
 
 // isLoginRefused reports whether err is OpenSearch refusing the login,

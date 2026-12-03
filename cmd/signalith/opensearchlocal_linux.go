@@ -387,11 +387,16 @@ func giveClientFiles(l oslocal.Layout) error {
 		return nil
 	}
 	ca, cert, key := l.ClientFiles()
+	auditCert, auditKey := l.AuditFiles()
 	for _, f := range []struct {
 		path string
 		mode os.FileMode
-	}{{l.Client, 0o750}, {ca, 0o640}, {cert, 0o640}, {key, 0o640}} {
+	}{{l.Client, 0o750}, {ca, 0o640}, {cert, 0o640}, {key, 0o640}, {auditCert, 0o640}, {auditKey, 0o640}} {
 		fi, err := os.Lstat(f.path)
+		if errors.Is(err, fs.ErrNotExist) && (f.path == auditCert || f.path == auditKey) {
+			// None without the CA's key (oslocal.MakeCerts).
+			continue
+		}
 		if err != nil {
 			return err
 		}

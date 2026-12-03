@@ -219,6 +219,7 @@ var checks = []def{
 	{"transit.opensearch", "transit", "Connection to OpenSearch", 1, checkOpenSearchTransit},
 	{"transit.outbound", "transit", "AI assistant and threat intel", 7, checkOutbound},
 	{"transit.proxies", "transit", "Trusted reverse proxies", 24, checkProxies},
+	{"transit.node_url", "transit", "Addresses between servers", 31, checkNodeURLs},
 	{"rest.master_key", "rest", "Master key", 8, checkMasterKey},
 	{"rest.stored_secrets", "rest", "Stored passwords and keys", 10, checkStoredSecrets},
 	{"rest.disk", "rest", "Disk encryption", 17, checkDisk},
@@ -239,9 +240,11 @@ var checks = []def{
 	{"accounts.opensearch_role", "accounts", "Signalith's OpenSearch account", 14, checkOpenSearchRole},
 	{"accounts.opensearch_crl", "accounts", "OpenSearch's revocation list", 27, checkOpenSearchCRL},
 	{"accounts.audit_writer", "accounts", "Who can change audit records", 29, checkAuditWriter},
+	{"accounts.audit_alerts", "accounts", "Who hears of audit tampering", 30, checkAuditAlerts},
 	{"host.account", "host", "Account Signalith runs as", 15, checkAccount},
 	{"host.service", "host", "Service protections", 20, checkService},
 	{"host.files", "host", "File permissions", 9, checkFiles},
+	{"host.package_repo", "host", "Package repository", 30, checkPackageRepo},
 }
 
 // CheckIDs lists every check's id.

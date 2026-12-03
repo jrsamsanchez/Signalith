@@ -93,7 +93,7 @@ func TestComplianceSnapshotEvidence(t *testing.T) {
 			Config: retention.Config{Default: &retention.Policy{KeepDays: 30},
 				Policies: map[string]retention.Policy{"network_traffic": {KeepDays: 400}, "authentication": {KeepDays: 0}, "endpoint": {KeepDays: 7}}},
 			Store:       retention.NewStore(filepath.Join(dir, "retention.yaml")),
-			Archive:     &retention.Archive{Dir: filepath.Join(dir, "archive")},
+			Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")},
 			HistoryFile: filepath.Join(dir, "retention_history.json"),
 		}
 		s.Assets = lists

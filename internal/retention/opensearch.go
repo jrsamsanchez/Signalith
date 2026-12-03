@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/findings"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
@@ -336,16 +337,54 @@ func (o *OpenSearch) CreateIndex(ctx context.Context, index string) error {
 	return err
 }
 
+// AuditRetention reads OpenSearch's audit retention policy
+// (signalith_server may read it, never change it).
+func (o *OpenSearch) AuditRetention(ctx context.Context, prefix string) (*AuditISM, error) {
+	st, err := audit.ReadISMPolicy(ctx, o.Client, prefix)
+	if errors.Is(err, audit.ErrNoISMPolicy) {
+		return &AuditISM{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &AuditISM{Found: true, Ours: st.Ours, KeepDays: st.KeepDays}, nil
+}
+
+// CreateRestored makes an index for an archived month of audit records
+// with its restored mark in one request, through ImportClient: the audit
+// login may make audit indices, and Signalith's own may neither make one
+// nor change its mapping (roles.yml). An index that is there already is
+// left as it is.
+func (o *OpenSearch) CreateRestored(ctx context.Context, index, until string, from []string) error {
+	c := o.Client
+	if o.ImportClient != nil {
+		c = o.ImportClient(index)
+	}
+	body := map[string]any{"mappings": map[string]any{"_meta": map[string]any{"signalith": map[string]any{"restored_until": until, "restored_from": from}}}}
+	err := c.Do(ctx, http.MethodPut, "/"+esc(index), body, nil)
+	var oe *store.Error
+	if errors.As(err, &oe) && oe.Status == http.StatusBadRequest && strings.Contains(oe.Body, "resource_already_exists_exception") {
+		return nil
+	}
+	return err
+}
+
 // MarkRestored sets the index's _meta, which replaces what was there.
 func (o *OpenSearch) MarkRestored(ctx context.Context, index, until string, from []string) error {
 	return o.Client.Do(ctx, http.MethodPut, "/"+esc(index)+"/_mapping",
 		map[string]any{"_meta": map[string]any{"signalith": map[string]any{"restored_until": until, "restored_from": from}}}, nil)
 }
 
-// Import indexes documents with the bulk API, keeping their IDs.
+// Import indexes documents with the bulk API, keeping their IDs. Into an
+// audit index each goes as a create of its ID, never over a stored record:
+// one already there is left as it is.
 func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error {
 	if len(docs) == 0 {
 		return nil
+	}
+	op := "index"
+	if strings.Contains(index, "_audit-") {
+		op = "create"
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -353,8 +392,10 @@ func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error
 		action := map[string]any{"_index": index}
 		if d.ID != "" {
 			action["_id"] = d.ID
+		} else if op == "create" {
+			return fmt.Errorf("an audit record to restore into %s has no ID", index)
 		}
-		if err := enc.Encode(map[string]any{"index": action}); err != nil {
+		if err := enc.Encode(map[string]any{op: action}); err != nil {
 			return err
 		}
 		if err := json.Compact(&buf, d.Source); err != nil {
@@ -385,13 +426,16 @@ func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error
 	failed, first := 0, ""
 	for _, item := range out.Items {
 		for _, r := range item {
-			if r.Error != nil {
+			if r.Error != nil && !(op == "create" && r.Error.Type == "version_conflict_engine_exception") {
 				failed++
 				if first == "" {
 					first = r.Error.Type + ": " + r.Error.Reason
 				}
 			}
 		}
+	}
+	if failed == 0 {
+		return nil
 	}
 	return fmt.Errorf("OpenSearch rejected %d of %d documents; the first: %s", failed, len(docs), first)
 }

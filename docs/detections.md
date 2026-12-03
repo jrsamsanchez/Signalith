@@ -140,7 +140,16 @@ Rules of thumb:
 - **Failed runs.** A run that failed because OpenSearch did not answer, or was too
   busy, is tried again: the detection waits until it works. A run whose query has an
   error is not tried again; fix the query and the next run uses it. A run that times
-  out is tried up to three times, then the next one goes on.
+  out, or whose search failed on what the data holds (**Data problem**, such as a field
+  stored as another type that day), is tried up to three times, then the next one goes
+  on. A time slot moved past without a search of its data is never silent: the
+  detection's details show **Slots not searched**, the Health page lists it for a day,
+  and the **Detections miss data** [audit alert](notifications.md#audit-alerts) goes out.
+- **Partial runs.** A run that could search only part of its data, because some days
+  store a field as another type (see [Any other log](custom-logs.md#limits-and-checks)),
+  goes on and says so: the detection shows **Partial**, findings it raised carry a note
+  that their search left data out, the Health page lists it for a day, and the
+  **Detections miss data** audit alert goes out.
 - **New, turned on again, or rescheduled.** A new detection, one turned back on, and
   one whose `schedule` changed start at their next scheduled time; they do not make up
   the time before it. Changing only the query or `lookback` keeps the place in the
@@ -173,31 +182,63 @@ Signalith or the network comes back after an outage, a laptop that was offline, 
 relay. By then the runs whose windows they fall in have run.
 
 Signalith stores when such an event was written in `signalith_stored` (for every
-event written more than 30 seconds from its own time; see
-[Sending data](sending-data.md)). That includes a syslog event the server kept in its
-spool while OpenSearch refused writes: it keeps the time it arrived, and is written
-when the spool is replayed. Each scheduled run also takes the events written since the
-run before it that are older than its own window. So:
+event written more than 30 seconds from its own time, and for every event while writes
+to OpenSearch are slow; see [Sending data](sending-data.md)). That includes a syslog
+event the server kept in its spool while OpenSearch refused writes: it keeps the time
+it arrived, and is written when the spool is replayed.
 
-- An event that arrives late is looked at once, by the first run after it is written, as
-  it would have been on time. A rule that looks at single events raises a finding for
-  it as usual.
-- A rule that counts (`stats`, `eventstats`, `streamstats`, `timechart`, `chart`,
-  `transaction`) counts the late events by their own time: in stretches as long as its
-  window, each searched on its own. A burst that arrives in a buffer is counted as the
-  window it happened in would have counted it, and a day of backlog is never added up
-  into one count. Each stretch raises its own findings. A run looks at up to 48
-  stretches on its own; older late events of the same run are counted together.
-  Late events are counted with each other, not with the events of the same stretch that
-  were written in time.
-- Findings are raised when the run runs, and the drilldown covers the late events'
-  time. Notifications and playbooks pick them up like any other finding.
+A run's window leaves out the events written after its slot ended. Each scheduled run
+then asks which events were written since the run before it, and runs the earlier time
+slots they fall in again, each over its own window with every event stored by now. So:
+
+- An event that arrives late is looked at as it would have been on time. A rule that
+  looks at single events raises a finding for it as usual.
+- A rule that counts (`stats count by src | where count > 10`) counts the late events
+  together with the events of the same window that came in time, window by window. A
+  burst that arrives in a buffer is counted as the window it happened in would have
+  counted it, and a day of backlog is never added up into one count.
+- A rule that joins or appends another search, or uses a subsearch, runs its earlier
+  slots again too, when late events of any source fall in them.
+- A slot run again raises its findings under its own time slot: a finding it raised
+  before is not raised twice, even when it now counts more events (a rule that counts
+  with `stats` and no `by` fields, or with `top` or `rare`, has one finding per group
+  and slot), and its risk is added once, dated by the slot. The drilldown covers that
+  slot's window. Notifications and playbooks pick them up like any other finding. A
+  finding already raised keeps the count it was raised with.
+- A rule that ends in `eventstats`, `streamstats`, `chart`, `timechart` or
+  `transaction` has no groups Signalith can tell: each row is its own group, so a slot
+  run again that counts a different number raises a second finding. Give such a rule
+  `throttle.fields` (the fields that name what it is about) to make it one.
+- A throttled rule holds a slot run again back only when a finding of the same group
+  was raised within the throttle window of it; one further back is raised.
+- A rule whose lookback is longer than its schedule runs again only slots half its
+  lookback apart, so one late event costs two or three runs, not one per overlapping
+  window. A rule with a lookback of a day or more takes late events too, and one that
+  runs less often than daily asks back over its whole previous window.
+- Running slots again is bounded, because anyone who can send events can date them in
+  the past: a slot runs again at most once in 10 minutes, a run takes up to 12 earlier
+  slots and stops when half its time is used, a detection runs at most 60 an hour, and
+  all detections of every tenant on a server together at most 120 a minute. Slots that
+  have not run again in the last hour go first, then those with the most late events,
+  then the newest, so one sender's late events cannot hold back another's for long.
+  The rest wait for the next runs.
+- If OpenSearch cannot answer which events came late (a shard is failing), the run
+  still searches its own window, and the next run asks again. A slot that fails to run
+  again waits, and the others still run.
 - Events that arrive more than a day after they happened are stored and searchable but
-  raise nothing; **Backtest** on the detection shows what they would have raised. Queries that read other sources too (a subsearch, `join`, `append`,
-  `inputlookup`) look only at their window, because the other source's time range would
-  not match the late events'.
-- The detection's details say how many late events its last run and all its runs took
-  (`last_late_events` and `late_events` in `GET /api/detections`).
+  raise nothing, and are not counted; **Backtest** on the detection shows what they
+  would have raised. Earlier slots that wait more than a day, or are last in line
+  beyond 1,000 waiting, are given up and counted.
+- The detection's details say how many late events its last run and all its runs found,
+  how many earlier slots wait to run again, how many were given up and when, whether a
+  bound is holding slots back and, when it is the hourly one, who sent most of those
+  events, and why asking last failed (`last_late_events`, `late_events`,
+  `late_waiting`, `late_dropped`, `late_expired`, `late_missed_at`, `late_held_at`,
+  `late_senders` and `late_error` in `GET /api/detections`). The Health page names the
+  detections that gave up slots in the last day, that a bound held back in the last
+  hour, or that could not ask. The audit alert **Detections miss late events** is on
+  by default and shows on the Health page; on the Notifications page you can also send
+  it to a channel.
 
 Agents send what they buffered within about a minute of Signalith coming back (see
 [Signalith Agent](signalith-agent.md)).

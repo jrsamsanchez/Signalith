@@ -657,3 +657,10 @@ func endsInDay(name string) bool {
 	d, err := time.Parse(layout, ds)
 	return err == nil && d.Format(layout) == ds
 }
+
+// FoldedFields are the fields threat intel matches domains and emails in
+// (search.IntelFields). The index template gives each a lowercased copy,
+// the subfield FoldedSub (field.lc), which threatmatch searches.
+var FoldedFields = []string{"dest", "dest_host", "domain", "query", "url_domain", "sender", "recipient", "src_user", "user"}
+
+const FoldedSub = "lc"

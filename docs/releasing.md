@@ -46,8 +46,9 @@ builds and tests everything for the version you enter and keeps the files as a w
 artifact named `release`, and publishes nothing: no image, no Sigstore signature and no
 build provenance, which only a tag gets. Its summary shows the release notes the version
 would get. On a tag, the image is tagged, signed and published only after a Trivy scan of it,
-which fails on a known critical vulnerability that has a fix; the **Image (main)** workflow
-scans every build of `main` the same way, so one shows up there first.
+which fails on a known critical or high vulnerability that has a fix. The **Image (main)**
+workflow scans every build of `main` and lists such findings in the repository's Security
+tab, so fix those before you tag.
 
 ## Making a release
 
@@ -70,6 +71,18 @@ scans every build of `main` the same way, so one shows up there first.
 3. Watch Actions > Release. When it is green, the release is on the Releases page and
    the image on GHCR. The release's own `signalith-<version>-docker.tar.gz` always runs
    its own image, pinned by digest.
+4. Move the load balancer lab (`deploy/docker/docker-compose.cluster.yml`) to the new
+   release's image by digest, in a pull request of its own: the digest exists only once
+   the release is published, so this can't be part of the release commit.
+
+    ```sh
+    .github/scripts/pin-cluster-image.sh 0.1.0
+    ```
+
+   It reads the digest the release locked its quick start to, checked against the
+   release's `SHA256SUMS`. The weekly **Pins** workflow fails until this is done, and
+   also when the osquery the Windows and macOS agent installers pin falls more than one
+   minor version behind.
 
 The first time an image is pushed, check that the package is public: the repository's
 **Packages** list > **signalith** > **Package settings** > **Change visibility** >
@@ -113,14 +126,15 @@ rebuilds from the five newest releases after every **Release** run
 (`deploy/repos/build.sh`; packages from before the key existed are signed there). Until
 the secret is set, the website has no repositories. The **Package repositories** workflow then
 installs the latest release from them on four Linux distributions, after every website
-publish and weekly, so a broken publish or an expiring key shows up there.
+publish and daily, so a broken publish or an expiring key shows up there.
 The apt repository's `Release` file carries a `Valid-Until` 14 days ahead, so an old
 signed copy cannot hold servers on an old release. The **Website** workflow also runs
-every Monday to renew it: if it fails for 14 days, `apt update` refuses the repository
-until a run succeeds, so a failed **Website** run (it opens a CI alert issue) needs fixing
-within that time. The **Package repositories** workflow fails once fewer than 6 days are
-left. dnf has no such bound: the `.repo` file makes it fetch the repository again every
-6 hours, and the same check fails when the dnf repository is more than 8 days old.
+every Monday and Thursday to renew it: if it fails for 14 days, `apt update` refuses the
+repository until a run succeeds, so a failed **Website** run (it opens a CI alert issue)
+needs fixing within that time. The daily **Package repositories** workflow fails once
+fewer than 9 days are left, which means a renewal was missed. dnf has no such bound: the
+`.repo` file makes it fetch the repository again every 6 hours, and the same check fails
+when the dnf repository is more than 5 days old.
 
 To make the key (with Docker, on any computer), in an empty folder:
 

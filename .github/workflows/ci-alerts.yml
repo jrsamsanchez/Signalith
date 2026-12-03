@@ -26,6 +26,7 @@ on:
       - Install script
       - Greenbone OpenVAS
       - Scorecard
+      - Pins
     types: [completed]
 
 permissions:

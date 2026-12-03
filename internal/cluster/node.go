@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -114,6 +115,10 @@ type Settings struct {
 	// background jobs is gone, and should run the disk guard in its
 	// place; nil never does.
 	Probe func(ctx context.Context, nodeID, nodeURL string) error
+	// GuardHeld, when set, says why this server, while it stands in for
+	// the holder, deletes nothing now (retention.Manager.StandInHeld);
+	// "" when it does. It must not call the node or the lease.
+	GuardHeld func() string
 }
 
 // SharedStatus is how a server uses the shared configuration in
@@ -201,7 +206,10 @@ type Node struct {
 	// probeNext is when the other servers' node URLs are probed next
 	// while writes are refused, and probing true while a round runs.
 	probeNext time.Duration
-	probing   bool
+	// unattendedLogged is set once the log has the error that nobody
+	// runs the disk guard for a holder gone unheard (UnattendedAlert).
+	unattendedLogged bool
+	probing          bool
 	// lastContact is when OpenSearch last answered a heartbeat or a read,
 	// and lastRead when the other servers were last read, on the
 	// monotonic clock; contacted is false until OpenSearch first answered.
@@ -270,10 +278,18 @@ type member struct {
 	// silent is true when the last probe of its node URL went unanswered,
 	// and silentSince when the first such probe since the last one that
 	// was answered was sent; probed is true once a probe came back.
-	// Probes run only while OpenSearch refuses writes.
+	// unsure is true when the last probe came back with an answer that
+	// shows neither that the server runs nor that it is gone (see
+	// ErrProbeUnsure): it ends a run of unanswered probes, but does not
+	// count as an answer. Probes run only while OpenSearch refuses writes.
 	silent      bool
 	silentSince time.Duration
 	probed      bool
+	unsure      bool
+	// sharedURL is the node URL at which a probe reached another server
+	// (ErrProbeOtherNode): one that many servers share, which cannot tell
+	// whether this one runs.
+	sharedURL string
 }
 
 // New returns the node for an open state folder. Start starts it.
@@ -1467,7 +1483,7 @@ func (n *Node) observe(ctx context.Context, c *store.Client, prefix string) {
 				m.readySince = now
 			}
 			// Heard from: whatever its node URL said before.
-			m.hb, m.ver, m.since, m.silent = hb, d.Version, now, false
+			m.hb, m.ver, m.since, m.silent, m.unsure = hb, d.Version, now, false, false
 		case gap && hb.State != StateStopped:
 			m.since = now
 		}
@@ -1692,8 +1708,13 @@ type Status struct {
 	Jobs    JobsStatus     `json:"lease"`
 	// WritesRefused is true while OpenSearch refuses writes, as when its
 	// disk is full; heartbeats then stand still.
-	WritesRefused bool      `json:"writes_refused"`
-	Warnings      []Warning `json:"warnings"`
+	WritesRefused bool `json:"writes_refused"`
+	// GuardUnattended is how long, while OpenSearch refuses writes, the
+	// server that holds the background jobs has not been heard from and
+	// nobody this server knows of runs the disk guard in its place; zero
+	// before UnattendedAlert. Metrics carry it, for an alert.
+	GuardUnattended time.Duration `json:"guard_unattended,omitempty"`
+	Warnings        []Warning     `json:"warnings"`
 }
 
 // ServerStatus is one server.
@@ -1859,6 +1880,20 @@ func (n *Node) Status() Status {
 			st.Jobs.AcquiredAt, st.Jobs.RenewedAt = &acq, &ren
 		}
 	}
+	if n.writesRefused {
+		if g := n.guardViewLocked(view); g.unattended() >= UnattendedAlert {
+			st.GuardUnattended = g.unattended()
+			if !n.unattendedLogged {
+				n.unattendedLogged = true
+				n.log.Error("OpenSearch's disk is full and nothing has deleted old days for a while: the server that holds the background jobs has not been heard from, and no server runs the disk guard in its place; start it again or give OpenSearch more disk",
+					"holder", holderName(view.Doc), "unheard", g.Unheard.Round(time.Second), "why", g.Why)
+			}
+		} else {
+			n.unattendedLogged = false
+		}
+	} else {
+		n.unattendedLogged = false
+	}
 	st.Warnings = n.warningsLocked(st, view, notWhy)
 	return st
 }
@@ -1883,6 +1918,7 @@ func (n *Node) warningsLocked(st Status, view LeaseView, notWhy string) []Warnin
 		text, banner := fullDiskWarning(st.Jobs, n.guardViewLocked(view))
 		w = append(w, Warning{Level: "red", Text: text, Banner: banner})
 	}
+	w = append(w, n.sharedURLWarningsLocked()...)
 	// This server cannot use OpenSearch: what it knows of the others is
 	// old, so nothing more is said about them.
 	if ready, why := n.readyLocked(); !ready && why == NotReadyOpenSearch {
@@ -1935,6 +1971,21 @@ func (n *Node) warningsLocked(st Status, view LeaseView, notWhy string) []Warnin
 			b.Name, holder, b.CannotTakeOver, fix)})
 	}
 	return append(w, n.localWarningsLocked(st)...)
+}
+
+// sharedURLWarningsLocked warns of servers whose node URL reached
+// another server when probed: one that many share (a load balancer's),
+// so nobody can tell whether the server runs. The caller holds n.mu.
+func (n *Node) sharedURLWarningsLocked() []Warning {
+	var w []Warning
+	for _, id := range slices.Sorted(maps.Keys(n.members)) {
+		if m := n.members[id]; id != n.ID() && n.sharedLocked(m) {
+			w = append(w, Warning{Level: "amber", Text: fmt.Sprintf("Other servers answer at %s's address for the other servers (server.node_url), %s. "+
+				"While OpenSearch's disk is full, no server can tell whether %s still runs, so none runs the disk guard in its place if it stops. "+
+				"Set server.node_url on each server to its own address, not a load balancer's.", m.hb.Name, m.hb.NodeURL, m.hb.Name)})
+		}
+	}
+	return w
 }
 
 // localWarningsLocked are warnings about this server's folder, the
@@ -1997,6 +2048,11 @@ func fullDiskWarning(jobs JobsStatus, g guardView) (text, banner string) {
 	case jobs.Holder == "":
 		return head + "No server runs the disk guard right now, so nothing frees space by itself. Give OpenSearch more disk, or start a server that runs the background jobs.",
 			head + "No server is deleting old days to free space."
+	case g.Rescuing && g.Held != "":
+		return head + fmt.Sprintf("%s, which holds the background jobs, has not been heard from for %s and seems to have stopped, so %s stands in for it, but deletes nothing for now: %s. "+
+				"If %s still runs, start it again or check the network between them; otherwise give OpenSearch more disk.",
+				holder, seconds(g.Unheard), g.SelfName, g.Held, holder),
+			head + fmt.Sprintf("%s stands in for %s, but deletes nothing for now.", g.SelfName, holder)
 	case g.Rescuing:
 		return head + fmt.Sprintf("%s, which holds the background jobs, has not been heard from for %s and seems to have stopped, so %s runs the retention disk guard in its place: %s%s",
 				holder, seconds(g.Unheard), g.SelfName, guard, after),

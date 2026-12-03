@@ -333,13 +333,12 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 
 	ret := newRetention(c, cl, log)
 	archiveCrypto(ret.Archive, c, t.r.clusterKey)
-	if err := recordLegacyArchives(ret.Archive, c); err != nil {
-		log.Warn("could not list the archives written before manifests had MACs; those will need retention.allow_unauthenticated_archives to restore", "err", err)
-	}
+	warnUntrustedArchives(log, ret.Archive, c)
 	maxAge := eventAge(c, ret)
-	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), Prefix: prefix, MaxEventAge: maxAge, Limits: t.limits, Tenant: id, Log: log,
+	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), ByQuery: cl, Prefix: prefix, MaxEventAge: maxAge, Limits: t.limits, Tenant: id, Log: log,
 		Rollover: &ingest.Rollover{Client: cl, Prefix: prefix, MaxShardBytes: c.OpenSearch.RolloverBytes(), Log: log,
 			ByMonth: byMonth(c, ret, t.r.shared)}}
+	pipeline.Rollover.SetReleased(c.Ingest.UnpinnedFields)
 	pipeline.SetURLQuery(c.URLQueryMode())
 	pipeline.Servers = func() int { return t.r.node.IndexingServers(10 * time.Minute) }
 	pipeline.FieldCount = ingest.MappingFieldCount(cl)
@@ -406,7 +405,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: prefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle, LateLimiter: serverLateRuns,
 			Runtime: cl, RuntimeIndex: runtimeIndex,
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
@@ -565,7 +564,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 	}
 	if t.r.node != nil {
 		ret.Leader = func() (bool, string) { return t.r.node.RunsJobs(), t.r.node.JobHolder() }
-		ret.Fence = t.r.node.Check
+		ret.Fence, ret.StandIn = t.r.node.Check, t.r.node.Lease().Rescuing
 		sched.Allowed, feeds.Allowed, dispatcher.Allowed, pbRunner.Allowed = t.r.node.RunsJobs, t.r.node.RunsJobs, t.r.node.RunsJobs, t.r.node.RunsJobs
 		tsync.Allowed = t.r.node.RunsJobs
 		sched.Epoch, sched.NodeID, sched.ClusterNow = t.r.node.Lease().Epoch, t.r.node.ID(), t.r.node.ClusterNow
@@ -698,3 +697,7 @@ func runWhileLeader(ctx context.Context, leader func() bool, jobs []cluster.Job)
 		}
 	}
 }
+
+// serverLateRuns bounds the earlier slots every tenant's detections on
+// this server run again for late events, together (detect.LateLimiter).
+var serverLateRuns = detect.NewLateLimiter(detect.DefaultLateRunsPerMinute)

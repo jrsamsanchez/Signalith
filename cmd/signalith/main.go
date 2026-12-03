@@ -1424,9 +1424,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	}
 	ret := newRetention(c, cl, log)
 	archiveCrypto(ret.Archive, c, r.clusterKey)
-	if err := recordLegacyArchives(ret.Archive, c); err != nil {
-		log.Warn("could not list the archives written before manifests had MACs; those will need retention.allow_unauthenticated_archives to restore", "err", err)
-	}
+	warnUntrustedArchives(log, ret.Archive, c)
 	if sharedOn {
 		r.sharedContent.sharedRetention(ret)
 	} else {
@@ -1437,9 +1435,10 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	// The ingest slots and the memory for batches arriving are the whole
 	// server's: every tenant's pipeline shares them (see ingest.Limits).
 	ingestLimits := ingest.NewLimits(c.Ingest.MaxConcurrent, ingest.DefaultMaxReceiving)
-	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), Prefix: c.OpenSearch.IndexPrefix, MaxEventAge: maxAge, Limits: ingestLimits, Log: log,
+	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), ByQuery: cl, Prefix: c.OpenSearch.IndexPrefix, MaxEventAge: maxAge, Limits: ingestLimits, Log: log,
 		Rollover: &ingest.Rollover{Client: cl, Prefix: c.OpenSearch.IndexPrefix, MaxShardBytes: c.OpenSearch.RolloverBytes(), Log: log,
 			ByMonth: byMonth(c, ret, r.shared)}}
+	pipeline.Rollover.SetReleased(c.Ingest.UnpinnedFields)
 	in.jobs.Go(func() { pipeline.Rollover.Run(ctx) })
 	pipeline.SetURLQuery(c.URLQueryMode())
 	// Each day's new field names are shared out among the servers that
@@ -1463,8 +1462,9 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			UDP: c.Syslog.UDP, TCP: c.Syslog.TCP, TLS: c.Syslog.TLS,
 			Allow: c.Syslog.AllowList(), Ready: templateReady,
 			MaxAge: maxAge, PublicPort: c.Syslog.PublicPort,
-			Servers: indexingServers,
-			Proxy:   proxyFor(c, c.Syslog.ProxyProtocol, log),
+			InContainer: incontainer.AppHere(),
+			Servers:     indexingServers,
+			Proxy:       proxyFor(c, c.Syslog.ProxyProtocol, log),
 			// Batches OpenSearch refuses for now wait here, on this
 			// server's own disk, until it takes them.
 			SpoolDir:      filepath.Join(c.StateDir(), syslogSpoolDir),
@@ -1679,7 +1679,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: c.OpenSearch.IndexPrefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle, LateLimiter: serverLateRuns,
 			Runtime: cl, RuntimeIndex: cluster.RuntimeIndex(c.OpenSearch.IndexPrefix),
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
@@ -1748,6 +1748,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		Settings: notes, Findings: fstore, Deliveries: deliveries, Sender: senders, Server: sampleServer, Log: log,
 		PublicURL: func() string { return c.Server.PublicURL },
 		Audit:     r.auditAlertSource(c, cl),
+		Tap:       r.auditTap(),
 		KnownUser: func(name string) bool {
 			if strings.EqualFold(strings.TrimSpace(name), c.Auth.AdminUser) {
 				return true
@@ -1760,6 +1761,10 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	// lookups folder, and its threat intel in memory: follow a load or
 	// removal made on another server.
 	in.jobs.Go(func() { sampleLoader.WatchLists(ctx, time.Minute) })
+	// Every server logs, and shows on its Health page, the alerts about
+	// its own audit-log records, whether or not it sends alerts or can
+	// reach OpenSearch.
+	in.jobs.Go(func() { dispatcher.RunLocal(ctx) })
 	// Response actions: analysts run them by hand from a finding or a
 	// case, on whichever server they use, so every server can; each run
 	// is recorded in the <prefix>_actions index.
@@ -1898,22 +1903,23 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	}
 	in.jobs.Go(func() { sensorWatch.Run(ctx) })
 	srv := &api.Server{
-		Config:            c,
-		Tokens:            tokens,
-		Agents:            agentsInv,
-		Engine:            eng,
-		Pipeline:          pipeline,
-		Parsers:           parsers,
-		EventAge:          live,
-		Syslog:            receiver,
-		Backend:           cl,
-		Detections:        lib,
-		Scheduler:         sched,
-		Findings:          fstore,
-		Assets:            lists,
-		Intel:             indicators,
-		Feeds:             feeds,
-		Notify:            &api.Notify{Settings: notes, Deliveries: deliveries, Sender: senders, Server: sampleServer, AuditFrom: r.auditFromFunc(), AuditWarning: dispatcher.AuditWarning},
+		Config:     c,
+		Tokens:     tokens,
+		Agents:     agentsInv,
+		Engine:     eng,
+		Pipeline:   pipeline,
+		Parsers:    parsers,
+		EventAge:   live,
+		Syslog:     receiver,
+		Backend:    cl,
+		Detections: lib,
+		Scheduler:  sched,
+		Findings:   fstore,
+		Assets:     lists,
+		Intel:      indicators,
+		Feeds:      feeds,
+		Notify: &api.Notify{Settings: notes, Deliveries: deliveries, Sender: senders, Server: sampleServer, AuditFrom: r.auditFromFunc(), AuditWarning: dispatcher.AuditWarning,
+			LocalAlerts: dispatcher.LocalAlerts},
 		Dashboards:        boards,
 		Cases:             cstore,
 		CaseFiles:         cfiles,
@@ -2271,7 +2277,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		// RunsGuard: while OpenSearch refuses writes, a server may run the
 		// disk guard in place of a job holder that is gone.
 		ret.Leader = func() (bool, string) { return r.node.RunsGuard(), r.node.JobHolder() }
-		ret.Fence = r.node.Check
+		ret.Fence, ret.StandIn = r.node.Check, r.node.Lease().Rescuing
 		snaps.Allowed, snaps.Fence = r.node.RunsJobs, r.node.Check
 		// The scheduler, the feeds and the notifications ask before each
 		// run, download or message, so a server that lost the job lease
@@ -2402,7 +2408,8 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			DetReleased: r.detPrints.released,
 			// While OpenSearch refuses writes, whether the job holder still
 			// runs is told by its node URL.
-			Probe: cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
+			Probe:     cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
+			GuardHeld: ret.StandInHeld,
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {

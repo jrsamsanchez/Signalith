@@ -308,9 +308,9 @@ jobs:
           echo "Signalith stopped in ${took}s"
           if [ "$took" -gt 30 ]; then $COMPOSE logs --no-color --tail 50 signalith; exit 1; fi
           go test -tags integration -count=1 -v -timeout 20m -skip '^TestCluster' ./internal/integration/
-      # These two register snapshot repositories, which only OpenSearch's
-      # admin certificate may do, so they run here with it, and must run:
-      # a skip fails the job.
+      # These register snapshot repositories or take snapshots, which only
+      # OpenSearch's admin certificate may do, so they run here with it, and
+      # must run: a skip fails the job.
       - name: Cold storage and scheduled snapshots end-to-end tests
         env:
           SIGNALITH_TEST_OPENSEARCH: https://localhost:9200
@@ -319,6 +319,8 @@ jobs:
           SIGNALITH_TEST_OPENSEARCH_KEY: ${{ runner.temp }}/os-admin/admin-key.pem
           SIGNALITH_TEST_COLD_PATH: /usr/share/opensearch/cold
           SIGNALITH_TEST_SNAPSHOT_REPO: ci-snapshots
+          SIGNALITH_TEST_MAIN_CERT: ${{ runner.temp }}/signalith-secrets/opensearch-client.pem
+          SIGNALITH_TEST_MAIN_KEY: ${{ runner.temp }}/signalith-secrets/opensearch-client-key.pem
         run: |
           admin="$RUNNER_TEMP/os-admin"
           mkdir -p "$admin"
@@ -329,8 +331,8 @@ jobs:
             -X PUT -H 'Content-Type: application/json' -d '{"type":"fs","settings":{"location":"/usr/share/opensearch/cold/ci-snapshots"}}' \
             "$SIGNALITH_TEST_OPENSEARCH/_snapshot/$SIGNALITH_TEST_SNAPSHOT_REPO"; echo
           set -o pipefail
-          go test -tags integration -count=1 -v -timeout 10m -run '^(TestRetentionColdStorage|TestScheduledSnapshots)$' ./internal/integration/ | tee "$RUNNER_TEMP/must-run.txt"
-          for t in TestRetentionColdStorage TestScheduledSnapshots; do
+          go test -tags integration -count=1 -v -timeout 10m -run '^(TestRetentionColdStorage|TestScheduledSnapshots|TestMainLoginCannotRestoreAuditIndices)$' ./internal/integration/ | tee "$RUNNER_TEMP/must-run.txt"
+          for t in TestRetentionColdStorage TestScheduledSnapshots TestMainLoginCannotRestoreAuditIndices; do
             grep -q -- "--- PASS: $t " "$RUNNER_TEMP/must-run.txt" || { echo "::error::$t did not run and pass"; exit 1; }
           done
       # Only each container's last lines, so the test output above is not
@@ -388,6 +390,89 @@ jobs:
         run: go test -tags integration -count=1 -v -run '^TestCluster' -timeout 20m ./internal/integration/
       # Only each container's last lines, so the test output above is not
       # buried under them.
+      - name: Container logs
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 300
+
+  # The same security settings (roles.yml, roles_mapping.yml and the audit
+  # retention policy) on OpenSearch 2.17, the oldest version Signalith
+  # supports: OpenSearch itself checks that Signalith's own login cannot
+  # write, delete or change the audit records or their indices, and that
+  # the audit login can only add them.
+  roles-opensearch-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Cold storage is on, so Signalith's login may restore snapshots,
+      # for the restore test.
+      COMPOSE: docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.build.yml -f deploy/docker/docker-compose.cold.yml -f ${{ github.workspace }}/ci-opensearch-port.yml -f ${{ github.workspace }}/ci-opensearch-2.yml
+      SIGNALITH_COLD_DIR: ${{ github.workspace }}/ci-cold
+      SIGNALITH_COLD_CACHE: 1gb
+    steps:
+      - name: Free disk space for OpenSearch
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Start the Docker quick start's OpenSearch on 2.17
+        run: |
+          cat > ci-opensearch-port.yml <<'EOF'
+          services:
+            opensearch:
+              ports:
+                - "127.0.0.1:9200:9200"
+          EOF
+          cat > ci-opensearch-2.yml <<'EOF'
+          services:
+            opensearch:
+              image: opensearchproject/opensearch:2.17.1@sha256:1193b7c29c5d63028523728243cc4da047ac49f697a8f8105e5aeee2f89bcc4c
+            opensearch-security:
+              image: opensearchproject/opensearch:2.17.1@sha256:1193b7c29c5d63028523728243cc4da047ac49f697a8f8105e5aeee2f89bcc4c
+          EOF
+          # OpenSearch's user (uid 1000) writes cold storage.
+          mkdir -p "$SIGNALITH_COLD_DIR"
+          sudo chown 1000:1000 "$SIGNALITH_COLD_DIR"
+          $COMPOSE up -d --build
+          secrets="$RUNNER_TEMP/signalith-secrets"
+          mkdir -p "$secrets"
+          $COMPOSE cp signalith:/run/signalith-secrets/. "$secrets/"
+          $COMPOSE stop signalith
+          $COMPOSE exec -T opensearch curl -s --cacert config/certs/root-ca.pem --cert config/certs/admin.pem --key config/certs/admin-key.pem https://localhost:9200/ | grep -q '"number" : "2\.17\.'
+      - name: Audit records append-only on OpenSearch 2.17
+        env:
+          SIGNALITH_TEST_OPENSEARCH: https://localhost:9200
+          SIGNALITH_TEST_OPENSEARCH_CA: ${{ runner.temp }}/signalith-secrets/opensearch-ca.pem
+          SIGNALITH_TEST_OPENSEARCH_CERT: ${{ runner.temp }}/signalith-secrets/opensearch-client.pem
+          SIGNALITH_TEST_OPENSEARCH_KEY: ${{ runner.temp }}/signalith-secrets/opensearch-client-key.pem
+        run: go test -tags integration -count=1 -v -run '^TestClusterOSIdentity$' -timeout 20m ./internal/integration/
+      # Taking the snapshot needs OpenSearch's admin certificate. A skip
+      # fails the job.
+      - name: Signalith's login cannot restore into audit indices on OpenSearch 2.17
+        env:
+          SIGNALITH_TEST_OPENSEARCH: https://localhost:9200
+          SIGNALITH_TEST_OPENSEARCH_CA: ${{ runner.temp }}/os-admin/root-ca.pem
+          SIGNALITH_TEST_OPENSEARCH_CERT: ${{ runner.temp }}/os-admin/admin.pem
+          SIGNALITH_TEST_OPENSEARCH_KEY: ${{ runner.temp }}/os-admin/admin-key.pem
+          SIGNALITH_TEST_SNAPSHOT_REPO: ci-snapshots
+          SIGNALITH_TEST_MAIN_CERT: ${{ runner.temp }}/signalith-secrets/opensearch-client.pem
+          SIGNALITH_TEST_MAIN_KEY: ${{ runner.temp }}/signalith-secrets/opensearch-client-key.pem
+        run: |
+          admin="$RUNNER_TEMP/os-admin"
+          mkdir -p "$admin"
+          for f in root-ca.pem admin.pem admin-key.pem; do
+            $COMPOSE cp "opensearch:/usr/share/opensearch/config/certs/$f" "$admin/"
+          done
+          curl -fsS --cacert "$SIGNALITH_TEST_OPENSEARCH_CA" --cert "$admin/admin.pem" --key "$admin/admin-key.pem" \
+            -X PUT -H 'Content-Type: application/json' -d '{"type":"fs","settings":{"location":"/usr/share/opensearch/cold/ci-snapshots"}}' \
+            "$SIGNALITH_TEST_OPENSEARCH/_snapshot/$SIGNALITH_TEST_SNAPSHOT_REPO"; echo
+          set -o pipefail
+          go test -tags integration -count=1 -v -timeout 10m -run '^TestMainLoginCannotRestoreAuditIndices$' ./internal/integration/ | tee "$RUNNER_TEMP/must-run.txt"
+          grep -q -- "--- PASS: TestMainLoginCannotRestoreAuditIndices " "$RUNNER_TEMP/must-run.txt" || { echo "::error::TestMainLoginCannotRestoreAuditIndices did not run and pass"; exit 1; }
       - name: Container logs
         if: failure()
         run: $COMPOSE logs --no-color --tail 300
@@ -563,8 +648,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Shellcheck the setup and end-to-end test scripts
-        run: shellcheck -s bash deploy/lab/lab-setup.sh deploy/lab/lab-e2e.sh
+      - name: Shellcheck the setup, end-to-end and load test scripts
+        run: shellcheck -s bash deploy/lab/lab-setup.sh deploy/lab/lab-e2e.sh deploy/lab/lab-loadtest.sh
+      # The lab installs Go only if its tarball matches deploy/lab/go.sha256.
+      - name: Pinned Go checksums match what go.dev publishes
+        run: |
+          curl -fsSL 'https://go.dev/dl/?mode=json&include=all' > "$RUNNER_TEMP/go.json"
+          while read -r want file; do
+            got=$(jq -r --arg f "$file" '.[].files[] | select(.filename == $f) | .sha256' "$RUNNER_TEMP/go.json")
+            if [ "$got" != "$want" ]; then
+              echo "::error::deploy/lab/go.sha256 pins $want for $file; go.dev publishes '$got'"
+              echo "$got  $file"
+              bad=1
+            fi
+          done < deploy/lab/go.sha256
+          [ -z "${bad:-}" ]
       - name: Terraform format and validate
         working-directory: deploy/lab
         run: |

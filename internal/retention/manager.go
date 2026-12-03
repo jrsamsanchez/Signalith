@@ -89,6 +89,11 @@ type Manager struct {
 	Log      *slog.Logger
 	// Now returns the current time; tests set it.
 	Now func() time.Time
+	// StandIn, when set, says whether this server runs retention in
+	// place of a holder it takes for gone (see standin.go): it then
+	// watches the indices before it deletes, and deletes nothing while
+	// another disk guard is at work.
+	StandIn func() bool
 	// ReadOnly is set on servers that do not run the detection scheduler.
 	// Retention runs on the server that does, with the settings saved
 	// there, so these only show retention: settings changes, runs and
@@ -114,7 +119,8 @@ type Manager struct {
 	// none). liftMonthBlocks lifts a write block on this month's index of
 	// events only when a disk guard run claimed it last (not "", which no
 	// run ever touched, nor "thawed", made writable again since), so a
-	// block someone set on purpose stays.
+	// block someone set on purpose stays. Without it, only a block this
+	// server set and did not lift is lifted.
 	Claimed func(ctx context.Context, index string) (string, error)
 	// PruneCaseFiles, when set, deletes the files attached to cases that
 	// no case names any more (package casefiles) and returns how many.
@@ -156,7 +162,11 @@ type Manager struct {
 	// leftBlocks holds the blocks liftMonthBlocks left as someone set
 	// them, so each is logged once.
 	leftBlocks sync.Map
-	hist       HistorySink
+	// thawPending holds this month's indices this server left with no
+	// block of the guard's while the "thawed" claim could not be written
+	// (see guardSet).
+	thawPending sync.Map
+	hist        HistorySink
 	// job is held by a run or a restore, so they never overlap. It is
 	// released through release, which hands it to a queued run.
 	job sync.Mutex
@@ -175,6 +185,10 @@ type Manager struct {
 	// starting runs every few minutes.
 	guardPaused    time.Time
 	guardPausedWhy string
+	// stand is what this server saw while standing in, under standMu,
+	// which nothing holds while calling out, so the node may read it.
+	standMu sync.Mutex
+	stand   standIn
 	// liveInterval replaces Interval once SetInterval changed it (in
 	// nanoseconds; 0 is none), and reschedule tells Start.
 	liveInterval atomic.Int64
@@ -253,6 +267,9 @@ func (m *Manager) readOnly() error {
 // fence checks, before a step that changes data, that this server may
 // still take it.
 func (m *Manager) fence(ctx context.Context) error {
+	if why := m.standInBlocked(); why != "" {
+		return fmt.Errorf("refused: %s", why)
+	}
 	if m.Fence == nil {
 		return nil
 	}
@@ -481,7 +498,20 @@ func (m *Manager) snapshot(ctx context.Context) (*state, error) {
 	st.archives, st.archProb = list, problems
 	st.snap.Archives = archivesByIndex(list)
 	st.snap.Ranges = m.eventRanges(ctx, st.snap.Indices, st.snap.Now)
+	if r, ok := m.Cluster.(AuditRetentionReader); ok {
+		if ism, err := r.AuditRetention(ctx, m.Prefix); err == nil {
+			st.snap.AuditISM = ism
+		} else {
+			m.Log.Debug("retention: could not read OpenSearch's audit retention policy", "err", err)
+		}
+	}
 	return st, nil
+}
+
+// AuditRetentionReader is a Cluster that can read OpenSearch's audit
+// retention policy (AuditISM).
+type AuditRetentionReader interface {
+	AuditRetention(ctx context.Context, prefix string) (*AuditISM, error)
 }
 
 // planRecords counts the findings and cases the policies would delete.
@@ -641,6 +671,9 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 		} else {
 			plan = PlanIndices(st.snap, s)
 		}
+		if pass == 0 {
+			m.closeMonths(ctx, run, plan.CloseMonths, today)
+		}
 		g := plan.Guard
 		run.Guard = &g
 		switch g.State {
@@ -674,6 +707,12 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 				continue
 			}
 			attempted[d.Index] = true
+			if d.Removes() {
+				// Before the delete, so one that half works, or that a
+				// stand-in's watch sees go first, still counts as this
+				// server's.
+				m.standInDeleted(d.Index)
+			}
 			act := m.apply(ctx, d, today)
 			m.record(run, act)
 			if act.Error != "" {
@@ -725,6 +764,40 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 			"deleted", run.Deleted, "records", run.DeletedRecords, "freed_bytes", run.FreedBytes, "errors", len(run.Errors))
 	}
 	return finish(nil)
+}
+
+// closeMonths closes this month's indices of events the plan names
+// (Plan.CloseMonths): it creates today's daily index of each one's data
+// model, which every server's ingest takes as the sign to store the rest
+// of the month by day. The monthly index then stops growing, and the
+// disk guard deletes it, like any day, once its newest event is older
+// than min_days. Nothing is deleted here. Each close, or failure to
+// close, is recorded in the retention history, which servers that share
+// OpenSearch keep as audit records.
+func (m *Manager) closeMonths(ctx context.Context, run *Run, names []string, today time.Time) {
+	for _, name := range names {
+		cat, day, ok := ParseIndex(m.Prefix, name)
+		if !ok || !EventMonth(m.Prefix, name) || day.After(today) || monthEnd(day).Before(today) {
+			continue
+		}
+		daily := IndexName(m.Prefix, cat, today)
+		if err := m.fence(ctx); err != nil {
+			m.Log.Warn("retention: did not move the rest of this month's events to daily indices", "index", name, "err", err)
+			return
+		}
+		act := Action{Time: m.now(), Action: ActionCloseMonth, Category: cat, Index: name, Rule: RuleGuard,
+			Reason: "the disk is close to or above the guard's limit and this month's index is out of its reach, so the rest of the month goes to " + daily}
+		if err := m.Cluster.CreateIndex(ctx, daily); err != nil {
+			m.Log.Warn("retention: could not move the rest of this month's events to daily indices, to bring them within the disk guard's reach; the next run tries again",
+				"index", name, "daily", daily, "err", err)
+			act.Error = err.Error()
+			m.record(run, act)
+			continue
+		}
+		m.record(run, act)
+		m.Log.Warn("retention: the disk is close to or above the guard's limit, and this month's index is out of its reach, so the rest of its month goes to daily indices; "+
+			"the guard can delete the monthly index once its newest event is older than min_days", "index", name, "daily", daily)
+	}
 }
 
 // deleteRecords deletes resolved and closed findings and cases. Like index
@@ -882,6 +955,9 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	case isMonthly(cat) && (d.Action == ActionCompact || !monthEnd(day).Before(today)):
 		act.Error = "refused: the current month is never deleted, and monthly indices are never compacted"
 		return act
+	case isMonthly(cat) && d.Removes() && !d.ArchiveOnly:
+		act.Error = "refused: Signalith never deletes audit records; OpenSearch's audit retention policy does"
+		return act
 	case d.Action == ActionCompact && !last.Before(today.AddDate(0, 0, -1)):
 		act.Error = "refused: today and yesterday are never compacted"
 		return act
@@ -898,6 +974,12 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 			return act
 		}
 	}
+	// Whether a guard run set the write block already on this month's
+	// index, before this step's claim hides who did.
+	ours := false
+	if !d.guardBefore.IsZero() && d.writeBlock {
+		ours, _ = m.guardSet(ctx, d.Index)
+	}
 	if err := m.step(ctx, d.Index, d.Action); err != nil {
 		act.Error = err.Error()
 		return act
@@ -909,12 +991,13 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	if !d.guardBefore.IsZero() {
 		set, err := m.blockMonth(ctx, d)
 		if err != nil {
+			m.keepMonth(ctx, d, false, ours)
 			act.Error = err.Error()
 			return act
 		}
 		monthSet = set
 		if why := m.guardMonth(ctx, d, today); why != "" {
-			m.thaw(ctx, d, monthSet)
+			m.keepMonth(ctx, d, monthSet, ours)
 			act.Error = "refused: " + why
 			return act
 		}
@@ -925,7 +1008,7 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 			set, err := m.resealMonth(ctx, d, today)
 			monthSet = set
 			if err != nil {
-				m.thaw(ctx, d, monthSet)
+				m.keepMonth(ctx, d, monthSet, ours)
 				act.Error = err.Error()
 				return act
 			}
@@ -944,6 +1027,8 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	case d.snapshotOnly:
 		act.Snapshot = d.Snapshot
 		err = m.Cluster.DeleteSnapshot(ctx, ColdRepository(m.Prefix), d.Snapshot)
+	case d.ArchiveOnly:
+		err = m.archiveOnly(ctx, d, &act)
 	case d.Action == ActionArchive:
 		err = m.archiveAndDelete(ctx, d, &act)
 	case d.verify:
@@ -957,7 +1042,11 @@ func (m *Manager) apply(ctx context.Context, d Decision, today time.Time) Action
 	if err != nil {
 		act.Error = err.Error()
 		// Kept after all: it takes events again.
-		m.thaw(ctx, d, monthSet)
+		if !d.guardBefore.IsZero() {
+			m.keepMonth(ctx, d, monthSet, ours)
+		} else {
+			m.thaw(ctx, d, monthSet)
+		}
 	} else if !d.guardBefore.IsZero() {
 		// Gone: an index made under its name later is a new one, whose
 		// write block no guard run set.
@@ -1071,6 +1160,33 @@ func (m *Manager) archiveAndDelete(ctx context.Context, d Decision, act *Action)
 		}
 		return err
 	}
+	return nil
+}
+
+// archiveOnly archives a month of audit records and keeps it, for
+// OpenSearch's audit retention policy to delete. Signalith's login may
+// not block writes to it, so it is refreshed and counted, and archived if
+// the count still holds after: a record that arrives after that makes it
+// hold more than the archive, and the next run archives it again.
+func (m *Manager) archiveOnly(ctx context.Context, d Decision, act *Action) error {
+	if err := m.Cluster.Refresh(ctx, d.Index); err != nil {
+		return fmt.Errorf("could not refresh it before archiving it: %w", err)
+	}
+	n, err := m.Cluster.Count(ctx, d.Index)
+	if err != nil {
+		return fmt.Errorf("could not count its records: %w", err)
+	}
+	est := d.primary
+	if est <= 0 {
+		est = d.Bytes
+	}
+	man, err := m.Archive.Write(ctx, m.Cluster, Source{Index: d.Index, UUID: d.uuid, Category: d.Category, Day: d.Day,
+		Bytes: d.Bytes, Estimate: est / 2}, n)
+	if err != nil {
+		return fmt.Errorf("archiving failed: %w", err)
+	}
+	act.File, act.Docs = man.File, man.Docs
+	act.Reason = strings.TrimSuffix(act.Reason, ".") + "; archived and kept"
 	return nil
 }
 
@@ -1271,7 +1387,14 @@ func (m *Manager) Start(ctx context.Context) {
 	defer timer.Stop()
 	check := time.NewTicker(diskCheck)
 	defer check.Stop()
+	watch := time.NewTicker(standInPoll)
+	defer watch.Stop()
+	m.watchStandIn(ctx)
 	scheduled := func(trigger string) {
+		if why := m.standInBlocked(); why != "" {
+			m.Log.Info("retention run skipped", "trigger", trigger, "why", why)
+			return
+		}
 		if _, err := m.Run(ctx, trigger, ""); errors.Is(err, ErrBusy) || errors.Is(err, ErrRestoring) {
 			m.Log.Info("retention run skipped; another job is in progress", "trigger", trigger)
 		}
@@ -1302,6 +1425,8 @@ func (m *Manager) Start(ctx context.Context) {
 			m.nextRun = next
 			m.mu.Unlock()
 			timer.Reset(next.Sub(m.now()))
+		case <-watch.C:
+			m.watchStandIn(ctx)
 		case <-check.C:
 			if m.guardTripped(ctx) {
 				scheduled(TriggerGuard)
@@ -2355,27 +2480,25 @@ func (m *Manager) RestoreArchive(ctx context.Context, man Manifest, until string
 	if err := m.step(ctx, man.Index, ActionRestore); err != nil {
 		return 0, err
 	}
-	if err := m.Cluster.CreateIndex(ctx, man.Index); err != nil {
-		return 0, fmt.Errorf("could not create %s: %w", man.Index, err)
-	}
-	// A compacted index that came back with late events is read-only.
-	if err := m.Cluster.BlockWrites(ctx, man.Index, false); err != nil {
-		return 0, fmt.Errorf("could not make %s writable: %w", man.Index, err)
-	}
-	// Mark first, so a run that starts meanwhile keeps the index. The mark
-	// also names every archive restored into the index, so retention knows
-	// the archive holds its events and does not archive them again.
-	from := []string{man.ID}
-	if cur, err := m.Cluster.Indices(ctx, man.Index); err == nil && len(cur) == 1 {
-		for _, id := range cur[0].RestoredFrom {
-			if !slices.Contains(from, id) {
-				from = append(from, id)
-			}
+	if isMonthly(man.Category) {
+		if err := m.restoreMonth(ctx, man, until); err != nil {
+			return 0, err
 		}
-		slices.Sort(from)
-	}
-	if err := m.Cluster.MarkRestored(ctx, man.Index, until, from); err != nil {
-		return 0, fmt.Errorf("could not mark %s as restored: %w", man.Index, err)
+	} else {
+		if err := m.Cluster.CreateIndex(ctx, man.Index); err != nil {
+			return 0, fmt.Errorf("could not create %s: %w", man.Index, err)
+		}
+		// A compacted index that came back with late events is read-only.
+		if err := m.Cluster.BlockWrites(ctx, man.Index, false); err != nil {
+			return 0, fmt.Errorf("could not make %s writable: %w", man.Index, err)
+		}
+		// Mark first, so a run that starts meanwhile keeps the index. The
+		// mark also names every archive restored into the index, so
+		// retention knows the archive holds its events and does not
+		// archive them again.
+		if err := m.Cluster.MarkRestored(ctx, man.Index, until, m.restoredFrom(ctx, man)); err != nil {
+			return 0, fmt.Errorf("could not mark %s as restored: %w", man.Index, err)
+		}
 	}
 	var done, size int64
 	batch := make([]Doc, 0, importBatch)
@@ -2411,6 +2534,58 @@ func (m *Manager) RestoreArchive(ctx context.Context, man Manifest, until string
 		return done, err
 	}
 	return done, nil
+}
+
+// restoredFrom lists the archives restored into man's index, man's own
+// among them.
+func (m *Manager) restoredFrom(ctx context.Context, man Manifest) []string {
+	from := []string{man.ID}
+	if cur, err := m.Cluster.Indices(ctx, man.Index); err == nil && len(cur) == 1 {
+		for _, id := range cur[0].RestoredFrom {
+			if !slices.Contains(from, id) {
+				from = append(from, id)
+			}
+		}
+		slices.Sort(from)
+	}
+	return from
+}
+
+// RestoredCreator is a Cluster that makes an index with its restored
+// mark in one step, as a month of audit records needs (OpenSearch).
+type RestoredCreator interface {
+	CreateRestored(ctx context.Context, index, until string, from []string) error
+}
+
+// restoreMonth makes the index for an archived month of audit records.
+// Signalith never blocks writes to one, and its own login may neither make
+// one nor change its mapping: the audit login makes it, with its mark.
+// A month that is there already keeps its mark when it cannot be changed.
+// OpenSearch's audit retention policy counts its age from now.
+func (m *Manager) restoreMonth(ctx context.Context, man Manifest, until string) error {
+	cur, err := m.Cluster.Indices(ctx, man.Index)
+	if err != nil {
+		return fmt.Errorf("could not look for %s: %w", man.Index, err)
+	}
+	from := m.restoredFrom(ctx, man)
+	if rc, ok := m.Cluster.(RestoredCreator); ok && len(cur) == 0 {
+		if err := rc.CreateRestored(ctx, man.Index, until, from); err != nil {
+			return fmt.Errorf("could not create %s: %w", man.Index, err)
+		}
+		return nil
+	}
+	if len(cur) == 0 {
+		if err := m.Cluster.CreateIndex(ctx, man.Index); err != nil {
+			return fmt.Errorf("could not create %s: %w", man.Index, err)
+		}
+	}
+	if err := m.Cluster.MarkRestored(ctx, man.Index, until, from); err != nil {
+		if len(cur) == 0 {
+			return fmt.Errorf("could not mark %s as restored: %w", man.Index, err)
+		}
+		m.Log.Warn("retention: could not mark a month of audit records as restored again; its records are restored all the same", "index", man.Index, "err", err)
+	}
+	return nil
 }
 
 // WaitRestores waits until none of the archives ids is queued or being

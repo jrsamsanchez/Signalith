@@ -68,6 +68,9 @@ type Facts struct {
 	CRL *CRLFacts
 	// Feeds are the enabled threat intel feeds.
 	Feeds []Feed
+	// PackageRepo is what the package manager holds of Signalith's rpm
+	// repository, nil when it is not set up here (see repo.go).
+	PackageRepo *RepoFacts
 
 	// TimedOut lists the checks whose facts did not arrive in time, and
 	// Denied those whose facts this account may not read (the CLI run
@@ -243,6 +246,9 @@ type RuntimeFacts struct {
 	LegacyProxies []string
 	// ClusterServer names this server among several, for the CA check.
 	ClusterServer string
+	// PlainNodeURLs names the servers, among several, whose address for
+	// the others (server.node_url) is plain http://.
+	PlainNodeURLs []string
 	// CRLProblem is what this server found wrong with OpenSearch's
 	// revocation list (cluster.CRLStatus), such as revoked certificates
 	// it does not name yet, which the file alone does not show.
@@ -255,7 +261,25 @@ type RuntimeFacts struct {
 	// has no audit certificate from the cluster.
 	AuditShared, AuditReported, AuditOwn bool
 	AuditCN, AuditProblem                string
+	// AuditUser is true when AuditCN is opensearch.audit_username, and
+	// AuditInstall when it is the audit certificate Signalith's own
+	// install made next to its client certificate.
+	AuditUser, AuditInstall bool
+	// AuditAlerts says where the audit integrity alert (Audit records
+	// lost or settings tampered with) goes: AuditAlertsOff when an admin
+	// turned it off, AuditAlertsInApp when only to the Health page, and
+	// AuditAlertsChannels to the channels AuditAlertChannels names as
+	// well. "" when this server sends no audit alerts.
+	AuditAlerts        string
+	AuditAlertChannels []string
 }
+
+// Where the audit integrity alert goes (RuntimeFacts.AuditAlerts).
+const (
+	AuditAlertsOff      = "off"
+	AuditAlertsInApp    = "in_app"
+	AuditAlertsChannels = "channels"
+)
 
 // KeyFacts is about the master key.
 type KeyFacts struct {

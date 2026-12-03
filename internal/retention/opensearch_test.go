@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
@@ -437,6 +438,27 @@ func TestOpenSearchImport(t *testing.T) {
 	}
 }
 
+// An archived audit month is restored as creates of its records' IDs: a
+// record already stored is left as it is, never written over.
+func TestOpenSearchImportAuditCreates(t *testing.T) {
+	ctx := context.Background()
+	s := newScripted(map[string][]answer{"POST /_bulk": {ok(`{"errors":true,"items":[
+		{"create":{"_id":"a"}},
+		{"create":{"_id":"b","error":{"type":"version_conflict_engine_exception","reason":"exists"}}}]}`)}})
+	o := NewOpenSearch(s)
+	docs := []Doc{{ID: "a", Source: json.RawMessage(`{"m":1}`)}, {ID: "b", Source: json.RawMessage(`{"m":2}`)}}
+	if err := o.Import(ctx, "p_audit-2026.11", docs); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"create":{"_id":"a","_index":"p_audit-2026.11"}}` + "\n" + `{"m":1}` + "\n" + `{"create":{"_id":"b","_index":"p_audit-2026.11"}}` + "\n" + `{"m":2}` + "\n"
+	if got := s.body("POST /_bulk"); got != want {
+		t.Errorf("bulk body:\n%q\nwant\n%q", got, want)
+	}
+	if err := o.Import(ctx, "p_audit-2026.11", []Doc{{Source: json.RawMessage(`{}`)}}); err == nil {
+		t.Error("an audit record with no ID was restored")
+	}
+}
+
 func TestOpenSearchClosedRecords(t *testing.T) {
 	ctx := context.Background()
 	before := time.Now().UTC().Add(-time.Hour)
@@ -716,5 +738,42 @@ func TestColdIndexNames(t *testing.T) {
 	}
 	if got := ColdSnapshotName("Sig-A", "UUID"); got != "sig-a.uuid" {
 		t.Errorf("ColdSnapshotName = %q", got)
+	}
+}
+
+// The audit retention policy, read with signalith_server's read-only
+// right, and an audit month made with its restored mark through the
+// audit login.
+func TestOpenSearchAuditRetentionAndRestore(t *testing.T) {
+	ctx := context.Background()
+	get := "GET /_plugins/_ism/policies/signalith_audit-retention"
+	pol, _ := json.Marshal(audit.ISMPolicy("signalith", 90))
+	s := newScripted(map[string][]answer{get: {ok(`{"_seq_no":1,"_primary_term":1,` + string(pol)[1:]), status(404), status(403)}})
+	o := NewOpenSearch(s)
+	if ism, err := o.AuditRetention(ctx, "signalith"); err != nil || !ism.Found || !ism.Ours || ism.KeepDays != 90 {
+		t.Fatalf("%+v %v", ism, err)
+	}
+	if ism, err := o.AuditRetention(ctx, "signalith"); err != nil || ism.Found {
+		t.Fatalf("none: %+v %v", ism, err)
+	}
+	if _, err := o.AuditRetention(ctx, "signalith"); err == nil {
+		t.Fatal("a refusal read as no policy")
+	}
+
+	main := newScripted(nil)
+	writer := newScripted(map[string][]answer{"PUT /signalith_audit-2025.06": {ok(`{}`), statusBody(400, `{"error":{"type":"resource_already_exists_exception"}}`)}})
+	o = NewOpenSearch(main)
+	o.ImportClient = func(string) Doer { return writer }
+	for range 2 {
+		if err := o.CreateRestored(ctx, "signalith_audit-2025.06", "2026-12-01", []string{"a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(main.calls) != 0 {
+		t.Errorf("Signalith's own login made it: %v", main.calls)
+	}
+	b, _ := json.Marshal(writer.bodies["PUT /signalith_audit-2025.06"])
+	if !strings.Contains(string(b), `"restored_until":"2026-12-01"`) {
+		t.Errorf("body %s", b)
 	}
 }
