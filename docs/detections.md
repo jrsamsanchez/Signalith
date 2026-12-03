@@ -199,8 +199,9 @@ slots they fall in again, each over its own window with every event stored by no
 - Events that arrive more than a day after they happened are stored and searchable but
   raise nothing; **Backtest** on the detection shows what they would have raised.
 - The detection's details say how many late events its last run and all its runs found,
-  how many earlier slots wait to run again, and why asking last failed
-  (`last_late_events`, `late_events`, `late_waiting` and `late_error` in
+  how many earlier slots wait to run again, how many waited too long (more than 1,000)
+  and were not run again, and why asking last failed (`last_late_events`,
+  `late_events`, `late_waiting`, `late_dropped` and `late_error` in
   `GET /api/detections`).
 
 Agents send what they buffered within about a minute of Signalith coming back (see
