@@ -70,8 +70,12 @@ key() {
 }
 
 check "Fluent Bit (packages.fluentbit.io)" KEY_FPR_FLUENTBIT "$(key fluentbit https://packages.fluentbit.io/fluentbit.key)" fluentbit
-check "Zeek (openSUSE Build Service, security:zeek)" KEY_FPR_ZEEK_OBS \
-  "$(key zeek 'https://download.opensuse.org/repositories/security:zeek/xUbuntu_24.04/Release.key')" zeek
+# Each repository the script adds (zeek_obs) serves its own copy of the
+# key, and a renewal reaches each copy only when that one is republished.
+for obs in $(sed -n 's/.*zeek_obs=\([A-Za-z0-9_.]\{1,\}\).*/\1/p' "$script" | sort -u); do
+  check "Zeek (openSUSE Build Service, security:zeek, $obs)" KEY_FPR_ZEEK_OBS \
+    "$(key "zeek-$obs" "https://download.opensuse.org/repositories/security:zeek/$obs/Release.key")" "zeek-$obs"
+done
 # Launchpad says which key signs the PPA, independently of a key server.
 check "Suricata (OISF PPA)" KEY_FPR_OISF_PPA \
   "$(curl -fsSL --retry 3 https://api.launchpad.net/1.0/~oisf/+archive/ubuntu/suricata-stable | jq -r .signing_key_fingerprint)"
