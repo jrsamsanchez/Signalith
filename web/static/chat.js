@@ -67,6 +67,7 @@
     const ok = el('button', { type: 'button', class: 'btn btn--primary' }, icon('link'), 'Link account');
     const warn = info.linked_to && info.linked_to !== (me && me.username)
       ? dxAlert('warning', `It is linked to ${info.linked_to} now.`, `Linking it to you replaces that link: its clicks count as yours from then on.`) : null;
+    const cancel = closeBtn(d);
     fill(d, head(`Your clicks in ${info.system_label} will count as ${who}.`),
       el('div', { class: 'modal__body chat-body' }, err,
         el('div', { class: 'chat-who' },
@@ -75,8 +76,10 @@
         warn,
         el('p', { class: 'hint' }, 'Only link an account that is yours. If you didn’t just click a button in chat, close this page. ',
           'Buttons only do what your Signalith role allows, and each click is in the audit log.')),
-      footer(closeBtn(d), ok));
-    ok.focus();
+      footer(cancel, ok));
+    // Cancel has the focus: the page opens from a link, and a link someone
+    // else sent should not link their chat account with one Enter.
+    cancel.focus();
     ok.addEventListener('click', async () => {
       err.classList.add('hidden');
       const restore = busy(ok, 'Linking…');

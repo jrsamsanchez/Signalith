@@ -48,8 +48,8 @@ done
 # Valid-Until: apt refuses a copy of the repository older than 14 days, so
 # whoever could serve an old, signed copy cannot hold clients on an old
 # release for longer than that. The Website workflow rebuilds and signs the
-# repositories every week (and after each release), so one failed weekly run
-# still leaves a week to fix it; the Package repositories workflow
+# repositories twice a week (and after each release), so even two failed
+# runs in a row leave several days to fix it; the Package repositories workflow
 # (install-from-repos.sh) fails once a rebuild is overdue, before apt would.
 # Do not make this shorter than twice the rebuild interval.
 # apt-ftparchive does not write the field itself, so it goes in after Date.

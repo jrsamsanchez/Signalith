@@ -163,15 +163,21 @@ os_call() {
 }
 os_done() { kubectl -n default delete pod/os-client secret/os-master --ignore-not-found >/dev/null; }
 
-# A least-privilege user for Signalith, as internal/ospki/security/roles.yml
-# defines signalith_server, kept in Secrets Manager.
+# A least-privilege user for Signalith, kept in Secrets Manager. It gets
+# both roles a user that signs in with a password needs (docs/kubernetes.md),
+# read from internal/ospki/security/roles.yml (python3 with PyYAML) so the
+# test never drifts from it.
 aos_user() {
   say "Signalith's own user on the domain"
   if ! aws secretsmanager describe-secret --secret-id signalith/opensearch >/dev/null 2>&1; then
     pw=$(openssl rand -base64 24 | tr -d '/+=')B2!
-    os_call PUT /_plugins/_security/api/roles/signalith_server '{"cluster_permissions":["cluster_monitor","cluster_composite_ops","indices:data/read/scroll*","indices:admin/index_template/*"],"index_permissions":[{"index_patterns":["signalith*"],"allowed_actions":["crud","create_index","manage"]}]}'
+    for role in signalith_server signalith_audit_writer; do
+      body=$(ROLE=$role ROLES="$(dirname "$0")/../../internal/ospki/security/roles.yml" python3 -c 'import json,os,yaml; r=yaml.safe_load(open(os.environ["ROLES"]))[os.environ["ROLE"]]; print(json.dumps({k: r[k] for k in ("cluster_permissions", "index_permissions") if k in r}))')
+      os_call PUT "/_plugins/_security/api/roles/$role" "$body"
+    done
     os_call PUT /_plugins/_security/api/internalusers/signalith "{\"password\":\"$pw\"}"
     os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
+    os_call PUT /_plugins/_security/api/rolesmapping/signalith_audit_writer '{"users":["signalith"]}'
     os_done
     ca=$(for n in 1 2 3 4; do curl -fsSL "https://www.amazontrust.com/repository/AmazonRootCA$n.pem"; done)
     PW=$pw CA=$ca python3 -c 'import json,os; print(json.dumps({"username":"signalith","password":os.environ["PW"],"ca":os.environ["CA"]}))' >"$DIR/os-secret.json"
@@ -332,7 +338,7 @@ guardduty() {
   cat >"$DIR/targets.json" <<EOF
 [{"Id":"logs","Arn":"arn:aws:logs:$REGION:$ACCOUNT:log-group:/aws/events/signalith-guardduty",
   "InputTransformer":{"InputPathsMap":{"id":"\$.detail.id","type":"\$.detail.type","severity":"\$.detail.severity","title":"\$.detail.title","account":"\$.detail.accountId","region":"\$.detail.region","instance":"\$.detail.resource.instanceDetails.instanceId","user":"\$.detail.resource.accessKeyDetails.userName","ip":"\$.detail.service.action.networkConnectionAction.remoteIpDetails.ipAddressV4","updated":"\$.detail.updatedAt"},
-  "InputTemplate":"{\"id\": \"<id>\", \"type\": \"<type>\", \"severity\": <severity>, \"title\": \"<title>\", \"account\": \"<account>\", \"region\": \"<region>\", \"instance\": \"<instance>\", \"access_key_user\": \"<user>\", \"remote_ip\": \"<ip>\", \"updated\": \"<updated>\"}"}}]
+  "InputTemplate":"{\"id\": <id>, \"type\": <type>, \"severity\": <severity>, \"title\": <title>, \"account\": <account>, \"region\": <region>, \"instance\": <instance>, \"access_key_user\": <user>, \"remote_ip\": <ip>, \"updated\": <updated>}"}}]
 EOF
   aws events put-targets --rule signalith-test-guardduty --targets "file://$DIR/targets.json" >/dev/null
   aws guardduty create-sample-findings --detector-id "$det"
