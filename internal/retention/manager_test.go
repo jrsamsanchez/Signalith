@@ -30,7 +30,7 @@ func newFixture(t *testing.T, cfg Config) *fixture {
 	m := &Manager{
 		Cluster: mem, Prefix: "signalith", Config: cfg,
 		Store:       NewStore(filepath.Join(dir, "lookups", "retention.yaml")),
-		Archive:     &Archive{Dir: filepath.Join(dir, "archive")},
+		Archive:     &Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")},
 		HistoryFile: filepath.Join(dir, "lookups", "retention_history.json"),
 		Now:         func() time.Time { return testNow },
 	}
@@ -446,7 +446,7 @@ func waitRestore(t *testing.T, m *Manager, id string) {
 
 func TestRestoreRefusesOtherPrefixes(t *testing.T) {
 	f := newFixture(t, Config{})
-	other := &Archive{Dir: f.m.Archive.Dir}
+	other := &Archive{AllowUnauthenticated: true, Dir: f.m.Archive.Dir}
 	mem := NewMemory()
 	mem.AddIndex("otherprefix-endpoint-2026.07.01", 1, testDocs(2)...)
 	if _, err := other.Write(context.Background(), mem, Source{Index: "otherprefix-endpoint-2026.07.01", Category: "endpoint", Day: "2026-07-01", Bytes: 1}, 2); err != nil {
@@ -656,7 +656,7 @@ func TestFingerprintNamesTheArchiveFolder(t *testing.T) {
 	}
 	// Another server sharing the folder.
 	shared := &Manager{Cluster: f.mem, Prefix: "signalith", Config: f.m.Config, Store: NewStore(filepath.Join(t.TempDir(), "retention.yaml")),
-		Archive: &Archive{Dir: f.m.Archive.Dir}}
+		Archive: &Archive{AllowUnauthenticated: true, Dir: f.m.Archive.Dir}}
 	if _, other := shared.Fingerprint(); other != before {
 		t.Error("a server sharing the archive folder has another fingerprint")
 	}

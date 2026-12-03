@@ -68,6 +68,9 @@ type Facts struct {
 	CRL *CRLFacts
 	// Feeds are the enabled threat intel feeds.
 	Feeds []Feed
+	// PackageRepo is what the package manager holds of Signalith's rpm
+	// repository, nil when it is not set up here (see repo.go).
+	PackageRepo *RepoFacts
 
 	// TimedOut lists the checks whose facts did not arrive in time, and
 	// Denied those whose facts this account may not read (the CLI run
@@ -255,7 +258,25 @@ type RuntimeFacts struct {
 	// has no audit certificate from the cluster.
 	AuditShared, AuditReported, AuditOwn bool
 	AuditCN, AuditProblem                string
+	// AuditUser is true when AuditCN is opensearch.audit_username, and
+	// AuditInstall when it is the audit certificate Signalith's own
+	// install made next to its client certificate.
+	AuditUser, AuditInstall bool
+	// AuditAlerts says where the audit integrity alert (Audit records
+	// lost or settings tampered with) goes: AuditAlertsOff when an admin
+	// turned it off, AuditAlertsInApp when only to the Health page, and
+	// AuditAlertsChannels to the channels AuditAlertChannels names as
+	// well. "" when this server sends no audit alerts.
+	AuditAlerts        string
+	AuditAlertChannels []string
 }
+
+// Where the audit integrity alert goes (RuntimeFacts.AuditAlerts).
+const (
+	AuditAlertsOff      = "off"
+	AuditAlertsInApp    = "in_app"
+	AuditAlertsChannels = "channels"
+)
 
 // KeyFacts is about the master key.
 type KeyFacts struct {

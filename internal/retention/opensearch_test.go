@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
@@ -716,5 +717,42 @@ func TestColdIndexNames(t *testing.T) {
 	}
 	if got := ColdSnapshotName("Sig-A", "UUID"); got != "sig-a.uuid" {
 		t.Errorf("ColdSnapshotName = %q", got)
+	}
+}
+
+// The audit retention policy, read with signalith_server's read-only
+// right, and an audit month made with its restored mark through the
+// audit login.
+func TestOpenSearchAuditRetentionAndRestore(t *testing.T) {
+	ctx := context.Background()
+	get := "GET /_plugins/_ism/policies/signalith_audit-retention"
+	pol, _ := json.Marshal(audit.ISMPolicy("signalith", 90))
+	s := newScripted(map[string][]answer{get: {ok(`{"_seq_no":1,"_primary_term":1,` + string(pol)[1:]), status(404), status(403)}})
+	o := NewOpenSearch(s)
+	if ism, err := o.AuditRetention(ctx, "signalith"); err != nil || !ism.Found || !ism.Ours || ism.KeepDays != 90 {
+		t.Fatalf("%+v %v", ism, err)
+	}
+	if ism, err := o.AuditRetention(ctx, "signalith"); err != nil || ism.Found {
+		t.Fatalf("none: %+v %v", ism, err)
+	}
+	if _, err := o.AuditRetention(ctx, "signalith"); err == nil {
+		t.Fatal("a refusal read as no policy")
+	}
+
+	main := newScripted(nil)
+	writer := newScripted(map[string][]answer{"PUT /signalith_audit-2025.06": {ok(`{}`), statusBody(400, `{"error":{"type":"resource_already_exists_exception"}}`)}})
+	o = NewOpenSearch(main)
+	o.ImportClient = func(string) Doer { return writer }
+	for range 2 {
+		if err := o.CreateRestored(ctx, "signalith_audit-2025.06", "2026-12-01", []string{"a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(main.calls) != 0 {
+		t.Errorf("Signalith's own login made it: %v", main.calls)
+	}
+	b, _ := json.Marshal(writer.bodies["PUT /signalith_audit-2025.06"])
+	if !strings.Contains(string(b), `"restored_until":"2026-12-01"`) {
+		t.Errorf("body %s", b)
 	}
 }

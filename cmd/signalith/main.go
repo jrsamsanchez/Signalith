@@ -1424,9 +1424,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	}
 	ret := newRetention(c, cl, log)
 	archiveCrypto(ret.Archive, c, r.clusterKey)
-	if err := recordLegacyArchives(ret.Archive, c); err != nil {
-		log.Warn("could not list the archives written before manifests had MACs; those will need retention.allow_unauthenticated_archives to restore", "err", err)
-	}
+	warnUntrustedArchives(log, ret.Archive, c)
 	if sharedOn {
 		r.sharedContent.sharedRetention(ret)
 	} else {
@@ -1899,22 +1897,23 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	}
 	in.jobs.Go(func() { sensorWatch.Run(ctx) })
 	srv := &api.Server{
-		Config:            c,
-		Tokens:            tokens,
-		Agents:            agentsInv,
-		Engine:            eng,
-		Pipeline:          pipeline,
-		Parsers:           parsers,
-		EventAge:          live,
-		Syslog:            receiver,
-		Backend:           cl,
-		Detections:        lib,
-		Scheduler:         sched,
-		Findings:          fstore,
-		Assets:            lists,
-		Intel:             indicators,
-		Feeds:             feeds,
-		Notify:            &api.Notify{Settings: notes, Deliveries: deliveries, Sender: senders, Server: sampleServer, AuditFrom: r.auditFromFunc(), AuditWarning: dispatcher.AuditWarning},
+		Config:     c,
+		Tokens:     tokens,
+		Agents:     agentsInv,
+		Engine:     eng,
+		Pipeline:   pipeline,
+		Parsers:    parsers,
+		EventAge:   live,
+		Syslog:     receiver,
+		Backend:    cl,
+		Detections: lib,
+		Scheduler:  sched,
+		Findings:   fstore,
+		Assets:     lists,
+		Intel:      indicators,
+		Feeds:      feeds,
+		Notify: &api.Notify{Settings: notes, Deliveries: deliveries, Sender: senders, Server: sampleServer, AuditFrom: r.auditFromFunc(), AuditWarning: dispatcher.AuditWarning,
+			LocalAlerts: dispatcher.LocalAlerts},
 		Dashboards:        boards,
 		Cases:             cstore,
 		CaseFiles:         cfiles,

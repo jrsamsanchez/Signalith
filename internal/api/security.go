@@ -420,11 +420,13 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 				id := sv.Detail.OSIdentity
 				rt.AuditReported = true
 				rt.AuditCN, rt.AuditProblem = id.AuditCN, id.AuditProblem
-				rt.AuditOwn = id.AuditCN != "" && !id.AuditManaged
+				rt.AuditOwn = id.AuditCN != "" && !id.AuditManaged && !id.AuditUser && !id.AuditInstall
+				rt.AuditUser, rt.AuditInstall = id.AuditUser, id.AuditInstall
 			}
 		}
 	}
 	rt.AuditShared = s.Audit != nil && s.Audit.Shared != nil && s.Audit.Shared()
+	rt.AuditAlerts, rt.AuditAlertChannels = s.auditAlertRoute()
 	return rt
 }
 

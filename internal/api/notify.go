@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/notify"
+	"github.com/jrsamsanchez/signalith/internal/security"
 )
 
 // Notify is what the Notifications page works with.
@@ -37,6 +39,11 @@ type Notify struct {
 	// late, or "" (notify.Dispatcher.AuditWarning), for this page and the
 	// Health page.
 	AuditWarning func() string
+	// LocalAlerts, when set, gives the audit integrity alerts this server
+	// raised in the last day, newest first (notify.Dispatcher.
+	// LocalAlerts): shown with those in OpenSearch, so that removing or
+	// forging those does not hide them.
+	LocalAlerts func() []notify.Delivery
 
 	testMu sync.Mutex // one test at a time
 
@@ -332,8 +339,8 @@ func (s *Server) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var auditOn []string
-	for _, a := range set.AuditAlerts {
-		if a.Enabled {
+	for _, a := range notify.AuditAlerts {
+		if set.AuditRule(a.ID).Enabled {
 			auditOn = append(auditOn, a.ID)
 		}
 	}
@@ -495,8 +502,22 @@ func (s *Server) notifyWarnings(ctx context.Context) []string {
 		return n.healthWarn
 	}
 	n.healthAt, n.healthWarn = now, nil
+	list, listErr := n.Deliveries.Recent(ctx, 300)
+	if s.TenantID == "" {
+		// The audit integrity alerts of the last day, whichever server
+		// raised them, and those this server raised itself: the Health
+		// page is where they reach someone with no channel set up.
+		var alerts []notify.Delivery
+		if listErr == nil {
+			alerts = notify.InAppAlerts(list, now.Add(-notify.InAppWindow))
+		}
+		if n.LocalAlerts != nil {
+			alerts = mergeAlerts(alerts, n.LocalAlerts())
+		}
+		n.healthWarn = append(n.healthWarn, inAppWarnings(alerts)...)
+	}
 	if w := s.auditAlertWarning(); w != "" {
-		n.healthWarn = []string{w}
+		n.healthWarn = append(n.healthWarn, w)
 	}
 	set, err := n.Settings.Settings()
 	if err != nil {
@@ -505,11 +526,7 @@ func (s *Server) notifyWarnings(ctx context.Context) []string {
 		}
 		return n.healthWarn
 	}
-	if len(set.Channels) == 0 {
-		return n.healthWarn
-	}
-	list, err := n.Deliveries.Recent(ctx, 300)
-	if err != nil {
+	if len(set.Channels) == 0 || listErr != nil {
 		return n.healthWarn
 	}
 	last := notify.LastStatus(list)
@@ -521,6 +538,77 @@ func (s *Server) notifyWarnings(ctx context.Context) []string {
 		n.healthWarn = append(n.healthWarn, fmt.Sprintf("Notifications to %s are failing. %s Check the channel on the Notifications page.", c.Label(), sentence(last[c.ID].Error)))
 	}
 	return n.healthWarn
+}
+
+// auditAlertRoute says where the audit integrity alert goes, for the
+// Security page (security.RuntimeFacts.AuditAlerts): "" when this server
+// does not send the audit alerts.
+func (s *Server) auditAlertRoute() (string, []string) {
+	if !s.auditAlertsHere() || s.Notify.Settings == nil || s.notifyElsewhere() != nil {
+		return "", nil
+	}
+	set, err := s.Notify.Settings.Settings()
+	if err != nil {
+		return "", nil
+	}
+	r := set.AuditRule("audit_integrity")
+	if !r.Enabled {
+		return security.AuditAlertsOff, nil
+	}
+	var names []string
+	for _, id := range r.Channels {
+		if c, ok := set.Channel(id); ok {
+			names = append(names, c.Label())
+		}
+	}
+	if len(names) == 0 {
+		return security.AuditAlertsInApp, nil
+	}
+	return security.AuditAlertsChannels, names
+}
+
+// mergeAlerts adds to the alerts read from OpenSearch those this server
+// kept itself that are not among them (by ID), newest first.
+func mergeAlerts(stored, local []notify.Delivery) []notify.Delivery {
+	ids := map[string]bool{}
+	for _, d := range stored {
+		ids[d.ID] = true
+	}
+	out := slices.Clone(stored)
+	for _, d := range local {
+		if !ids[d.ID] {
+			out = append(out, d)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b notify.Delivery) int { return b.Created.Compare(a.Created) })
+	return out
+}
+
+// inAppMax is how many audit alerts the Health page names one by one.
+const inAppMax = 3
+
+// inAppWarnings are the Health page's lines for the audit alerts shown in
+// Signalith itself (notify.InAppChannel), newest first.
+func inAppWarnings(list []notify.Delivery) []string {
+	var out []string
+	for i, d := range list {
+		if i == inAppMax {
+			out = append(out, fmt.Sprintf("%d more audit integrity %s in the last day; Recent deliveries on the Notifications page lists them.",
+				len(list)-inAppMax, plural(len(list)-inAppMax, "alert", "alerts")))
+			break
+		}
+		m := d.Message
+		line := "Audit alert, " + m.Urgency + ": " + m.Title
+		if m.AuditServer != "" {
+			line += ", on " + m.AuditServer
+		}
+		line += ", at " + m.Created.UTC().Format("2006-01-02 15:04 UTC") + "."
+		if m.AuditReason != "" {
+			line += " " + sentence(m.AuditReason)
+		}
+		out = append(out, line+" See the Audit page.")
+	}
+	return out
 }
 
 // auditAlertWarning says that audit alerts may be missing or late, or "".

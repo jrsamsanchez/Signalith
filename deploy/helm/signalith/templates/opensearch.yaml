@@ -176,6 +176,10 @@ spec:
               value: /state/loaded-files.sha256
             - name: JAVA_OPTS
               value: "-Xms32m -Xmx256m"
+            # How many days OpenSearch keeps the audit records
+            # (values.yaml opensearch.auditKeepDays).
+            - name: SIGNALITH_AUDIT_KEEP_DAYS
+              value: {{ int $o.auditKeepDays | quote }}
             {{- if $o.snapshotRole }}
             # Gives Signalith the signalith_snapshots role, for scheduled
             # snapshots (values.yaml opensearch.snapshotRole).

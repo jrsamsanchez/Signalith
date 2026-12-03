@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -58,6 +59,20 @@ func (m *agentMachine) runMac(t *testing.T, stdin string, env []string, args ...
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// TestAgentOsqueryPinsAgree checks that the Windows and macOS installers
+// pin the same osquery version, so a move of the pin (SH-38,
+// .github/scripts/check-osquery-pin.sh) does not leave one behind.
+func TestAgentOsqueryPinsAgree(t *testing.T) {
+	win := regexp.MustCompile(`(?m)^\$OsqueryVersion = "([0-9]+\.[0-9]+\.[0-9]+)"`).FindSubmatch(AgentInstallPS1)
+	mac := regexp.MustCompile(`(?m)^OSQUERY_VERSION=([0-9]+\.[0-9]+\.[0-9]+)$`).FindSubmatch(AgentInstallMacOS)
+	if win == nil || mac == nil {
+		t.Fatalf("pinned osquery not found (install.ps1 %q, install-macos.sh %q)", win, mac)
+	}
+	if !bytes.Equal(win[1], mac[1]) {
+		t.Errorf("install.ps1 pins osquery %s, install-macos.sh %s", win[1], mac[1])
+	}
 }
 
 func TestAgentMacScriptRefuses(t *testing.T) {
@@ -117,7 +132,7 @@ func TestAgentMacScriptDryRun(t *testing.T) {
 		t.Fatalf("dry run: %v\n%s", err, out)
 	}
 	for _, want := range []string{"system: macOS 15.1", "its certificate authority is the one the line names", "the token is an agent token Signalith knows",
-		"would download https://pkg.osquery.io/darwin/osquery-5.12.1.pkg and check it is signed by osquery (3522FA9PXF)",
+		"would download https://pkg.osquery.io/darwin/osquery-5.24.1.pkg and check it is signed by osquery (3522FA9PXF)",
 		"would run: installer -pkg ", `certificate leaf[subject.OU] = "3522FA9PXF"`,
 		"would run: launchctl bootstrap system /Library/LaunchDaemons/io.signalith.agent.plist", "give osquery Full Disk Access"} {
 		if !strings.Contains(out, want) {
@@ -198,7 +213,7 @@ func TestAgentMacOsquerySigner(t *testing.T) {
 	}
 	fn := script[start : start+end+3]
 	out := func(status, leaf string) string {
-		return "Package \"osquery-5.12.1.pkg\":\n   Status: " + status + "\n   Notarization: trusted by the Apple notary service\n" +
+		return "Package \"osquery-5.24.1.pkg\":\n   Status: " + status + "\n   Notarization: trusted by the Apple notary service\n" +
 			"   Certificate Chain:\n    1. " + leaf + "\n       Expires: 2027-09-14 21:30:09 +0000\n" +
 			"    2. Developer ID Certification Authority\n    3. Apple Root CA\n"
 	}

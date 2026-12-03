@@ -557,6 +557,12 @@ type OpenSearch struct {
 	// others write their records with their own login.
 	AuditCertFile string `yaml:"audit_cert_file,omitempty"`
 	AuditKeyFile  string `yaml:"audit_key_file,omitempty"`
+	// AuditUsername and AuditPassword are the same for an OpenSearch
+	// that signs in with passwords (Amazon OpenSearch Service, say): a
+	// user with only the signalith_audit_writer role, other than
+	// Username. The password is a secret like Password.
+	AuditUsername string `yaml:"audit_username,omitempty"`
+	AuditPassword string `yaml:"audit_password,omitempty"`
 	// CRLFile is the revocation list OpenSearch checks client
 	// certificates against (plugins.security.ssl.http.crl.file_path),
 	// which Signalith keeps when the cluster keeps OpenSearch's
@@ -735,6 +741,14 @@ func (o *OpenSearch) problems(resolve func(string) string) []string {
 			p = append(p, fmt.Sprintf("opensearch.audit_cert_file and audit_key_file: %v", err))
 		}
 	}
+	switch {
+	case (o.AuditUsername == "") != (o.AuditPassword == ""):
+		p = append(p, "opensearch.audit_username and opensearch.audit_password must be set together")
+	case o.AuditUsername != "" && o.AuditCertFile != "":
+		p = append(p, "set either opensearch.audit_cert_file or opensearch.audit_username, not both")
+	case o.AuditUsername != "" && o.AuditUsername == o.Username:
+		p = append(p, "opensearch.audit_username must be another user than opensearch.username: a user with only the signalith_audit_writer role")
+	}
 	if o.Proxy != "" {
 		if pu, err := url.Parse(o.Proxy); err != nil || !slices.Contains([]string{"http", "https", "socks5"}, pu.Scheme) || pu.Host == "" {
 			p = append(p, fmt.Sprintf("opensearch.proxy %q must be http://host:port, https://host:port or socks5://host:port", redact.URL(o.Proxy)))
@@ -839,7 +853,7 @@ type Retention struct {
 	// AllowUnauthenticatedArchives restores archives whose manifest no
 	// key of this server authenticates: plain ones written before
 	// encryption was turned on, and ones written before manifests were
-	// authenticated that were not listed at the upgrade. Off by default,
+	// authenticated that an admin has not trusted. Off by default,
 	// since a forged archive could otherwise be restored; turn it on only
 	// for as long as such archives are restored.
 	AllowUnauthenticatedArchives bool `yaml:"allow_unauthenticated_archives,omitempty"`
@@ -2567,6 +2581,16 @@ func (c *Config) applyEnv() error {
 		c.OpenSearch.Password = v[0]
 		c.fromEnv("opensearch.password", from)
 	}
+	if v := os.Getenv("SIGNALITH_OPENSEARCH_AUDIT_USERNAME"); v != "" {
+		c.OpenSearch.AuditUsername = v
+		c.fromEnv("opensearch.audit_username", "SIGNALITH_OPENSEARCH_AUDIT_USERNAME")
+	}
+	if v, from, err := envSecret("SIGNALITH_OPENSEARCH_AUDIT_PASSWORD"); err != nil {
+		return err
+	} else if len(v) > 0 {
+		c.OpenSearch.AuditPassword = v[0]
+		c.fromEnv("opensearch.audit_password", from)
+	}
 	if v := strings.TrimSpace(os.Getenv("SIGNALITH_OPENSEARCH_CRL_FILE")); v != "" {
 		c.OpenSearch.CRLFile = v
 		c.fromEnv("opensearch.crl_file", "SIGNALITH_OPENSEARCH_CRL_FILE")
@@ -3330,6 +3354,25 @@ func (c *Config) ManagedOpenSearchFiles() (cert, key string) {
 func (c *Config) ManagedOpenSearchAuditFiles() (cert, key string) {
 	dir := filepath.Join(c.StateDir(), ManagedOpenSearchDir)
 	return filepath.Join(dir, "audit.pem"), filepath.Join(dir, "audit-key.pem")
+}
+
+// SiblingOpenSearchAuditFiles returns the audit certificate and key
+// Signalith's own installs keep next to its client certificate
+// (ospki.AuditCertFile, CN=signalith-audit): in opensearch.cert_file's
+// folder. "" when opensearch.cert_file is not set.
+func (c *Config) SiblingOpenSearchAuditFiles() (cert, key string) {
+	_, client, _ := c.OpenSearchTLSFiles()
+	if client == "" {
+		return "", ""
+	}
+	dir := filepath.Dir(client)
+	return filepath.Join(dir, "opensearch-audit.pem"), filepath.Join(dir, "opensearch-audit-key.pem")
+}
+
+// OpenSearchAuditLogin returns opensearch.audit_username and
+// audit_password; "" when they are not set.
+func (c *Config) OpenSearchAuditLogin() (user string, password secrets.Secret) {
+	return c.OpenSearch.AuditUsername, secrets.New("opensearch.audit_password", c.OpenSearch.AuditPassword)
 }
 
 // OpenSearchAuditFiles returns opensearch.audit_cert_file and

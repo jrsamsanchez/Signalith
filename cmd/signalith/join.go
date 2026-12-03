@@ -864,11 +864,14 @@ func printFindings(w io.Writer, fs []opensearchcheck.Finding) {
 	}
 }
 
-// osFiles are where the OpenSearch certificate files go.
-type osFiles struct{ dir, ca, cert, key string }
+// osFiles are where the OpenSearch certificate files go. The audit
+// certificate goes next to the client certificate, under the names the
+// server looks for it by (config.SiblingOpenSearchAuditFiles).
+type osFiles struct{ dir, ca, cert, key, auditCert, auditKey string }
 
 func opensearchFiles(dir string) osFiles {
-	return osFiles{dir: dir, ca: filepath.Join(dir, "ca.pem"), cert: filepath.Join(dir, "client.pem"), key: filepath.Join(dir, "client-key.pem")}
+	return osFiles{dir: dir, ca: filepath.Join(dir, "ca.pem"), cert: filepath.Join(dir, "client.pem"), key: filepath.Join(dir, "client-key.pem"),
+		auditCert: filepath.Join(dir, ospki.AuditCertFile), auditKey: filepath.Join(dir, ospki.AuditKeyFile)}
 }
 
 // clientKeyPEM is the key of the bundle's OpenSearch client
@@ -899,8 +902,10 @@ func (j *joiner) writeOpenSearchFiles(f osFiles, u *undoList) error {
 		return err
 	}
 	o := &j.bundle.OpenSearch
-	for _, w := range []struct{ path, data string }{{f.ca, o.CAPEM}, {f.cert, o.ClientCertPEM}, {f.key, j.clientKeyPEM()}} {
-		if w.data == "" || w.path == f.key && o.ClientCertPEM == "" {
+	audit := o.AuditCertPEM != "" && o.AuditKeyPEM != "" && o.ClientCertPEM != ""
+	for _, w := range []struct{ path, data string }{{f.ca, o.CAPEM}, {f.cert, o.ClientCertPEM}, {f.key, j.clientKeyPEM()},
+		{f.auditCert, o.AuditCertPEM}, {f.auditKey, o.AuditKeyPEM}} {
+		if w.data == "" || w.path == f.key && o.ClientCertPEM == "" || (w.path == f.auditCert || w.path == f.auditKey) && !audit {
 			continue
 		}
 		if u != nil {
@@ -1068,7 +1073,8 @@ func (j *joiner) writeSettings(path string, files osFiles, now time.Time) error 
 	if err := set("opensearch.tls_skip_verify", false); err != nil {
 		return err
 	}
-	for _, k := range []string{"opensearch.username", "opensearch.password", "opensearch.ca_file", "opensearch.cert_file", "opensearch.key_file"} {
+	for _, k := range []string{"opensearch.username", "opensearch.password", "opensearch.ca_file", "opensearch.cert_file", "opensearch.key_file",
+		"opensearch.audit_username", "opensearch.audit_password"} {
 		p.Remove(k)
 	}
 	if o.Username != "" {
@@ -1078,6 +1084,15 @@ func (j *joiner) writeSettings(path string, files osFiles, now time.Time) error 
 	}
 	if o.Password != "" {
 		if err := p.SetSecret("opensearch.password", o.Password, config.Origin(o.URL), joinBy, now); err != nil {
+			return err
+		}
+	}
+	// The audit records' own login, as the answering server has it.
+	if o.AuditUsername != "" && o.AuditPassword != "" {
+		if err := set("opensearch.audit_username", o.AuditUsername); err != nil {
+			return err
+		}
+		if err := p.SetSecret("opensearch.audit_password", o.AuditPassword, config.Origin(o.URL), joinBy, now); err != nil {
 			return err
 		}
 	}

@@ -15,8 +15,9 @@ packages:
   - nftables
 write_files:
   # The cloud's metadata service hands out this machine's user data, which
-  # on signalith-1 holds the lab's SSH key. Only root (cloud-init) may reach
-  # it during boot, nothing at all once cloud-init has finished, and never a
+  # on signalith-1 holds the lab's first SSH key (retired by lab-setup as
+  # soon as the machines are up). Only root (cloud-init) may reach it during
+  # boot, nothing at all once cloud-init has finished, and never a
   # container.
   - path: /etc/lab-metadata.nft
     content: |
@@ -82,7 +83,9 @@ write_files:
     encoding: b64
     content: ${base64encode("${trimspace(lab_key)} signalith-lab-setup\n")}
 %{ if conductor ~}
-  - path: /root/lab/id_lab
+  # The first key: lab-setup replaces it with one signalith-1 makes, and
+  # takes it off every machine, before it does anything else (SH-27).
+  - path: /root/lab/id_lab_boot
     permissions: "0600"
     encoding: b64
     content: ${base64encode(private_key)}

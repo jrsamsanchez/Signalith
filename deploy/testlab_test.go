@@ -68,3 +68,41 @@ func TestTestLabSetupScript(t *testing.T) {
 		}
 	}
 }
+
+// TestCloudLabKeyRetired checks that the cloud lab (deploy/lab) hands
+// signalith-1 only a first SSH key in its user data, and that the setup
+// replaces it with a key signalith-1 makes before anything else uses SSH
+// (SH-27).
+func TestCloudLabKeyRetired(t *testing.T) {
+	tpl, err := os.ReadFile("lab/cloud-init.yaml.tftpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(tpl), "path: /root/lab/id_lab\n") || !strings.Contains(string(tpl), "path: /root/lab/id_lab_boot\n") {
+		t.Error("cloud-init.yaml.tftpl must write the first key to /root/lab/id_lab_boot only")
+	}
+	b, err := os.ReadFile("lab/lab-setup.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := lf(b)
+	key, machines := strings.Index(s, "\nstep lab-key lab_key\n"), strings.Index(s, "\nstep machines wait_machines\n")
+	if key < 0 || machines < 0 || key > machines {
+		t.Error("lab-setup.sh must run its lab-key step first")
+	}
+	for _, want := range []string{`rm -f "$BOOT_KEY"`, `sed -i '/ $BOOT_MARK\$/d' /root/.ssh/authorized_keys`, "BOOT_MARK=signalith-lab-setup"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("lab-setup.sh no longer has %q", want)
+		}
+	}
+	if !strings.Contains(string(tpl), " signalith-lab-setup\\n") {
+		t.Error("cloud-init.yaml.tftpl must mark the first key's line with signalith-lab-setup")
+	}
+	if runtime.GOOS != "windows" {
+		for _, path := range []string{"lab/lab-setup.sh", "lab/lab-e2e.sh", "lab/lab-loadtest.sh"} {
+			if out, err := exec.Command("bash", "-n", path).CombinedOutput(); err != nil {
+				t.Errorf("bash -n %s: %v\n%s", path, err, out)
+			}
+		}
+	}
+}

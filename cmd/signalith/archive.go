@@ -27,6 +27,7 @@ const archiveUsage = `Usage:
   signalith archive verify  [-c file] [-dir folder] [-allow-unauthenticated] <file or id>...
   signalith archive decrypt [-c file] [-dir folder] <file or id>...
   signalith archive restore [-c file] [-dir folder] [-keep-days N] [-confirm] [-offline [-force]] [-allow-unauthenticated] <file or id>...
+  signalith archive trust-legacy [-c file] [-dir folder] [-yes -digest <digest>] (-all | <id>...)
 
 An archived day is a <index>.ndjson.gz file with a <index>.json manifest
 beside it. Name it by its file path or, for files in the archive folder,
@@ -54,6 +55,17 @@ before manifests had MACs, need -allow-unauthenticated here (verify and
 -offline restore), or retention.allow_unauthenticated_archives: true in
 the server's signalith.yaml for a restore through the server.
 
+Archives written by an earlier version without a MAC on their manifest
+(plain ones, and encrypted ones from before 0.4.2) restore once an admin
+trusts them: trust-legacy checks each named archive's file against its
+manifest and shows them with a digest; run again with -yes -digest
+<digest> to record the digest of each manifest (index and days included)
+in the server's state folder, with an audit line. Run it as the server's
+account (or root), with the server's config, on each server that
+restores from the folder. -all takes every archive without a MAC not
+trusted yet. Plain archives are not trusted while archives are
+encrypted.
+
 restore installs Signalith's index template first, if it is missing, so restored days get
 the same field types as live ones, even on a new OpenSearch.`
 
@@ -71,6 +83,9 @@ func cmdArchive(args []string) error {
 	offline := fs.Bool("offline", false, "restore from the files here, not through the server that runs retention")
 	force := fs.Bool("force", false, "with -offline, restore even while a server runs retention")
 	unauth := fs.Bool("allow-unauthenticated", false, "read plain archives whose manifest no key here authenticates (written before encryption was turned on)")
+	yes := fs.Bool("yes", false, "trust-legacy: record the archives, after showing them")
+	all := fs.Bool("all", false, "trust-legacy: every archive without a MAC not trusted yet")
+	digest := fs.String("digest", "", "trust-legacy: with -yes, the digest the run without -yes printed")
 	fs.Parse(args[1:])
 	c, err := config.Load(*path)
 	if err != nil {
@@ -86,6 +101,8 @@ func cmdArchive(args []string) error {
 	switch sub {
 	case "list":
 		return archiveList(folder)
+	case "trust-legacy":
+		return trustLegacyArchives(c, folder, fs.Args(), *all, *yes, *digest, os.Stdout, newLogger(os.Stderr))
 	case "verify":
 		return archiveEach(c, folder, fs.Args(), func(a *retention.Archive, m retention.Manifest) error {
 			if err := a.Verify(m); err != nil {

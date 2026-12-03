@@ -216,15 +216,25 @@ opensearch:
     auth: password                          # or certificate: tls.crt and tls.key
 ```
 
-Its user needs the rights in
+Make two users with the roles in
 [roles.yml](https://github.com/jrsamsanchez/Signalith/blob/main/deploy/docker/opensearch/security/roles.yml)
-([Securing OpenSearch](opensearch-security.md)): both `signalith_server` and
-`signalith_audit_writer`, as a user that signs in with a password writes the audit records
-too ([A login of their own for the audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)).
+([Securing OpenSearch](opensearch-security.md)): one with `signalith_server` for Signalith
+(`username` and `password` in the Secret), and one with only `signalith_audit_writer` for
+its audit records (`auditUsername` and `auditPassword`), which only add them ([A login of
+their own for the audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)).
+With `auth: certificate`, put the audit certificate in the Secret as `opensearch-audit.pem`
+and `opensearch-audit-key.pem` instead. Without an audit login the audit records wait in
+each server's spool, and the Security page says so. Neither user may delete audit records:
+make the audit retention policy on that OpenSearch as an admin ([Keeping audit
+records](opensearch-security.md#keeping-audit-records)).
+
+The chart's own OpenSearch gets the audit certificate and the retention policy by itself;
+`opensearch.auditKeepDays` (400 by default, `0` forever) sets how many days it keeps audit
+records.
 
 **Amazon OpenSearch Service** works this way. Put the domain in the cluster's VPC with
 fine-grained access control, allow HTTPS (443) to it from the cluster's security group
-only, and make an internal user for Signalith with roles holding the rights above (both roles); never
+only, and make the two internal users above; never
 give Signalith the master user. A domain access policy that allows `es:ESHttp*` to everyone
 is safe only together with the VPC and fine-grained access control, which then decides
 what each user may do. Its `ca.crt` is

@@ -41,7 +41,7 @@ const (
 // opensearch.audit_cert_file set, or that signs in some other way, is
 // left as it is: its records are written as before.
 func (i *Identity) ensureAudit(ctx context.Context) error {
-	if i.o.AuditCertFile == "" || i.o.AuditKeyFile == "" || i.o.OwnAuditCert != "" {
+	if i.o.AuditCertFile == "" || i.o.AuditKeyFile == "" || i.o.OwnAuditCert != "" || i.o.AuditUser != "" {
 		return nil
 	}
 	b, ok := i.o.OSCA.Get()

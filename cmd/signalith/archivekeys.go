@@ -187,20 +187,23 @@ func archivesNeedKey(c *config.Config, kid, file string) error {
 		len(need), plural(len(need), "day", "days"), dir, plural(len(need), "is", "are"), strings.Join(names, ", "), file)
 }
 
-// Encrypted archives written before manifests had MACs (0.3.0 to 0.4.1)
-// have none, and the encryption of their files names no index or day, so
-// a MAC is what stops one day's archive standing in for another's
-// (CRYPTO-01). So that upgrading keeps them readable without an override,
-// the server lists them the first time this version starts, in its state
-// folder (which the archive folder's owner cannot write): each such
-// archive's ID and checksum. A manifest without a MAC is then accepted
-// only when it is on that list with the same checksum; any other needs
-// retention.allow_unauthenticated_archives.
-//
-// Plain archives without a MAC were accepted until list format 2
-// (SH-32); they are listed the same way, the first time a version with
-// format 2 starts, by the digest of their whole manifest (MACMessage), so
-// not even the day a listed manifest names can change. They read only
+// Archives written before manifests had MACs (encrypted ones by 0.3.0 to
+// 0.4.1, plain ones by any earlier version) have none. The encryption of
+// a file names no index or day, so a MAC is what stops one day's archive
+// standing in for another's (CRYPTO-01), and a plain file needs no key to
+// make at all (SH-32). Such an archive restores without
+// retention.allow_unauthenticated_archives only once an admin has checked
+// it and listed it with signalith archive trust-legacy, which records the
+// digest of its whole manifest (MACMessage, which covers the file's
+// checksum too) in the server's state folder (which the archive folder's
+// owner cannot write), so that not even the index or day a listed
+// manifest names can change, and leaves an audit line. The server lists
+// nothing by itself: 0.4.2 listed the encrypted archives it found at its
+// first start by their file's checksum alone, which let a manifest keep
+// its checksum and name another day, and let anyone who could write the
+// folder before that start add an archive (that list is now only shown
+// to the admin as a hint). The server says at every start how many
+// archives without a MAC are not listed. Listed plain archives read only
 // while archives are not encrypted: while they are, a plain archive needs
 // a MAC or the override, as before.
 
@@ -208,17 +211,27 @@ func archivesNeedKey(c *config.Config, kid, file string) error {
 type legacyArchiveList struct {
 	Format int    `json:"format"`
 	Dir    string `json:"dir"`
-	// Manifests maps an encrypted archive's ID to its file's SHA-256.
-	Manifests map[string]string `json:"manifests"`
-	// Plain maps a plain archive's ID to the SHA-256 of its manifest's
-	// MACMessage (format 2).
+	// Manifests maps an encrypted archive's ID to its file's SHA-256, as
+	// a server of 0.4.2 listed them by itself at its first start (formats
+	// 1 to 3). It is no longer trusted: trust-legacy shows it as a hint.
+	Manifests map[string]string `json:"manifests,omitempty"`
+	// Plain maps a plain archive's ID to its manifestDigest (format 3 and
+	// later; only signalith archive trust-legacy adds to it).
 	Plain map[string]string `json:"plain,omitempty"`
+	// Encrypted maps an encrypted archive's ID to its manifestDigest
+	// (format 4; only signalith archive trust-legacy adds to it).
+	Encrypted map[string]string `json:"encrypted,omitempty"`
 }
 
-// legacyListFormat is the format of the list recordLegacyArchives writes.
-const legacyListFormat = 2
+// legacyListFormat is the format of the list trust-legacy writes. Format
+// 2 lists (development builds only) filled Plain by themselves at the
+// first start; their Plain entries are not trusted. Lists before format 4
+// listed encrypted archives by their file's checksum alone, unchecked.
+const legacyListFormat = 4
 
-// manifestDigest is what a plain archive's manifest is listed by.
+// manifestDigest is what an archive's manifest is listed by: the digest
+// of everything its MAC would cover, file checksum, index and day
+// included.
 func manifestDigest(m retention.Manifest) string {
 	sum := sha256.Sum256(m.MACMessage())
 	return hex.EncodeToString(sum[:])
@@ -235,20 +248,26 @@ func legacyArchivesFile(c *config.Config, dir string) string {
 	return filepath.Join(c.StateDir(), "archive-legacy-"+hex.EncodeToString(sum[:6])+".json")
 }
 
-// legacyArchive reports whether m is on the list in file.
+// legacyArchive reports whether m is on the list in file, with the
+// manifest it was listed with.
 func legacyArchive(file string, m retention.Manifest) bool {
 	l, err := readLegacyList(file)
 	if err != nil {
 		return false
 	}
-	if m.Encryption == "" {
-		sum, ok := l.Plain[m.ID]
-		return ok && sum == manifestDigest(m)
+	if m.SHA256 == "" {
+		return false
 	}
-	sum, ok := l.Manifests[m.ID]
-	return ok && m.SHA256 != "" && sum == m.SHA256
+	list := l.Plain
+	if m.Encryption != "" {
+		list = l.Encrypted
+	}
+	sum, ok := list[m.ID]
+	return ok && sum == manifestDigest(m)
 }
 
+// readLegacyList reads the list in file, leaving out what its format
+// does not trust.
 func readLegacyList(file string) (legacyArchiveList, error) {
 	var l legacyArchiveList
 	data, err := os.ReadFile(file)
@@ -258,53 +277,21 @@ func readLegacyList(file string) (legacyArchiveList, error) {
 	if err := json.Unmarshal(data, &l); err != nil {
 		return l, err
 	}
-	if l.Format < legacyListFormat {
-		// A format 1 list never covered plain archives.
+	if l.Format < 3 {
+		// A format 1 list never covered plain archives, and a format 2
+		// list listed them without anyone checking them.
 		l.Plain = nil
+	}
+	if l.Format < 4 {
+		l.Encrypted = nil
 	}
 	return l, nil
 }
 
-// recordLegacyArchives writes the list of a's archives without MACs,
-// once: the first time a server of this version starts with this archive
-// folder. A list of format 1, written by an earlier version, keeps its
-// encrypted archives and gets the plain ones that are there now. Later
-// archives always have MACs.
-func recordLegacyArchives(a *retention.Archive, c *config.Config) error {
-	if a == nil || a.Dir == "" {
-		return nil
-	}
-	file := legacyArchivesFile(c, a.Dir)
-	prev, err := readLegacyList(file)
-	switch {
-	case err == nil && prev.Format >= legacyListFormat:
-		return nil
-	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return err
-	}
-	upgrade := err == nil
-	list, _, err := a.ListFiles()
-	if err != nil {
-		// Try again at the next start rather than list nothing.
-		return err
-	}
-	l := legacyArchiveList{Format: legacyListFormat, Dir: a.Dir, Manifests: map[string]string{}, Plain: map[string]string{}}
-	if upgrade {
-		// The encrypted archives stay as they were listed then.
-		l.Dir = prev.Dir
-		for id, sum := range prev.Manifests {
-			l.Manifests[id] = sum
-		}
-	}
-	for _, m := range list {
-		switch {
-		case len(m.MAC) > 0:
-		case m.Encryption == "":
-			l.Plain[m.ID] = manifestDigest(m)
-		case !upgrade:
-			l.Manifests[m.ID] = m.SHA256
-		}
-	}
+// writeLegacyList replaces the list in file with l, owned like the state
+// folder, so that a server running under its own account still reads a
+// list an admin wrote as root.
+func writeLegacyList(file string, l legacyArchiveList) error {
 	data, err := json.MarshalIndent(l, "", "  ")
 	if err != nil {
 		return err
@@ -312,19 +299,46 @@ func recordLegacyArchives(a *retention.Archive, c *config.Config) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	if upgrade {
-		return securefile.WriteFile(file, append(data, '\n'))
-	}
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, os.ErrExist) {
-		return nil
-	}
-	if err != nil {
+	if err := securefile.WriteFile(file, append(data, '\n')); err != nil {
 		return err
 	}
-	_, werr := f.Write(append(data, '\n'))
-	if err := f.Close(); werr == nil {
-		werr = err
+	giveToOwnerOf(file, filepath.Dir(file))
+	return nil
+}
+
+// untrustedLegacyArchives returns the IDs of a's archives whose manifest
+// has no MAC and is not on the list, for the warning at start.
+func untrustedLegacyArchives(a *retention.Archive, c *config.Config) ([]string, error) {
+	if a == nil || a.Dir == "" {
+		return nil, nil
 	}
-	return werr
+	list, _, err := a.ListFiles()
+	if err != nil {
+		return nil, err
+	}
+	file := legacyArchivesFile(c, a.Dir)
+	var out []string
+	for _, m := range list {
+		if len(m.MAC) == 0 && !legacyArchive(file, m) {
+			out = append(out, m.ID)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// warnUntrustedArchives logs, at start, the archives that will not
+// restore until an admin checks them and runs signalith archive
+// trust-legacy.
+func warnUntrustedArchives(log interface{ Warn(string, ...any) }, a *retention.Archive, c *config.Config) {
+	ids, err := untrustedLegacyArchives(a, c)
+	if err != nil || len(ids) == 0 {
+		return
+	}
+	names := ids
+	if len(names) > 5 {
+		names = append(slices.Clone(names[:5]), fmt.Sprintf("and %d more", len(ids)-5))
+	}
+	log.Warn("archived days without a MAC on their manifest (written before 0.4.2, encrypted or not) will not restore until you check them and run signalith archive trust-legacy (see docs/retention.md)",
+		"folder", a.Dir, "count", len(ids), "archives", strings.Join(names, ", "))
 }

@@ -238,9 +238,11 @@ var checks = []def{
 	{"accounts.opensearch_role", "accounts", "Signalith's OpenSearch account", 14, checkOpenSearchRole},
 	{"accounts.opensearch_crl", "accounts", "OpenSearch's revocation list", 27, checkOpenSearchCRL},
 	{"accounts.audit_writer", "accounts", "Who can change audit records", 29, checkAuditWriter},
+	{"accounts.audit_alerts", "accounts", "Who hears of audit tampering", 30, checkAuditAlerts},
 	{"host.account", "host", "Account Signalith runs as", 15, checkAccount},
 	{"host.service", "host", "Service protections", 20, checkService},
 	{"host.files", "host", "File permissions", 9, checkFiles},
+	{"host.package_repo", "host", "Package repository", 30, checkPackageRepo},
 }
 
 // CheckIDs lists every check's id.

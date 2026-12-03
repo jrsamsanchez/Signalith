@@ -137,7 +137,7 @@ func TestRetentionEndToEnd(t *testing.T) {
 			Config: retention.Config{Days: 90, Guard: &retention.Guard{Enabled: &off},
 				Policies: map[string]retention.Policy{"endpoint": {KeepDays: 30, CompactAfterDays: 7, Archive: true}}},
 			Store:       retention.NewStore(filepath.Join(t.TempDir(), "retention.yaml")),
-			Archive:     &retention.Archive{Dir: filepath.Join(t.TempDir(), "archive")},
+			Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(t.TempDir(), "archive")},
 			HistoryFile: filepath.Join(t.TempDir(), "history.json"),
 			Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 		}
@@ -259,7 +259,7 @@ func TestRetentionEndToEnd(t *testing.T) {
 			Cluster: os, Prefix: prefix,
 			Config: retention.Config{Guard: &retention.Guard{Enabled: &off},
 				Policies: map[string]retention.Policy{"endpoint": {KeepDays: 45, Archive: true}}},
-			Archive:     &retention.Archive{Dir: filepath.Join(t.TempDir(), "archive")},
+			Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(t.TempDir(), "archive")},
 			HistoryFile: filepath.Join(t.TempDir(), "history.json"),
 			Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 		}
@@ -401,7 +401,7 @@ func TestRetentionLeavesUnavailableDaysAlone(t *testing.T) {
 		Cluster: os, Prefix: prefix,
 		Config: retention.Config{Guard: &retention.Guard{Enabled: &off},
 			Policies: map[string]retention.Policy{"endpoint": {KeepDays: 30, Archive: true}}},
-		Archive:     &retention.Archive{Dir: filepath.Join(t.TempDir(), "archive")},
+		Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(t.TempDir(), "archive")},
 		HistoryFile: filepath.Join(t.TempDir(), "history.json"),
 		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}

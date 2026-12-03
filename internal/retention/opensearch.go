@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/findings"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
@@ -329,6 +330,38 @@ func (o *OpenSearch) Export(ctx context.Context, index string, fn func(Doc) erro
 
 func (o *OpenSearch) CreateIndex(ctx context.Context, index string) error {
 	err := o.Client.Do(ctx, http.MethodPut, "/"+esc(index), map[string]any{}, nil)
+	var oe *store.Error
+	if errors.As(err, &oe) && oe.Status == http.StatusBadRequest && strings.Contains(oe.Body, "resource_already_exists_exception") {
+		return nil
+	}
+	return err
+}
+
+// AuditRetention reads OpenSearch's audit retention policy
+// (signalith_server may read it, never change it).
+func (o *OpenSearch) AuditRetention(ctx context.Context, prefix string) (*AuditISM, error) {
+	st, err := audit.ReadISMPolicy(ctx, o.Client, prefix)
+	if errors.Is(err, audit.ErrNoISMPolicy) {
+		return &AuditISM{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &AuditISM{Found: true, Ours: st.Ours, KeepDays: st.KeepDays}, nil
+}
+
+// CreateRestored makes an index for an archived month of audit records
+// with its restored mark in one request, through ImportClient: the audit
+// login may make audit indices, and Signalith's own may neither make one
+// nor change its mapping (roles.yml). An index that is there already is
+// left as it is.
+func (o *OpenSearch) CreateRestored(ctx context.Context, index, until string, from []string) error {
+	c := o.Client
+	if o.ImportClient != nil {
+		c = o.ImportClient(index)
+	}
+	body := map[string]any{"mappings": map[string]any{"_meta": map[string]any{"signalith": map[string]any{"restored_until": until, "restored_from": from}}}}
+	err := c.Do(ctx, http.MethodPut, "/"+esc(index), body, nil)
 	var oe *store.Error
 	if errors.As(err, &oe) && oe.Status == http.StatusBadRequest && strings.Contains(oe.Body, "resource_already_exists_exception") {
 		return nil

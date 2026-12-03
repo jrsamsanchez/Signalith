@@ -323,7 +323,9 @@ func (h *clusterHarness) blockWrites(on bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := h.os.Do(ctx, http.MethodPut, "/"+url.PathEscape(h.prefix+"*")+"/_settings",
+	// Signalith's own login may not change the audit indices' settings,
+	// so the audit months are left out.
+	if err := h.os.Do(ctx, http.MethodPut, "/"+url.PathEscape(h.prefix+"*")+","+url.PathEscape("-"+h.prefix+"*_audit-*")+"/_settings",
 		map[string]any{"index.blocks.write": v}, nil); err != nil {
 		h.t.Fatalf("block writes %v: %v", on, err)
 	}

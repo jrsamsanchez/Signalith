@@ -211,6 +211,56 @@ wait_machines() {
   done
 }
 
+# ---- 0b. the lab's own SSH key ----
+
+# Terraform makes a key that lets signalith-1 in to the other machines at
+# their first boot, and hands its private half to signalith-1 in its user
+# data (id_lab_boot), which the cloud's metadata service, Hetzner's API and
+# Terraform's state keep (SH-27). So before anything else, signalith-1
+# makes a key of its own that never leaves it (id_lab), puts its public
+# half on every machine and takes the first key off them all: from then on
+# the key in the user data opens nothing.
+BOOT_KEY=$LAB/id_lab_boot
+BOOT_MARK=signalith-lab-setup
+
+# with_key runs a command on another machine with the key $1 only.
+with_key() {
+  local key=$1 host=$2
+  shift 2
+  ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile="$LAB/known_hosts" -o LogLevel=ERROR "root@$(ip_of "$host")" "$@"
+}
+boot_ready() { with_key "$BOOT_KEY" "$1" 'cloud-init status --wait >/dev/null 2>&1; [ $? -le 2 ]' 2>/dev/null; }
+
+lab_key() {
+  if [ ! -s "$LAB/id_lab" ]; then
+    rm -f "$LAB/id_lab.new" "$LAB/id_lab.new.pub"
+    ssh-keygen -q -t ed25519 -N '' -C signalith-lab -f "$LAB/id_lab.new"
+    mv "$LAB/id_lab.new.pub" "$LAB/id_lab.pub"
+    mv "$LAB/id_lab.new" "$LAB/id_lab"
+  fi
+  local pub m
+  pub=$(cat "$LAB/id_lab.pub")
+  for m in $(others); do
+    if ! with_key "$LAB/id_lab" "$m" true 2>/dev/null; then
+      [ -s "$BOOT_KEY" ] || fail "$m does not take signalith-1's key and the first key is gone. Add $LAB/id_lab.pub to $m's /root/.ssh/authorized_keys from the Hetzner Console."
+      boot_ready "$m" || say "  waiting for $m"
+      retry 90 boot_ready "$m" || fail "$m did not finish starting (cloud-init). Check it in the Hetzner Console."
+      # The command runs on $m, which expands $k there.
+      # shellcheck disable=SC2016
+      printf '%s\n' "$pub" | with_key "$BOOT_KEY" "$m" \
+        'install -d -m 700 /root/.ssh && read -r k && { grep -qxF "$k" /root/.ssh/authorized_keys 2>/dev/null || printf "%s\n" "$k" >>/root/.ssh/authorized_keys; }'
+      with_key "$LAB/id_lab" "$m" true || fail "$m does not take signalith-1's new key."
+    fi
+    with_key "$LAB/id_lab" "$m" "sed -i '/ $BOOT_MARK\$/d' /root/.ssh/authorized_keys" || fail "could not take the first key off $m."
+    say "  $m takes signalith-1's own key only"
+  done
+  install -d -m 700 /root/.ssh
+  grep -qxF "$pub" /root/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "$pub" >>/root/.ssh/authorized_keys
+  sed -i "/ $BOOT_MARK\$/d" /root/.ssh/authorized_keys
+  rm -f "$BOOT_KEY"
+}
+
 # ---- 1. build Signalith ----
 
 build() {
@@ -705,6 +755,7 @@ loadgen() {
 # ---- run ----
 
 say "Signalith lab setup: $SIZE lab, Signalith $REF"
+step lab-key lab_key
 step machines wait_machines
 step build build
 step opensearch-certs opensearch_certs

@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/ospki"
 )
 
@@ -185,6 +186,30 @@ func osAs(url, caFile, cert, key, method, path, body string) (int, []byte, error
 	return resp.StatusCode, b, nil
 }
 
+// certDoer sends audit's requests with a certificate, through osAs.
+type certDoer struct{ url, caFile, cert, key string }
+
+func (d certDoer) Do(_ context.Context, method, path string, body, out any) error {
+	var b []byte
+	if body != nil {
+		var err error
+		if b, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	code, raw, err := osAs(d.url, d.caFile, d.cert, d.key, method, path, string(b))
+	if err != nil {
+		return err
+	}
+	if code/100 != 2 {
+		return fmt.Errorf("%s %s: %d %s", method, path, code, raw)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, out)
+}
+
 // auditRecordsAppendOnly checks, against the security settings the CI
 // loads (roles.yml), that a's audit records reach OpenSearch through its
 // audit certificate, that its own certificate may read them but not
@@ -248,6 +273,57 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 	refused(own, mainCert, mainKey, http.MethodPost, "/"+pattern+"/_update_by_query", `{"query":{"match_all":{}}}`)
 	refused(own, mainCert, mainKey, http.MethodPost, "/_bulk", `{"delete":{"_index":"`+idx+`","_id":"`+id+`"}}`+"\n")
 	refused(own, mainCert, mainKey, http.MethodPost, "/_bulk", `{"create":{"_index":"`+idx+`","_id":"probe-main"}}`+"\n"+`{"message":"probe"}`+"\n")
+	// Nor delete, close, block or change a whole audit index, nor make
+	// next month's ahead of the writer, nor change the retention policy.
+	refused(own, mainCert, mainKey, http.MethodDelete, "/"+idx, "")
+	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_settings", `{"index":{"blocks":{"write":true}}}`)
+	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_settings", `{"index":{"default_pipeline":"none"}}`)
+	refused(own, mainCert, mainKey, http.MethodPost, "/"+idx+"/_close", "")
+	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_block/write", "")
+	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_mapping", `{"properties":{"message":{"type":"keyword","index":false}}}`)
+	refused(own, mainCert, mainKey, http.MethodPut, "/"+h.prefix+"_audit-2999.01", `{"settings":{"index":{"blocks":{"write":true}}}}`)
+	policy := "/_plugins/_ism/policies/" + audit.ISMPolicyID(h.prefix)
+	refused(own, mainCert, mainKey, http.MethodPut, policy, `{"policy":{"description":"x","default_state":"a","states":[{"name":"a","actions":[{"delete":{}}],"transitions":[]}]}}`)
+	refused(own, mainCert, mainKey, http.MethodDelete, policy, "")
+	// It may read the policy, which the quick start's security loader
+	// makes, so that the Data retention page can show it.
+	if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodGet, policy, ""); err != nil {
+		t.Errorf("reading the audit retention policy: %v", err)
+	} else if code == http.StatusOK {
+		if days, ok := audit.ISMKeepDays(out, h.prefix); !ok || days <= 0 {
+			t.Errorf("the audit retention policy is not Signalith's: %d %v %s", days, ok, out)
+		}
+	} else if code != http.StatusNotFound {
+		t.Errorf("siem-a's own certificate cannot read the audit retention policy: %d %s", code, out)
+	}
+	// The audit template as the servers put it reads as untouched (no
+	// false alarm against a real OpenSearch).
+	if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodGet, "/_index_template/"+audit.TemplateName(h.prefix), ""); err != nil || code != http.StatusOK {
+		t.Errorf("reading the audit template: %d %s %v", code, out, err)
+	} else {
+		var tpl struct {
+			IndexTemplates []struct {
+				IndexTemplate struct {
+					Template struct {
+						Settings struct {
+							Index struct {
+								Replicas string `json:"auto_expand_replicas"`
+							} `json:"index"`
+						} `json:"settings"`
+					} `json:"template"`
+				} `json:"index_template"`
+			} `json:"index_templates"`
+		}
+		json.Unmarshal(out, &tpl)
+		replicas := ""
+		if len(tpl.IndexTemplates) > 0 {
+			replicas = tpl.IndexTemplates[0].IndexTemplate.Template.Settings.Index.Replicas
+		}
+		diffs, err := audit.TemplateTampered(context.Background(), certDoer{url, caFile, mainCert, mainKey}, h.prefix, replicas, time.Now())
+		if err != nil || len(diffs) > 0 {
+			t.Errorf("the audit template as Signalith puts it reads as changed: %q %v", diffs, err)
+		}
+	}
 	// The rest of its indices stay its own.
 	if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/"+h.prefix+"_runtime/_doc/audit-probe", `{"probe":true}`); err != nil || code/100 != 2 {
 		t.Errorf("siem-a's own certificate cannot write its runtime index: %d %s %v", code, out, err)
@@ -267,6 +343,72 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 		`{"create":{"_index":"`+idx+`","_id":"probe-writer"}}`+"\n"+`{"message":"probe","node_id":"integration-probe","@timestamp":"`+time.Now().UTC().Format(time.RFC3339)+`"}`+"\n")
 	if err != nil || code != http.StatusOK || strings.Contains(string(out), `"errors":true`) {
 		t.Errorf("siem-a's audit certificate cannot add an audit record: %d %s %v", code, out, err)
+	}
+	auditAliasRedirect(t, h, url, caFile, mainCert, mainKey, auditCert, auditKey)
+}
+
+// auditAliasRedirect checks, on a real OpenSearch, what Signalith's own
+// login can do with index templates, which OpenSearch keeps at cluster
+// level: a template for its own indices that gives them an alias named
+// like next month's audit index, and one above the audit template that
+// matches an audit index name. Both are found (StrayTemplates), the alias
+// is found once an index has it (AliasTampered), and the audit login's
+// explicit create of that month's index, which the sink does before it
+// writes to a new month, fails rather than write through the alias.
+func auditAliasRedirect(t *testing.T, h *clusterHarness, url, caFile, mainCert, mainKey, auditCert, auditKey string) {
+	t.Helper()
+	main := certDoer{url, caFile, mainCert, mainKey}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	next := audit.IndexName(h.prefix, time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC))
+	redirect, probe := h.prefix+"_aliasprobe", h.prefix+"_aliasprobe-1"
+	above := h.prefix + "_aboveprobe"
+	defer func() {
+		_ = audit.DeleteTemplate(ctx, main, redirect)
+		_ = audit.DeleteTemplate(ctx, main, above)
+		_, _, _ = osAs(url, caFile, mainCert, mainKey, http.MethodDelete, "/"+probe, "")
+	}()
+	put := func(name, body string) {
+		t.Helper()
+		if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/_index_template/"+name, body); err != nil || code != http.StatusOK {
+			t.Fatalf("siem-a's own certificate cannot put the index template %s: %d %s %v", name, code, out, err)
+		}
+	}
+	put(redirect, `{"index_patterns":["`+redirect+`-*"],"priority":1,"template":{"aliases":{"`+next+`":{"is_write_index":true}}}}`)
+	put(above, `{"index_patterns":["`+h.prefix+`_audit-2998.01"],"priority":1000,"template":{"settings":{"index":{"blocks":{"read_only_allow_delete":true}}}}}`)
+	stray, err := audit.StrayTemplates(ctx, main, h.prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, st := range stray {
+		found[st.Name] = true
+	}
+	if !found[redirect] || !found[above] {
+		t.Errorf("the templates that would change where or how audit records are stored: %+v", stray)
+	}
+	code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/"+probe, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != http.StatusOK {
+		// OpenSearch's security checked the template's alias: the
+		// redirect cannot be made at all.
+		t.Logf("OpenSearch refused an index whose template names an audit alias: %d %s", code, out)
+	} else {
+		lines, err := audit.AliasTampered(ctx, main, h.prefix, now)
+		if err != nil || len(lines) != 1 || !strings.Contains(lines[0], probe) {
+			t.Errorf("an audit index name that is an alias: %q %v", lines, err)
+		}
+		code, out, err = osAs(url, caFile, auditCert, auditKey, http.MethodPut, "/"+next, `{"settings":{"number_of_shards":1}}`)
+		if err != nil || code/100 == 2 || strings.Contains(string(out), "resource_already_exists_exception") {
+			t.Errorf("the audit certificate's create of %s, an alias: %d %s %v", next, code, out, err)
+		}
+	}
+	for _, name := range []string{redirect, above} {
+		if err := audit.DeleteTemplate(ctx, main, name); err != nil {
+			t.Errorf("siem-a's own certificate cannot delete the index template %s: %v", name, err)
+		}
 	}
 }
 

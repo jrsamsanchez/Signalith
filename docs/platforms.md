@@ -77,8 +77,8 @@ Signalith keeps its events in OpenSearch **2.17 or newer, 3.x included**.
 | | Version |
 | --- | --- |
 | Docker quick start, Helm chart, Windows installer (from 0.3.1) | OpenSearch 3.9.0, pinned |
-| Tested in CI | **3.9.0 only.** Every job that starts an OpenSearch (end-to-end tests, the cluster and mixed-version tests, the nightly load tests, Helm, content updates) uses the 3.9.0 image |
-| Not tested in CI | OpenSearch 2.x. The [cloud test lab](cloud-lab.md) can install 2.17.1 for a manual test (`opensearch_version`); it installs 3.9.0 by default |
+| Tested in CI | **3.9.0** for every job that starts an OpenSearch (end-to-end tests, the cluster and mixed-version tests, the nightly load tests, Helm, content updates). **2.17.1** for Signalith's security settings: OpenSearch checks that the audit records are append-only for Signalith's logins |
+| Not tested in CI | The rest of Signalith on OpenSearch 2.x. The [cloud test lab](cloud-lab.md) can install 2.17.1 for a manual test (`opensearch_version`); it installs 3.9.0 by default |
 
 Signalith does not check the version when it connects. Some features need a newer
 OpenSearch:

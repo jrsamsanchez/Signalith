@@ -168,6 +168,11 @@ func fakeUnpack(t *testing.T, l oslocal.Layout) *int {
 }
 
 func shortWaits(t *testing.T) {
+	// The fake OpenSearch has no security API: TestApplySecurity tests
+	// what this stores.
+	apply := applyLocalSecurity
+	applyLocalSecurity = func(context.Context, io.Writer, oslocal.Layout, int, string) error { return nil }
+	t.Cleanup(func() { applyLocalSecurity = apply })
 	a, s, p, g := osAnswerWait, osSecurityWait, osPoll, osProgress
 	osAnswerWait, osSecurityWait, osPoll, osProgress = 5*time.Second, 300*time.Millisecond, 50*time.Millisecond, 200*time.Millisecond
 	t.Cleanup(func() { osAnswerWait, osSecurityWait, osPoll, osProgress = a, s, p, g })

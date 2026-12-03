@@ -392,6 +392,59 @@ jobs:
         if: failure()
         run: $COMPOSE logs --no-color --tail 300
 
+  # The same security settings (roles.yml, roles_mapping.yml and the audit
+  # retention policy) on OpenSearch 2.17, the oldest version Signalith
+  # supports: OpenSearch itself checks that Signalith's own login cannot
+  # write, delete or change the audit records or their indices, and that
+  # the audit login can only add them.
+  roles-opensearch-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      COMPOSE: docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.build.yml -f ${{ github.workspace }}/ci-opensearch-port.yml -f ${{ github.workspace }}/ci-opensearch-2.yml
+    steps:
+      - name: Free disk space for OpenSearch
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Start the Docker quick start's OpenSearch on 2.17
+        run: |
+          cat > ci-opensearch-port.yml <<'EOF'
+          services:
+            opensearch:
+              ports:
+                - "127.0.0.1:9200:9200"
+          EOF
+          cat > ci-opensearch-2.yml <<'EOF'
+          services:
+            opensearch:
+              image: opensearchproject/opensearch:2.17.1@sha256:1193b7c29c5d63028523728243cc4da047ac49f697a8f8105e5aeee2f89bcc4c
+            opensearch-security:
+              image: opensearchproject/opensearch:2.17.1@sha256:1193b7c29c5d63028523728243cc4da047ac49f697a8f8105e5aeee2f89bcc4c
+          EOF
+          $COMPOSE up -d --build
+          secrets="$RUNNER_TEMP/signalith-secrets"
+          mkdir -p "$secrets"
+          $COMPOSE cp signalith:/run/signalith-secrets/. "$secrets/"
+          $COMPOSE stop signalith
+          $COMPOSE exec -T opensearch curl -s --cacert config/certs/root-ca.pem --cert config/certs/admin.pem --key config/certs/admin-key.pem https://localhost:9200/ | grep -q '"number" : "2\.17\.'
+      - name: Audit records append-only on OpenSearch 2.17
+        env:
+          SIGNALITH_TEST_OPENSEARCH: https://localhost:9200
+          SIGNALITH_TEST_OPENSEARCH_CA: ${{ runner.temp }}/signalith-secrets/opensearch-ca.pem
+          SIGNALITH_TEST_OPENSEARCH_CERT: ${{ runner.temp }}/signalith-secrets/opensearch-client.pem
+          SIGNALITH_TEST_OPENSEARCH_KEY: ${{ runner.temp }}/signalith-secrets/opensearch-client-key.pem
+        run: go test -tags integration -count=1 -v -run '^TestClusterOSIdentity$' -timeout 20m ./internal/integration/
+      - name: Container logs
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 300
+
   # Every fuzz target for a short while, so a change that makes a parser
   # crash or hang on odd input is caught before it merges. The nightly
   # fuzz workflow runs them for longer.

@@ -54,7 +54,9 @@ func TestCheckManifest(t *testing.T) {
 		m    Manifest
 		want error // nil: no error; errAny: some error
 	}{
-		{"plain, no keys", Archive{}, Manifest{ID: "a"}, nil},
+		{"plain, no keys", Archive{}, Manifest{ID: "a"}, ErrNoManifestKeys},
+		{"encrypted, no keys", Archive{}, Manifest{ID: "a", Encryption: "aes", MAC: []string{"good"}}, ErrNoManifestKeys},
+		{"no keys, allowed", Archive{AllowUnauthenticated: true}, Manifest{ID: "a"}, nil},
 		{"authenticated", Archive{Authenticate: good, RequireAuthenticated: true}, Manifest{ID: "a", MAC: []string{"good"}}, nil},
 		{"changed", Archive{Authenticate: bad}, Manifest{ID: "a", MAC: []string{"x"}}, errAny},
 		{"encrypted without mac", Archive{Authenticate: good}, Manifest{ID: "a", Encryption: "aes"}, ErrUnauthenticatedEncrypted},

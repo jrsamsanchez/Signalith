@@ -209,8 +209,8 @@ func TestLoginRefusalKeepsTheSpool(t *testing.T) {
 // A login OpenSearch keeps refusing is raised once as an audit.refused
 // record, handed to the tap, before the spool fills.
 func TestLoginRefusalIsRaised(t *testing.T) {
-	LoginRefusedAlert = 0
-	defer func() { LoginRefusedAlert = 15 * time.Minute }()
+	RefusedAlert = 0
+	defer func() { RefusedAlert = 15 * time.Minute }()
 	refusing := bulkFunc(func(_ context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error) {
 		var errs []store.BulkItemError
 		for i, d := range docs {

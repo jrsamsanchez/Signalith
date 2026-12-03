@@ -728,27 +728,33 @@ openssl crl -in crl.pem -CAfile root-ca.pem -noout -nextupdate
 
 Shown when the cluster keeps its [audit records](audit.md) in OpenSearch: which
 OpenSearch login this server adds them with. With the roles in `roles.yml`, Signalith's
-own login (`signalith_server`) may read the audit indices, change their settings and
-delete a whole month for retention, but not write, change or delete a single record;
-records are added by a login of their own with the `signalith_audit_writer` role (see
+own login (`signalith_server`) may read the audit indices, but not write, change or delete a
+record, nor delete or change an audit index; records are added by a login of their own with
+the `signalith_audit_writer` role (see
 [A login of their own for the audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)).
 
 **Looks at:** what this server's heartbeat says of its OpenSearch sign-in: whether its
-audit records go through an audit certificate, the one the cluster issued it
-(`CN=signalith-audit-<name>`) or `opensearch.audit_cert_file`, and why it has none yet.
+audit records go through an audit login (`opensearch.audit_cert_file`,
+`opensearch.audit_username`, the certificate the cluster issued it,
+`CN=signalith-audit-<name>`, or the one the setup made, `CN=signalith-audit`), and why it has
+none yet.
 
 - Good: they do. That login may add records but not change or delete them.
-- Needs attention: they go through Signalith's own login, as before this version, so they
-  are not append-only: whoever holds that login, or a bug that sends requests with it, can
-  overwrite them (and delete them where its role is older than `roles.yml`). The
+- Needs attention: it has none, so it writes them with Signalith's own login. With this
+  version's `roles_mapping.yml`, OpenSearch refuses that and the records wait in the server's
+  spool until it has one; with older roles, they are not append-only: whoever holds that
+  login, or a bug that sends requests with it, can overwrite them. The
   [integrity check](audit.md#tamper-evidence) shows such changes, but doesn't prevent them.
 
-**To fix:** hand OpenSearch's CA to the cluster (`bootstrap-docker -export-ca-key` in
-Docker, `signalith cluster opensearch-ca import` otherwise), and each server gets an audit
-certificate within a minute; if the reason shown says OpenSearch doesn't give it the role
-yet, load the security settings again. Without Signalith's certificates, give Signalith a
-certificate whose user has only `signalith_audit_writer`, in `opensearch.audit_cert_file`
-and `opensearch.audit_key_file`.
+**To fix:** run the setup again, which makes `CN=signalith-audit` next to Signalith's own
+certificate (`docker compose ... up -d`, a Helm upgrade, or `signalith opensearch install`
+as an administrator), or hand OpenSearch's CA to the cluster (`signalith cluster
+opensearch-ca import`), and each server gets an audit certificate within a minute; if the
+reason shown says OpenSearch doesn't give it the role yet, load the security settings again.
+Without Signalith's certificates, make an OpenSearch user with only `signalith_audit_writer`
+and give it to Signalith: a certificate in `opensearch.audit_cert_file` and
+`opensearch.audit_key_file`, or a user name and password in `opensearch.audit_username` and
+`opensearch.audit_password`.
 
 **How to check by hand:** who the audit certificate signs in as, and with which roles
 (only `signalith_audit_writer`):
@@ -756,6 +762,25 @@ and `opensearch.audit_key_file`.
 ```sh
 curl -s --cacert opensearch-ca.pem --cert <state>/opensearch/audit.pem --key <state>/opensearch/audit-key.pem 'https://localhost:9200/_plugins/_security/authinfo?pretty'
 ```
+
+### Who hears of audit tampering
+
+Shown on the server that sends notifications: where the **Audit records lost or settings
+tampered with** [audit alert](notifications.md#audit-alerts) goes. It goes out when audit
+records are lost, OpenSearch keeps refusing them (a write block on the audit index among
+the causes), the hourly integrity check finds records changed or removed or cannot run, or
+settings are changed in OpenSearch outside Signalith. It is on by default and always shows
+on the **Health** page.
+
+**Looks at:** whether the alert is on, and the channels it goes to.
+
+- Good: it goes to at least one channel.
+- Needs attention: it shows only on the Health page, so nobody hears of it while no one
+  is looking.
+- At risk: an admin turned it off.
+
+**To fix:** on the **Notifications** page, add a channel your security team watches and
+pick it for the alert under **Audit alerts**.
 
 ## This server
 
@@ -835,6 +860,35 @@ the state folder on a local disk ([Identity](servers.md#identity)).
 
 - Linux: `sudo ls -la /var/lib/signalith /var/lib/signalith/tls /etc/signalith`.
 - Windows: `icacls C:\ProgramData\Signalith /t`.
+
+### Package repository
+
+Shown on Linux servers that install Signalith from its rpm repository
+(`/etc/yum.repos.d/signalith.repo` or `/etc/zypp/repos.d/signalith.repo`).
+
+**Looks at:** the newest copy of the repository's `repomd.xml` that dnf, yum or zypper
+kept in `/var/cache`, and the build time it carries under the repository's signature.
+signalith.io rebuilds the repository every week. dnf, yum and zypper accept any
+`repomd.xml` with a good signature, however old: unlike apt, which refuses Signalith's
+apt repository 14 days after it was built (`Valid-Until`), they have no way to refuse
+an old copy. So someone who controls what this computer downloads could serve an old
+signed copy and keep it from seeing new releases. This check can't stop that; it shows
+it.
+
+- Good: the copy was built in the last 14 days.
+- Needs attention: it was built more than 14 days ago. Either the package manager hasn't
+  fetched it lately (dnf's own timer does, every few hours, with the 6-hour
+  `metadata_expire` of `signalith.repo`), or something serves an old copy.
+- Can't tell: the repository is set up but its data hasn't been fetched yet.
+
+**To fix:** `sudo dnf makecache --repo signalith` (SUSE: `sudo zypper refresh signalith`),
+then re-check. If it is still old while the server reaches signalith.io, compare with
+`https://signalith.io/rpm/repodata/repomd.xml` fetched from another network (its
+`<revision>` is the build time in seconds), and the version in it with the latest
+release.
+
+**How to check by hand:** `grep -h revision /var/cache/dnf/signalith-*/repodata/repomd.xml`
+and `date -d @<revision>`.
 
 ## Standard or strict certificate authority
 

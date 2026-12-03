@@ -64,7 +64,7 @@ func newFullMetricsServer(t *testing.T, be *metricsBackend) *httptest.Server {
 			Cluster: mem, Prefix: "signalith",
 			Config:      retention.Config{Default: &retention.Policy{KeepDays: 30}, Guard: &retention.Guard{MaxDiskPercent: 85}},
 			Store:       retention.NewStore(filepath.Join(dir, "retention.yaml")),
-			Archive:     &retention.Archive{Dir: filepath.Join(dir, "archive")},
+			Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")},
 			HistoryFile: filepath.Join(dir, "retention_history.json"),
 		}
 	})

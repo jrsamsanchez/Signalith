@@ -71,11 +71,13 @@ var (
 	docServersIdentity    = DocLink{File: "servers.md", Anchor: "identity"}
 	docServersCRL         = DocLink{File: "servers.md", Anchor: "ending-a-servers-opensearch-access-at-once"}
 	docOSAuditLogin       = DocLink{File: "opensearch-security.md", Anchor: "a-login-of-their-own-for-the-audit-records"}
+	docNotifyAudit        = DocLink{File: "notifications.md", Anchor: "audit-alerts"}
 	docSecSyslog          = DocLink{File: "security.md", Anchor: "syslog"}
 	docAgentPortUp        = DocLink{File: "sending-data.md", Anchor: "upgrading-to-03"}
 	docSecDisk            = DocLink{File: "security.md", Anchor: "disk-encryption"}
 	docSecOSDisk          = DocLink{File: "security.md", Anchor: "where-opensearch-keeps-events"}
 	docSecFiles           = DocLink{File: "security.md", Anchor: "file-permissions"}
+	docSecRepo            = DocLink{File: "security.md", Anchor: "package-repository"}
 	docSecNotChecked      = DocLink{File: "security.md", Anchor: "not-checked-here"}
 	docTokensHow          = DocLink{File: "agent-tokens.md", Anchor: "how-tokens-work"}
 	docTokensReplace      = DocLink{File: "agent-tokens.md", Anchor: "replace-a-shared-token"}
@@ -90,8 +92,8 @@ func AllDocs() []DocLink {
 		docHTTPSAgents, docHTTPSTrust, docHTTPSOldToken, docClusterResetKey, docOSPoint, docOSLinux, docOSCerts, docOSDocker, docOSNotLoaded, docOSRoles, docEncDocker,
 		docEncElsewhere, docEncKey, docEncChange, docEncBackup, docEncWhat, docEncNot, docEncLosing, docEncDisk,
 		docEncInUse, docEncCommands, docRetArchives, docUsersBuiltin, docUsersLocal, docUsersDirectory, docStartLinux,
-		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docTokensHow, docTokensReplace,
-		docAPITokens, docSecNotChecked, docKubernetesSecurity, docBackupRole, docOSAuditLogin}
+		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docSecRepo, docTokensHow, docTokensReplace,
+		docAPITokens, docSecNotChecked, docKubernetesSecurity, docBackupRole, docOSAuditLogin, docNotifyAudit}
 }
 
 // NotCheckedDocs is the section that says how to check by hand what the

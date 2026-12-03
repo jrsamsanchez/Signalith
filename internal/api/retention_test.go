@@ -29,7 +29,7 @@ func newRetentionServer(t *testing.T, cfg retention.Config) (*retention.Manager,
 	m := &retention.Manager{
 		Cluster: mem, Prefix: "signalith", Config: cfg,
 		Store:       retention.NewStore(filepath.Join(dir, "retention.yaml")),
-		Archive:     &retention.Archive{Dir: filepath.Join(dir, "archive")},
+		Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(dir, "archive")},
 		HistoryFile: filepath.Join(dir, "retention_history.json"),
 	}
 	ts, _ := newTestServerWith(t, func(s *Server) { s.Retention = m })

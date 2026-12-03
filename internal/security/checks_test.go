@@ -1701,9 +1701,29 @@ func TestAuditWriter(t *testing.T) {
 			line: "This server adds its audit records to OpenSearch as signalith-audit-siem-a, an audit certificate the cluster issued it, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
 		{name: "own certificate", set: shared("siem-audit", "", true), state: Good,
 			line: "This server adds its audit records to OpenSearch as siem-audit, the certificate in opensearch.audit_cert_file, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "audit user", set: func(f *Facts) {
+			shared("signalith-audit", "", false)(f)
+			f.Runtime.AuditUser = true
+		}, state: Good,
+			line: "This server adds its audit records to OpenSearch as signalith-audit, the user in opensearch.audit_username, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "install's audit certificate", set: func(f *Facts) {
+			shared("signalith-audit", "", false)(f)
+			f.Runtime.AuditInstall = true
+		}, state: Good,
+			line: "This server adds its audit records to OpenSearch as signalith-audit, the audit certificate this install made next to Signalith's client certificate, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "kubernetes", set: func(f *Facts) {
+			shared("", "", false)(f)
+			f.Kubernetes = true
+		}, state: Attention,
+			fix: func(t *testing.T, c *Check) {
+				if len(c.Fix.Steps) != 2 || !strings.Contains(c.Fix.Steps[0], "auditUsername") {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
 		{name: "own login", set: shared("", "", false), state: Attention,
 			fix: func(t *testing.T, c *Check) {
-				if !strings.HasPrefix(c.Line, "This server writes its audit records to OpenSearch with Signalith's own login, so they are not append-only") ||
+				if !strings.HasPrefix(c.Line, "This server has no audit login, so it writes its audit records to OpenSearch with Signalith's own login.") ||
+					!strings.Contains(c.Line, "wait in this server's spool") || !strings.Contains(c.Fix.Steps[1], "opensearch.audit_username") ||
 					c.Fix.Setting != "opensearch.audit_cert_file" || c.Fix.Docs.File != "opensearch-security.md" || len(c.Fix.Steps) != 2 ||
 					!strings.Contains(c.Fix.Steps[0], "opensearch-ca import") || len(c.Details) != 0 {
 					t.Errorf("%+v %+v", c, c.Fix)
@@ -1715,10 +1735,32 @@ func TestAuditWriter(t *testing.T) {
 		}, state: Attention,
 			fix: func(t *testing.T, c *Check) {
 				if len(c.Details) != 1 || !strings.Contains(c.Details[0], "signalith_audit_writer role yet") || len(c.Fix.Steps) != 3 ||
-					!strings.Contains(c.Fix.Steps[0], "roles_mapping.yml") || !strings.Contains(c.Fix.Steps[1], "-export-ca-key") {
+					!strings.Contains(c.Fix.Steps[0], "roles_mapping.yml") || !strings.Contains(c.Fix.Steps[1], "up -d") || !strings.Contains(c.Fix.Steps[1], "-new-ca") {
 					t.Errorf("%+v %+v", c, c.Fix)
 				}
 			}},
+	})
+}
+
+// The audit integrity alert needs a channel to reach someone who is not
+// looking at the Health page.
+func TestAuditAlerts(t *testing.T) {
+	route := func(where string, channels ...string) func(*Facts) {
+		return func(f *Facts) { f.Runtime = &RuntimeFacts{AuditAlerts: where, AuditAlertChannels: channels} }
+	}
+	toNotify := func(t *testing.T, c *Check) {
+		if c.Fix == nil || c.Fix.Page == nil || c.Fix.Page.ID != "notify" || c.Fix.Docs.File != "notifications.md" {
+			t.Errorf("%+v", c.Fix)
+		}
+	}
+	runCases(t, "accounts.audit_alerts", []checkCase{
+		{name: "no audit alerts here", state: ""},
+		{name: "not this server's", set: route(""), state: ""},
+		{name: "channels", set: route(AuditAlertsChannels, "Slack #soc", "Email SOC"), state: Good,
+			line: "The Audit records lost or settings tampered with alert goes to Slack #soc and Email SOC, and shows on the Health page."},
+		{name: "health page only", set: route(AuditAlertsInApp), state: Attention, fix: toNotify,
+			line: "The Audit records lost or settings tampered with alert only shows on the Health page: it goes to no channel, so nobody is told while no one is looking."},
+		{name: "off", set: route(AuditAlertsOff), state: Risk, fix: toNotify},
 	})
 }
 
@@ -1872,6 +1914,64 @@ func TestFiles(t *testing.T) {
 			}
 		}},
 	})
+}
+
+func TestPackageRepo(t *testing.T) {
+	repo := func(age time.Duration) func(f *Facts) {
+		return func(f *Facts) {
+			f.PackageRepo = &RepoFacts{Config: "/etc/yum.repos.d/signalith.repo", Cache: "/var/cache/dnf/signalith-1/repodata/repomd.xml", Built: f.Now.Add(-age)}
+		}
+	}
+	runCases(t, "host.package_repo", []checkCase{
+		{name: "not set up", state: ""},
+		{name: "fresh", set: repo(3 * 24 * time.Hour), state: Good,
+			line: "The Signalith package repository data this computer last accepted was built 3 days ago."},
+		{name: "old", set: repo(20 * 24 * time.Hour), state: Attention,
+			line: "The Signalith package repository data this computer last accepted was built 20 days ago, so it may not see new releases.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Commands["linux"] != "sudo dnf makecache --repo signalith" || c.Fix.Docs.Anchor != "package-repository" || len(c.Fix.Steps) != 2 {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "zypper", set: func(f *Facts) {
+			repo(20 * 24 * time.Hour)(f)
+			f.PackageRepo.Config = "/etc/zypp/repos.d/signalith.repo"
+		}, state: Attention,
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Commands["linux"] != "sudo zypper refresh signalith" {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "not fetched", set: func(f *Facts) { f.PackageRepo = &RepoFacts{Config: "/etc/yum.repos.d/signalith.repo"} }, state: Unknown},
+	})
+}
+
+func TestRepoFacts(t *testing.T) {
+	root := t.TempDir()
+	if repoFacts(root) != nil {
+		t.Error("facts without a .repo file")
+	}
+	write := func(rel, data string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("etc/yum.repos.d/signalith.repo", "[signalith]\n")
+	if r := repoFacts(root); r == nil || r.Cache != "" || r.Config != "/etc/yum.repos.d/signalith.repo" {
+		t.Errorf("no cache: %+v", r)
+	}
+	write("var/cache/dnf/signalith-0a1b/repodata/repomd.xml", "<repomd><revision>1764000000</revision></repomd>")
+	write("var/cache/libdnf5/signalith-2c3d/repodata/repomd.xml", "<repomd><revision>1765000000</revision></repomd>")
+	write("var/cache/yum/x86_64/9/signalith/repomd.xml", "<repomd><revision>not a time</revision></repomd>")
+	r := repoFacts(root)
+	if r == nil || r.Cache != "/var/cache/libdnf5/signalith-2c3d/repodata/repomd.xml" || r.Built.Unix() != 1765000000 {
+		t.Errorf("newest copy: %+v", r)
+	}
 }
 
 // TestEveryCheckHasCases makes sure each check is tested here.

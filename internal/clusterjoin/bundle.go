@@ -76,6 +76,15 @@ type OpenSearch struct {
 	// issuer's credential, which removing a server then needs changed.
 	Managed bool `json:"managed,omitempty"`
 	Shared  bool `json:"shared,omitempty"`
+	// AuditUsername and AuditPassword are the issuer's audit login by
+	// password (opensearch.audit_username), and AuditCertPEM and
+	// AuditKeyPEM its shared audit certificate (CN=signalith-audit), when
+	// it has one: with a Shared credential the new server writes its
+	// audit records with the same login. A Managed server gets its own.
+	AuditUsername string `json:"audit_username,omitempty"`
+	AuditPassword string `json:"audit_password,omitempty"`
+	AuditCertPEM  string `json:"audit_cert_pem,omitempty"`
+	AuditKeyPEM   string `json:"audit_key_pem,omitempty"`
 }
 
 // SyslogDefaults are the issuer's syslog listeners.
@@ -92,6 +101,7 @@ func (b *Bundle) Clear() {
 	clear(b.ClusterKey)
 	b.ClusterKey = nil
 	b.OpenSearch.Password, b.OpenSearch.ClientKeyPEM = "", ""
+	b.OpenSearch.AuditPassword, b.OpenSearch.AuditKeyPEM = "", ""
 }
 
 // bundleInfo is the HKDF info of a bundle's key.

@@ -111,7 +111,7 @@ func (s *Sink) NoteRestore(ctx context.Context, c Searcher) error {
 		s.pending = append(s.pending, lostRange{chain: h.Chain, from: top + 1, to: h.Seq, hash: h.Hash, n: h.Seq - top, reason: reasonRestored})
 		s.writeLostLocked(0)
 		s.rotateLocked()
-		s.mu.Unlock()
+		s.unlockAndTap()
 	}
 	return os.Remove(path)
 }
