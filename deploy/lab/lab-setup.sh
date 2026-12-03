@@ -273,10 +273,13 @@ build() {
   gov=$(awk '$1 == "go" { print $2 }' go.mod)
   arch=$(dpkg --print-architecture)
   if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go$gov "; then
-    # Unpacked only if its SHA-256 is the one go.dev publishes.
+    # Unpacked only if its SHA-256 is the one pinned in the repository
+    # (deploy/lab/go.sha256, which CI checks against what go.dev
+    # publishes), so a changed download is refused even if go.dev's own
+    # list changed with it.
     local file="go$gov.linux-$arch.tar.gz" want
-    want=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' | jq -r --arg f "$file" '.[].files[] | select(.filename == $f) | .sha256')
-    [ -n "$want" ] || fail "go.dev lists no checksum for $file"
+    want=$(awk -v f="$file" '$2 == f { print $1 }' deploy/lab/go.sha256)
+    [ -n "$want" ] || fail "deploy/lab/go.sha256 pins no checksum for $file"
     curl -fsSL -o "$LAB/$file" "https://go.dev/dl/$file"
     echo "$want  $LAB/$file" | sha256sum -c --quiet - || fail "$file does not match its published checksum"
     rm -rf /usr/local/go

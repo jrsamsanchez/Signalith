@@ -6,6 +6,7 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
 // Checking the audit indices' template (ASVS V7.3.3, NIST 800-53 AU-9).
@@ -65,6 +68,59 @@ func TemplateTampered(ctx context.Context, c Doer, prefix, replicas string, now 
 				diffs = append(diffs, d)
 			}
 		}
+	}
+	own, err := ownTemplateDiff(ctx, c, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return append(diffs, own...), nil
+}
+
+// ownTemplateDiff reports how the audit template itself differs from
+// Template in what the simulation does not show: its index patterns, its
+// priority, component templates and a data stream. A template that is
+// gone is a difference too.
+func ownTemplateDiff(ctx context.Context, c Doer, prefix string) ([]string, error) {
+	var out struct {
+		IndexTemplates []struct {
+			Name          string `json:"name"`
+			IndexTemplate struct {
+				IndexPatterns []string        `json:"index_patterns"`
+				Priority      *int64          `json:"priority"`
+				ComposedOf    []string        `json:"composed_of"`
+				DataStream    json.RawMessage `json:"data_stream"`
+			} `json:"index_template"`
+		} `json:"index_templates"`
+	}
+	name := TemplateName(prefix)
+	err := c.Do(ctx, http.MethodGet, "/_index_template/"+url.PathEscape(name), nil, &out)
+	var se *store.Error
+	if errors.As(err, &se) && se.Status == http.StatusNotFound {
+		return []string{"the audit template " + name + " is missing"}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not read the audit template %s: %w", name, err)
+	}
+	if len(out.IndexTemplates) != 1 || out.IndexTemplates[0].Name != name {
+		return []string{"the audit template " + name + " is missing"}, nil
+	}
+	t := out.IndexTemplates[0].IndexTemplate
+	var diffs []string
+	if want := []string{Pattern(prefix)}; !slices.Equal(t.IndexPatterns, want) {
+		diffs = append(diffs, fmt.Sprintf("the audit template's index patterns are %q, not %q", t.IndexPatterns, want))
+	}
+	if t.Priority == nil || *t.Priority != TemplatePriority {
+		got := "none"
+		if t.Priority != nil {
+			got = fmt.Sprint(*t.Priority)
+		}
+		diffs = append(diffs, fmt.Sprintf("the audit template's priority is %s, not %d", got, TemplatePriority))
+	}
+	if len(t.ComposedOf) > 0 {
+		diffs = append(diffs, fmt.Sprintf("the audit template is composed of %q", t.ComposedOf))
+	}
+	if len(t.DataStream) > 0 && string(t.DataStream) != "null" {
+		diffs = append(diffs, "the audit template makes a data stream")
 	}
 	return diffs, nil
 }

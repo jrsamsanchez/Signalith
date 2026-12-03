@@ -909,6 +909,9 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 		batch := docs[:min(bulkSize, len(docs))]
 		batchEvs := evs[:len(batch)]
 		docs, evs = docs[len(batch):], evs[len(batch):]
+		if err := createOnly(batch); err != nil {
+			return err
+		}
 		errs, err := client.Bulk(ctx, batch)
 		if err != nil {
 			return err

@@ -40,5 +40,5 @@ ci='.github/workflows/ci.yml'
 out fuzz 'internal/*.go' 'cmd/*.go' '*/testdata/fuzz/*' go.mod go.sum .github/scripts/fuzz.sh .github/scripts/ci-changes.sh "$ci"
 out packages 'deploy/*' 'cmd/signalith/*' go.mod go.sum '.github/scripts/test-*' .github/scripts/package-versions.sh \
   .github/workflows/packages.yml .github/scripts/ci-changes.sh "$ci"
-out lab 'deploy/lab/*' .github/scripts/ci-changes.sh "$ci"
+out lab 'deploy/lab/*' go.mod .github/scripts/ci-changes.sh "$ci"
 out sensor 'deploy/sensor*' 'deploy/docker/*' 'internal/agents/*' '*sensor*' .github/scripts/ci-changes.sh "$ci"

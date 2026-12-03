@@ -205,3 +205,83 @@ func TestAuditIntegrityKeptLocally(t *testing.T) {
 		t.Fatalf("kept past the window: %+v", got)
 	}
 }
+
+// Whoever can make the deliveries or findings reads fail (closing or
+// read-blocking those indices) must not silence the audit alerts: the
+// Health page copy and the log line are kept, and channels still hear.
+func TestAuditAlertsSurviveFailedReads(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		break_ func(r *rig)
+	}{
+		{"deliveries", func(r *rig) {
+			r.d.Deliveries = &flakyDeliveries{Memory: r.store, existing: errors.New("index closed")}
+		}},
+		{"findings", func(r *rig) {
+			if _, err := r.set.Save(Input{
+				Channels:    []ChannelInput{slackInput("aaa", "https://hooks.example.com/a")},
+				Rules:       []RuleInput{{ID: "r1", Name: "urgent", Enabled: on(), Channels: []string{"aaa"}}},
+				AuditAlerts: &[]AuditRuleInput{{ID: "audit_integrity", Enabled: true, Channels: []string{"aaa"}}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			r.d.Findings = failSearch{r.fs}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, tap := auditRig(t)
+			logs := r.captureLog()
+			tc.break_(r)
+			e := ev("audit.tamper: the audit indices' index template was changed", map[string]string{"detail": "x"})
+			e.Action = audit.ActionTamper
+			tap.Add(e)
+			r.clock.add(time.Minute)
+			r.pass()
+			r.clock.add(time.Minute)
+			r.pass()
+			got := r.d.LocalAlerts()
+			if len(got) != 1 || got[0].Message.AuditAction != audit.ActionTamper {
+				t.Fatalf("kept %+v", got)
+			}
+			if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
+				t.Fatalf("logged %d times:\n%s", n, logs.String())
+			}
+			if tc.name == "findings" && r.sender.count("aaa") != 1 {
+				t.Fatalf("channel got %d messages", r.sender.count("aaa"))
+			}
+		})
+	}
+}
+
+// A server that does not send alerts still logs, and shows on its own
+// Health page, what its tap holds about the audit log itself: those
+// records may never reach the audit indices the sending server reads.
+func TestAuditTapKeptLocallyWhenNotSending(t *testing.T) {
+	r, tap := auditRig(t)
+	logs := r.captureLog()
+	r.d.Allowed = func() bool { return false }
+	r.d.Tap = tap
+	e := ev("audit.refused: OpenSearch refused this server's audit records", map[string]string{"cause": "login"})
+	e.Action = audit.ActionRefused
+	tap.Add(e)
+	tap.Add(ev("user created", nil)) // not about the audit log itself
+	r.clock.add(time.Minute)
+	r.pass()
+	r.pass()
+	got := r.d.LocalAlerts()
+	if len(got) != 1 || got[0].Message.AuditAction != audit.ActionRefused {
+		t.Fatalf("kept %+v", got)
+	}
+	if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, logs.String())
+	}
+	if len(r.sender.sent) != 0 {
+		t.Fatalf("a server that does not send sent %+v", r.sender.sent)
+	}
+	// Once this server sends, the same record is not logged again.
+	r.d.Allowed = nil
+	r.pass()
+	if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
+		t.Fatalf("logged %d times after taking over:\n%s", n, logs.String())
+	}
+}

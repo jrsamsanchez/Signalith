@@ -1747,6 +1747,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 		Settings: notes, Findings: fstore, Deliveries: deliveries, Sender: senders, Server: sampleServer, Log: log,
 		PublicURL: func() string { return c.Server.PublicURL },
 		Audit:     r.auditAlertSource(c, cl),
+		Tap:       r.auditTap(),
 		KnownUser: func(name string) bool {
 			if strings.EqualFold(strings.TrimSpace(name), c.Auth.AdminUser) {
 				return true
