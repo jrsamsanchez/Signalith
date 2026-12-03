@@ -105,7 +105,7 @@ Counters count from the server's start.
 | `signalith_syslog_enabled` | gauge | 1 when the server receives syslog. The syslog metrics below are there only then. |
 | `signalith_syslog_messages_received_total` | counter | Messages accepted from allowed senders. |
 | `signalith_syslog_messages_dropped_total` | counter | Messages lost because the queue was full or the server was stopping. |
-| `signalith_syslog_udp_kernel_dropped_total` | counter | UDP messages the operating system dropped before the server read them, because the socket's buffer was full (Linux only; 0 elsewhere). |
+| `signalith_syslog_udp_kernel_dropped_total` | counter | UDP messages the operating system dropped before the server read them, because the socket's buffer was full. On Windows, the whole computer's UDP receive errors since syslog started; 0 on other systems than Linux and Windows. |
 | `signalith_syslog_messages_write_failed_total` | counter | Messages OpenSearch did not store and the spool did not keep. |
 | `signalith_syslog_messages_rejected_total{reason}` | counter | Messages and connections turned away: `not_allowed`, `too_large`, `bad_framing`, `too_many_connections`, `too_many_from_sender`, `proxy_untrusted`. |
 | `signalith_syslog_queue_depth`, `signalith_syslog_connections` | gauge | Messages waiting to be written; open TCP and TLS connections. |
