@@ -311,11 +311,30 @@ These follow NIST SP 800-63B: there are no rules about mixing upper case, digits
 symbols. The minimum is 15 characters for every account, what SP 800-63B-4 asks for
 when a password is the only way an account signs in (analysts and viewers, unless
 [two-step sign-in](#two-step-sign-in) is required of them); a passphrase of a few
-words is the easy way to get there. Passwords set before these rules (versions before
-0.4.3 asked for 8 characters) are not checked again: sign-in never checks the length,
-and they keep working until they are changed. A `SIGNALITH_ADMIN_PASSWORD` shorter than
-15 characters also keeps working, with a warning on the Health page. Temporary
-passwords Signalith makes up always pass.
+words is the easy way to get there. Temporary passwords Signalith makes up always pass.
+
+### Short passwords from before
+
+Passwords set before these rules (versions before 0.4.3 asked for 8 characters) are not
+checked against the rules again, but their length is, at each sign-in of a local user:
+
+- **On the sign-in page, without two-step sign-in**, a password shorter than 15
+  characters must be changed before anything else, as a temporary password must. The
+  page says "Your password is shorter than 15 characters; choose a longer one."
+- **With two-step sign-in on** for the account (an authenticator app or a passkey), it
+  is not asked: SP 800-63B-4 allows 8 characters when the password is one of two
+  factors. Should two-step sign-in be turned off later, the change is asked at once.
+- **Over HTTP Basic** (scripts), it keeps working, so nothing breaks; the sign-in's
+  audit record says `short_password=true`. The next sign-in on the page asks for the
+  change.
+
+Signalith keeps only the fact that the password was short and when that was seen
+(`short_password_seen`), nothing else about it; a new password, or a sign-in with a long
+one, clears it. The Security page counts the accounts that still have one and no second
+step ([Short passwords](security.md#short-passwords)). The built-in admin and directory
+users are not asked: a `SIGNALITH_ADMIN_PASSWORD` shorter than 15 characters keeps
+working, with a warning on the Health page, and a directory user's password is the
+directory's.
 
 ## Signing in
 
@@ -497,8 +516,10 @@ works: Microsoft Authenticator, Google Authenticator, 1Password, Bitwarden, Auth
 others. It works for local users, the built-in admin and directory users. Users who
 sign in with single sign-on get their second step from their identity provider, and
 Signalith does not ask again, so require it there. While **Require two-step sign-in**
-is `admins` or `everyone`, a single sign-on user whose groups make them an admin gets in
-only when Signalith checks that the provider asked for a second step: see
+is `admins`, a single sign-on user whose groups make them an admin gets in only when
+Signalith checks that the provider asked for a second step; while it is `everyone`, every
+single sign-on user does. A session that no longer meets this (the setting was raised or
+the check turned on after they signed in) ends, and they sign in again: see
 [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider).
 
 **Turn it on.** Open the user menu (your name, top right) and choose **Two-step
@@ -523,7 +544,10 @@ them all.
 
 **Turn it off** from the same menu, with a code from the app, a recovery code or a
 passkey. Turning the app off keeps your passkeys and recovery codes; two-step sign-in
-stays on until the last passkey is removed too.
+stays on until the last passkey is removed too. Setting up an app again always gives it
+a new key, so a copy of the old one stops working; your recovery codes keep working
+until you confirm the new app with a code, which then gives you 10 new ones and ends the
+old ones.
 
 **"Codes from your authenticator app no longer work."** After 20 wrong codes in a
 row for one account, from any browser or server (someone who knows the password may
@@ -577,8 +601,9 @@ Two things to keep in mind when you require it:
 - **It covers local and directory users and the built-in admin, not single sign-on
   users.** Those sign in at the identity provider, which decides whether a second
   factor is asked for: require it there. Signalith cannot ask them for a code of its
-  own, so a single sign-on user whose groups make them an admin is let in only when
-  Signalith checks what the provider says it asked for (see
+  own, so a single sign-on user who must use two steps (an admin with `admins`, anyone
+  with `everyone`) is let in only when Signalith checks what the provider says it asked
+  for (see
   [Two-step sign-in at the provider](sso.md#two-step-sign-in-at-the-provider)).
 
 Wrong codes count toward the failed sign-in limits like wrong passwords, so someone

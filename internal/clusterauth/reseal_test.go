@@ -68,6 +68,15 @@ func TestResealerAfterKeyRotation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// A new app key waits to be confirmed, beside the one that keys the
+	// recovery codes: both are sealed, and resealed.
+	setup := users.NewMFASecret()
+	if err := a.ub.ChangeBuiltinMFA(ctx, "admin", func(cur *users.MFA) (*users.MFA, bool, error) {
+		cur.SetupSecret, cur.Pending = setup, true
+		return cur, false, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	// No change is no write.
 	if err := a.ub.ChangeBuiltinMFA(ctx, "admin", func(*users.MFA) (*users.MFA, bool, error) { return nil, false, users.ErrNoChange }); err != nil {
 		t.Errorf("no change: %v", err)
@@ -111,8 +120,8 @@ func TestResealerAfterKeyRotation(t *testing.T) {
 		}
 	}
 	v, _, _ := a.docs.BuiltinUser()
-	if secrets.KeyID(v.MFA.Secret) != k2.ID() {
-		t.Errorf("the authenticator key is sealed with %q", secrets.KeyID(v.MFA.Secret))
+	if secrets.KeyID(v.MFA.Secret) != k2.ID() || secrets.KeyID(v.MFA.SetupSecret) != k2.ID() {
+		t.Errorf("the authenticator keys are sealed with %q and %q", secrets.KeyID(v.MFA.Secret), secrets.KeyID(v.MFA.SetupSecret))
 	}
 
 	// The new key alone opens and verifies everything (the rotation
@@ -143,7 +152,7 @@ func TestResealerAfterKeyRotation(t *testing.T) {
 	if !a.valid(bob) || !a.valid(admin) {
 		t.Error("a session ended with the rotation")
 	}
-	if m := a.ub.BuiltinMFA(); m == nil || m.Secret != secret {
+	if m := a.ub.BuiltinMFA(); m == nil || m.Secret != secret || m.SetupSecret != setup {
 		t.Errorf("BuiltinMFA after the rotation = %+v", m)
 	}
 	// Run again: nothing is left to do, nothing is written.

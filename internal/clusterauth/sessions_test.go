@@ -665,3 +665,45 @@ func TestListAndEndSessions(t *testing.T) {
 		t.Errorf("after End: %+v", list)
 	}
 }
+
+// A single sign-on session records that the provider's second factor was
+// checked (auth.Session.MFA) on every server, under the session's MAC:
+// marking a session as checked, or unmarking it, in OpenSearch ends it.
+func TestSessionMFAAcrossServers(t *testing.T) {
+	o, a, b, _ := pair(t)
+	a.addUser("jlee", users.Analyst)
+	b.cycle()
+	ctx := context.Background()
+	u, _ := a.store.Get("jlee")
+	checked, err := a.sessions.Create(ctx, auth.NewSession{User: "jlee", Epoch: u.SessionEpoch, Method: users.SourceLocal, MFA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := a.signIn("jlee", false)
+	if got, ok := b.sessions.Lookup(ctx, checked, false); !ok || !got.MFA {
+		t.Errorf("checked session on B: %+v %v", got, ok)
+	}
+	if got, ok := b.sessions.Lookup(ctx, plain, false); !ok || got.MFA {
+		t.Errorf("plain session on B: %+v %v", got, ok)
+	}
+	// Two more, changed in OpenSearch before a server reads them.
+	checked2, err := a.sessions.Create(ctx, auth.NewSession{User: "jlee", Epoch: u.SessionEpoch, Method: users.SourceLocal, MFA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, plain = checked2, a.signIn("jlee", false)
+	index := shared.SessionsIndex(testPrefix)
+	for _, c := range []string{checked, plain} {
+		src := o.fake.Source(index, SessionID(c))
+		if c == checked {
+			delete(src, "mfa")
+		} else {
+			src["mfa"] = true
+		}
+		o.fake.Put(index, SessionID(c), src)
+	}
+	b.cycle()
+	if b.valid(checked) || b.valid(plain) {
+		t.Fatal("a session whose mfa was changed in OpenSearch is accepted")
+	}
+}

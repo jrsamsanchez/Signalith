@@ -136,13 +136,15 @@ const looksLikeIP = (v) => /^\d{1,3}(\.\d{1,3}){3}$/.test(v) || /^[0-9a-f]*:[0-9
 // or page; a password change or two-step setup the server asks for keeps
 // the same user and their state.
 let signingIn = false;
-const toSignIn = (change, mfa) => {
+const toSignIn = (change, mfa, reauth) => {
   if (signingIn) return;
   signingIn = true;
   if (!change && !mfa) clearUserStorage();
   // reason=ended has the sign-in page say why it is shown, without
-  // saying which kind of end it was.
-  location.assign('login?' + (change ? 'change=1&' : '') + (mfa ? 'mfa=setup&' : '') + (change || mfa ? '' : 'reason=ended&') + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash));
+  // saying which kind of end it was; sso_error=reauth says a single
+  // sign-on session ended because two-step sign-in is now checked.
+  const why = reauth ? 'sso_error=reauth&' : 'reason=ended&';
+  location.assign('login?' + (change ? 'change=1&' : '') + (mfa ? 'mfa=setup&' : '') + (change || mfa ? '' : why) + 'next=' + encodeURIComponent(location.pathname + location.search + location.hash));
 };
 // A request made with no one using the page in the last few seconds,
 // such as a refresh on a timer, is marked as background so the server does
@@ -277,7 +279,7 @@ async function api(path, body, method, extraHeaders, signal) {
     if (await window.confirmIdentity(data)) return api(path, body, method, { ...(extraHeaders || {}), 'X-Signalith-Rechecked': '1' }, signal);
     data.error = 'Nothing was changed: the change needs your password or code.';
   }
-  if (resp.status === 401) toSignIn();
+  if (resp.status === 401) toSignIn(false, false, data.code === 'sso_reauth');
   // A temporary password must be replaced first; the sign-in page asks for it.
   if (resp.status === 403 && data.code === 'password_change_required') toSignIn(true);
   // Two-step sign-in is required and not set up yet; the sign-in page sets it up.

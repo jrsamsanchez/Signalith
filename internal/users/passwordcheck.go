@@ -154,6 +154,12 @@ func checkLength(pw string, minimum int) error {
 	return nil
 }
 
+// ShortPassword reports whether pw, a password someone signed in with, is
+// shorter than MinPasswordLength: one set before that was the minimum.
+func ShortPassword(pw string) bool {
+	return len([]rune(NormalizePassword(pw))) < MinPasswordLength
+}
+
 // isRun reports whether pw is one character repeated ("aaaaaaaa"), a short
 // group of up to four characters repeated ("abcabcabc"), or a run of
 // characters that each come one after the other, up or down ("12345678",

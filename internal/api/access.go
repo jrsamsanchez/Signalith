@@ -111,6 +111,11 @@ type principal struct {
 	Role               users.Role
 	Source             string // builtin, local or directory
 	MustChangePassword bool
+	// ShortPassword is set for a local user whose password was last seen
+	// at sign-in to be shorter than users.MinPasswordLength, and
+	// ShortChange when a session of theirs must change it first because
+	// they have no second step (noteShortPassword).
+	ShortPassword, ShortChange bool
 	// MFA is whether two-step sign-in is on for the user, and
 	// MustSetupMFA whether it is required of them and not set up yet:
 	// they must set it up before anything else.
@@ -149,6 +154,10 @@ type principal struct {
 	// lostTenant says why the session's tenant can no longer be used,
 	// when it cannot.
 	lostTenant string
+	// ssoMFA is set on a single sign-on user signing in when Signalith
+	// checked that the identity provider asked for a second factor, and
+	// ssoSAML on a single sign-on user of the SAML provider.
+	ssoMFA, ssoSAML bool
 }
 
 // runsServer reports whether p may see how the server itself runs (file
@@ -285,6 +294,11 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 			s.sessionUnchecked(w, r)
 			return
 		}
+		if errors.Is(err, errSSOReauth) && !strings.HasPrefix(r.URL.Path, "/api/") && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			// The sign-in page says why.
+			http.Redirect(w, r, "/login?sso_error=reauth", http.StatusSeeOther)
+			return
+		}
 		if err != nil {
 			writeSignInError(w, err)
 			return
@@ -344,7 +358,14 @@ func (s *Server) authenticate(r *http.Request) (*principal, error) {
 			// A password changed since signing in (perhaps on another
 			// server sharing the users file) ends the session too.
 			if p := s.principalFor(ss.User); p != nil && (ss.Version == "" || ss.Version == s.passwordStamp(ss.User)) {
+				if why := s.ssoSessionRefusal(p, ss); why != "" {
+					// Signed in before the policy asked this of them: the
+					// session no longer works, and they sign in again.
+					s.noteSSOReauth(r, c.Value, p, why)
+					return nil, errSSOReauth
+				}
 				p.Method, p.token, p.remember, p.signedIn = "session", c.Value, ss.Remember, ss.Created
+				s.noteShortPassword(p)
 				p.Active, p.lostTenant = s.activeTenant(p, ss.Tenant)
 				if p.lostTenant != "" {
 					// The session goes back to the default tenant, after
@@ -480,6 +501,7 @@ func (s *Server) principalFor(name string) *principal {
 	}
 	p := principalFromUser(u)
 	p.shared = s.SharedUsers != nil
+	p.ssoSAML = u.Source == users.SourceSSO && strings.HasPrefix(users.SSOIssuer(u.Subject), config.SAMLEntityPrefix)
 	s.noteMFA(p)
 	return p
 }
@@ -512,7 +534,24 @@ func (s *Server) builtinPrincipal() *principal {
 
 func principalFromUser(u users.User) *principal {
 	return &principal{Username: u.Username, Name: u.Name, Email: u.Email, Role: u.Role, Source: u.Source,
-		MustChangePassword: u.MustChangePassword, epoch: u.SessionEpoch, Tenant: u.Tenant}
+		MustChangePassword: u.MustChangePassword, epoch: u.SessionEpoch, Tenant: u.Tenant,
+		ShortPassword: u.Source == users.SourceLocal && !u.ShortPasswordSeen.IsZero()}
+}
+
+// noteShortPassword makes the session of p, a local user whose password
+// is shorter than users.MinPasswordLength (set before that was the
+// minimum), change it before anything else, as a temporary password must,
+// unless p has a second step: NIST SP 800-63B-4 allows a password of 8
+// characters only as part of multi-factor authentication. Sessions only:
+// HTTP Basic keeps working, so scripts do not break (each such sign-in's
+// audit record says short_password). The built-in admin, whose password
+// may come from SIGNALITH_ADMIN_PASSWORD and cannot be changed on the
+// page, and directory users, whose password is the directory's, are left
+// out. Call it once p.MFA is known (noteMFA).
+func (s *Server) noteShortPassword(p *principal) {
+	if p.ShortPassword && p.Source == users.SourceLocal && !p.MFA && !p.MustChangePassword {
+		p.MustChangePassword, p.ShortChange = true, true
+	}
 }
 
 // tempPasswordExpired reports whether u is a local user whose temporary
@@ -844,6 +883,10 @@ func (s *Server) signIn(r *http.Request, name, password string, step secondFacto
 		// The audit alert for the built-in admin's sign-ins says so.
 		attrs = append(attrs, "break_glass", true)
 	}
+	if p.ShortPassword {
+		// A password set before 15 characters were asked for.
+		attrs = append(attrs, "short_password", true)
+	}
 	if p.codeUsed != nil {
 		attrs = append(attrs, "mfa", string(p.codeUsed.Kind))
 		if p.codeUsed.Kind == users.CodeRecovery {
@@ -906,6 +949,10 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 			return nil, "OpenSearch cannot be used, and only admins may sign in then", err
 		}
 		store.RecordSignIn(ctx, u.Username)
+		// Only whether it is short is kept, for the Security page and
+		// for the change it asks of a session (noteShortPassword).
+		p.ShortPassword = users.ShortPassword(password)
+		store.NoteShortPassword(ctx, u.Username, p.ShortPassword)
 		return p, "", nil
 	}
 	d := s.dir()

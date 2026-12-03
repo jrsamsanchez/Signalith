@@ -89,7 +89,10 @@ type sessionDoc struct {
 	// Tenant is the tenant a provider user switched the session to, ""
 	// for the default tenant. It is written only at shared.LevelTenants.
 	Tenant string `json:"tenant,omitempty"`
-	MAC    string `json:"mac"`
+	// MFA is auth.Session.MFA: the identity provider's second factor was
+	// checked at this single sign-on.
+	MFA bool   `json:"mfa,omitempty"`
+	MAC string `json:"mac"`
 }
 
 func sessionText(id string, d *sessionDoc) []byte {
@@ -100,6 +103,11 @@ func sessionText(id string, d *sessionDoc) []byte {
 		// verifies as before: moving a session to another tenant
 		// outside Signalith breaks its MAC.
 		fields = append(fields, "tenant", d.Tenant)
+	}
+	if d.MFA {
+		// Likewise: a session made without the provider's second factor
+		// cannot be marked as made with it outside Signalith.
+		fields = append(fields, "mfa")
 	}
 	for _, f := range fields {
 		b.WriteString(f)
@@ -143,6 +151,8 @@ type entry struct {
 	remember bool
 	method   string
 	degraded bool
+	// mfa is auth.Session.MFA.
+	mfa bool
 	// born is the session document's Born, and tenant its Tenant.
 	born   string
 	tenant string
@@ -385,7 +395,7 @@ func (s *Sessions) Create(ctx context.Context, n auth.NewSession) (string, error
 	id := SessionID(cookie)
 	now := s.now().UTC()
 	user := users.NormalizeUsername(n.User)
-	e := &entry{user: user, epoch: n.Epoch, created: now, remember: n.Remember, method: n.Method, client: n.Client, stored: now, local: now, confirmed: now}
+	e := &entry{user: user, epoch: n.Epoch, created: now, remember: n.Remember, method: n.Method, mfa: n.MFA, client: n.Client, stored: now, local: now, confirmed: now}
 	if u, _, ok := s.Docs.Users().Get(user); ok {
 		e.born = bornText(u)
 	}
@@ -393,7 +403,7 @@ func (s *Sessions) Create(ctx context.Context, n auth.NewSession) (string, error
 		return cookie, s.createDegraded(id, e, n.Client)
 	}
 	doc := &sessionDoc{User: user, Epoch: n.Epoch, Created: now.Format(time.RFC3339Nano), LastSeen: now.Format(time.RFC3339Nano),
-		Remember: n.Remember, Node: s.Node, Client: n.Client, Method: n.Method, Born: e.born}
+		Remember: n.Remember, Node: s.Node, Client: n.Client, Method: n.Method, MFA: n.MFA, Born: e.born}
 	doc.sign(k, id)
 	cl, index := s.index()
 	if _, err := cl.Create(ctx, index, id, doc, false); err != nil {
@@ -632,14 +642,14 @@ func (s *Sessions) Carry(ctx context.Context, list []Carried) (carried, dropped 
 		id := b64.EncodeToString(c.Hash[:])
 		at := c.Created.UTC().Format(time.RFC3339Nano)
 		doc := &sessionDoc{User: user, Epoch: u.SessionEpoch, Created: at, LastSeen: c.LastSeen.UTC().Format(time.RFC3339Nano),
-			Remember: c.Remember, Node: s.Node, Method: c.Method, Born: bornText(u)}
+			Remember: c.Remember, Node: s.Node, Method: c.Method, MFA: c.MFA, Born: bornText(u)}
 		doc.sign(k, id)
 		if _, err := cl.Create(ctx, index, id, doc, false); err != nil {
 			dropped++
 			continue
 		}
 		created, _ := time.Parse(time.RFC3339Nano, at)
-		e := &entry{user: user, epoch: u.SessionEpoch, created: created, remember: c.Remember, method: c.Method, born: doc.Born,
+		e := &entry{user: user, epoch: u.SessionEpoch, created: created, remember: c.Remember, method: c.Method, mfa: c.MFA, born: doc.Born,
 			stored: c.LastSeen, local: c.LastSeen, confirmed: now}
 		s.Cache.mu.Lock()
 		s.Cache.carried[id] = true
@@ -705,7 +715,7 @@ func (s *Sessions) read(ctx context.Context, id string, old *entry, now time.Tim
 		return entry{}, errNoSession
 	}
 	stored, _ := time.Parse(time.RFC3339Nano, d.LastSeen)
-	e := entry{user: d.User, epoch: d.Epoch, created: created, remember: d.Remember, method: d.Method, degraded: d.Degraded, born: d.Born,
+	e := entry{user: d.User, epoch: d.Epoch, created: created, remember: d.Remember, method: d.Method, mfa: d.MFA, degraded: d.Degraded, born: d.Born,
 		tenant: d.Tenant, stored: stored, local: oldCopy.local, confirmed: now}
 	s.Cache.mu.Lock()
 	if cur := s.Cache.pos[id]; cur != nil {
@@ -778,7 +788,7 @@ func (s *Sessions) allows(e *entry, now time.Time, inMemory bool) bool {
 
 func (e *entry) session() auth.Session {
 	return auth.Session{User: e.user, Created: e.created, LastSeen: maxTime(e.local, e.stored), Remember: e.remember,
-		Epoch: e.epoch, Method: e.method, Degraded: e.degraded, Tenant: e.tenant}
+		Epoch: e.epoch, Method: e.method, Degraded: e.degraded, Tenant: e.tenant, MFA: e.mfa}
 }
 
 func maxTime(a, b time.Time) time.Time {
@@ -913,7 +923,7 @@ func (s *Sessions) EndUser(ctx context.Context, user, keep string) int {
 			deleted = true
 		} else {
 			stored, _ := time.Parse(time.RFC3339Nano, sd.LastSeen)
-			e := entry{user: sd.User, epoch: sd.Epoch, created: at, remember: sd.Remember, method: sd.Method, born: sd.Born, stored: stored}
+			e := entry{user: sd.User, epoch: sd.Epoch, created: at, remember: sd.Remember, method: sd.Method, mfa: sd.MFA, born: sd.Born, stored: stored}
 			if s.allows(&e, now, false) {
 				// Still usable: not ended.
 				s.log().Warn("could not end a session", "user", user, "err", err)
@@ -977,7 +987,7 @@ func (s *Sessions) List(ctx context.Context, user, current string) ([]auth.Info,
 			continue
 		}
 		stored, _ := time.Parse(time.RFC3339Nano, sd.LastSeen)
-		e := entry{user: sd.User, epoch: sd.Epoch, created: created, remember: sd.Remember, method: sd.Method, born: sd.Born,
+		e := entry{user: sd.User, epoch: sd.Epoch, created: created, remember: sd.Remember, method: sd.Method, mfa: sd.MFA, born: sd.Born,
 			client: sd.Client, stored: stored, local: local[d.ID]}
 		if s.allows(&e, now, false) {
 			out = append(out, info(d.ID, &e))
@@ -1039,7 +1049,7 @@ func (s *Sessions) Users(ctx context.Context) []string {
 				continue
 			}
 			stored, _ := time.Parse(time.RFC3339Nano, sd.LastSeen)
-			e := entry{user: sd.User, epoch: sd.Epoch, created: created, remember: sd.Remember, method: sd.Method, born: sd.Born, stored: stored}
+			e := entry{user: sd.User, epoch: sd.Epoch, created: created, remember: sd.Remember, method: sd.Method, mfa: sd.MFA, born: sd.Born, stored: stored}
 			if s.allows(&e, now, false) {
 				seen[sd.User] = true
 			}
@@ -1089,7 +1099,7 @@ func (s *Sessions) Recover(ctx context.Context) {
 		// No tenant: switching is refused while degraded (SetTenant),
 		// so a session made then is always in the default tenant.
 		doc := &sessionDoc{User: e.user, Epoch: e.epoch, Created: at, LastSeen: maxTime(e.local, e.stored).UTC().Format(time.RFC3339Nano),
-			Remember: e.remember, Node: s.Node, Method: e.method, Degraded: true, Born: bornText(u)}
+			Remember: e.remember, Node: s.Node, Method: e.method, MFA: e.mfa, Degraded: true, Born: bornText(u)}
 		doc.sign(k, id)
 		if _, err := cl.Create(ctx, index, id, doc, false); err != nil {
 			continue

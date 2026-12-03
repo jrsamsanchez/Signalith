@@ -138,6 +138,28 @@ func checkTempPasswords(f *Facts) *Check {
 	return &Check{State: Good, Line: "Nobody is left on a temporary password."}
 }
 
+// checkShortPasswords: accounts.short_passwords. NIST SP 800-63B-4 asks
+// for 15 characters when a password is the only way an account signs in;
+// versions before 0.4.3 took 8. Only sign-in sees the password, so an
+// account counts once it signed in since.
+func checkShortPasswords(f *Facts) *Check {
+	u := f.Users
+	if !u.Local {
+		return nil
+	}
+	if n := len(u.ShortPasswords); n > 0 {
+		return &Check{State: Attention, Line: itoa(n) + plural(n, " account signs", " accounts sign") +
+			" in with a password shorter than 15 characters and no second step: " + shorten(u.ShortPasswords, 5) + ".",
+			Details: []string{"These passwords were set before 15 characters were asked for. A sign-in on the page asks for a longer one first; over HTTP Basic they still work. " +
+				"Accounts with two-step sign-in are not counted, and accounts that have not signed in since the upgrade cannot be told yet."},
+			Fix: &Fix{Steps: []string{
+				"Ask them to sign in and choose a longer password, or turn on two-step sign-in for them.",
+				"For a script that signs in with HTTP Basic, give its account a longer password or use an API token.",
+			}, Page: &PageLink{ID: "users", Label: "Open Users"}, Docs: docLabeled(docUsersShort, "Short passwords from before")}}
+	}
+	return &Check{State: Good, Line: "No account without a second step signed in with a password shorter than 15 characters."}
+}
+
 // checkDirectory: accounts.directory.
 func checkDirectory(f *Facts) *Check {
 	d := f.Directory
@@ -223,9 +245,16 @@ func checkMFA(f *Facts) *Check {
 		if !strings.Contains(unchecked[0], "OpenID") {
 			setting = "auth.saml.mfa_context"
 		}
-		return &Check{State: Attention, Line: "Admins who use single sign-on cannot sign in as admins: Signalith does not check their second factor at the identity provider.",
-			Details: []string{"Two-step sign-in is required of admins, and Signalith cannot ask single sign-on users for a code of its own, so it gives the admin role at a single sign-on only when it checks the provider's. " +
-				"Local admins and the built-in admin are not affected."},
+		line := "Admins who use single sign-on cannot sign in as admins: Signalith does not check their second factor at the identity provider."
+		detail := "Two-step sign-in is required of admins, and Signalith cannot ask single sign-on users for a code of its own, so it gives the admin role at a single sign-on only when it checks the provider's. " +
+			"Local admins and the built-in admin are not affected."
+		if f.Config.MFARequiredMode() == "everyone" {
+			line = "Nobody can sign in with single sign-on: Signalith does not check their second factor at the identity provider."
+			detail = "Two-step sign-in is required of everyone, and Signalith cannot ask single sign-on users for a code of its own, so it lets them in only when it checks the provider's. " +
+				"Local users and the built-in admin are not affected."
+		}
+		return &Check{State: Attention, Line: line,
+			Details: []string{detail},
 			Fix: &Fix{Steps: []string{
 				"Have the identity provider ask Signalith's users for a second factor.",
 				"On Settings > Single sign-on, turn on " + strings.Join(unchecked, " and ") + ".",

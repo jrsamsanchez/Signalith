@@ -409,10 +409,12 @@ at that sign-in. Both checks are off by default; turn one on only once the provi
 what it looks for, or nobody gets in with single sign-on:
 
 - **OpenID Connect: Check two-step sign-in** (`auth.oidc.require_mfa: true`). The ID
-  token's `amr` claim must name `mfa`, or a password with a strong second factor (such
-  as `pwd` and `otp`, or `pwd` and `hwk`), or two second-factor methods from RFC 8176.
-  `fed`, `wia` and `kba` never count, and a password with only `sms`, `tel`, `pin`,
-  `rsa` or `user` is not enough. Entra ID and Okta send `amr`; Keycloak does with its AMR mapper on the
+  token's `amr` claim must name `mfa`, or factors of two different kinds from RFC 8176:
+  something you know (`pwd`, `pin`), have (such as `otp`, `hwk`, `sms`) or are (such as
+  `fpt`, `face`). A password or PIN needs a strong second factor (such as `pwd` and `otp`,
+  or `pwd` and `hwk`). Two values of one kind (`sms` and `tel`, `otp` and `hwk`) are one
+  factor, `user` (presence) is none, `fed`, `wia` and `kba` never count, and a password
+  with only `sms`, `tel` or `rsa` is not enough. Entra ID and Okta send `amr`; Keycloak does with its AMR mapper on the
   client's scope; Google does not, so leave it off with Google. Only the signed ID token
   counts, not userinfo.
 - **SAML: Two-step sign-in context** (`auth.saml.mfa_context`). Signalith asks for this
@@ -431,10 +433,19 @@ before turning a check on: a server from before this release does not check.
 from the release after 0.4.2, also for installs made before) or `everyone`, someone whose
 groups make them an admin gets in with single sign-on only when the check above is on:
 Signalith cannot ask them for a code of its own, and without the check it cannot tell
-whether the provider asked for one. They see "Signalith can't let you in as an admin
-yet", the server log says why (`mfa_check`), and the Security page flags it. Everyone
-else gets in as before, and so do local admins and the built-in admin, who can turn the
-check on. With a provider that cannot show it (Google sends no `amr`), do admin work with a
+whether the provider asked for one. They see "Signalith can't let you in with single
+sign-on yet", the server log says why (`mfa_check`), and the Security page flags it.
+With `admins`, everyone else gets in as before. With `everyone`, the same goes for every
+single sign-on user, whatever their role: nobody gets in with single sign-on until the
+check is on. Local users and the built-in admin, who can turn the check on, are not
+affected.
+
+**Sessions follow the policy.** A single sign-on session that a new sign-in would not
+get ends at its next request: when **Require two-step sign-in** is raised so that it
+covers the user, or the check is turned off while it does, or the check was off when the
+session began and is on now (only a sign-in the check passed counts). The page goes to
+the sign-in page, which says "Sign in again with single sign-on"; the API answers `401`
+with `sso_reauth`, and the audit log has `single sign-on session ended`. With a provider that cannot show it (Google sends no `amr`), do admin work with a
 local admin account. To keep letting single sign-on admins in without the check, set
 **Require two-step sign-in** to `off` (`auth.mfa_required: "off"`), which also stops
 asking local admins.
