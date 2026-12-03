@@ -165,16 +165,15 @@ os_done() { kubectl -n default delete pod/os-client secret/os-master --ignore-no
 
 # A least-privilege user for Signalith, kept in Secrets Manager. It gets
 # both roles a user that signs in with a password needs (docs/kubernetes.md),
-# read from internal/ospki/security/roles.yml (python3 with PyYAML) so the
-# test never drifts from it.
+# as internal/ospki/security/roles.yml defines them; the script runs on its
+# own in CloudShell, so they are written out here, and
+# TestAWSTestRolesMatchRolesYML keeps them the same.
 aos_user() {
   say "Signalith's own user on the domain"
   if ! aws secretsmanager describe-secret --secret-id signalith/opensearch >/dev/null 2>&1; then
     pw=$(openssl rand -base64 24 | tr -d '/+=')B2!
-    for role in signalith_server signalith_audit_writer; do
-      body=$(ROLE=$role ROLES="$(dirname "$0")/../../internal/ospki/security/roles.yml" python3 -c 'import json,os,yaml; r=yaml.safe_load(open(os.environ["ROLES"]))[os.environ["ROLE"]]; print(json.dumps({k: r[k] for k in ("cluster_permissions", "index_permissions") if k in r}))')
-      os_call PUT "/_plugins/_security/api/roles/$role" "$body"
-    done
+    os_call PUT /_plugins/_security/api/roles/signalith_server '{"cluster_permissions":["cluster_monitor","cluster_composite_ops","indices:data/read/scroll*","indices:admin/index_template/*"],"index_permissions":[{"index_patterns":["/signalith(?!.*_audit-).*/"],"allowed_actions":["crud","create_index","manage"]},{"index_patterns":["signalith*_audit-*"],"allowed_actions":["read","indices:monitor/*","indices:admin/mappings/get","indices:admin/settings/update","indices:admin/refresh*","indices:admin/forcemerge*","indices:admin/create","indices:admin/mapping/put","indices:admin/delete"]}]}'
+    os_call PUT /_plugins/_security/api/roles/signalith_audit_writer '{"cluster_permissions":["indices:data/write/bulk"],"index_permissions":[{"index_patterns":["signalith*_audit-*"],"allowed_actions":["indices:data/write/bulk*","indices:data/write/index","indices:admin/create","indices:admin/auto_create","indices:admin/mapping/auto_put"]}]}'
     os_call PUT /_plugins/_security/api/internalusers/signalith "{\"password\":\"$pw\"}"
     os_call PUT /_plugins/_security/api/rolesmapping/signalith_server '{"users":["signalith"]}'
     os_call PUT /_plugins/_security/api/rolesmapping/signalith_audit_writer '{"users":["signalith"]}'
