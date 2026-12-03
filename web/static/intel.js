@@ -1600,7 +1600,7 @@ $('ti-upload').addEventListener('click', async () => {
     const resp = await apiRaw('api/intel/upload', { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: text });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      msg.replaceChildren(riAlert('danger', riCap(data.error || resp.statusText) + '.', riLineErrors(data.lines)));
+      msg.replaceChildren(riAlert('danger', riCap(data.error || plainStatus(resp.status).replace(/\.$/, '')) + '.', riLineErrors(data.lines)));
       return;
     }
     $('ti-add-dialog').close();

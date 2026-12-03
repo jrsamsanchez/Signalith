@@ -6,6 +6,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -185,6 +186,21 @@ func (j *joinAPI) Answer(ctx context.Context, req *clusterjoin.Request) (string,
 		IssueLeaf: j.leaf, Credential: joinCredential(j.view, j.osca), Log: j.log}, req)
 }
 
+func (j *joinAPI) Withdraw(ctx context.Context, req *clusterjoin.WithdrawRequest) error {
+	d := clusterjoin.Deps{RT: j.rt, Tokens: j.tokens, Version: version, View: j.view, Log: j.log}
+	if j.osca != nil {
+		// The OpenSearch certificate the join issued it stops working.
+		d.Withdrawn = func(ctx context.Context, nodeID string) error {
+			_, err := j.osca.RevokeNode(ctx, "signalith join", nodeID)
+			if errors.Is(err, clusterpki.ErrShared) {
+				return nil
+			}
+			return err
+		}
+	}
+	return clusterjoin.Withdraw(ctx, d, req)
+}
+
 // joinCredential is the OpenSearch credential a joining server gets:
 // its own certificate, issued for the key of its CSR, when the cluster
 // keeps OpenSearch's certificate authority (osca); otherwise the
@@ -244,4 +260,23 @@ func joinHousekeep(ctx context.Context, rt *shared.Runtime, tokens *clusterjoin.
 	} else if n > 0 {
 		log.Info(fmt.Sprintf("deleted %d requests to join that no server came back for", n))
 	}
+}
+
+// nodeRoots are the certificate authorities a server trusts at the other
+// servers' node URLs: the system's, the cluster's shared one and this
+// server's own (certs, nil without HTTPS).
+func (r *runner) nodeRoots(certs *tlsauto.Manager) *x509.CertPool {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if certs != nil {
+		pool.AppendCertsFromPEM(certs.AgentCAPEM())
+	}
+	if r.sharedContent != nil && r.sharedContent.tls != nil {
+		if b, ok := r.sharedContent.tls.tls.Get(); ok && b.CACertPEM != "" {
+			pool.AppendCertsFromPEM([]byte(b.CACertPEM))
+		}
+	}
+	return pool
 }

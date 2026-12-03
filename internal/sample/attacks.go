@@ -25,6 +25,7 @@ func (g *gen) attacks() {
 	g.vulnerabilityScan()
 	g.sensorUpkeep()
 	g.agentSilent()
+	g.hostMismatch()
 	g.sourceStopped()
 	g.dnsTunnel()
 	g.networkHygiene()

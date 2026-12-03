@@ -234,6 +234,8 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 	c := store.New(store.Config{URL: fake.URL})
 	dir := t.TempDir()
 	s := NewSink(SinkOptions{Dir: dir, NodeID: "n1", Prefix: testPrefix})
+	// Windows removes no file still open.
+	t.Cleanup(func() { s.Close() })
 	s.SetKeySource(keySource("k1"))
 	var tapped []Event
 	s.SetTap(func(ev Event) { tapped = append(tapped, ev) })
@@ -271,10 +273,12 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 	}
 	// Kept across a restart.
 	s2 := NewSink(SinkOptions{Dir: dir, NodeID: "n1", Prefix: testPrefix})
+	t.Cleanup(func() { s2.Close() })
 	if st := s2.Stats(); st.Held != 4 {
 		t.Fatalf("after restart held %d", st.Held)
 	}
 	HeldRetry = 0
+	s2.SetTap(func(ev Event) { tapped = append(tapped, ev) })
 	s2.SetTarget(bulker, testPrefix)
 	if err := s2.Flush(context.Background()); err != nil {
 		t.Fatal(err)
@@ -282,11 +286,17 @@ func TestRefusedRecordsAreKept(t *testing.T) {
 	if len(healed) == 0 || s2.Stats().Held != 0 {
 		t.Fatalf("healed %v, held %d", healed, s2.Stats().Held)
 	}
+	// Taking the pipeline off is an audit record of its own.
+	if len(tapped) == 0 || tapped[len(tapped)-1].Action != ActionTamper || tapped[len(tapped)-1].Fields["default_pipeline"] != "x" {
+		t.Errorf("tap heard %+v", tapped)
+	}
 	r, err := Verify(context.Background(), c, testPrefix, VerifyQuery{}, testKeys)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Records != 4 || r.OK != 4 || r.Tampered() {
+	// The 3 records, audit.refused and audit.tamper (the last still
+	// spooled until the next flush).
+	if r.Records < 4 || r.Tampered() {
 		t.Fatalf("report %+v", r)
 	}
 }

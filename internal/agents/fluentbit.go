@@ -581,6 +581,8 @@ func Generate(o Options) (*Agent, error) {
 				{"Name", "tail"}, {"Tag", "wazuh"},
 				{"Path", WazuhAlertsPath},
 				{"DB", files.db + "/signalith-wazuh.db"},
+				{"Refresh_Interval", "10"},
+				{"Rotate_Wait", "30"},
 				{"Buffer_Chunk_Size", "64k"},
 				{"Buffer_Max_Size", "1M"},
 				{"Skip_Long_Lines", "On"},
@@ -633,6 +635,11 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", "/var/log/auth.log,/var/log/secure"},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-auth.db"},
+				// As the sensor inputs: a file rotated (or truncated) more
+				// often than once a minute is found again within 10 s, and
+				// the old one is read for 30 s more, so no lines are lost.
+				{"Refresh_Interval", "10"},
+				{"Rotate_Wait", "30"},
 				// A line longer than the buffer would otherwise stop
 				// Fluent Bit reading the file for good; any local user can
 				// write one with logger, so long lines are skipped.
@@ -649,6 +656,8 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", "/var/log/clamav/*.log"},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-clamav.db"},
+				{"Refresh_Interval", "10"},
+				{"Rotate_Wait", "30"},
 				{"Buffer_Max_Size", longLineBuffer},
 				{"Skip_Long_Lines", "On"},
 				{"storage.type", "filesystem"},
@@ -672,6 +681,8 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", strings.Join(WebAccessLogs, ",")},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-web.db"},
+				{"Refresh_Interval", "10"},
+				{"Rotate_Wait", "30"},
 				{"Buffer_Max_Size", longLineBuffer},
 				{"Skip_Long_Lines", "On"},
 				{"storage.type", "filesystem"},
@@ -690,6 +701,8 @@ func Generate(o Options) (*Agent, error) {
 				{"Path", AuditLogPath},
 				{"Path_Key", "file"},
 				{"DB", files.db + "/signalith-audit.db"},
+				{"Refresh_Interval", "10"},
+				{"Rotate_Wait", "30"},
 				{"Buffer_Chunk_Size", "64k"},
 				{"Buffer_Max_Size", "1M"},
 				{"Skip_Long_Lines", "On"},

@@ -128,7 +128,7 @@
       const resp = await apiRaw('api/parsers/' + encodeURIComponent(p.name), { method: 'DELETE' });
       if (!resp.ok) {
         const data = await resp.json().catch(() => ({}));
-        throw new Error(data.error || resp.statusText);
+        throw new Error(data.error || plainStatus(resp.status));
       }
       toast(`Deleted “${p.name}”.`);
       if (C.editing === p.name) C.editing = '';

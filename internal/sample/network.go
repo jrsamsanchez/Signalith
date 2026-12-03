@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/ingest"
 )
 
 // The network sensor: a Linux box (nsm-01) on a mirror port that runs
@@ -546,4 +548,25 @@ func (g *gen) agentSilent() {
 			"The Endpoints page shows when it last sent.",
 		Detections: []string{"agent-silent"},
 	}, silent.Add(time.Minute), "file-01")
+}
+
+// hostMismatch: the Linux web servers' token, copied off web-02, sends an
+// event in the name of the database server db-01, which has a key of its
+// own; Signalith marks it (SH-18).
+func (g *gen) hostMismatch() {
+	t := g.day(1, 3, 12)
+	// The origin fields are reserved: the sample carries them in Origin,
+	// which the pipeline stamps on sample events.
+	g.b.emit(ingest.Event{Time: t, Model: "Other", Origin: ingest.Origin{Intake: ingest.IntakeAgent,
+		TokenName: "Linux web servers" + ingest.HostMismatch, Sender: "198.51.100.23"}, Fields: map[string]any{
+		"sourcetype": "linux:auth", "host": "db-01",
+		"message": "db-01 sshd[811]: Accepted publickey for backup from 198.51.100.23 port 52114 ssh2",
+	}})
+	g.story(Story{
+		ID:    "host-mismatch",
+		Title: "A token sends in another computer's name",
+		Summary: "The Linux web servers' token, copied off a web server, sends an event that claims to come from the database server db-01, " +
+			"which has a key of its own. Signalith marks the event, and the detection names the token and the address it came from.",
+		Detections: []string{"sender-host-mismatch"},
+	}, t.Add(time.Minute), "db-01")
 }

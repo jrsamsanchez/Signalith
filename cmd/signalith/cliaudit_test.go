@@ -21,6 +21,8 @@ func TestCommandAuditLinesReachTheServer(t *testing.T) {
 	cliAudit(newLogger(io.Discard), state, "cli:alice", "exported the cluster key", "cluster_key", "k9")
 	dir := filepath.Join(state, auditSpoolDir, auditInboxDir)
 	os.WriteFile(filepath.Join(dir, "00000000000000000000-bad.json"), []byte("{not json"), 0o600)
+	// A file too large to be a line is set aside unread.
+	os.WriteFile(filepath.Join(dir, "00000000000000000001-big.json"), bytes.Repeat([]byte(" "), maxInboxLine+1), 0o600)
 
 	var logs bytes.Buffer
 	drainAuditInbox(filepath.Join(state, auditSpoolDir), slog.New(slog.NewTextHandler(&logs, nil)))
@@ -37,7 +39,22 @@ func TestCommandAuditLinesReachTheServer(t *testing.T) {
 	if len(left) != 0 {
 		t.Errorf("left in the inbox: %v", left)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "00000000000000000000-bad.json.bad")); err != nil {
-		t.Errorf("bad line not set aside: %v", err)
+	for _, f := range []string{"00000000000000000000-bad.json.bad", "00000000000000000001-big.json.bad"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Errorf("%s not set aside: %v", f, err)
+		}
+	}
+}
+
+// Inbox names keep the order lines were left in, even when the clock
+// has not moved between them.
+func TestInboxStampRises(t *testing.T) {
+	prev := inboxStamp()
+	for range 1000 {
+		n := inboxStamp()
+		if n <= prev {
+			t.Fatalf("stamp %d after %d", n, prev)
+		}
+		prev = n
 	}
 }

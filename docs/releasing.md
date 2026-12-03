@@ -17,10 +17,11 @@ The **Release** workflow (`.github/workflows/release.yml`) runs when a tag such 
    signs in, removes it and installs it again, on Ubuntu with systemd, in Rocky Linux 9
    and Fedora containers, and on Windows Server. CI runs the same tests on every pull
    request (the **Packages** workflow), upgrading from the latest release.
-4. Builds the container image for amd64 and arm64, pushes it to
+4. Builds the container image for amd64 and arm64 and pushes it by digest, with no tag.
+   Only after a Trivy scan of that digest passes does it tag it
    `ghcr.io/jrsamsanchez/signalith:<version>` (and `:latest` unless the version has a
-   `-` suffix such as `-rc.1`), signs it with Sigstore and attaches its SBOM and
-   provenance. (Between releases, the **Image (main)** workflow publishes the same kind
+   `-` suffix such as `-rc.1`), sign it with Sigstore and attach its provenance; the
+   Helm chart is pushed after that. (Between releases, the **Image (main)** workflow publishes the same kind
    of signed image as `:main` on every push to `main`; the public demo runs it.)
 5. Packages the Helm chart (`deploy/helm/signalith`) with the release's version, which
    also picks the image it runs, pushes it to `oci://ghcr.io/jrsamsanchez/charts/signalith`
@@ -44,14 +45,20 @@ The **Release** workflow (`.github/workflows/release.yml`) runs when a tag such 
 builds and tests everything for the version you enter and keeps the files as a workflow
 artifact named `release`, and publishes nothing: no image, no Sigstore signature and no
 build provenance, which only a tag gets. Its summary shows the release notes the version
-would get. On a tag, publishing also waits for a Trivy scan of the release image, which
-fails on a known critical vulnerability that has a fix; the **Image (main)** workflow
+would get. On a tag, the image is tagged, signed and published only after a Trivy scan of it,
+which fails on a known critical vulnerability that has a fix; the **Image (main)** workflow
 scans every build of `main` the same way, so one shows up there first.
 
 ## Making a release
 
-1. Make sure CI is green on `main`, and `.github/releases/<version>.md` says what's new
-   and what to do before upgrading.
+1. In one pull request (the release commit), write `.github/releases/<version>.md`, saying
+   what's new and what to do before upgrading, and move the Docker quick start to the
+   new version: set `${SIGNALITH_VERSION:-<version>}` in `deploy/docker/docker-compose.yml`
+   and `docker-compose.server.yml`. The Release workflow refuses a tag whose quick start
+   names another version, so someone who checks out the tag runs that release. Merge it
+   and wait for CI on `main` to pass. Until the tag's image is published, which takes
+   about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
+   soon after merging.
 2. Tag and push:
 
     ```sh
@@ -61,14 +68,8 @@ scans every build of `main` the same way, so one shows up there first.
     ```
 
 3. Watch Actions > Release. When it is green, the release is on the Releases page and
-   the image on GHCR.
-4. Move the Docker quick start to it: set the version in `${SIGNALITH_VERSION:-<version>}`
-   in `deploy/docker/docker-compose.yml`, `docker-compose.server.yml` and
-   `docker-compose.cluster.yml` to the new one and merge that, so `git pull` moves
-   quick-start users to the release. It waits for the release because the image must
-   exist first (CI starts the quick start from it). Until then the quick start runs the
-   previous release, so a change to those files that needs a newer image waits for this
-   step. The release's own `signalith-<version>-docker.tar.gz` always runs its own image.
+   the image on GHCR. The release's own `signalith-<version>-docker.tar.gz` always runs
+   its own image, pinned by digest.
 
 The first time an image is pushed, check that the package is public: the repository's
 **Packages** list > **signalith** > **Package settings** > **Change visibility** >

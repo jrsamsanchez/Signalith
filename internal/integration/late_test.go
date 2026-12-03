@@ -38,7 +38,9 @@ func (c *fakeClock) add(d time.Duration) {
 // An agent that was offline sends its buffered events when it is back:
 // stamped with when they happened, minutes before the windows that ran
 // meanwhile. They still raise findings, for a rule that looks at single
-// events and one that counts them (DET3-01).
+// events and one that counts them (DET3-01), as does a syslog event the
+// spool held while OpenSearch refused writes. A rule that counts counts
+// them by their own time, not all the buffer at once.
 func TestLateEventsStillRaiseFindings(t *testing.T) {
 	cl, eng, prefix := setup(t)
 	ctx := context.Background()
@@ -61,6 +63,8 @@ func TestLateEventsStillRaiseFindings(t *testing.T) {
 		{ID: "late-event", Title: "Late event on $host$", Query: "marker=late-event", Schedule: "1m", Lookback: "1m", Severity: "high", Enabled: true},
 		{ID: "late-count", Title: "Burst on $host$", Query: "marker=late-count | stats count by host | where count>=3",
 			Schedule: "1m", Lookback: "2m", Severity: "high", Enabled: true, Throttle: detect.Throttle{Fields: []string{"host"}}},
+		{ID: "late-spread", Title: "Spread on $host$", Query: "marker=late-spread | stats count by host | where count>=3",
+			Schedule: "1m", Lookback: "2m", Severity: "high", Enabled: true},
 	} {
 		if err := lib.Put(d); err != nil {
 			t.Fatal(err)
@@ -95,6 +99,17 @@ func TestLateEventsStillRaiseFindings(t *testing.T) {
 		evs = append(evs, ingest.Event{Time: off.Add(2*time.Minute + s*time.Second), Model: "Other",
 			Fields: map[string]any{"marker": "late-count", "host": "laptop-burst"}})
 	}
+	// Events of one host minutes apart: no two minutes' window holds
+	// three, so the count rule raises nothing for them, though the
+	// buffer holds four.
+	for _, m := range []time.Duration{1, 4, 7, 9} {
+		evs = append(evs, ingest.Event{Time: off.Add(m*time.Minute + 30*time.Second), Model: "Other",
+			Fields: map[string]any{"marker": "late-spread", "host": "laptop-spread"}})
+	}
+	// A syslog event that came in on time while OpenSearch refused
+	// writes: the spool kept it with its arrival, and writes it now.
+	evs = append(evs, ingest.Event{Time: off.Add(4 * time.Minute), Arrived: off.Add(4 * time.Minute), Model: "Other",
+		Fields: map[string]any{"marker": "late-event", "host": "spooled"}})
 	// And one event on time, as it happens.
 	evs = append(evs, ingest.Event{Time: clock.Now().Add(-2 * time.Second), Model: "Other",
 		Fields: map[string]any{"marker": "late-event", "host": "on-time"}})
@@ -113,19 +128,22 @@ func TestLateEventsStillRaiseFindings(t *testing.T) {
 		}
 		return len(list)
 	}
-	if n := count("late-event"); n != 5 {
-		t.Errorf("late-event raised %d findings for 4 late events and one on time", n)
+	if n := count("late-event"); n != 6 {
+		t.Errorf("late-event raised %d findings for 4 late events, a spooled one and one on time", n)
 	}
 	if n := count("late-count"); n != 1 {
 		t.Errorf("late-count raised %d findings for a late burst", n)
 	}
+	if n := count("late-spread"); n != 0 {
+		t.Errorf("late-spread raised %d findings for late events no window held three of", n)
+	}
 	// Later runs raise nothing more from the same events.
 	step(5 * time.Minute)
-	if n, m := count("late-event"), count("late-count"); n != 5 || m != 1 {
+	if n, m := count("late-event"), count("late-count"); n != 6 || m != 1 {
 		t.Errorf("later runs raised more: %d and %d findings", n, m)
 	}
 	st, ok := sched.Status()["late-event"]
-	if !ok || st.LateEvents != 4 {
+	if !ok || st.LateEvents != 5 {
 		t.Errorf("late events on the rule's status: %+v", st)
 	}
 }

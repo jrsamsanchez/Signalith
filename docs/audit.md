@@ -78,6 +78,7 @@ action and what its line holds:
 | `case.ticket_open` | A ticket opened for a case in a ticketing system (or queued for the server that opens them) | the case (`target`), the `connection`, its `system`, the `ticket` key, and whether it was `queued` |
 | `case.entity_add` | An entity added to a case | the case and the `entity` |
 | `case.task_add`, `case.task_update`, `case.task_remove` | Tasks added to a case, a task changed (title, owner, ticked off or reopened) or removed | the case (`target`), the `task` and its `title`; `changes` with old and new values and who ticked it off (`done_by`) when changed; its `owner` and whether it was `done` when removed |
+| `dashboard.create`, `dashboard.save`, `dashboard.delete`, `dashboard.panel_add` | A custom dashboard created, saved, deleted, or a panel added to it from Search. Custom dashboards are the team's: any analyst may change or delete one, and these lines say who did | the dashboard (`target`), its `title` and number of `panels`; for a panel added, the panel's title (`panel`) |
 | `case.template_save` | An admin saved the case templates | how many `templates` |
 | `case.file_attach`, `case.file_download`, `case.file_remove` | A file attached to a case, downloaded or removed | the case (`target`), the `file`, its `name`, `size` and `sha256`; on download whether it was `intact` |
 | `case.report_export`, `case.report_verify`, `case.report_key_revoke` | A case report exported, a report file checked, or a report key revoked | the case (`target`), the `format`, the report's `sha256` and `key`; for a check its `status` or error; for a revoked key the key (`target`) and the `reason` |
@@ -126,7 +127,8 @@ since:
 - When OpenSearch refuses a line for good, the server keeps it in `audit-spool/refused.ndjson`
   (up to 10 MB), already chained and signed, writes an `audit.refused` line and tries the kept
   lines again every minute. Before each try it takes any ingest pipeline off the audit index:
-  Signalith never sets one there, and one that fails makes OpenSearch refuse every line. The
+  Signalith never sets one there, and one that fails makes OpenSearch refuse every line; taking
+  one off is logged as an `audit.tamper` line. The
   **Audit records lost or settings tampered with** alert goes out for `audit.refused` even
   while OpenSearch refuses everything.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,

@@ -19,11 +19,28 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install the docs tools
         run: |
           python3 -m venv "$RUNNER_TEMP/mkdocs"
-          "$RUNNER_TEMP/mkdocs/bin/python" -m pip install --disable-pip-version-check -r docs/requirements.txt
+          "$RUNNER_TEMP/mkdocs/bin/python" -m pip install --disable-pip-version-check --require-hashes -r docs/requirements.txt
       - name: Check every link
         env:
           MKDOCS: ${{ runner.temp }}/mkdocs/bin/mkdocs
         run: python3 -I .github/scripts/check-links.py . --external
+      # RFC 9116: security.txt must be served at /.well-known/ (and the old
+      # /security.txt), and renewed well before its Expires date.
+      - name: Check security.txt is published and not about to expire
+        run: |
+          for url in https://signalith.io/.well-known/security.txt https://signalith.io/security.txt; do
+            body=$(curl -fsS --max-time 30 "$url") || { echo "::error::$url is not served"; exit 1; }
+            expires=$(printf '%s\n' "$body" | sed -n 's/^Expires: *//p' | head -n 1)
+            [ -n "$expires" ] || { echo "::error::$url has no Expires line"; exit 1; }
+            left=$(( ($(date -d "$expires" +%s) - $(date +%s)) / 86400 ))
+            echo "$url: expires $expires ($left days)"
+            if [ "$left" -lt 60 ]; then
+              echo "::error::$url expires in $left days: update Expires in site/security.txt and site/.well-known/security.txt"
+              exit 1
+            fi
+          done

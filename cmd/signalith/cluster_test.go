@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -293,6 +294,32 @@ func TestProbesWithHTTPS(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusPermanentRedirect {
 		t.Errorf("plain /livez/x = %d", resp.StatusCode)
+	}
+}
+
+// /livez?node= says when this server is not the one a probe meant, so a
+// probe of the job holder through a load balancer is not answered by
+// another server (STO3-03).
+func TestLivezNamesTheNode(t *testing.T) {
+	f := &front{}
+	get := func(target string) int {
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		return w.Code
+	}
+	if code := get("/livez?node=n_a"); code != http.StatusOK {
+		t.Errorf("without a node id: %d", code)
+	}
+	f.nodeID = func() string { return "n_a" }
+	for target, want := range map[string]int{
+		"/livez?node=n_a":  http.StatusOK,
+		"/livez?node=n_b":  cluster.ProbeOtherNode,
+		"/livez":           http.StatusOK,
+		"/readyz?node=n_b": http.StatusServiceUnavailable,
+	} {
+		if code := get(target); code != want {
+			t.Errorf("%s = %d, want %d", target, code, want)
+		}
 	}
 }
 

@@ -287,7 +287,8 @@ func TestAntivirusCollection(t *testing.T) {
 	}
 	for _, want := range []string{
 		"[INPUT]\n" + line("Name", "tail") + line("Tag", "linux.clamav") + line("Path", "/var/log/clamav/*.log") + line("Path_Key", "file") +
-			line("DB", "/var/lib/fluent-bit/signalith-clamav.db") + line("Buffer_Max_Size", "256k") + line("Skip_Long_Lines", "On") +
+			line("DB", "/var/lib/fluent-bit/signalith-clamav.db") +
+			line("Refresh_Interval", "10") + line("Rotate_Wait", "30") + line("Buffer_Max_Size", "256k") + line("Skip_Long_Lines", "On") +
 			line("storage.type", "filesystem"),
 		"[FILTER]\n" + line("Name", "sysinfo") + line("Match", "linux.clamav") + line("hostname_key", "hostname"),
 		"[FILTER]\n" + line("Name", "grep") + line("Match", "linux.clamav") + line("Exclude", "log SelfCheck"),
@@ -518,6 +519,11 @@ func TestEveryTailInputSkipsLongLines(t *testing.T) {
 			tails++
 			if !strings.Contains(sec, line("Skip_Long_Lines", "On")) || !strings.Contains(sec, "    Buffer_Max_Size ") {
 				t.Errorf("a tail input does not skip long lines:\n[%s", sec)
+			}
+			// INS3-07: files that rotate fast, or by copytruncate, are
+			// found again within 10 s and the old one read for 30 s more.
+			if !strings.Contains(sec, line("Refresh_Interval", "10")) || !strings.Contains(sec, line("Rotate_Wait", "30")) {
+				t.Errorf("a tail input keeps Fluent Bit's rotation defaults:\n[%s", sec)
 			}
 		}
 	}

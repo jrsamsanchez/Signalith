@@ -1203,14 +1203,14 @@ func (r *Receiver) replay(ctx context.Context) {
 }
 
 // maxReplayTries and minGiveUpAge bound how long the spool keeps an event
-// OpenSearch refuses for now for a reason about the event (such as the
-// shard limit for its day's new index) while it takes other events: it
-// gives up on it once maxReplayTries replays were refused so and the
-// first of them is minGiveUpAge old, so it does not stay in the spool
-// forever. Refusals because of OpenSearch's load (ingest.Busy: too
-// busy, a full disk) never count, nor do replays while OpenSearch takes
-// nothing, so neither an outage nor a sender flooding OpenSearch makes
-// the spool give up on anything.
+// OpenSearch refuses for now for a reason about the event (one that is
+// not ingest.Busy) while it takes other events: it gives up on it once
+// maxReplayTries replays were refused so and the first of them is
+// minGiveUpAge old, so it does not stay in the spool forever. Refusals
+// because of OpenSearch's load or room (ingest.Busy: too busy, a full
+// disk, the shard limit) never count, nor do replays while OpenSearch
+// takes nothing, so neither an outage, a cluster out of shards nor a
+// sender flooding OpenSearch makes the spool give up on anything.
 const (
 	maxReplayTries = 20
 	minGiveUpAge   = 24 * time.Hour

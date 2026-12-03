@@ -633,7 +633,9 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 		// There may be more: next continues after the last one.
 		resp["next"] = findings.CursorOf(list[len(list)-1]).Encode()
 	}
-	if s.conf().Assistant.FirstPass && s.model() != nil {
+	// Only the provider's own server runs the first pass (firstpass.go),
+	// so a tenant's queue does not offer its filter (WF3-10).
+	if s.TenantID == "" && s.conf().Assistant.FirstPass && s.model() != nil {
 		// The queue then offers its filter on the AI first pass's notes.
 		resp["ai_first_pass"] = true
 	}

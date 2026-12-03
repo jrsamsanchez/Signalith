@@ -19,7 +19,9 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/config"
 	"github.com/jrsamsanchez/signalith/internal/findings"
 	"github.com/jrsamsanchez/signalith/internal/investigate"
+	"github.com/jrsamsanchez/signalith/internal/query"
 	"github.com/jrsamsanchez/signalith/internal/respond"
+	"github.com/jrsamsanchez/signalith/internal/search"
 )
 
 // maxInvestigations is how many Investigate with AI runs one server
@@ -116,7 +118,7 @@ func (s *Server) investigator(w http.ResponseWriter, r *http.Request) (*investig
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "No AI model is set up.", "code": "no_model"})
 		return nil, nil, false
 	}
-	inv := &investigate.Investigator{Model: m, Search: s.Engine, Findings: s.Findings, Intel: s.Intel,
+	inv := &investigate.Investigator{Model: m, Search: aiSearches{s: s, r: r, finding: f.ID}, Findings: s.Findings, Intel: s.Intel,
 		Mask: s.conf().Assistant.MaskFields}
 	if s.Respond != nil {
 		var list []respond.Info
@@ -186,11 +188,11 @@ func (s *Server) handleInvestigate(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &stopped) {
 		for _, st := range stopped.Steps {
 			if st.By == "ai" && strings.HasPrefix(st.Error, investigate.RefusedPrefix) {
-				s.Log.Warn("AI investigation search refused", "audit", true, "by", userOf(r), "finding", f.ID, "model", inv.Model.Name(),
+				s.audit(r, "AI investigation search refused", "finding", f.ID, "model", inv.Model.Name(),
 					"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
 			}
 		}
-		s.Log.Warn("Investigate with AI stopped: the model searched for a masked value", "audit", true, "by", userOf(r), "finding", f.ID,
+		s.audit(r, "Investigate with AI stopped: the model searched for a masked value", "finding", f.ID,
 			"model", inv.Model.Name(), "sent_to", sentTo)
 		// Planted text may stop investigations on purpose, to keep AI away
 		// from the findings an attacker cares about: that is a signal on
@@ -209,7 +211,7 @@ func (s *Server) handleInvestigate(w http.ResponseWriter, r *http.Request) {
 		} else if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("the investigation took longer than its time limit (%s) and was stopped; an admin can raise Investigation time limit in Settings, under AI assistant, or use a faster model", shortDuration(limit))
 		}
-		s.Log.Warn("Investigate with AI failed", "audit", true, "by", userOf(r), "finding", f.ID, "model", inv.Model.Name(), "sent_to", sentTo, "err", err)
+		s.audit(r, "Investigate with AI failed", "finding", f.ID, "model", inv.Model.Name(), "sent_to", sentTo, "err", err)
 		send(investigate.Event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -223,11 +225,28 @@ func (s *Server) handleInvestigate(w http.ResponseWriter, r *http.Request) {
 			// A search that could reveal masked values: planted text may
 			// have asked for it, so it is worth a look.
 			refused++
-			s.Log.Warn("AI investigation search refused", "audit", true, "by", userOf(r), "finding", f.ID, "model", res.Model,
+			s.audit(r, "AI investigation search refused", "finding", f.ID, "model", res.Model,
 				"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
 		}
 	}
-	s.Log.Info("finding investigated with AI", "audit", true, "by", userOf(r), "finding", f.ID, "model", res.Model, "sent_to", sentTo,
+	s.audit(r, "finding investigated with AI", "finding", f.ID, "model", res.Model, "sent_to", sentTo,
 		"chars_sent", res.Sent, "ai_searches", searches, "ai_searches_refused", refused, "verdict", res.Verdict)
 	send(investigate.Event{Type: "result", Result: res})
+}
+
+// aiSearches runs the searches an AI investigation chooses, each written
+// to the audit log as the analyst's search with via=investigate-ai, as a
+// search they ran themselves would be (WF3-07).
+type aiSearches struct {
+	s       *Server
+	r       *http.Request
+	finding string
+}
+
+func (a aiSearches) Execute(ctx context.Context, q *query.Query) (*search.Result, error) {
+	start := time.Now()
+	res, err := a.s.Engine.Execute(ctx, q)
+	a.s.auditSearch(a.r, "search.investigate_ai: ran a search Investigate with AI chose",
+		append([]any{"finding", a.finding, "via", "investigate-ai"}, a.s.searchAuditAttrs(q.String(), q, res, err, time.Since(start))...)...)
+	return res, err
 }

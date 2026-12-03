@@ -1,5 +1,7 @@
 {"rule": "5cdeaf3d-1489-477c-95ab-c318559fc051", "cases": [
   {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{"Path":"\\Downloads\\"}},
-  {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{"Path":":/Perflogs/"}},
-  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{}}
+  {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{"Path":"/AppData/Local/Temp/"}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{"Path":"\\Downloads\\ \\AppData\\Local\\Temp\\WinGet\\Microsoft.Winget.Source"}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-AppXDeploymentServer/Operational","event_id":"854","data":{"Path":"/AppData/Local/Temp/WinGet/Microsoft.Winget.Source /AppData/Local/Temp/"}}
 ]}

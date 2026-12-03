@@ -367,13 +367,15 @@ func (j *joiner) run(ctx context.Context) error {
 		return err
 	}
 	defer j.bundle.Clear()
-	// 5. Preflight, before anything is written.
+	// 5. Preflight, before anything is written. It needs the bundle's
+	// OpenSearch settings, so it comes after the join: when it fails, or
+	// writing does, the cluster takes this server back off its keyring.
 	if err := j.preflight(ctx); err != nil {
-		return err
+		return j.takeBack(ctx, err)
 	}
 	// 6-8. Write it all, or nothing.
 	if err := j.write(ctx); err != nil {
-		return err
+		return j.takeBack(ctx, err)
 	}
 	// --merge: this server's own files into the cluster's, once what
 	// joins this server is written and kept.
@@ -727,7 +729,59 @@ func (j *joiner) join(ctx context.Context) error {
 
 // newToken says what to do once the token is used and the join cannot go
 // on.
-const newToken = "Nothing was written. The token is used now: make a new one on Servers → Add a server, then run signalith join again."
+const newToken = "The token is used now: make a new one on Servers → Add a server, then run signalith join again."
+
+// takeBack asks the server the token names to take this server back out
+// of the keyring the join listed it in, once the join cannot be finished
+// here (STO3-08), and adds to err what that leaves for the admin to do.
+func (j *joiner) takeBack(ctx context.Context, err error) error {
+	var f *joinFail
+	if !errors.As(err, &f) {
+		f = &joinFail{code: joinExitFailed, msg: err.Error()}
+	}
+	tail := "The cluster took this server back off its list of servers. " + newToken
+	if werr := j.withdraw(ctx); werr != nil {
+		tail = fmt.Sprintf("The cluster still lists this server (%s, node id %s) as a member: it could not be asked to take it back (%v). "+
+			"Remove it on the Servers page (or with signalith cluster remove %s) before it joins again. %s", j.id.Name, j.id.NodeID, werr, j.id.Name, newToken)
+	}
+	return &joinFail{code: f.code, msg: strings.TrimSpace(f.msg) + " " + tail}
+}
+
+// withdraw asks the server the token names to take back the join
+// (POST /api/cluster/join/withdraw), proving it with the token's secret
+// and the cluster key the bundle carried.
+func (j *joiner) withdraw(ctx context.Context) error {
+	// Even when join was interrupted: the request is short.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), joinTimeout)
+	defer cancel()
+	w, err := clusterjoin.NewWithdraw(j.tok, j.id.NodeID, j.nk.Public(), j.bundle.KID, j.bundle.ClusterKey)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(w)
+	if err != nil {
+		return err
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, j.tok.URL+"/api/cluster/join/withdraw", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	resp, err := j.client.Do(hr)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	var reply struct {
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(raw, &reply)
+	return fmt.Errorf("%s: %s", resp.Status, firstSet(reply.Error, "no reason given"))
+}
 
 // preflight checks, from this machine and with the bundle's settings,
 // that this server can work as a member: OpenSearch answers, trusts and
@@ -763,7 +817,7 @@ func (j *joiner) preflight(ctx context.Context) error {
 	}
 	printFindings(j.env.out, findings)
 	if opensearchcheck.Failed(findings) {
-		return failf(joinExitPreflight, "%s", newToken)
+		return failf(joinExitPreflight, "Nothing was written on this machine.")
 	}
 	return nil
 }
@@ -882,7 +936,7 @@ func (j *joiner) write(ctx context.Context) (err error) {
 			if uerr := u.undo(); uerr != nil {
 				err = fmt.Errorf("%w; undoing it also failed: %v", err, uerr)
 			}
-			err = failf(joinExitWrite, "Could not write what this server needs, so nothing was kept: %v. The token is used now: make a new one, then run signalith join again.", err)
+			err = failf(joinExitWrite, "Could not write what this server needs, so nothing was kept: %v.", err)
 		}
 	}()
 	path := j.o.config

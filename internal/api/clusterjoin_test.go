@@ -37,6 +37,10 @@ type fakeJoin struct {
 	issueErr error
 	// approveErr is what Approve answers when set.
 	approveErr error
+	// withdraw answers Withdraw when set; withdrawn are the node ids
+	// asked.
+	withdraw  func(*clusterjoin.WithdrawRequest) error
+	withdrawn []string
 }
 
 func (f *fakeJoin) Issue(_ context.Context, by string, req JoinTokenRequest) (*clusterjoin.Issued, error) {
@@ -94,6 +98,16 @@ func (f *fakeJoin) Answer(_ context.Context, req *clusterjoin.Request) (string, 
 	f.answered++
 	f.mu.Unlock()
 	return f.answer(req)
+}
+
+func (f *fakeJoin) Withdraw(_ context.Context, req *clusterjoin.WithdrawRequest) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.withdrawn = append(f.withdrawn, req.NodeID)
+	if f.withdraw != nil {
+		return f.withdraw(req)
+	}
+	return nil
 }
 
 func (f *fakeJoin) Waiting() string { return f.waiting }
@@ -370,4 +384,49 @@ func derOf(t *testing.T, p []byte) []byte {
 		t.Fatal("no PEM")
 	}
 	return b.Bytes
+}
+
+// STO3-08: a new server that could not finish its join takes it back;
+// a refusal reads like any other, and counts against the join limits.
+func TestJoinWithdrawAnswers(t *testing.T) {
+	j := &fakeJoin{}
+	ts, _ := newJoinServer(t, j, true)
+	id, _ := clusterjoin.NewID()
+	tok := clusterjoin.Token{URL: "https://siem-a", CA: clusterjoin.Pin([]byte("x")), ID: id, Secret: make([]byte, 32)}
+	w, err := clusterjoin.NewWithdraw(tok, "n_c", make([]byte, 32), "k_1", []byte("cluster key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(w)
+	if code, out := joinPost(t, ts, "/api/cluster/join/withdraw", string(raw)); code != 200 || out["withdrawn"] != true {
+		t.Fatalf("withdraw = %d %v", code, out)
+	}
+	if len(j.withdrawn) != 1 || j.withdrawn[0] != "n_c" {
+		t.Errorf("withdrawn %v", j.withdrawn)
+	}
+	j.withdraw = func(*clusterjoin.WithdrawRequest) error {
+		return errors.Join(clusterjoin.ErrUnavailable, errors.New("opensearch down"))
+	}
+	if code, out := joinPost(t, ts, "/api/cluster/join/withdraw", string(raw)); code != 503 || strings.Contains(out["error"].(string), "opensearch down") {
+		t.Errorf("unavailable = %d %v", code, out)
+	}
+	if code, out := joinPost(t, ts, "/api/cluster/join/withdraw", "{"); code != 403 || out["error"] != clusterjoin.Refused {
+		t.Errorf("not JSON = %d %v", code, out)
+	}
+	j.withdraw = func(*clusterjoin.WithdrawRequest) error {
+		return &clusterjoin.RefusedError{Reason: clusterjoin.ErrProof}
+	}
+	var code int
+	n := 0
+	for n = 0; n < 40; n++ {
+		if code, _ = joinPost(t, ts, "/api/cluster/join/withdraw", string(raw)); code == http.StatusTooManyRequests {
+			break
+		}
+		if code != 403 {
+			t.Fatalf("refused = %d", code)
+		}
+	}
+	if code != http.StatusTooManyRequests || n > 10 {
+		t.Fatalf("not limited after %d refusals (%d)", n, code)
+	}
 }
