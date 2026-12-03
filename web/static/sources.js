@@ -147,10 +147,12 @@
     const look = count('look');
     const perMin = real.reduce((a, s) => a + s.hour, 0) / 60;
     const kpis = el('div', { class: 'kpis src-kpis' },
-      healthKpi('radio-tower', 'Sending now', n(count('sending')), `of ${n(real.length)} seen in 7 days`),
+      // The counts leave sample data out, and say so when there is some
+      // (UI-ACC-16).
+      healthKpi('radio-tower', 'Sending now', n(count('sending')), `of ${n(real.length)} seen in 7 days` + (list.length > real.length ? `, plus ${n(list.length - real.length)} sample` : '')),
       healthKpi('triangle-alert', 'Need a look', n(look), look ? 'Stopped or sharply changed' : 'All as usual', look ? 'warning' : ''),
       healthKpi('circle-pause', 'Stopped', n(count('stopped')), `Nothing for ${sinceText(d.stale)} or more`, count('stopped') ? 'warning' : ''),
-      healthKpi('activity', 'Events per minute', perMin >= 10 ? n(Math.round(perMin)) : perMin.toFixed(1), 'Over the last hour'));
+      healthKpi('activity', 'Events per minute', perMin >= 10 ? n(Math.round(perMin)) : perMin.toFixed(1), list.length > real.length ? 'Over the last hour, sample data left out' : 'Over the last hour'));
 
     const notes = [];
     if (SRC.error) notes.push(dxAlert('warning', 'Couldn’t refresh.', SRC.error + ' What is shown is from ' + ago(SRC.at) + '.'));

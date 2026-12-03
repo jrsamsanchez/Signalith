@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ECEEF4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="signalith-version" content="">
 <title>Sign in · Signalith</title>
@@ -96,7 +98,7 @@
           <button class="link-btn auth__help" type="button" id="demo-admin" aria-expanded="false">Sign in as the demo’s admin</button>
         </div>
         <div class="alert" data-tone="danger" data-state="error" id="login-error" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-circle-alert"/></svg><div><b id="login-error-title">That username and password don’t match.</b><p id="login-error-text">After 10 failed attempts, sign-in pauses for 15 minutes.</p></div></div>
-        <div class="alert" data-tone="warning" data-state="locked" id="login-locked" role="alert"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><div><b>Sign-in is paused.</b><p id="login-locked-text">Too many failed sign-ins from this address.</p></div></div>
+        <div class="alert" data-tone="warning" data-state="locked" id="login-locked" role="alert" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><div><b>Sign-in is paused.</b><p id="login-locked-text">Too many failed sign-ins from this address.</p></div></div>
         <div class="alert" data-tone="success" data-state="signedout" id="login-signedout" role="status"><svg class="icon" aria-hidden="true"><use href="#i-circle-check"/></svg><div><b>You’re signed out.</b><p>Sign in again to continue.</p></div></div>
         <div class="auth__sso" id="sso" hidden>
           <div class="auth__sso-btns">
@@ -182,14 +184,14 @@
         </div>
         <div class="alert" data-tone="danger" id="mfa-error" role="alert" hidden><svg class="icon" aria-hidden="true"><use href="#i-circle-alert"/></svg><div><b id="mfa-error-title"></b><p id="mfa-error-text"></p></div></div>
         <ol class="mfa-steps">
-          <li><b>Scan the QR code</b> with an authenticator app, such as Microsoft Authenticator, Google Authenticator or 1Password.
+          <li><p class="mfa-steps__lead"><b>Scan the QR code</b> with an authenticator app, such as Microsoft Authenticator, Google Authenticator or 1Password.</p>
             <div class="mfa-qr"><img id="mfa-qr" alt="QR code for your authenticator app" width="176" height="176" hidden><span class="mfa-qr__wait" id="mfa-qr-wait">Making a QR code…</span></div>
             <details class="mfa-manual"><summary>Can’t scan it? Type this key instead</summary>
               <div class="mfa-key"><code id="mfa-key"></code><button class="btn btn--ghost btn--icon btn--sm" type="button" id="mfa-key-copy" aria-label="Copy the key" title="Copy the key"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
               <p class="hint">Choose a time-based key. The app shows Signalith with your username.</p>
             </details>
           </li>
-          <li><b>Enter the 6-digit code</b> the app shows.
+          <li><p class="mfa-steps__lead"><b>Enter the 6-digit code</b> the app shows.</p>
             <input class="input input--lg mfa-code" id="mfa-code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="123456" aria-label="Code from the app">
           </li>
         </ol>

@@ -60,7 +60,13 @@
     $('agent-install-needs').replaceChildren(...NEEDS[S.os].map(([ic, title, text]) => el('li', {}, icon(ic), el('span', {}, el('b', {}, title), text))));
   }
   drawNeeds();
-  pageHooks.push((name) => { if (name !== 'data') stopWait(); });
+  pageHooks.push((name) => {
+    if (name === 'data') return;
+    stopWait();
+    // The token is shown only on the visit it was made: leaving the page
+    // puts the placeholder back in the line (UI-ACC-10).
+    agentTokDrop();
+  });
 
   // agentInstallSync is called by app.js each time the setup card loads:
   // it is true when the Signalith Agent is the source on screen, which

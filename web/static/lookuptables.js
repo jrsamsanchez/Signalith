@@ -220,7 +220,7 @@
         const resp = await apiRaw('api/lookuptables/' + encodeURIComponent(n) + qs, { method: 'PUT', headers: { 'Content-Type': 'text/csv' }, body: await f.text() });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
-          showAlert(alertBox, 'The table wasn’t saved', sentence(data.error || resp.statusText));
+          showAlert(alertBox, 'The table wasn’t saved', sentence(data.error || plainStatus(resp.status)));
           return;
         }
         t = data;
@@ -276,7 +276,7 @@
       const resp = await apiRaw('api/lookuptables/' + encodeURIComponent(t.name), { method: 'DELETE' });
       if (!resp.ok) {
         const data = await resp.json().catch(() => ({}));
-        throw new Error(data.error || resp.statusText);
+        throw new Error(data.error || plainStatus(resp.status));
       }
       toast(`Deleted “${t.name}”.`);
     } catch (e) {

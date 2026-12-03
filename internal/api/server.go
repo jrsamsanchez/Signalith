@@ -1431,10 +1431,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// advice is for admins, who are the ones able to change it.
 	if p := principalOf(r); !p.runsServer() {
 		if p != nil && p.Tenant != "" {
-			// The server's other parts are the provider's business.
-			for _, k := range []string{"cluster_banners", "cluster", "sensors", "m365", "syslog"} {
-				delete(out, k)
-			}
+			// The server, its OpenSearch and the events every tenant
+			// sends through it are the provider's business: a tenant user
+			// gets the version and the stale time their pages use
+			// (UI-ADM-03).
+			writeJSON(w, http.StatusOK, map[string]any{"version": out["version"],
+				"stale_after_seconds": out["stale_after_seconds"], "tenant": true})
+			return
 		}
 		brief := map[string]any{"status": status}
 		if problem != "" {

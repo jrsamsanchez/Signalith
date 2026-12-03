@@ -342,10 +342,16 @@
     out.addEventListener('focus', () => out.select());
     const copy = el('button', { type: 'button', class: 'btn btn--secondary tk-secret__copy' }, icon('copy'), el('span', {}, 'Copy'));
     copy.addEventListener('click', () => agentSetupCopy(secret, copy));
+    let copied = false;
+    const guard = shownOnce(d, () => copied, 'the token');
+    // A stray click outside must not lose a token shown only once.
+    d.onclick = null;
+    copy.addEventListener('click', () => { copied = true; });
+    out.addEventListener('copy', () => { copied = true; });
     const done = el('button', { type: 'button', class: 'btn btn--primary', onclick: close }, 'Done');
     fill(d,
-      modalHead('tk-dialog', 'Copy your new token', `For “${t.name}”.`, close),
-      el('div', { class: 'modal__body' },
+      modalHead('tk-dialog', 'Copy your new token', `For “${t.name}”.`, guard.tryClose),
+      el('div', { class: 'modal__body' }, guard.warn,
         el('div', { class: 'tk-secret' }, out, copy),
         el('div', { class: 'alert', 'data-tone': 'warning', role: 'status' }, icon('triangle-alert'),
           el('div', {}, el('b', {}, 'You won’t see this token again.'),

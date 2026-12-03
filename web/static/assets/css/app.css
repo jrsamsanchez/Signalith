@@ -178,6 +178,10 @@ h1, h2, h3, h4 { font-weight: 600; letter-spacing: var(--track-tight); line-heig
 ul[role="list"], ol[role="list"] { list-style: none; padding: 0; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* A link inside running text is underlined: its colour alone is too close
+   to the muted text around it (WCAG 1.4.1). Nav, buttons and cards keep
+   their own look. */
+:where(p, .hint, .card__sub, .st-hint, .muted, .mt-help, .nt-help, .modal__desc) a:not(.btn):not([role="button"]) { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 code, kbd, samp, pre, .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
@@ -244,6 +248,7 @@ kbd {
 .nav__item > .icon { color: var(--text-3); transition: color var(--t-fast); }
 .nav__item:hover { background: var(--hover); color: var(--text); text-decoration: none; }
 .nav__item:hover > .icon { color: var(--text-2); }
+.nav__item.is-best { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
 .nav__item[aria-current="page"] { color: var(--text); background: var(--accent-soft); }
 .nav__item[aria-current="page"] > .icon { color: var(--accent); }
 .nav__item[aria-current="page"]::before {
@@ -857,6 +862,9 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 .inspector__title { font-size: var(--fs-lg); font-weight: 600; line-height: 1.35; letter-spacing: var(--track-tight); }
 .inspector__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--text-3); font-size: var(--fs-sm); }
 .dotsep { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; }
+.inspector__meta { overflow: hidden; padding: 3px 3px 3px 0; margin: -3px -3px -3px 0; }
+.inspector__meta > .dotted { position: relative; }
+.inspector__meta > .dotted::before { content: ""; position: absolute; left: -6.5px; top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: currentColor; opacity: .6; }
 .inspector .tabs { padding: 0 8px; margin-top: 6px; }
 .inspector__body { flex: 1; min-height: 0; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .inspector__foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; box-shadow: inset 0 1px 0 var(--line-subtle); background: var(--raised); }
@@ -1054,6 +1062,8 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 .mfa-steps > li { position: relative; display: grid; gap: 12px; padding-left: 36px; color: var(--text-2); line-height: 1.5; counter-increment: mfa; }
 .mfa-steps > li::before { content: counter(mfa); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 600 var(--fs-sm)/1 var(--font-sans); color: var(--accent); background: var(--accent-soft); }
 .mfa-steps > li > b { color: var(--text); font-weight: 600; }
+.mfa-steps__lead { margin: 0; }
+.mfa-steps__lead > b { color: var(--text); font-weight: 600; }
 .mfa-qr { display: grid; place-items: center; width: 192px; height: 192px; padding: 8px; border-radius: var(--r-lg); background: #fff; box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
 .mfa-qr img { display: block; width: 176px; height: 176px; image-rendering: pixelated; }
 .mfa-qr__wait { color: #5b6275; font-size: var(--fs-sm); }
@@ -1194,22 +1204,23 @@ dialog.modal::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
   .stage__card { bottom: 112px; }
   .stage__tether { bottom: 158px; }
 }
-/* touch screens: controls are at least 36px, and the ones used on every
-   page (menu, theme, account, navigation, tabs) 44px, the size a finger
-   needs (SPEC 11, WCAG 2.5.8) */
+/* touch screens: every control is at least 44px, the size a finger
+   needs (SPEC 11, WCAG 2.5.8 asks 24px). Checkboxes get a 44px hit area
+   around a 20px box, so table rows don't grow more than they must. */
 @media (pointer: coarse) {
-  :root { --h-sm: 36px; --h-md: 40px; }
-  .seg { height: 44px; }
-  .seg button { height: 40px; }
-  .seg--sm { height: 40px; }
-  .seg--sm button { height: 36px; min-width: 36px; justify-content: center; }
-  .check, .switch, .link-btn { min-height: 36px; }
-  .try button { height: 36px; padding: 0 12px; }
+  :root { --h-sm: 44px; --h-md: 44px; }
+  .seg, .seg--sm { height: 48px; }
+  .seg button, .seg--sm button { height: 44px; min-width: 44px; justify-content: center; }
+  .check, .switch, .link-btn { min-height: 44px; }
+  .check input { width: 20px; height: 20px; }
+  .table .col-check { width: 48px; }
+  .table td.col-check .check, .table th.col-check .check { min-width: 44px; min-height: 44px; margin: -12px 0; justify-content: center; }
+  .try button { height: 44px; padding: 0 12px; }
   .topbar .btn--icon, .topbar .user-btn, .topbar .tenant-btn, .topbar .setup-chip { min-width: 44px; min-height: 44px; }
   .nav__item { height: 44px; }
   .set-tab { min-height: 44px; }
-  .field-row { height: 40px; }
-  #page-dashboards button.db-legend-item { min-height: 28px; margin: 0 -6px; }
+  .field-row { height: 44px; }
+  #page-dashboards button.db-legend-item { min-height: 32px; margin: 0 -6px; }
 }
 /* phones: fields at 16px, so iOS does not zoom the page in when one gets focus */
 @media (max-width: 720px) and (pointer: coarse) {
@@ -1795,6 +1806,12 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-dashboards .card__head > :first-child { min-width: 0; }
 #page-dashboards .card__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-dashboards .card__actions { flex: none; }
+/* phones: a card with two or more header links puts them under the title,
+   so the title is not cut to a few letters */
+@media (max-width: 480px) {
+  #page-dashboards .card__head:has(.card__actions > .btn:nth-of-type(2)) { flex-wrap: wrap; }
+  #page-dashboards .card__head:has(.card__actions > .btn:nth-of-type(2)) > :first-child { flex: 1 1 100%; }
+}
 #page-dashboards .db-legend-slot { display: flex; align-items: center; margin-right: 8px; }
 #page-dashboards .db-legend-slot:empty { display: none; }
 #page-dashboards .db-card-alert { margin: 12px 16px 0; padding: 8px 10px; font-size: var(--fs-sm); }
@@ -2086,9 +2103,9 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
   #page-findings .table--stack .cell-sub { height: auto; }
   /* keep the row checkbox on phones so bulk actions still work by touch */
   #page-findings .table--stack tr { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "check sev age" "title title title" "status status owner"; }
-  #page-findings .table--stack td.col-check { grid-area: check; display: flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; margin: -6px 0 -6px -8px; }
-  /* the label fills the 32px cell, so a near miss still selects instead of opening the finding */
-  #page-findings .table--stack td.col-check .check { width: 32px; height: 32px; justify-content: center; }
+  #page-findings .table--stack td.col-check { grid-area: check; display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -12px 0 -12px -12px; }
+  /* the label fills the 44px cell, so a near miss still selects instead of opening the finding */
+  #page-findings .table--stack td.col-check .check { width: 44px; height: 44px; margin: 0; justify-content: center; }
   /* viewers have no checkbox column (data-min-role), so the row drops it */
   body:not([data-role="analyst"]):not([data-role="admin"]) #page-findings .table--stack tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "sev age" "title title" "status owner"; }
   #page-findings .table--stack td[data-col="status"] .cell-det { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -3755,7 +3772,9 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
   #page-users .u-table td[data-col="act"] { flex: none; }
   #page-users .u-table td[data-col="role"] { order: 2; margin-left: 44px; }
   #page-users .u-table td[data-col="status"] { order: 3; }
-  #page-users .u-table td[data-col="last"] { order: 4; color: var(--text-3); }
+  /* last sign-in always on its own line under role and status, so a row
+     with a long status lays out like the others (UI-ACC-17) */
+  #page-users .u-table td[data-col="last"] { order: 4; flex-basis: 100%; margin-left: 44px; color: var(--text-3); }
   #page-users .u-table td[data-col="last"]::before { content: "Last sign-in: "; }
   #page-users .u-table td[data-col="source"] { display: none; }
   #page-users .u-user__src { display: inline; }
@@ -6448,7 +6467,11 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
   transition: box-shadow var(--t-fast), transform var(--t-fast);
 }
 #page-notebooks .nb-card:hover { box-shadow: var(--elev-card), inset 0 0 0 1px var(--accent-ring); }
-#page-notebooks .nb-card:focus-visible { outline: none; box-shadow: var(--elev-card), 0 0 0 3px var(--accent-ring); }
+#page-notebooks .nb-card { position: relative; }
+#page-notebooks .nb-card:has(.nb-card__open:focus-visible) { box-shadow: var(--elev-card), 0 0 0 3px var(--accent-ring); }
+#page-notebooks .nb-card__open { all: unset; cursor: pointer; }
+#page-notebooks .nb-card__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+#page-notebooks .nb-card__open:focus-visible { outline: none; }
 #page-notebooks .nb-card--sk { cursor: default; gap: 10px; }
 #page-notebooks .nb-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #page-notebooks .nb-card__icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); }
@@ -6722,3 +6745,16 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
 .skip-link { position: fixed; top: 8px; left: 8px; z-index: 1000; padding: 10px 14px; border-radius: var(--r-md); background: var(--overlay); color: var(--text); font-weight: 600; box-shadow: var(--elev-pop); transform: translateY(-200%); }
 .skip-link:focus { transform: none; outline: 2px solid var(--accent); outline-offset: 2px; }
 #content:focus { outline: none; }
+
+/* touch screens: text-sized buttons in rows and forms (a finding's or
+   source's name, Reset) get padding that their negative margin takes
+   back, so the tap area grows and the row keeps its height (WCAG 2.5.8). */
+@media (pointer: coarse) {
+  :is(#page-findings, #page-detections) .dx-rowlink { padding-block: 8px; margin-block: -8px; }
+  #page-sources .src-name { padding-block: 3px; margin-block: -3px; }
+  .link-btn { padding-block: 13px; margin-block: -13px; }
+}
+
+/* Settings: which tenant a page is for, when a provider admin works in one */
+.set-scope { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }
+.cp-summary__note { margin: 6px 0 0; color: var(--text-3); font-size: var(--fs-xs); }
