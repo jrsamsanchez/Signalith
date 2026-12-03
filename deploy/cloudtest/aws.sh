@@ -217,9 +217,13 @@ EOF
 }
 
 # Test-only values: the smoke test signs in with a password over HTTP
-# Basic, which two-step sign-in for admins refuses.
+# Basic, which two-step sign-in for admins refuses. Every value lives in this
+# file, not in --set, because the smoke test upgrades with this file alone:
+# an upgrade without opensearch.replicas=3 would shrink OpenSearch to one node.
 values() {
   cat >"$DIR/values-test.yaml" <<EOF
+opensearch:
+  replicas: 3
 server:
   replicas: 2
   config: { auth: { mfa_required: "off" } }
@@ -232,7 +236,7 @@ install_charts() {
   values
   say "Signalith $VER with the chart's own OpenSearch"
   helm upgrade --install sig oci://ghcr.io/jrsamsanchez/charts/signalith --version "$VER" -n signalith --create-namespace \
-    -f "$DIR/values-test.yaml" --set opensearch.replicas=3 --wait --timeout 20m
+    -f "$DIR/values-test.yaml" --wait --timeout 20m
   say "Signalith $VER with Amazon OpenSearch Service"
   helm upgrade --install aos oci://ghcr.io/jrsamsanchez/charts/signalith --version "$VER" -n sig-aos \
     -f "$DIR/values-test.yaml" --set opensearch.enabled=false \
@@ -258,8 +262,11 @@ test_sig() {
 
 # api NS PATH [BODY] as the built-in admin of the release in NS, through a
 # port-forward on 29000.
+# api signs in as the built-in admin: with the password test_aos chose, or
+# else with the first one, which only lets the admin choose a new one.
 api() {
-  pw=$(kubectl -n "$1" get secret "$( [ "$1" = signalith ] && echo sig || echo aos)-signalith-secrets" -o jsonpath='{.data.initial-admin-password}' | base64 -d)
+  if [ -s "$DIR/admin-pw-$1" ]; then pw=$(cat "$DIR/admin-pw-$1")
+  else pw=$(kubectl -n "$1" get secret "$( [ "$1" = signalith ] && echo sig || echo aos)-signalith-secrets" -o jsonpath='{.data.initial-admin-password}' | base64 -d); fi
   P=$pw python3 -c 'import os;print("user = \"signalithadmin:%s\"" % os.environ["P"].replace("\\","\\\\").replace("\"","\\\""))' >"$DIR/curl-admin"
   chmod 600 "$DIR/curl-admin"
   if [ $# -ge 3 ]; then
@@ -278,6 +285,13 @@ test_aos() {
   say "Signalith on Amazon OpenSearch Service"
   forward sig-aos
   api sig-aos /readyz | grep -q '"ready":true' && ok "ready on Amazon OpenSearch Service" || bad "not ready on Amazon OpenSearch Service"
+  if [ ! -s "$DIR/admin-pw-sig-aos" ]; then
+    new=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+    body=$(CUR=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.initial-admin-password}' | base64 -d) NEW=$new \
+      python3 -c 'import json,os;print(json.dumps({"current_password":os.environ["CUR"],"new_password":os.environ["NEW"]}))')
+    api sig-aos /api/me/password "$body" >/dev/null && printf '%s' "$new" >"$DIR/admin-pw-sig-aos"
+    unset body new
+  fi
   token=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
   host=aos$(date +%s)
   for i in 1 2 3; do
@@ -297,8 +311,9 @@ test_aos() {
 guardduty() {
   say "GuardDuty: input transformer and custom parser"
   if ! det=$(aws guardduty list-detectors --query 'DetectorIds[0]' --output text 2>"$DIR/gd-error.txt"); then
-    echo "NOT RUN: GuardDuty is not allowed in this account ($(grep -o 'service control policy\|AccessDenied[A-Za-z]*' "$DIR/gd-error.txt" | head -1))" | tee -a "$RES"
-    return 0
+    echo "NOT RUN: GuardDuty is not allowed in this account ($(grep -o 'service control policy\|AccessDenied[A-Za-z]*' "$DIR/gd-error.txt" | head -1)); the parser half runs with the sample from docs/aws-guardduty.md" | tee -a "$RES"
+    printf '%s\n' "$GD_SAMPLE" >"$DIR/gd-lines.json"
+    gd_parse; return 0
   fi
   if [ "$det" = None ]; then det=$(aws guardduty create-detector --enable --tags purpose=signalith-test --query DetectorId --output text); touch "$DIR/made-detector"; fi
   aws logs create-log-group --log-group-name /aws/events/signalith-guardduty 2>/dev/null || true
@@ -324,29 +339,39 @@ for m in json.load(open(sys.argv[1])):
 print(ok)' "$DIR/gd-events.json")
   total=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' "$DIR/gd-events.json")
   [ "$total" -gt 0 ] && [ "$n" = "$total" ] && ok "input transformer made $n valid JSON findings" || bad "input transformer: $n of $total findings are valid JSON"
-  forward signalith
-  parser='{"name":"guardduty","sourcetype":"aws:guardduty","vendor_product":"GuardDuty","model":"Alerts","format":"json","time_field":"updated","time_format":"iso8601","mappings":[{"from":"title","to":"description"},{"from":"severity","to":"severity_id"},{"from":"instance","to":"dest"},{"from":"remote_ip","to":"src"},{"from":"access_key_user","to":"user"}]}'
-  api signalith /api/parsers/guardduty "$parser" PUT >"$DIR/gd-parser.json"
-  token=$(kubectl -n signalith get secret sig-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
   python3 -c 'import json,sys
 for m in json.load(open(sys.argv[1])):
     try: print(json.dumps(json.loads(m)))
     except Exception: pass' "$DIR/gd-events.json" >"$DIR/gd-lines.json"
+  gd_parse
+}
+
+# The sample finding of docs/aws-guardduty.md, as the rule's template makes it.
+GD_SAMPLE='{"id":"a1b2c3","type":"UnauthorizedAccess:EC2/SSHBruteForce","severity":8,"title":"203.0.113.7 is performing SSH brute force attacks against i-0abc.","account":"123456789012","region":"us-east-1","instance":"i-0abc","access_key_user":"","remote_ip":"203.0.113.7","updated":"2026-12-02T18:04:11.000Z"}'
+
+# gd_parse makes the documented parser and sends gd-lines.json with the
+# custom.guardduty tag, on the release whose admin password test_aos chose.
+gd_parse() {
+  forward sig-aos
+  parser='{"name":"guardduty","sourcetype":"aws:guardduty","vendor_product":"GuardDuty","model":"Alerts","format":"json","time_field":"updated","time_format":"iso8601","mappings":[{"from":"title","to":"description"},{"from":"severity","to":"severity_id"},{"from":"instance","to":"dest"},{"from":"remote_ip","to":"src"},{"from":"access_key_user","to":"user"}]}'
+  api sig-aos /api/parsers/guardduty "$parser" PUT >"$DIR/gd-parser.json"
+  token=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
   code=$(curl -sk -o "$DIR/gd-ingest.json" -w '%{http_code}' -H "Authorization: Bearer $token" -H "X-Signalith-Tag: custom.guardduty" \
     --data-binary "@$DIR/gd-lines.json" https://localhost:29779/api/ingest)
   [ "$code" = 200 ] && ok "findings accepted with the custom.guardduty tag" || bad "ingest answered $code"
   sleep 20
-  api signalith /api/search '{"query":"sourcetype=aws:guardduty | stats count by datamodel","earliest":"-30d","latest":"+1d"}' >"$DIR/gd-search.json"
+  api sig-aos /api/search '{"query":"sourcetype=aws:guardduty | stats count by datamodel","earliest":"-30d","latest":"+1d"}' >"$DIR/gd-search.json"
   grep -q Alerts "$DIR/gd-search.json" && ok "findings searchable as Alerts" || bad "findings not found as Alerts (gd-search.json)"
   kill $PF 2>/dev/null || true
 }
 
-test_all() {
+test_all() { # test_all [sig] [aos] [guardduty]: all three by default
   tools; eksctl utils write-kubeconfig --cluster $NAME >/dev/null
   : >"$RES"; echo "Signalith $VER on AWS, $(date -u)" >>"$RES"
   echo "Amazon OpenSearch Service: $(aws opensearch describe-domain --domain-name sig-test --query DomainStatus.EngineVersion --output text)" >>"$RES"
   echo "GuardDuty: findings sent through a port-forward; the EventBridge API destination itself is not exercised" >>"$RES"
-  test_sig; test_aos; guardduty
+  rm -f "$DIR/gd-lines.json"
+  for t in ${@:-sig aos guardduty}; do case $t in sig) test_sig ;; aos) test_aos ;; guardduty) guardduty ;; esac; done
   say "Results"; cat "$RES"
 }
 
@@ -387,7 +412,7 @@ down() {
   aws iam delete-policy --policy-arn arn:aws:iam::$ACCOUNT:policy/signalith-test-secrets 2>/dev/null || true
   # Volumes the cluster tagged as its own, should any be left.
   for v in $(aws ec2 describe-volumes --filters Name=tag:KubernetesCluster,Values=$NAME Name=status,Values=available --query 'Volumes[].VolumeId' --output text); do aws ec2 delete-volume --volume-id "$v"; done
-  rm -f "$DIR/master-password" "$DIR/curl-admin"
+  rm -f "$DIR/master-password" "$DIR/curl-admin" "$DIR"/admin-pw-*
   cost
 }
 
@@ -403,7 +428,7 @@ cost() {
 
 case "${1:-}" in
   up) up ;;
-  test) test_all ;;
+  test) shift; test_all "$@" ;;
   down) down ;;
   cost) cost ;;
   *) sed -n '14,20p' "$0"; exit 2 ;;
