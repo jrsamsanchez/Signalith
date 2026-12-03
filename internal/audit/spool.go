@@ -928,6 +928,10 @@ var ErrLoginRefused = errors.New("the login may not write audit records")
 var LoginRefusedAlert = 15 * time.Minute
 
 func loginRefusal(e store.BulkItemError) bool {
+	// A write block (a full disk) is a 403 too, but not the login's.
+	if e.Type == "cluster_block_exception" {
+		return false
+	}
 	return e.Status == http.StatusForbidden || e.Status == http.StatusUnauthorized || e.Type == "security_exception"
 }
 
@@ -936,7 +940,7 @@ func loginRefusal(e store.BulkItemError) bool {
 // LoginRefusedAlert, once until a flush succeeds.
 func (s *Sink) loginRefusedLocked(err error) *Event {
 	if !isLoginRefused(err) {
-		s.refusedSince = time.Time{}
+		s.refusedSince, s.refusedTold = time.Time{}, false
 		return nil
 	}
 	now := s.now()
@@ -966,6 +970,9 @@ func isLoginRefused(err error) bool {
 	}
 	var se *store.Error
 	if errors.As(err, &se) {
+		if strings.Contains(se.Body, "cluster_block_exception") {
+			return false
+		}
 		return se.Status == http.StatusForbidden || se.Status == http.StatusUnauthorized
 	}
 	return strings.Contains(err.Error(), "security_exception")

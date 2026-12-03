@@ -248,4 +248,8 @@ func TestLoginRefusalIsRaised(t *testing.T) {
 	if !isLoginRefused(&store.Error{Status: 403}) {
 		t.Error("a 403 answer did not count as a login refusal")
 	}
+	if isLoginRefused(&store.Error{Status: 403, Body: `{"error":{"type":"cluster_block_exception"}}`}) ||
+		loginRefusal(store.BulkItemError{Status: 403, Type: "cluster_block_exception"}) {
+		t.Error("a write block counted as a login refusal")
+	}
 }
