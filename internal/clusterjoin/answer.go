@@ -6,6 +6,7 @@ package clusterjoin
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
@@ -122,7 +123,9 @@ func DefaultCredential(view func() View) CredentialFunc {
 		if auditCert == "" && o.CertFile != "" && o.AuditUsername == "" {
 			dir := filepath.Dir(o.CertFile)
 			auditCert, auditKey = filepath.Join(dir, ospki.AuditCertFile), filepath.Join(dir, ospki.AuditKeyFile)
-			if _, err := os.Stat(auditCert); err != nil {
+			// Only the audit certificate Signalith's installs make: a file
+			// of another name there is not sent to a new server.
+			if b, err := os.ReadFile(auditCert); err != nil || certCN(b) != ospki.AuditName {
 				auditCert, auditKey = "", ""
 			}
 		}
@@ -587,4 +590,18 @@ func agentListenSet(c *config.Config) string {
 		return ""
 	}
 	return c.Server.AgentListen
+}
+
+// certCN is the common name of the first certificate in pemData, "" when
+// there is none.
+func certCN(pemData []byte) string {
+	block, _ := pem.Decode(pemData)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return ""
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return ""
+	}
+	return cert.Subject.CommonName
 }

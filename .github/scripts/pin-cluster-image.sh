@@ -14,10 +14,11 @@
 set -eu
 version=${1:?usage: pin-cluster-image.sh VERSION}
 version=${version#v}
-case "$version" in
-  [0-9]*.[0-9]*.[0-9]*) ;;
-  *) echo "pin-cluster-image.sh: $version is not like 1.2.3" >&2; exit 1 ;;
-esac
+# The whole of it, not a prefix: it goes into URLs, a file name and sed.
+if ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?' ||
+  [ "$(printf '%s\n' "$version" | wc -l)" -ne 1 ]; then
+  echo "pin-cluster-image.sh: $version is not like 1.2.3" >&2; exit 1
+fi
 repo=https://github.com/jrsamsanchez/Signalith/releases/download/v$version
 file=deploy/docker/docker-compose.cluster.yml
 tmp=$(mktemp -d)
