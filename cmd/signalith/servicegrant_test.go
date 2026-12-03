@@ -141,3 +141,28 @@ func TestWinClean(t *testing.T) {
 		}
 	}
 }
+
+// A file in the config folder is removed only when one of its names
+// (hard links) is outside the folder: a file with one name, or with all
+// its names inside (as securefile's CommitNew has for a moment), is kept.
+func TestNamesOutside(t *testing.T) {
+	dir := `C:\ProgramData\Signalith`
+	for _, tc := range []struct {
+		names []string
+		dir   string
+		want  bool
+	}{
+		{[]string{`\ProgramData\Signalith\node.id`}, dir, false},
+		{[]string{`\ProgramData\Signalith\node.id`, `\ProgramData\Signalith\state\.node.id.tmp`}, dir, false},
+		{[]string{`\programdata\signalith\a`, `\ProgramData\Signalith\b`}, dir + `\`, false},
+		{[]string{`\ProgramData\Signalith\link.txt`, `\Users\admin\secret.txt`}, dir, true},
+		{[]string{`\ProgramData\Signalith\link.txt`, `\ProgramData\Signalith2\b`}, dir, true},
+		{[]string{`\ProgramData\Signalith\link.txt`, `\ProgramData`}, dir, true},
+		{[]string{`\a`, `\b`}, `\\server\share\Signalith`, true},
+		{[]string{`\a`}, `\\server\share\Signalith`, false},
+	} {
+		if got := namesOutside(tc.names, tc.dir); got != tc.want {
+			t.Errorf("namesOutside(%q, %q) = %v, want %v", tc.names, tc.dir, got, tc.want)
+		}
+	}
+}
