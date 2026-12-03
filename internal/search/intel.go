@@ -99,9 +99,14 @@ var noMatch = map[string]any{"bool": map[string]any{"must_not": []any{map[string
 // threatFilter compiles threatmatch into a filter that keeps events
 // where any field equals an active indicator value. Values go to
 // OpenSearch as terms clauses, so events never stream through the server.
-func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
+//
+// limited names the fields on which, past OpenSearch's clause limit, some
+// domains or emails match only in lower or upper case: a field without a
+// lowercased copy, or one with it in data stored before the copy
+// (marked " in data stored before 0.4.3").
+func (e *Engine) threatFilter(c *query.ThreatMatch) (filter map[string]any, limited []string, err error) {
 	if e.Intel == nil {
-		return nil, errIntelOff
+		return nil, nil, errIntelOff
 	}
 	fields := c.Fields
 	if len(fields) == 0 {
@@ -236,27 +241,43 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 			}
 		}
 		if ok && !flush() {
+			ok = false
 			capLogged(class, 1)
 		}
+		if !ok {
+			for _, f := range on {
+				if slices.Contains(datamodel.FoldedFields, f) {
+					f += OlderDataNote
+				}
+				limited = append(limited, f)
+			}
+		}
 	}
+	slices.Sort(limited)
+	limited = slices.Compact(limited)
 	if len(should) == 0 {
-		return noMatch, nil
+		return noMatch, limited, nil
 	}
-	return map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}, nil
+	return map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}, limited, nil
 }
+
+// OlderDataNote marks a field of Result.IntelCaseLimited whose lowercased
+// copy only data stored since 0.4.3 has.
+const OlderDataNote = " in data stored before 0.4.3"
 
 // capNoted is when capLogged last logged, in Unix seconds.
 var capNoted atomic.Int64
 
 // capLogged says, at most once an hour, that left indicators of class
-// match in data stored before the lowercased copies (datamodel.FoldedFields)
-// only as written, in lower or in upper case.
+// match in data stored before the lowercased copies (datamodel.FoldedFields),
+// and in fields without them, only as written, in lower or in upper case.
+// Each search that hit the limit says so too (Result.IntelCaseLimited).
 func capLogged(class string, left int) {
 	now := time.Now().Unix()
 	if last := capNoted.Load(); now-last < 3600 || !capNoted.CompareAndSwap(last, now) {
 		return
 	}
-	slog.Info("threatmatch: past OpenSearch's clause limit, some indicators match events stored before this version only in lower or upper case; events stored since match in any case",
+	slog.Warn("threatmatch: past OpenSearch's clause limit, some indicators match only in lower or upper case in events stored before this version and in fields without a lowercased copy",
 		"type", class, "indicators", left)
 }
 

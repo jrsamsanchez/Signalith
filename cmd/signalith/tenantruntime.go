@@ -335,7 +335,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 	archiveCrypto(ret.Archive, c, t.r.clusterKey)
 	warnUntrustedArchives(log, ret.Archive, c)
 	maxAge := eventAge(c, ret)
-	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), Prefix: prefix, MaxEventAge: maxAge, Limits: t.limits, Tenant: id, Log: log,
+	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), ByQuery: cl, Prefix: prefix, MaxEventAge: maxAge, Limits: t.limits, Tenant: id, Log: log,
 		Rollover: &ingest.Rollover{Client: cl, Prefix: prefix, MaxShardBytes: c.OpenSearch.RolloverBytes(), Log: log,
 			ByMonth: byMonth(c, ret, t.r.shared)}}
 	pipeline.SetURLQuery(c.URLQueryMode())

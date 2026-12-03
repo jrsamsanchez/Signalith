@@ -232,9 +232,9 @@ func TestThreatMatchMixedCaseCoversLargeFeeds(t *testing.T) {
 	if err := s.Add(context.Background(), inds); err != nil {
 		t.Fatal(err)
 	}
-	filter, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query"}})
-	if err != nil {
-		t.Fatal(err)
+	filter, limited, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query"}})
+	if err != nil || len(limited) != 0 {
+		t.Fatal(err, limited)
 	}
 	if n := strings.Count(asJSON(filter), `{"regexp":`); n == 0 || n > maxIntelClauses {
 		t.Fatalf("%d regexp clauses", n)
@@ -276,7 +276,7 @@ func TestThreatMatchUsesLowercasedCopies(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	filter, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{})
+	filter, _, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,5 +291,27 @@ func TestThreatMatchUsesLowercasedCopies(t *testing.T) {
 	}
 	if strings.Contains(body, `"url.lc"`) || strings.Contains(body, `"src.lc"`) {
 		t.Error("a field without a lowercased copy is asked for one")
+	}
+}
+
+// Past the clause limit, a search says on which fields some indicators
+// match only in lower or upper case: always on a field without a
+// lowercased copy, and on one with it only in older data (re-check
+// round 2, 3).
+func TestThreatMatchSaysWhereCaseIsLimited(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	var inds []intel.Indicator
+	for i := range 120000 {
+		inds = append(inds, intel.Indicator{Type: intel.TypeDomain, Value: fmt.Sprintf("very-long-host-name-%d.evil.example", i), Source: "big"})
+	}
+	if err := s.Add(context.Background(), inds); err != nil {
+		t.Fatal(err)
+	}
+	_, limited, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{Fields: []string{"query", "my_domain"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(limited, []string{"my_domain", "query" + OlderDataNote}) {
+		t.Errorf("limited = %q", limited)
 	}
 }
