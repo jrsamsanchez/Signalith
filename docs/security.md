@@ -834,6 +834,35 @@ the state folder on a local disk ([Identity](servers.md#identity)).
 - Linux: `sudo ls -la /var/lib/signalith /var/lib/signalith/tls /etc/signalith`.
 - Windows: `icacls C:\ProgramData\Signalith /t`.
 
+### Package repository
+
+Shown on Linux servers that install Signalith from its rpm repository
+(`/etc/yum.repos.d/signalith.repo` or `/etc/zypp/repos.d/signalith.repo`).
+
+**Looks at:** the newest copy of the repository's `repomd.xml` that dnf, yum or zypper
+kept in `/var/cache`, and the build time it carries under the repository's signature.
+signalith.io rebuilds the repository every week. dnf, yum and zypper accept any
+`repomd.xml` with a good signature, however old: unlike apt, which refuses Signalith's
+apt repository 14 days after it was built (`Valid-Until`), they have no way to refuse
+an old copy. So someone who controls what this computer downloads could serve an old
+signed copy and keep it from seeing new releases. This check can't stop that; it shows
+it.
+
+- Good: the copy was built in the last 14 days.
+- Needs attention: it was built more than 14 days ago. Either the package manager hasn't
+  fetched it lately (dnf's own timer does, every few hours, with the 6-hour
+  `metadata_expire` of `signalith.repo`), or something serves an old copy.
+- Can't tell: the repository is set up but its data hasn't been fetched yet.
+
+**To fix:** `sudo dnf makecache --repo signalith` (SUSE: `sudo zypper refresh signalith`),
+then re-check. If it is still old while the server reaches signalith.io, compare with
+`https://signalith.io/rpm/repodata/repomd.xml` fetched from another network (its
+`<revision>` is the build time in seconds), and the version in it with the latest
+release.
+
+**How to check by hand:** `grep -h revision /var/cache/dnf/signalith-*/repodata/repomd.xml`
+and `date -d @<revision>`.
+
 ## Standard or strict certificate authority
 
 With Signalith's own certificate, computers that trust its certificate authority accept

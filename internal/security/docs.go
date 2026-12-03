@@ -76,6 +76,7 @@ var (
 	docSecDisk            = DocLink{File: "security.md", Anchor: "disk-encryption"}
 	docSecOSDisk          = DocLink{File: "security.md", Anchor: "where-opensearch-keeps-events"}
 	docSecFiles           = DocLink{File: "security.md", Anchor: "file-permissions"}
+	docSecRepo            = DocLink{File: "security.md", Anchor: "package-repository"}
 	docSecNotChecked      = DocLink{File: "security.md", Anchor: "not-checked-here"}
 	docTokensHow          = DocLink{File: "agent-tokens.md", Anchor: "how-tokens-work"}
 	docTokensReplace      = DocLink{File: "agent-tokens.md", Anchor: "replace-a-shared-token"}
@@ -90,7 +91,7 @@ func AllDocs() []DocLink {
 		docHTTPSAgents, docHTTPSTrust, docHTTPSOldToken, docClusterResetKey, docOSPoint, docOSLinux, docOSCerts, docOSDocker, docOSNotLoaded, docOSRoles, docEncDocker,
 		docEncElsewhere, docEncKey, docEncChange, docEncBackup, docEncWhat, docEncNot, docEncLosing, docEncDisk,
 		docEncInUse, docEncCommands, docRetArchives, docUsersBuiltin, docUsersLocal, docUsersDirectory, docStartLinux,
-		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docTokensHow, docTokensReplace,
+		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docSecRepo, docTokensHow, docTokensReplace,
 		docAPITokens, docSecNotChecked, docKubernetesSecurity, docBackupRole, docOSAuditLogin}
 }
 
