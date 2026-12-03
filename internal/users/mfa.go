@@ -48,6 +48,12 @@ type MFA struct {
 	// Pending is a key being set up and not yet confirmed with a code
 	// from the app: sign-in does not ask for it.
 	Pending bool
+	// SetupSecret is the new key being set up (Pending) for a user who
+	// keeps passkeys: Secret stays the key their recovery codes are
+	// keyed with, so those keep working until the new key is confirmed
+	// and new recovery codes are made with it. Plain only in memory, like
+	// Secret.
+	SetupSecret string
 	// NoApp says there is no authenticator app: the user has passkeys
 	// only, and Secret only keys the recovery codes. It is never shown.
 	NoApp bool
@@ -72,6 +78,15 @@ type MFA struct {
 	// codes from the app are refused until a recovery code or a passkey
 	// is accepted, or an admin resets two-step sign-in.
 	Failures int
+}
+
+// setupKey is the key a pending set-up confirms: SetupSecret when the
+// user keeps passkeys and their recovery codes, else Secret.
+func (m *MFA) setupKey() string {
+	if m.SetupSecret != "" {
+		return m.SetupSecret
+	}
+	return m.Secret
 }
 
 // CodesLocked reports whether codes from the app are refused after
@@ -446,16 +461,19 @@ func (s *Store) BeginMFA(ctx context.Context, name string) (string, error) {
 		if !cur.On() {
 			return &MFA{Secret: secret, Pending: true, Since: s.now()}, false, nil
 		}
-		// Passkeys stay. Their recovery codes are keyed with the key
-		// they keep, so the app gets that key, unless it cannot be
-		// decrypted here.
+		// Passkeys stay, and so do their recovery codes, keyed with the
+		// key they keep (Secret) until the new key is confirmed: the app
+		// always gets a new key, so turning it off and on again never
+		// gives back a key someone may have copied. A key that cannot be
+		// decrypted here keys no recovery code that can be checked, and
+		// is replaced at once.
 		next := cur.clone()
+		next.Pending, next.NoApp, next.Since, next.SetupSecret = true, false, s.now(), ""
 		if cur.Secret == "" {
-			next.Sealed, next.Problem = "", ""
+			next.Secret, next.Sealed, next.Problem = secret, "", ""
 		} else {
-			secret = cur.Secret
+			next.SetupSecret = secret
 		}
-		next.Secret, next.Pending, next.NoApp, next.Since = secret, true, false, s.now()
 		return next, false, nil
 	})
 	if err != nil {
@@ -480,15 +498,22 @@ func (s *Store) ConfirmMFA(ctx context.Context, name, code string) ([]string, er
 		switch {
 		case cur.AppOn():
 			return nil, false, ErrMFAOn
-		case cur == nil || !cur.Pending || cur.Secret == "" || now.Sub(cur.Since) > SetupFor:
+		case cur == nil || !cur.Pending || cur.setupKey() == "" || now.Sub(cur.Since) > SetupFor:
 			return nil, false, ErrNoSetup
 		}
-		step, ok := checkTOTP(cur.Secret, normalizeCode(code), now, 0)
+		key := cur.setupKey()
+		step, ok := checkTOTP(key, normalizeCode(code), now, 0)
 		if !ok {
 			return nil, false, ErrWrongCode
 		}
 		next := cur.clone()
-		codes, next.Recovery = newRecoveryCodes(cur.Secret)
+		if key != cur.Secret {
+			// The new key replaces the old, which the backend encrypted.
+			next.Secret, next.Sealed, next.Problem = key, "", ""
+		}
+		next.SetupSecret = ""
+		// New recovery codes, keyed with the new key: the old ones end.
+		codes, next.Recovery = newRecoveryCodes(key)
 		next.Pending, next.NoApp, next.Since, next.LastStep, next.Failures = false, false, now, step, 0
 		return next, true, nil
 	})
@@ -607,7 +632,7 @@ func (s *Store) RemoveApp(ctx context.Context, name string) (bool, error) {
 			return nil, false, nil
 		}
 		next := cur.clone()
-		next.NoApp, next.Pending, next.LastStep = true, false, 0
+		next.NoApp, next.Pending, next.LastStep, next.SetupSecret = true, false, 0, ""
 		return next, false, nil
 	})
 	if errors.Is(err, ErrNoChange) {

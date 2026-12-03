@@ -142,15 +142,17 @@ func TestPasskeys(t *testing.T) {
 		t.Errorf("another account's credential: %v", err)
 	}
 
-	// An app set up alongside keeps the recovery codes and the passkeys.
+	// An app set up alongside keeps the passkeys, and gets a key of its
+	// own with new recovery codes.
 	secret, err := s.BeginMFA(ctx, "jdoe")
-	if err != nil || secret != m.Secret {
+	if err != nil || secret == m.Secret {
 		t.Fatalf("app: %v, same secret %v", err, secret == m.Secret)
 	}
 	clock.t = clock.t.Add(time.Minute)
 	if _, err := s.ConfirmMFA(ctx, "jdoe", code(t, secret, clock.t)); err != nil {
 		t.Fatal(err)
 	}
+	m, _ = s.MFA("jdoe")
 	if m, _ := s.MFA("jdoe"); !m.AppOn() || len(m.Passkeys) != MaxPasskeys {
 		t.Errorf("with the app: %+v", m)
 	}
@@ -179,11 +181,11 @@ func TestPasskeys(t *testing.T) {
 	}
 
 	// A password reset removes them all, keeping the app.
-	if _, err := s.BeginMFA(ctx, "jdoe"); err != nil {
+	if secret, err = s.BeginMFA(ctx, "jdoe"); err != nil {
 		t.Fatal(err)
 	}
 	clock.t = clock.t.Add(time.Minute)
-	if _, err := s.ConfirmMFA(ctx, "jdoe", code(t, m.Secret, clock.t)); err != nil {
+	if _, err := s.ConfirmMFA(ctx, "jdoe", code(t, secret, clock.t)); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.RemovePasskeys(ctx, "jdoe"); n != MaxPasskeys || err != nil {

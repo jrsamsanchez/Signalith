@@ -406,8 +406,9 @@ func (b *UsersBackend) ChangeBuiltinMFA(ctx context.Context, by string, fn users
 // built-in admin's too) again with the active cluster key, for a key
 // rotation.
 func (d *Docs) resealMFA(ctx context.Context, keys *shared.KeySet) error {
+	current := func(v string) bool { return v == "" || (mfaKeys{keys}).Current(v) }
 	for _, it := range d.Users().List() {
-		if it.Value == nil || it.Value.MFA == nil || it.Value.MFA.Secret == "" || (mfaKeys{keys}).Current(it.Value.MFA.Secret) {
+		if it.Value == nil || it.Value.MFA == nil || current(it.Value.MFA.Secret) && current(it.Value.MFA.SetupSecret) {
 			continue
 		}
 		field := users.MFAField(it.Name)
@@ -415,14 +416,19 @@ func (d *Docs) resealMFA(ctx context.Context, keys *shared.KeySet) error {
 			field = users.BuiltinMFAField
 		}
 		if _, err := d.Users().Mutate(ctx, "signalith", it.Name, func(v *UserBody) error {
-			if v.MFA == nil || v.MFA.Secret == "" {
+			if v.MFA == nil {
 				return nil
 			}
-			sealed, err := shared.Reseal(keys, field, v.MFA.Secret)
-			if err != nil {
-				return err
+			for _, s := range []*string{&v.MFA.Secret, &v.MFA.SetupSecret} {
+				if *s == "" {
+					continue
+				}
+				sealed, err := shared.Reseal(keys, field, *s)
+				if err != nil {
+					return err
+				}
+				*s = sealed
 			}
-			v.MFA.Secret = sealed
 			return nil
 		}); err != nil {
 			return fmt.Errorf("two-step sign-in of %s: %w", it.Name, err)

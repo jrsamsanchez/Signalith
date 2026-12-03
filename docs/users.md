@@ -525,7 +525,10 @@ them all.
 
 **Turn it off** from the same menu, with a code from the app, a recovery code or a
 passkey. Turning the app off keeps your passkeys and recovery codes; two-step sign-in
-stays on until the last passkey is removed too.
+stays on until the last passkey is removed too. Setting up an app again always gives it
+a new key, so a copy of the old one stops working; your recovery codes keep working
+until you confirm the new app with a code, which then gives you 10 new ones and ends the
+old ones.
 
 **"Codes from your authenticator app no longer work."** After 20 wrong codes in a
 row for one account, from any browser or server (someone who knows the password may
