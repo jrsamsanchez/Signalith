@@ -74,9 +74,8 @@ func sentCount(d *osDoer, key string) int {
 
 // Index templates other than the audit one that match audit index names
 // at its priority or above, or give an alias named like an audit index,
-// are deleted and raised each time; Signalith's other templates are
-// only raised, again each TamperRepeat while they stay.
-func TestStrayTemplatesAreDeleted(t *testing.T) {
+// are raised, again each TamperRepeat while they stay; none is deleted.
+func TestStrayTemplatesAreRaised(t *testing.T) {
 	d := &osDoer{answers: map[string]string{}}
 	s, tapped := healSink(t, d)
 	tpl := func(name string, prio int, patterns []string, aliases map[string]any) map[string]any {
@@ -94,30 +93,24 @@ func TestStrayTemplatesAreDeleted(t *testing.T) {
 	b, _ := json.Marshal(list)
 	d.answers["GET /_index_template"] = string(b)
 	s.healNow(context.Background(), true)
-	for _, name := range []string{"evil", "redirect"} {
-		if sentCount(d, "DELETE /_index_template/"+name) != 1 {
-			t.Errorf("%s was not deleted: %q", name, d.sent)
-		}
-	}
-	for _, name := range []string{TemplateName(testPrefix), testPrefix, "catchall", testPrefix + "_config"} {
-		if sentCount(d, "DELETE /_index_template/"+name) != 0 {
-			t.Errorf("%s was deleted", name)
+	for _, sent := range d.sent {
+		if strings.HasPrefix(sent, "DELETE ") {
+			t.Errorf("deleted: %s", sent)
 		}
 	}
 	if n := tamperCount(*tapped, ActionTamper); n != 3 {
 		t.Fatalf("%d tamper records, want 3: %+v", n, *tapped)
 	}
-	// Made again: raised again; the one not deleted not before
-	// TamperRepeat.
+	// Not raised again before TamperRepeat.
 	s.healNow(context.Background(), true)
-	if n := tamperCount(*tapped, ActionTamper); n != 5 {
-		t.Fatalf("%d tamper records, want 5", n)
+	if n := tamperCount(*tapped, ActionTamper); n != 3 {
+		t.Fatalf("%d tamper records, want 3", n)
 	}
 	TamperRepeat = 0
 	defer func() { TamperRepeat = time.Hour }()
 	s.healNow(context.Background(), true)
-	if n := tamperCount(*tapped, ActionTamper); n != 8 {
-		t.Fatalf("%d tamper records, want 8", n)
+	if n := tamperCount(*tapped, ActionTamper); n != 6 {
+		t.Fatalf("%d tamper records, want 6", n)
 	}
 }
 

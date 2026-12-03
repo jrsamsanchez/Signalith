@@ -618,6 +618,19 @@ jobs:
           persist-credentials: false
       - name: Shellcheck the setup and end-to-end test scripts
         run: shellcheck -s bash deploy/lab/lab-setup.sh deploy/lab/lab-e2e.sh
+      # The lab installs Go only if its tarball matches deploy/lab/go.sha256.
+      - name: Pinned Go checksums match what go.dev publishes
+        run: |
+          curl -fsSL 'https://go.dev/dl/?mode=json&include=all' > "$RUNNER_TEMP/go.json"
+          while read -r want file; do
+            got=$(jq -r --arg f "$file" '.[].files[] | select(.filename == $f) | .sha256' "$RUNNER_TEMP/go.json")
+            if [ "$got" != "$want" ]; then
+              echo "::error::deploy/lab/go.sha256 pins $want for $file; go.dev publishes '$got'"
+              echo "$got  $file"
+              bad=1
+            fi
+          done < deploy/lab/go.sha256
+          [ -z "${bad:-}" ]
       - name: Terraform format and validate
         working-directory: deploy/lab
         run: |

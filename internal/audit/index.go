@@ -91,6 +91,9 @@ func Write(ctx context.Context, c Bulker, prefix string, evs []Event) error {
 	for len(docs) > 0 {
 		batch := docs[:min(bulkSize, len(docs))]
 		docs = docs[len(batch):]
+		if err := createOnly(batch); err != nil {
+			return err
+		}
 		errs, err := c.Bulk(ctx, batch)
 		if err != nil {
 			return err
@@ -99,6 +102,21 @@ func Write(ctx context.Context, c Bulker, prefix string, evs []Event) error {
 			if !e.Conflict() {
 				return fmt.Errorf("OpenSearch refused an audit record in %s: %s", e.Index, e.Reason)
 			}
+		}
+	}
+	return nil
+}
+
+// createOnly refuses a batch that could overwrite a stored audit record:
+// every record goes with its ID as a bulk "create", which OpenSearch
+// refuses (409) when that ID is stored. OpenSearch has no permission
+// that allows creating documents but not overwriting them, so the audit
+// login itself could overwrite one by ID; Signalith never asks it to,
+// and the hash chain and signatures show it if anyone does.
+func createOnly(docs []store.IndexedDoc) error {
+	for _, d := range docs {
+		if d.ID == "" || d.Replace {
+			return fmt.Errorf("audit record in %s is not written as a create of its own ID", d.Index)
 		}
 	}
 	return nil

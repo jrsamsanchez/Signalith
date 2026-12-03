@@ -82,6 +82,15 @@ func (r *runner) auditAlertSource(c *config.Config, cl *store.Client) func() not
 	}
 }
 
+// auditTap is this server's own records about the audit log itself,
+// which a server that does not send alerts still logs and shows.
+func (r *runner) auditTap() *notify.AuditTap {
+	if r.audit == nil {
+		return nil
+	}
+	return r.audit.tap
+}
+
 // auditAlertFrom says, for the Notifications page, where the audit
 // alerts' records come from: "cluster" or "server".
 func (r *runner) auditAlertFrom() string {
