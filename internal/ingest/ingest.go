@@ -96,6 +96,39 @@ func TimeUsable(t, recv time.Time, maxAge time.Duration) bool {
 	return !t.IsZero() && !t.Before(recv.Add(-maxAge)) && !t.After(recv.Add(MaxEventAhead))
 }
 
+// slowWrite is how long a write may take before the events written next
+// all say when they were written (StoredField): from the stamp to being
+// searchable, an event not stamped has receivedMark and the detections'
+// settle between them (30s), and one stamped the detections' overlap
+// (two minutes). slowFor is how long that lasts after a slow write.
+const (
+	slowWrite = 10 * time.Second
+	slowFor   = 5 * time.Minute
+)
+
+// noteWrite records a write that began at began and ended at ended.
+func (p *Pipeline) noteWrite(began, ended time.Time) {
+	if ended.Sub(began) > slowWrite {
+		if p.slowAt.Swap(ended.UnixNano()) == 0 && p.Log != nil {
+			p.Log.Warn("writes to OpenSearch are slow; events written meanwhile say when they were written, so the detections still find them",
+				"took", ended.Sub(began).Round(time.Second))
+		}
+	}
+}
+
+// writesSlow says whether a write at now follows a slow one.
+func (p *Pipeline) writesSlow(now time.Time) bool {
+	at := p.slowAt.Load()
+	if at == 0 {
+		return false
+	}
+	if now.Sub(time.Unix(0, at)) > slowFor {
+		p.slowAt.CompareAndSwap(at, 0)
+		return false
+	}
+	return true
+}
+
 // receivedMark is how far an event's own time may be from when it
 // arrived before the arrival is stored with it (Event.Received): more
 // than an agent's usual delay of a few seconds, so most events don't
@@ -165,9 +198,12 @@ type Pipeline struct {
 	// strings of web addresses, 1 hides their values, 2 drops them.
 	urlQuery atomic.Int32
 
-	stats   Stats
-	names   fieldBudget
-	procs   ProcessTracker
+	stats Stats
+	names fieldBudget
+	procs ProcessTracker
+	// slowAt is when the last write that took longer than slowWrite
+	// ended, in Unix nanoseconds; zero when none lately.
+	slowAt  atomic.Int64
 	counter fieldCounter
 	// ownLimits are the pipeline's own Limits, when Limits is nil.
 	ownLimitsOnce sync.Once
@@ -440,6 +476,10 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		prefix = "signalith"
 	}
 	recv := p.now()
+	// While writes are slow, every event says when it was written: one
+	// that is stored well after that is then still found late by the
+	// detections (see slowWrite).
+	slow := p.writesSlow(recv)
 	oldest := dayOf(recv.Add(-p.maxAge() - 24*time.Hour))
 	res := &Result{Received: len(events)}
 	docs := make([]store.IndexedDoc, 0, len(events))
@@ -514,7 +554,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			ev.Received = arrivedAt
 		}
 		ev.Stored = time.Time{}
-		if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark {
+		if d := ev.Time.Sub(recv); d > receivedMark || d < -receivedMark || slow {
 			ev.Stored = recv
 		}
 		if !ev.DeviceTime.IsZero() {
@@ -567,6 +607,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	start := time.Now()
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
+	p.noteWrite(recv, p.now())
 	if err != nil {
 		p.notStored(len(docs), err)
 		countFailed(intakes)
@@ -714,12 +755,13 @@ func (p *Pipeline) sentBeforeMidnight(ctx context.Context, prefix string, recv t
 
 // sentBeforeSwitch keeps a resend from being stored twice when its day
 // moved to a new index between the sends: its next part, or daily
-// indices once its month closed (ING3-06). For SwitchWindow after such a
-// switch, the events going to the new index are looked for, by ID, in
-// the one they went to before (Rollover.Before); one found there is
-// written to that index instead, where OpenSearch refuses it as a
-// duplicate. Nothing changes when the store cannot read documents or the
-// read fails.
+// indices once its month closed (ING3-06). The events going to the new
+// index that are dated before the switch (and, for SwitchWindow after
+// it, all of them) are looked for, by ID, in the one they went to before
+// (Rollover.Before), in one read per batch; one found there is written
+// to that index instead, where OpenSearch refuses it as a duplicate.
+// Nothing changes when the store cannot read documents or the read
+// fails.
 func (p *Pipeline) sentBeforeSwitch(ctx context.Context, prefix string, recv time.Time, events []Event, docs []store.IndexedDoc) {
 	vr, ok := p.Store.(versionReader)
 	if !ok || p.Rollover == nil {

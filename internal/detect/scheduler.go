@@ -166,7 +166,7 @@ const (
 	MaxRunTimeout = 5 * time.Minute
 )
 
-// Late events (see lateSince).
+// Late events (see late.go).
 const (
 	// DefaultSettle is the Settle the server runs with: well past an
 	// agent's flush (5s) and OpenSearch's refresh (5s), and past the
@@ -321,6 +321,12 @@ type RunState struct {
 	// the last run looked at, LateEvents how many all runs have.
 	LastLateEvents int64 `json:"last_late_events,omitempty"`
 	LateEvents     int64 `json:"late_events,omitempty"`
+	// LateWaiting is how many earlier slots wait to run again for late
+	// events, LateError why asking for them or running one last failed,
+	// LateDropped how many waiting slots were dropped (see late.go).
+	LateWaiting int    `json:"late_waiting,omitempty"`
+	LateError   string `json:"late_error,omitempty"`
+	LateDropped int64  `json:"late_dropped,omitempty"`
 	// Skipped is the latest stretch of missed slots older than
 	// detections.catch_up, which were not run.
 	Skipped *Skipped `json:"skipped,omitempty"`
@@ -349,9 +355,16 @@ type RunResult struct {
 	// Duplicates counts findings the slot had already raised, in an
 	// earlier run of the same slot.
 	Duplicates int `json:"duplicates"`
-	// LateEvents is how many events that arrived after their time the
-	// run looked at, beyond its own window (see lateSince).
-	LateEvents int64 `json:"late_events,omitempty"`
+	// LateEvents is how many events written after their time the run
+	// found, beyond its own window, LateRuns how many earlier slots it
+	// ran again for them (see late.go), LateDropped how many slots
+	// waiting to run again it dropped, and LateError why asking for them
+	// or running one failed (the next run tries again).
+	LateEvents  int64  `json:"late_events,omitempty"`
+	LateRuns    int    `json:"late_slot_runs,omitempty"`
+	LateDropped int64  `json:"late_dropped,omitempty"`
+	LateError   string `json:"late_error,omitempty"`
+	late        lateWork
 	// Suppressed counts the results an exception matched.
 	Suppressed int  `json:"suppressed,omitempty"`
 	Capped     bool `json:"capped,omitempty"`
@@ -769,6 +782,7 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		// Late events are only told apart from those in time when runs
 		// wait for the settle (see DefaultSettle).
 		spec.arrived = sched
+		spec.late = lateWork{slots: e.doc.LateSlots, from: e.doc.LateFrom}
 	}
 	res, err := s.run(rctx, d, spec)
 	timedOut := err != nil && errors.Is(rctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
@@ -797,6 +811,8 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		if res.LateEvents > 0 {
 			st.LateEvents += res.LateEvents
 		}
+		st.LateSlots, st.LateFrom, st.LateError = res.late.slots, res.late.from, res.LateError
+		st.LateDropped += res.LateDropped
 		st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = res.Throttled, res.Duplicates, res.Suppressed, res.Capped
 		st.Sampled, st.SampledOf = res.Sampled, res.SampledOf
 		if res.Sampled > 0 {
@@ -1063,9 +1079,10 @@ type runSpec struct {
 	// after its group's throttle document, which the next slot reads.
 	fallback bool
 	// arrived, for a scheduled run, is the slot length: the run also
-	// looks at the events that arrived late during the slot (see
-	// lateSince).
+	// looks at the events written late since the run before (see
+	// late.go), and late what the run before left it.
 	arrived time.Duration
+	late    lateWork
 }
 
 func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunResult, error) {
@@ -1077,25 +1094,18 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 	// keep the detection's own query for their drilldown.
 	own := q.Search
 	ScopeSample(q, s.SampleMark)
-	var late lateEvents
 	scoped := q.Search
-	if spec.arrived > 0 {
-		late, err = s.lateSince(ctx, q, spec.slot, spec.arrived, earliest)
-		if err != nil {
-			q.Search = own
-			return nil, &searchError{Err: err}
-		}
-		late.scope(q, spec.slot, earliest)
-		if late.n > 0 && len(late.spans) == 0 {
-			earliest = late.oldest
-		}
+	late := spec.arrived > 0 && takesLate(q)
+	if late {
+		// Events written after the slot ended are a later run's (late.go).
+		q.Search = andExpr(scoped, inTime(spec.slot))
 	}
 	res, err := s.Engine.Execute(ctx, q)
-	q.Search, q.Earliest = own, earliest.UTC().Format(time.RFC3339)
+	q.Search = own
 	if err != nil {
 		return nil, &searchError{Err: err}
 	}
-	out := &RunResult{Results: len(res.Rows), Earliest: earliest, Latest: latest, Findings: []*findings.Finding{}, LateEvents: late.n}
+	out := &RunResult{Results: len(res.Rows), Earliest: earliest, Latest: latest, Findings: []*findings.Finding{}}
 	if res.Sampled > 0 {
 		// SL-01: a rule like eval ... | stats counted only the newest
 		// events, so its counts may be low. Say so on the rule.
@@ -1104,32 +1114,13 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 	if err := s.raise(ctx, d, spec, q, res.Rows, spec.slot, earliest, latest, out); err != nil {
 		return nil, err
 	}
-	// A counting rule's late events, each span of them on its own, raise
-	// findings keyed by the span's end, as the run of a slot ending there
-	// would have (see lateSpans).
-	for _, sp := range late.spans {
-		if out.Capped {
-			break
+	if late {
+		lo := s.runLate(ctx, d, spec, q, scoped, out)
+		if errors.Is(ctx.Err(), context.Canceled) || !s.allowed(ctx) {
+			return nil, ErrNotAllowed
 		}
-		lq := late.spanQuery(q, scoped, sp)
-		lres, err := s.Engine.Execute(ctx, lq)
-		if err != nil {
-			return nil, &searchError{Err: err}
-		}
-		out.Results += len(lres.Rows)
-		if lres.Sampled > 0 {
-			out.Sampled, out.SampledOf = out.Sampled+lres.Sampled, out.SampledOf+lres.Matched
-		}
-		key := sp.to
-		if spec.slot.IsZero() {
-			key = time.Time{}
-		}
-		if err := s.raise(ctx, d, spec, q, lres.Rows, key, sp.from, sp.to, out); err != nil {
-			return nil, err
-		}
-		if sp.from.Before(out.Earliest) {
-			out.Earliest = sp.from
-		}
+		out.LateEvents, out.LateRuns, out.LateDropped, out.LateError = lo.events, lo.runs, lo.dropped, lo.err
+		out.late = lateWork{slots: lo.slots, from: lo.from}
 	}
 	return out, nil
 }

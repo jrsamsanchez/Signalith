@@ -264,3 +264,32 @@ func TestThreatMatchMixedCaseCoversLargeFeeds(t *testing.T) {
 		}
 	}
 }
+
+// Domains and emails also match the fields' lowercased copies, in terms
+// clauses of any size, so mixed case is matched past the regexp clauses'
+// limit (re-check 4a).
+func TestThreatMatchUsesLowercasedCopies(t *testing.T) {
+	s := intel.NewStore(intel.NewMemory())
+	if err := s.Add(context.Background(), []intel.Indicator{
+		{Type: intel.TypeDomain, Value: "Evil-Audit.Example", Source: "x"},
+		{Type: intel.TypeEmail, Value: "Bad@Evil-Audit.example", Source: "x"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	filter, err := (&Engine{Intel: s}).threatFilter(&query.ThreatMatch{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := asJSON(filter)
+	for _, want := range []string{
+		`{"terms":{"query.lc":["evil-audit.example","evil-audit.example."]}}`,
+		`{"terms":{"sender.lc":["bad@evil-audit.example"]}}`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("lacks %s", want)
+		}
+	}
+	if strings.Contains(body, `"url.lc"`) || strings.Contains(body, `"src.lc"`) {
+		t.Error("a field without a lowercased copy is asked for one")
+	}
+}

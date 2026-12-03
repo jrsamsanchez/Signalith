@@ -5686,12 +5686,11 @@ function healthSyslogRejected(sl) {
 }
 // healthSyslogSpool says what the spool on disk did while OpenSearch
 // refused syslog events for now: a warning when it dropped events because
-// it was full, gave up on events OpenSearch kept refusing while it took
-// others, or is more than half full, a note while it holds events, and
+// it was full, or is more than half full, a note while it holds events, and
 // null otherwise.
 function healthSyslogSpool(sl) {
   const max = sl.spool_max_bytes || 0;
-  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped || sl.spool_gave_up)) return null;
+  if (!max || !(sl.spooled || sl.spool_events || sl.spool_dropped)) return null;
   const size = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.max(b ? 1 : 0, Math.round(b / 1048576)).toLocaleString() + ' MB');
   const events = (n) => `${healthPageNum(n)} ${n === 1 ? 'event' : 'events'}`;
   const pct = Math.round((100 * (sl.spool_bytes || 0)) / max);
@@ -5699,16 +5698,12 @@ function healthSyslogSpool(sl) {
   const counts = `Since the server started, ${events(sl.spooled || 0)} went to the spool and ${events(sl.replayed || 0)} were written from it.`;
   const where = can('admin') ? ['Its size is ', el('button', { type: 'button', class: 'link-btn', onclick: () => openSetting('syslog.spool_mb') }, 'Spool size (MB)'), ' on the Settings page, under Syslog.']
     : ['Its size is Spool size (MB) on the Settings page, under Syslog.'];
-  const gaveUp = sl.spool_gave_up
-    ? ` ${events(sl.spool_gave_up)} ${sl.spool_gave_up === 1 ? 'was' : 'were'} taken out of the spool, not stored, after OpenSearch kept refusing ${sl.spool_gave_up === 1 ? 'it' : 'them'} for a day, for a reason about the event, while it took others; the server log says why.`
-    : '';
-  if (sl.spool_dropped || sl.spool_gave_up || pct > 50) {
+  if (sl.spool_dropped || pct > 50) {
     let head = `The syslog spool is ${pct}% full.`;
     if (sl.spool_dropped) head = `${events(sl.spool_dropped)} ${sl.spool_dropped === 1 ? 'was' : 'were'} dropped because the syslog spool was full.`;
-    else if (sl.spool_gave_up) head = `${events(sl.spool_gave_up)} from the syslog spool ${sl.spool_gave_up === 1 ? 'was' : 'were'} not stored.`;
     return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'warning' }, icon('triangle-alert'), el('div', {},
       el('b', {}, head),
-      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped.', gaveUp, ' ', holds, ' ', counts, ' ', ...where)));
+      el('p', {}, 'OpenSearch refused syslog events for now, so they wait on this server’s disk until it takes them again; when the spool is full, the oldest are dropped.', ' ', holds, ' ', counts, ' ', ...where)));
   }
   if (!sl.spool_events) return null;
   return el('div', { class: 'alert hp-sl-rejected', 'data-tone': 'info' }, icon('info'), el('div', {},

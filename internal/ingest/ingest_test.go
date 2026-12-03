@@ -846,3 +846,44 @@ func TestMitigationsUserModeEvents(t *testing.T) {
 		t.Errorf("user mode block = %v", ev.Fields)
 	}
 }
+
+// slowBulk takes took of the clock at each write.
+type slowBulk struct {
+	fakeBulk
+	clock *time.Time
+	took  time.Duration
+}
+
+func (f *slowBulk) Bulk(ctx context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error) {
+	*f.clock = f.clock.Add(f.took)
+	return f.fakeBulk.Bulk(ctx, docs)
+}
+
+// After a slow write, every event written for a while says when it was
+// written, so the detections still find one stored after the run whose
+// window it falls in (re-check 5d).
+func TestSlowWritesStampEveryEvent(t *testing.T) {
+	clock := time.Now().UTC()
+	fb := &slowBulk{clock: &clock, took: 20 * time.Second}
+	p := &Pipeline{Store: fb, Prefix: "sig", Now: func() time.Time { return clock }}
+	write := func() map[string]any {
+		t.Helper()
+		ev := Event{Time: clock, Model: "Other", Fields: map[string]any{"message": "x"}}
+		if res, err := p.IngestEvents(context.Background(), []Event{ev}); err != nil || res.Indexed != 1 {
+			t.Fatalf("%+v %v", res, err)
+		}
+		return fb.docs[len(fb.docs)-1].Doc
+	}
+	if d := write(); d[StoredField] != nil {
+		t.Errorf("an on-time event before any slow write is stamped: %v", d[StoredField])
+	}
+	fb.took = 0
+	at := clock
+	if d := write(); d[StoredField] != FormatStored(at) {
+		t.Errorf("after a slow write: stored %v, want %s", d[StoredField], FormatStored(at))
+	}
+	clock = clock.Add(slowFor + time.Second)
+	if d := write(); d[StoredField] != nil {
+		t.Errorf("long after the slow write: stored %v", d[StoredField])
+	}
+}

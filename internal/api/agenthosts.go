@@ -96,8 +96,8 @@ const codePurposeMismatch = "purpose_mismatch"
 // purposeRefused is the answer to a token purposeFits refuses.
 func purposeRefused(intake string, who agenttokens.Identity) string {
 	if intake == ingest.IntakeHEC {
-		return "This agent token was made for " + who.Purpose + " agents and cannot send to the Splunk HEC intake. " +
-			"For HEC senders, make a token with no purpose (New token under Agent tokens on the Add data page), or use an OpenTelemetry Collector's token."
+		return "Token disabled for HEC: this agent token was made for " + who.Purpose + " agents, and HEC takes only a token made with no purpose. " +
+			"In Signalith, open Add data > Agent tokens, choose New token, and give the sender that token (an OpenTelemetry Collector can use its own token)."
 	}
 	return "This agent token was made for " + who.Purpose + " agents and cannot send to the " + intake +
 		" intake. On the Add data page, get a configuration for this agent, with a token made for it."

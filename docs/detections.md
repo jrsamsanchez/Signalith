@@ -173,31 +173,36 @@ Signalith or the network comes back after an outage, a laptop that was offline, 
 relay. By then the runs whose windows they fall in have run.
 
 Signalith stores when such an event was written in `signalith_stored` (for every
-event written more than 30 seconds from its own time; see
-[Sending data](sending-data.md)). That includes a syslog event the server kept in its
-spool while OpenSearch refused writes: it keeps the time it arrived, and is written
-when the spool is replayed. Each scheduled run also takes the events written since the
-run before it that are older than its own window. So:
+event written more than 30 seconds from its own time, and for every event while writes
+to OpenSearch are slow; see [Sending data](sending-data.md)). That includes a syslog
+event the server kept in its spool while OpenSearch refused writes: it keeps the time
+it arrived, and is written when the spool is replayed.
 
-- An event that arrives late is looked at once, by the first run after it is written, as
-  it would have been on time. A rule that looks at single events raises a finding for
-  it as usual.
-- A rule that counts (`stats`, `eventstats`, `streamstats`, `timechart`, `chart`,
-  `transaction`) counts the late events by their own time: in stretches as long as its
-  window, each searched on its own. A burst that arrives in a buffer is counted as the
-  window it happened in would have counted it, and a day of backlog is never added up
-  into one count. Each stretch raises its own findings. A run looks at up to 48
-  stretches on its own; older late events of the same run are counted together.
-  Late events are counted with each other, not with the events of the same stretch that
-  were written in time.
-- Findings are raised when the run runs, and the drilldown covers the late events'
-  time. Notifications and playbooks pick them up like any other finding.
+A run's window leaves out the events written after its slot ended. Each scheduled run
+then asks which events were written since the run before it, and runs the earlier time
+slots they fall in again, each over its own window with every event stored by now. So:
+
+- An event that arrives late is looked at as it would have been on time. A rule that
+  looks at single events raises a finding for it as usual.
+- A rule that counts (`stats count by src | where count > 10`) counts the late events
+  together with the events of the same window that came in time, window by window. A
+  burst that arrives in a buffer is counted as the window it happened in would have
+  counted it, and a day of backlog is never added up into one count.
+- A rule that joins or appends another search, or uses a subsearch, runs its earlier
+  slots again too, when late events of any source fall in them.
+- A slot run again raises its findings under its own time slot: a finding it raised
+  before is not raised twice, and the drilldown covers that slot's window.
+  Notifications and playbooks pick them up like any other finding.
+- A run takes up to 48 earlier slots, and the rest wait for the next runs, oldest first.
+  If OpenSearch cannot answer which events came late (a shard is failing), the run
+  still searches its own window, and the next run asks again.
 - Events that arrive more than a day after they happened are stored and searchable but
-  raise nothing; **Backtest** on the detection shows what they would have raised. Queries that read other sources too (a subsearch, `join`, `append`,
-  `inputlookup`) look only at their window, because the other source's time range would
-  not match the late events'.
-- The detection's details say how many late events its last run and all its runs took
-  (`last_late_events` and `late_events` in `GET /api/detections`).
+  raise nothing; **Backtest** on the detection shows what they would have raised.
+- The detection's details say how many late events its last run and all its runs found,
+  how many earlier slots wait to run again, how many waited too long (more than 1,000)
+  and were not run again, and why asking last failed (`last_late_events`,
+  `late_events`, `late_waiting`, `late_dropped` and `late_error` in
+  `GET /api/detections`).
 
 Agents send what they buffered within about a minute of Signalith coming back (see
 [Signalith Agent](signalith-agent.md)).
