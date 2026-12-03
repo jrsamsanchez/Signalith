@@ -945,3 +945,42 @@ func TestSlowWriteStampsWhatItStored(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+// A stamp names the batch's events by ID when they have one, and is
+// otherwise kept to the batch's senders and twice its size; it runs
+// throttled (round 3 re-check, 3).
+func TestStampKeepsToTheBatch(t *testing.T) {
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	ided := &stampSet{from: at, to: at, n: 2, ids: []string{"a", "b"}, senders: map[string]bool{}}
+	b, _ := json.Marshal(stampBody(ided, at))
+	if !strings.Contains(string(b), `"ids":{"values":["a","b"]}`) || strings.Contains(string(b), `"range"`) || !strings.Contains(string(b), `"max_docs":4`) {
+		t.Errorf("by ID: %s", b)
+	}
+	ranged := &stampSet{from: at, to: at.Add(time.Second), n: 3, noID: true, senders: map[string]bool{TokenIDField + "=t1": true, SenderField + "=10.0.0.1": true}}
+	b, _ = json.Marshal(stampBody(ranged, at))
+	for _, want := range []string{`"range"`, `{"terms":{"` + TokenIDField + `":["t1"]}}`, `{"terms":{"` + SenderField + `":["10.0.0.1"]}}`, `"max_docs":6`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("by range lacks %s: %s", want, b)
+		}
+	}
+}
+
+// A stamp that is not done in time holds the next ones back, so they do
+// not pile up in OpenSearch.
+func TestSlowStampPausesStamps(t *testing.T) {
+	clock := time.Now().UTC()
+	fb := &slowBulk{clock: &clock, took: 40 * time.Second}
+	rd := &recDoer{done: make(chan struct{}, 4)}
+	p := &Pipeline{Store: fb, ByQuery: rd, Prefix: "sig", Now: func() time.Time { return clock }}
+	p.stampMu.Lock()
+	p.stampHeld = time.Now().Add(time.Minute)
+	p.stampMu.Unlock()
+	if _, err := p.IngestEvents(context.Background(), []Event{{Time: clock, Model: "Other", Fields: map[string]any{"message": "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-rd.done:
+		t.Error("stamped while stamps pause")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
