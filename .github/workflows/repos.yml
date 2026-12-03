@@ -1,14 +1,14 @@
 name: Package repositories
 # Installs the latest release from the published apt and dnf repositories
 # (https://signalith.io/apt and /rpm) the way docs/install-packages.md says,
-# after every website publish and once a week, so a broken publish or an
-# expiring signing key shows up here first.
+# after every website publish and once a day, so a broken publish, a missed
+# re-sign or an expiring signing key shows up here first.
 on:
   workflow_run:
     workflows: [Website]
     types: [completed]
   schedule:
-    - cron: '17 6 * * 1'
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 permissions:
