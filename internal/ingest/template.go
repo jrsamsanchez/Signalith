@@ -11,10 +11,12 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
@@ -154,6 +156,7 @@ func putTemplate(ctx context.Context, cl *store.Client, prefix string, replicas 
 	if err != nil {
 		return false, err
 	}
+	older := false
 	if found {
 		switch v := storedVersion(stored); {
 		case v > TemplateVersion:
@@ -167,6 +170,7 @@ func putTemplate(ctx context.Context, cl *store.Client, prefix string, replicas 
 		case v == TemplateVersion && onlyOlder && !auto:
 			return false, nil
 		}
+		older = storedVersion(stored) < TemplateVersion
 	}
 	tmpl := IndexTemplate(prefix, replicas)
 	err = cl.PutIndexTemplate(ctx, prefix, tmpl)
@@ -178,7 +182,121 @@ func putTemplate(ctx context.Context, cl *store.Client, prefix string, replicas 
 		log.Info("index template updated; new days' indices get its settings", "template", prefix,
 			"shards", tmpl["template"].(map[string]any)["settings"].(map[string]any)["number_of_shards"])
 	}
+	if err == nil && older {
+		props := tmpl["template"].(map[string]any)["mappings"].(map[string]any)["properties"].(map[string]any)
+		addToOpenMonths(ctx, cl, prefix, props, time.Now(), log)
+	}
 	return err == nil, err
+}
+
+// addToOpenMonths adds the fields of a newer template that the current
+// month's indices lack to their mappings. A quiet data model keeps a
+// whole month in one index (datamodel.MonthIndexName), which otherwise
+// gets the new template's fields only next month: until then a field the
+// new template types (an ip, a number) would be mapped as a keyword by
+// the first event that has it. Only fields an index does not have are
+// added: a field it has already, or one that clashes with an object or a
+// field it has, keeps its mapping, and is logged. Settings such as shards
+// and replicas cannot change on an open index and wait for the next one.
+// It is best effort: a failure is logged, and never stops ingestion.
+func addToOpenMonths(ctx context.Context, cl *store.Client, prefix string, props map[string]any, now time.Time, log *slog.Logger) {
+	warn := func(msg string, args ...any) {
+		if log != nil {
+			log.Warn(msg, args...)
+		}
+	}
+	pattern := prefix + "-*-" + datamodel.MonthOf(now)
+	var indices map[string]struct {
+		Mappings struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"mappings"`
+	}
+	if err := cl.Do(ctx, http.MethodGet, "/"+url.PathEscape(pattern)+"/_mapping?ignore_unavailable=true&allow_no_indices=true", nil, &indices); err != nil {
+		warn("could not read this month's indices to add the new template's fields; they get them next month", "pattern", pattern, "err", err)
+		return
+	}
+	names := slices.Sorted(maps.Keys(indices))
+	for _, index := range names {
+		if _, month, ok := datamodel.SplitMonth(index); !ok || month != datamodel.MonthOf(now) {
+			continue
+		}
+		have := map[string]string{}
+		flattenProps("", indices[index].Mappings.Properties, have)
+		add := map[string]any{}
+		var clash []string
+		for name, def := range props {
+			if _, ok := have[name]; ok {
+				if fmt.Sprint(def.(map[string]any)["type"]) != have[name] {
+					clash = append(clash, name)
+				}
+				continue
+			}
+			if propClashes(name, have) {
+				clash = append(clash, name)
+				continue
+			}
+			add[name] = def
+		}
+		if len(clash) > 0 {
+			slices.Sort(clash)
+			warn("this month's index maps fields otherwise than the new template; they keep that mapping until next month's index",
+				"index", index, "fields", strings.Join(clash[:min(len(clash), 20)], ","), "count", len(clash))
+		}
+		if len(add) == 0 {
+			continue
+		}
+		err := cl.Do(ctx, http.MethodPut, "/"+url.PathEscape(index)+"/_mapping", map[string]any{"properties": add}, nil)
+		if err != nil {
+			warn("could not add the new template's fields to this month's index; it gets them next month", "index", index, "fields", len(add), "err", err)
+			continue
+		}
+		if log != nil {
+			log.Info("added the new template's fields to this month's index", "index", index, "fields", len(add))
+		}
+	}
+}
+
+// propClashes reports whether adding the field name (dotted) clashes with
+// the fields an index has (flattened, dotted): a parent of name is a
+// field there, or name is an object there.
+func propClashes(name string, have map[string]string) bool {
+	for i := range len(name) {
+		if name[i] == '.' {
+			if t, ok := have[name[:i]]; ok && t != "object" {
+				return true
+			}
+		}
+	}
+	for h := range have {
+		if strings.HasPrefix(h, name+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// flattenProps flattens an index's mapping properties to dotted names
+// and their types; an object without properties is "object".
+func flattenProps(parent string, props map[string]any, out map[string]string) {
+	for name, v := range props {
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		full := name
+		if parent != "" {
+			full = parent + "." + name
+		}
+		if sub, ok := m["properties"].(map[string]any); ok {
+			flattenProps(full, sub, out)
+			continue
+		}
+		t, _ := m["type"].(string)
+		if t == "" {
+			t = "object"
+		}
+		out[full] = t
+	}
 }
 
 // MaxAutoShards is the most primary shards an automatic opensearch.shards

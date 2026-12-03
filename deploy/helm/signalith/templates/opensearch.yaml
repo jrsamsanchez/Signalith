@@ -4,6 +4,16 @@
 {{- if eq (int $o.replicas) 2 }}
 {{- fail "opensearch.replicas must be 1, or 3 or more: two nodes stop together when either one does" }}
 {{- end }}
+{{- /* An upgrade must not shrink OpenSearch. Its pods start and stop in
+  parallel, so the nodes it removes leave at once and take their shards and
+  votes with them; and from three or more down to one, the last node starts
+  as a single-node cluster that its own saved votes refuse. lookup finds
+  nothing in helm template or a dry run, so only a real upgrade checks. */}}
+{{- with lookup "apps/v1" "StatefulSet" .Release.Namespace $os }}
+{{- if lt (int $o.replicas) (int .spec.replicas) }}
+{{- fail (printf "opensearch.replicas is %d but OpenSearch has %d nodes, and an upgrade can't remove OpenSearch nodes: they would stop at once and take data with them. Keep opensearch.replicas at %d in your values file (an upgrade with only -f uses the chart's default of 1). See docs/kubernetes.md, OpenSearch." (int $o.replicas) (int .spec.replicas) (int .spec.replicas)) }}
+{{- end }}
+{{- end }}
 # Signalith's servers reach OpenSearch here, over HTTPS with their client
 # certificate. Nothing outside the release may (networkpolicy.yaml).
 apiVersion: v1

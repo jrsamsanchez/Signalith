@@ -10,10 +10,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/cluster/ostest"
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
@@ -339,5 +346,113 @@ func TestRestoreIndexTemplateFollowsDataNodes(t *testing.T) {
 	fixed := map[string]any{"auto_expand_replicas": "0-1", "number_of_shards": 2}
 	if put, err := RestoreIndexTemplate(ctx, cl, "sig", fixed, nil); err != nil || put {
 		t.Errorf("fixed shards: put %v, %v", put, err)
+	}
+}
+
+// An upgraded template's new fields reach this month's indices, which a
+// quiet model keeps for the whole month: fields an index lacks are added
+// to its mapping, while one it maps otherwise is left alone and logged,
+// and a refused update never fails the template (STO3-07).
+func TestUpgradeAddsFieldsToOpenMonths(t *testing.T) {
+	ctx := context.Background()
+	month := datamodel.MonthOf(time.Now())
+	// clashField is typed by the template but was mapped as a keyword by
+	// an event first; sameField is in place already.
+	var clashField, sameField string
+	for _, name := range slices.Sorted(maps.Keys(knownFields)) {
+		switch knownFields[name] {
+		case "long":
+			if clashField == "" {
+				clashField = name
+			}
+		case "keyword":
+			if sameField == "" {
+				sameField = name
+			}
+		}
+	}
+	quiet, broken := "sig-quiet-"+month, "sig-broken-"+month
+	var mu sync.Mutex
+	puts := map[string]map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/_index_template/sig":
+			enc.Encode(map[string]any{"index_templates": []any{map[string]any{"name": "sig",
+				"index_template": withVersion(IndexTemplate("sig", autoReplicas), TemplateVersion-1)}}})
+		case r.Method == http.MethodGet && r.URL.Path == "/sig-*-"+month+"/_mapping":
+			props := map[string]any{
+				clashField: map[string]any{"type": "keyword"},
+				sameField:  map[string]any{"type": "keyword"},
+			}
+			enc.Encode(map[string]any{
+				quiet:  map[string]any{"mappings": map[string]any{"properties": props}},
+				broken: map[string]any{"mappings": map[string]any{"properties": map[string]any{}}},
+				// Not this month's: left alone.
+				"sig-old-2001.01": map[string]any{"mappings": map[string]any{"properties": map[string]any{}}},
+			})
+		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/_mapping"):
+			index := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")[0]
+			if index == broken {
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(`{"error":{"type":"illegal_argument_exception","reason":"Limit of total fields exceeded"},"status":400}`))
+				return
+			}
+			var body map[string]map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			puts[index] = body["properties"]
+			mu.Unlock()
+			w.Write([]byte(`{"acknowledged":true}`))
+		default:
+			w.Write([]byte(`{"acknowledged":true}`))
+		}
+	}))
+	defer srv.Close()
+	cl := store.New(store.Config{URL: srv.URL})
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	if err := PutIndexTemplate(ctx, cl, "sig", autoReplicas, log); err != nil {
+		t.Fatalf("template: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(puts) != 1 || puts[quiet] == nil {
+		t.Fatalf("mapping updates: %v", slices.Collect(maps.Keys(puts)))
+	}
+	got := puts[quiet]
+	if _, ok := got[clashField]; ok {
+		t.Errorf("%s, mapped otherwise, was put", clashField)
+	}
+	if _, ok := got[sameField]; ok {
+		t.Errorf("%s, in place already, was put", sameField)
+	}
+	if def, _ := got["@timestamp"].(map[string]any); def["type"] != "date" || len(got) != len(knownFields)-2 {
+		t.Errorf("put %d fields of %d, @timestamp %v", len(got), len(knownFields), got["@timestamp"])
+	}
+	out := buf.String()
+	for _, want := range []string{"maps fields otherwise than the new template", clashField, "could not add the new template's fields", broken} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log lacks %q:\n%s", want, out)
+		}
+	}
+
+	// The template of this version in place: nothing is put again.
+	clear(puts)
+	mu.Unlock()
+	addToOpenMonths(ctx, cl, "sig", map[string]any{}, time.Now(), nil)
+	mu.Lock()
+	if len(puts) != 0 {
+		t.Errorf("no fields to add, yet put %v", puts)
+	}
+}
+
+func TestPropClashes(t *testing.T) {
+	have := map[string]string{"user": "keyword", "src.ip": "ip", "geo": "object"}
+	for name, want := range map[string]bool{"user.name": true, "src": true, "src.port": false, "geo.city": false, "dst": false} {
+		if got := propClashes(name, have); got != want {
+			t.Errorf("propClashes(%q) = %v", name, got)
+		}
 	}
 }
