@@ -56,6 +56,13 @@ type LifecycleMember struct {
 	AddedAt     string `json:"added_at"`
 }
 
+// StillRunningText is what a removal of a server that still runs (a
+// drained one) adds: until it stops, its version still counts for the
+// cluster's level (STO3-09).
+func StillRunningText(name string) string {
+	return fmt.Sprintf("%s still runs: stop it now. Until it stops, its version still counts for the cluster's level, so an upgrade waits for it.", name)
+}
+
 // RemoveAfter is how long a server that was not drained must have been
 // offline before it may be removed.
 const RemoveAfter = 10 * time.Minute
@@ -284,6 +291,9 @@ func (s *Server) handleServerRemove(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"removed": rec}
 	if len(warnings) > 0 {
 		out["warnings"] = warnings
+	}
+	if live {
+		out["still_running"] = StillRunningText(rec.Name)
 	}
 	switch {
 	case !rotate:

@@ -1670,12 +1670,64 @@ func (rt *Runtime) peersSeen() (peers []Peer, known bool) {
 	return peers, slices.ContainsFunc(peers, func(p Peer) bool { return p.NodeID == rt.opts.Self.NodeID })
 }
 
-// lowestLevel is the highest level every server seen within LevelSeen
-// reads, this one included; a server that does not say reads level 1.
+// levelCounts returns whether a server's version counts for the
+// cluster's level: every other server seen within LevelSeen, but one that
+// was removed from the cluster (and not added back) once it stopped. A
+// removed server that still runs counts until it stops: it may still
+// write events in its version's format, and a raised level would leave
+// them where the cluster no longer reads them. Once stopped, it cannot
+// come back at an older version after the raise, since that version then
+// refuses to start (STO3-09).
+func (rt *Runtime) levelCounts() func(Peer) bool {
+	removed := map[string]bool{}
+	if b, ok := rt.Cluster().Get(); ok && b != nil {
+		for _, r := range b.Removed {
+			removed[r.NodeID] = true
+		}
+	}
+	if kb, ok := rt.Keyring().Get(); ok && kb != nil {
+		for id := range kb.Members {
+			delete(removed, id)
+		}
+	} else {
+		// Without the keyring, a server added back cannot be told
+		// apart: every one counts.
+		clear(removed)
+	}
+	return func(p Peer) bool {
+		switch {
+		case p.NodeID == rt.opts.Self.NodeID:
+			return false
+		case p.Live:
+			return true
+		}
+		return p.SeenAgo < LevelSeen && !removed[p.NodeID]
+	}
+}
+
+// removedRunning reports whether the server p was removed from the
+// cluster (and not added back) although its heartbeat still moves.
+func (rt *Runtime) removedRunning(p Peer) bool {
+	if !p.Live {
+		return false
+	}
+	if kb, ok := rt.Keyring().Get(); ok && kb != nil {
+		if _, member := kb.Members[p.NodeID]; member {
+			return false
+		}
+	}
+	b, ok := rt.Cluster().Get()
+	return ok && b != nil && slices.ContainsFunc(b.Removed, func(r RemovedServer) bool { return r.NodeID == p.NodeID })
+}
+
+// lowestLevel is the highest level every server that counts for it
+// (levelCounts) reads, this one included; a server that does not say
+// reads level 1.
 func (rt *Runtime) lowestLevel(peers []Peer) int {
 	low := rt.maxLevel()
+	counts := rt.levelCounts()
 	for _, p := range peers {
-		if p.NodeID == rt.opts.Self.NodeID || !p.Live && p.SeenAgo >= LevelSeen {
+		if !counts(p) {
 			continue
 		}
 		low = min(low, max(p.LevelMax, LevelMin))
