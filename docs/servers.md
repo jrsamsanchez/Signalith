@@ -768,9 +768,10 @@ records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)). It
 once the server has its own certificate, after the same check (OpenSearch must let it in
 with `signalith_audit_writer` and without `signalith_server`), and renewed and revoked with
 it. While OpenSearch's security settings predate `signalith_audit_writer`, the server keeps
-the audit certificate it was issued aside, tries it again every 10 minutes, and writes its
-audit records with its own certificate meanwhile. With `opensearch.audit_cert_file` set, the
-cluster issues it none.
+the audit certificate it was issued aside, tries it again every 10 minutes, and uses
+`CN=signalith-audit` next to its client certificate meanwhile, if the setup made one;
+without any audit login, its audit records wait in its spool. With
+`opensearch.audit_cert_file` or `opensearch.audit_username` set, the cluster issues it none.
 
 Each server renews its own certificate 30 days before it expires. A server that no
 longer has the cluster key can't renew, so its access to OpenSearch ends when its
@@ -785,7 +786,7 @@ it tries again every 10 minutes.
 
 The **OpenSearch sign-in** card on the Servers page shows who each server signs in as.
 Once none uses `CN=signalith`, it suggests removing `"signalith"` from the
-`signalith_server` and `signalith_audit_writer` users in `roles_mapping.yml` (in Docker,
+`signalith_server` users in `roles_mapping.yml` (in Docker,
 `deploy/docker/opensearch/security/roles_mapping.yml`), then loading the security
 settings again, so the shared certificate opens nothing any more.
 
@@ -920,8 +921,9 @@ its archive manifests into OpenSearch; the other servers keep their own until it
   settings and retention) to monthly indices, `<prefix>_audit-YYYY.MM`, as well as
   to its log. Lines wait in a small spool on disk (`audit-spool` in the state folder, at
   most 50 MB) while OpenSearch is away, so none are lost. Search them on the
-  [Audit](audit.md) page. They are kept 400 days by default, by the **Audit records**
-  policy on the Data retention page.
+  [Audit](audit.md) page. They are kept 400 days by default, and deleted by OpenSearch's
+  audit retention policy, never by Signalith (see [Keeping audit
+  records](opensearch-security.md#keeping-audit-records)).
 - **One retention history.** Retention runs and actions are audit records too, so every
   server shows the same history, with the server that took each action, and it survives
   a takeover.
