@@ -255,6 +255,9 @@ type Result struct {
 	// Estimated is set when OpenSearch estimated some numbers: a
 	// percentile or median, or a distinct count above 3,000.
 	Estimated bool `json:"estimated,omitempty"`
+	// MixedFields lists fields that some indices store as numbers, so
+	// the search's text comparisons on them skipped those indices.
+	MixedFields []string `json:"mixed_fields,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -1062,6 +1065,7 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries}
+	res.MixedFields, _ = resp[mixedFieldsKey].([]string)
 	summed := p.sum != nil
 	if summed {
 		aggs, _ := resp["aggregations"].(map[string]any)
