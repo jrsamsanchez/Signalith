@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -182,9 +184,9 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 	}
 	// Out of the index list, not by a filter: a shard checks an
 	// aggregation's field before it matches anything.
-	without := index
-	for _, n := range qe.indices {
-		without += ",-" + n
+	without, err := e.withoutIndices(ctx, index, qe.indices)
+	if err != nil {
+		return nil, err
 	}
 	notesFrom(ctx).addSkipped(qe.indices)
 	slog.Warn("search left out indices it failed on", "index", index, "skipped", qe.indices, "reason", qe.Msg)
@@ -258,4 +260,60 @@ func storeSearchError(err error) error {
 		return &QueryError{Msg: fmt.Sprintf("OpenSearch could not combine the search's results: %s", reason), Err: err, data: true}
 	}
 	return &QueryError{Msg: fmt.Sprintf("OpenSearch could not run the search: %s", reason), Err: err}
+}
+
+// withoutIndices is the index list with failed left out. A name in the
+// list without a wildcard is dropped when it is one of failed, or when
+// no index of that name exists: OpenSearch's security plugin refuses a
+// list that names a missing index and excludes one with "-name".
+// failed matched by a wildcard are excluded with ",-name".
+func (e *Engine) withoutIndices(ctx context.Context, index string, failed []string) (string, error) {
+	exists, err := e.concreteIndices(ctx, index)
+	if err != nil {
+		return "", err
+	}
+	drop := map[string]bool{}
+	for _, n := range failed {
+		drop[n] = true
+	}
+	var keep []string
+	wild := false
+	for _, it := range strings.Split(index, ",") {
+		if strings.ContainsAny(it, "*?") || strings.HasPrefix(it, "-") {
+			wild = wild || !strings.HasPrefix(it, "-")
+			keep = append(keep, it)
+			continue
+		}
+		if drop[it] || (exists != nil && !exists[it]) {
+			continue
+		}
+		keep = append(keep, it)
+	}
+	if wild {
+		for _, n := range failed {
+			keep = append(keep, "-"+n)
+		}
+	}
+	return strings.Join(keep, ","), nil
+}
+
+// concreteIndices reads which indices the list matches, or nil when the
+// store cannot tell.
+func (e *Engine) concreteIndices(ctx context.Context, index string) (map[string]bool, error) {
+	raw, isRaw := e.Store.(rawStore)
+	if !isRaw {
+		return nil, nil
+	}
+	var caps struct {
+		Indices []string `json:"indices"`
+	}
+	path := "/" + url.PathEscape(index) + "/_field_caps?ignore_unavailable=true&allow_no_indices=true&fields=_index"
+	if err := raw.Do(ctx, http.MethodGet, path, nil, &caps); err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(caps.Indices))
+	for _, n := range caps.Indices {
+		out[n] = true
+	}
+	return out, nil
 }

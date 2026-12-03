@@ -156,6 +156,25 @@ func TestFieldCapsFailureIsRetried(t *testing.T) {
 	}
 }
 
+// A name with no wildcard is dropped when it failed or is missing, since
+// OpenSearch's security plugin refuses a missing name next to "-name".
+func TestWithoutIndices(t *testing.T) {
+	e := &Engine{Store: &capsStore{caps: `{"indices":["p-a-2026.11.30","p-a-2026.12.01","p-a-2026.12"]}`}}
+	cases := map[string]string{
+		"p-a-2026.11.30*,p-a-2026.11,p-a-2026.12.01*": "p-a-2026.11.30*,p-a-2026.12.01*,-p-a-2026.11.30",
+		"p-a-2026.11.30*,p-a-2026.12,p-a-2026.12.01*": "p-a-2026.11.30*,p-a-2026.12,p-a-2026.12.01*,-p-a-2026.11.30",
+		"p-a-2026.11.30,p-a-2026.12.01":               "p-a-2026.12.01",
+	}
+	for in, want := range cases {
+		if got, err := e.withoutIndices(context.Background(), in, []string{"p-a-2026.11.30"}); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", in, got, err, want)
+		}
+	}
+	if _, err := (&Engine{Store: &capsStore{err: errors.New("down")}}).withoutIndices(context.Background(), "p-*", []string{"p-1"}); err == nil {
+		t.Error("indices unreadable: no error")
+	}
+}
+
 // true and false run on boolean indices; other text runs only on text
 // ones. Groups by a field stored as more than one kind of type group its
 // values as text.
