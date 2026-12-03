@@ -265,8 +265,10 @@ Fluent Bit keeps events in its buffer until Signalith is back. It tries again af
 random wait of 5 seconds up to a minute, so the buffer starts to drain within about a
 minute of Signalith coming back. The buffer holds at most
 1 GB on disk, and at most a quarter of the space free on the disk it is on (at least
-64 MB), which the agent measures each time it starts and each time it gets a new
-configuration; past that, the oldest events are dropped. On a computer with little free
+64 MB, or half the free space on a disk with less than 128 MB free), which the agent
+measures each time it starts and each time it gets a new configuration. That limit is
+for the whole buffer: when the configuration has several outputs, the agent shares it
+out among them. Past it, the oldest events are dropped. On a computer with little free
 space this keeps the buffer from filling the disk, so a long outage there loses the
 oldest events sooner. The [Endpoints page](endpoints.md) shows a warning when a
 computer's buffer is nearly full or Fluent Bit said it lost events, and at startup the

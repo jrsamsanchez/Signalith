@@ -93,6 +93,37 @@ while the first command was still waiting for the step that loads OpenSearch's s
 settings, Signalith had not started yet and does not start by itself: https://localhost:9000
 doesn't answer. Run `docker compose -f deploy/docker/docker-compose.yml up -d` again then.
 
+## If OpenSearch's container does not start
+
+If `docker compose up` stops with
+
+```text
+error setting rlimits for ready process: error setting rlimit type 7: operation not permitted
+```
+
+Docker may not raise the open files limit to the 65536 that `docker-compose.yml` asks for
+OpenSearch. This happens with rootless Docker, in unprivileged containers (a Proxmox LXC
+container, for example) and on some CI hosts. See the most this host allows with
+`ulimit -Hn`, then put a lower limit in a file of your own, for example
+`deploy/docker/rlimits.yml` (20000 here):
+
+```yaml
+services:
+  opensearch:
+    ulimits:
+      nofile: { soft: 20000, hard: 20000 }
+```
+
+and add it after `docker-compose.yml` in every command:
+
+```sh
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/rlimits.yml up -d
+```
+
+A single OpenSearch node works with a lower limit, but keeps fewer files open at once, so
+raise it on the host when you can. Three nodes (`docker-compose.opensearch3.yml`) do not
+start below 65535: OpenSearch checks it when its nodes form a cluster.
+
 ## If an update gets stuck
 
 Signalith stops within a few seconds when an update replaces it, and Docker stops it by
