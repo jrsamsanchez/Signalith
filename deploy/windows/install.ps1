@@ -386,8 +386,8 @@ if (-not (Test-Path -LiteralPath $config) -and @(Get-ChildItem -LiteralPath $Con
 # read) before signalith init writes anything into it. Everything inside
 # gets that list, the state folder's files too: the master key (keys), the
 # HTTPS certificate (tls) and this server's identity (node.id,
-# cluster\lock). Links in it are removed first, and /L makes icacls change
-# a link that still got in itself, not what it leads to.
+# cluster\lock). Links in it are removed first: icacls /T, even with /L,
+# goes through a junction or symbolic link and changes what it leads to.
 function Protect-ConfigFolder {
   Remove-FolderLinks $ConfigDir
   Invoke-Checked "Taking ownership of $ConfigDir" { icacls $ConfigDir /setowner "*$admins" /C /Q }
