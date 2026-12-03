@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/audit"
+	"github.com/jrsamsanchez/signalith/internal/detect"
 )
 
 func TestAuditAlertsCatalog(t *testing.T) {
@@ -126,6 +127,7 @@ func TestAuditAlertsMatch(t *testing.T) {
 		{"tenant switch", audit.Event{Message: "tenants.switch: switched tenant", Action: "tenants.switch"}, ""},
 		{"api token", audit.Event{Message: "api_token.create: API token created", Action: "api_token.create"}, "token_change"},
 		{"settings", ev("settings saved", nil), "settings_change"},
+		{"late events missed", ev(detect.LateAuditMessage, map[string]string{"detection": "r"}), "detections_late"},
 		{"detection deleted", audit.Event{Message: "detection.delete: detection deleted", Action: "detection.delete"}, "deletions"},
 		{"audit lost", audit.Event{Message: "audit records lost: the spool was full", Action: audit.ActionLost}, "audit_integrity"},
 		{"tamper", audit.Event{Message: "config.tamper: a shared setting was changed", Action: "config.tamper"}, "audit_integrity"},

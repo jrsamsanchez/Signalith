@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/audit"
+	"github.com/jrsamsanchez/signalith/internal/detect"
 )
 
 // Audit alerts tell admins about Signalith's own audit records: sign-ins
@@ -189,6 +190,12 @@ var AuditAlerts = []AuditAlert{
 		check: func(ev audit.Event) bool {
 			return field(ev, "role") == "admin" && field(ev, "source") != "builtin"
 		},
+	},
+	{
+		ID: "detections_late", Name: "Detections miss late events", Urgency: "medium",
+		Description: "A detection gives up on earlier time slots that events arriving late fall in (they waited too long, or too many waited), " +
+			"or events dated in the past arrive faster than it may run again for them. Each detection writes it at most once an hour.",
+		messages: []string{detect.LateAuditMessage},
 	},
 	{
 		ID: "signin_failed", Name: "Failed sign-ins and refused tokens", Urgency: "low", Noisy: true,
