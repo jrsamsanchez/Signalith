@@ -55,7 +55,7 @@ set -eu
 # developer team that signs osquery's package and programs (osquery's
 # documentation, deployment/process-auditing: the code requirement for
 # Full Disk Access).
-OSQUERY_VERSION=5.12.1
+OSQUERY_VERSION=5.24.1
 OSQUERY_URL=https://pkg.osquery.io/darwin/osquery-$OSQUERY_VERSION.pkg
 OSQUERY_TEAM=3522FA9PXF
 OSQUERY_PKG_ID=io.osquery.agent

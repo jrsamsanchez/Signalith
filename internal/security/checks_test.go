@@ -1916,6 +1916,64 @@ func TestFiles(t *testing.T) {
 	})
 }
 
+func TestPackageRepo(t *testing.T) {
+	repo := func(age time.Duration) func(f *Facts) {
+		return func(f *Facts) {
+			f.PackageRepo = &RepoFacts{Config: "/etc/yum.repos.d/signalith.repo", Cache: "/var/cache/dnf/signalith-1/repodata/repomd.xml", Built: f.Now.Add(-age)}
+		}
+	}
+	runCases(t, "host.package_repo", []checkCase{
+		{name: "not set up", state: ""},
+		{name: "fresh", set: repo(3 * 24 * time.Hour), state: Good,
+			line: "The Signalith package repository data this computer last accepted was built 3 days ago."},
+		{name: "old", set: repo(20 * 24 * time.Hour), state: Attention,
+			line: "The Signalith package repository data this computer last accepted was built 20 days ago, so it may not see new releases.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Commands["linux"] != "sudo dnf makecache --repo signalith" || c.Fix.Docs.Anchor != "package-repository" || len(c.Fix.Steps) != 2 {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "zypper", set: func(f *Facts) {
+			repo(20 * 24 * time.Hour)(f)
+			f.PackageRepo.Config = "/etc/zypp/repos.d/signalith.repo"
+		}, state: Attention,
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Commands["linux"] != "sudo zypper refresh signalith" {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+		{name: "not fetched", set: func(f *Facts) { f.PackageRepo = &RepoFacts{Config: "/etc/yum.repos.d/signalith.repo"} }, state: Unknown},
+	})
+}
+
+func TestRepoFacts(t *testing.T) {
+	root := t.TempDir()
+	if repoFacts(root) != nil {
+		t.Error("facts without a .repo file")
+	}
+	write := func(rel, data string) {
+		t.Helper()
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("etc/yum.repos.d/signalith.repo", "[signalith]\n")
+	if r := repoFacts(root); r == nil || r.Cache != "" || r.Config != "/etc/yum.repos.d/signalith.repo" {
+		t.Errorf("no cache: %+v", r)
+	}
+	write("var/cache/dnf/signalith-0a1b/repodata/repomd.xml", "<repomd><revision>1764000000</revision></repomd>")
+	write("var/cache/libdnf5/signalith-2c3d/repodata/repomd.xml", "<repomd><revision>1765000000</revision></repomd>")
+	write("var/cache/yum/x86_64/9/signalith/repomd.xml", "<repomd><revision>not a time</revision></repomd>")
+	r := repoFacts(root)
+	if r == nil || r.Cache != "/var/cache/libdnf5/signalith-2c3d/repodata/repomd.xml" || r.Built.Unix() != 1765000000 {
+		t.Errorf("newest copy: %+v", r)
+	}
+}
+
 // TestEveryCheckHasCases makes sure each check is tested here.
 func TestEveryCheckHasCases(t *testing.T) {
 	src, err := os.ReadFile("checks_test.go")

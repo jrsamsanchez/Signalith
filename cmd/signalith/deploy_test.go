@@ -807,6 +807,19 @@ func TestComposeOpenSearchEntrypointNeedsTheCRL(t *testing.T) {
 
 // The other Docker files run the quick start's release, except the public
 // demo, which shows the newest build of main.
+// laterRelease reports whether release a (1.2.3) comes after b.
+func laterRelease(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < 3 && i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
 func TestDockerFilesRunTheQuickStartRelease(t *testing.T) {
 	svc, _, _ := readCompose(t)
 	image := quickStartImage(t, svc["signalith"].Image)
@@ -828,9 +841,17 @@ func TestDockerFilesRunTheQuickStartRelease(t *testing.T) {
 	if got := read(filepath.Join(dockerDir, "docker-compose.server.yml"))["signalith"].Image; got != image {
 		t.Errorf("docker-compose.server.yml runs %q, want %q", got, image)
 	}
+	// The load balancer lab runs a release by the digest it signed
+	// (SH-37): this release once it is published, the one before until
+	// then (.github/scripts/pin-cluster-image.sh, docs/releasing.md).
+	pinned := regexp.MustCompile(`^\$\{SIGNALITH_IMAGE:-ghcr\.io/jrsamsanchez/signalith:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}\}$`)
 	for name, s := range read(filepath.Join(dockerDir, "docker-compose.cluster.yml")) {
-		if strings.Contains(s.Image, "signalith:") && s.Image != "${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:"+version+"}" {
-			t.Errorf("docker-compose.cluster.yml %s runs %q, want release %s", name, s.Image, version)
+		if !strings.Contains(s.Image, "signalith:") {
+			continue
+		}
+		m := pinned.FindStringSubmatch(s.Image)
+		if m == nil || laterRelease(m[1], version) {
+			t.Errorf("docker-compose.cluster.yml %s runs %q, want release %s or the one before, by digest", name, s.Image, version)
 		}
 	}
 	demo := read(filepath.Join("..", "..", "deploy", "demo", "docker-compose.demo.yml"))

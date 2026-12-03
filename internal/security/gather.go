@@ -143,6 +143,13 @@ func HostCollectors(h Host, archiving bool) []Collector {
 			a := adminFacts(h)
 			return func(f *Facts) { f.Admin = a }
 		}},
+		{Name: "package repository", Checks: []string{"host.package_repo"}, Timeout: OSTimeout, Run: func(context.Context) func(*Facts) {
+			var r *RepoFacts
+			if h.GOOS == "linux" && !h.InContainer {
+				r = repoFacts("/")
+			}
+			return func(f *Facts) { f.PackageRepo = r }
+		}},
 	}
 }
 

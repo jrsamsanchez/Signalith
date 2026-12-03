@@ -148,8 +148,9 @@ resource "hcloud_server" "linux" {
     hosts     = local.hosts
     lab_key   = tls_private_key.lab.public_key_openssh
     conductor = each.key == "signalith-1"
-    # Only signalith-1 gets the lab's private key, its settings and the
-    # setup script.
+    # Only signalith-1 gets the lab's first private key, its settings and
+    # the setup script. The key opens the other machines only until
+    # lab-setup has put a key signalith-1 made itself on them (SH-27).
     private_key = each.key == "signalith-1" ? tls_private_key.lab.private_key_openssh : ""
     lab_json    = each.key == "signalith-1" ? jsonencode(local.lab) : ""
     setup       = each.key == "signalith-1" ? base64gzip(replace(file("${path.module}/lab-setup.sh"), "\r\n", "\n")) : ""

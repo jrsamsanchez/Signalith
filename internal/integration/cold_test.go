@@ -55,7 +55,7 @@ func TestRetentionColdStorage(t *testing.T) {
 		Config: retention.Config{Days: 90, Guard: &retention.Guard{Enabled: &off},
 			Policies: map[string]retention.Policy{"endpoint": {KeepDays: 60, ColdAfterDays: 30, Archive: true}}},
 		Store:       retention.NewStore(filepath.Join(t.TempDir(), "retention.yaml")),
-		Archive:     &retention.Archive{Dir: filepath.Join(t.TempDir(), "archive")},
+		Archive:     &retention.Archive{AllowUnauthenticated: true, Dir: filepath.Join(t.TempDir(), "archive")},
 		HistoryFile: filepath.Join(t.TempDir(), "history.json"),
 		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}

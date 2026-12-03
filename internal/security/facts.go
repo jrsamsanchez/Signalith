@@ -68,6 +68,9 @@ type Facts struct {
 	CRL *CRLFacts
 	// Feeds are the enabled threat intel feeds.
 	Feeds []Feed
+	// PackageRepo is what the package manager holds of Signalith's rpm
+	// repository, nil when it is not set up here (see repo.go).
+	PackageRepo *RepoFacts
 
 	// TimedOut lists the checks whose facts did not arrive in time, and
 	// Denied those whose facts this account may not read (the CLI run

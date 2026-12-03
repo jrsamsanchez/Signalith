@@ -29,7 +29,7 @@ func testDocs(n int) []Doc {
 
 func TestArchiveWriteReadRoundTrip(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "archive")
-	a := &Archive{Dir: dir}
+	a := &Archive{AllowUnauthenticated: true, Dir: dir}
 	mem := NewMemory()
 	name := "signalith-endpoint-2026.07.01"
 	mem.AddIndex(name, 12345, testDocs(1203)...)
@@ -103,7 +103,7 @@ func TestArchiveWriteReadRoundTrip(t *testing.T) {
 
 func TestArchiveDetectsDamage(t *testing.T) {
 	dir := t.TempDir()
-	a := &Archive{Dir: dir}
+	a := &Archive{AllowUnauthenticated: true, Dir: dir}
 	mem := NewMemory()
 	mem.AddIndex("signalith-change-2026.07.01", 1, testDocs(50)...)
 	m, err := a.Write(context.Background(), mem, Source{Index: "signalith-change-2026.07.01", Category: "change", Day: "2026-07-01", Bytes: 1}, 50)
@@ -137,7 +137,7 @@ func TestArchiveDetectsDamage(t *testing.T) {
 
 func TestArchiveFailuresLeaveNoFiles(t *testing.T) {
 	dir := t.TempDir()
-	a := &Archive{Dir: dir}
+	a := &Archive{AllowUnauthenticated: true, Dir: dir}
 	mem := NewMemory()
 	name := "signalith-risk-2026.07.01"
 	mem.AddIndex(name, 1, testDocs(20)...)
@@ -161,7 +161,7 @@ func TestArchiveFailuresLeaveNoFiles(t *testing.T) {
 	// A folder that cannot be created is an error, not a panic.
 	file := filepath.Join(dir, "file")
 	os.WriteFile(file, nil, 0o600)
-	if _, err := (&Archive{Dir: filepath.Join(file, "sub")}).Write(ctx, mem, Source{Index: name, Category: "risk", Day: "2026-07-01", Bytes: 1}, 1); err == nil {
+	if _, err := (&Archive{AllowUnauthenticated: true, Dir: filepath.Join(file, "sub")}).Write(ctx, mem, Source{Index: name, Category: "risk", Day: "2026-07-01", Bytes: 1}, 1); err == nil {
 		t.Error("archive under a file worked")
 	}
 	if _, err := (&Archive{}).Write(ctx, mem, Source{Index: name, Category: "risk", Day: "2026-07-01", Bytes: 1}, 1); err == nil {
@@ -193,7 +193,7 @@ func (x xorReader) Read(p []byte) (int, error) {
 
 func TestArchiveSealHook(t *testing.T) {
 	dir := t.TempDir()
-	sealed := &Archive{Dir: dir, Encryption: "xor-test",
+	sealed := &Archive{AllowUnauthenticated: true, Dir: dir, Encryption: "xor-test",
 		Seal:   func(w io.Writer) (io.WriteCloser, []string, error) { return xorWriter{w}, []string{"k1"}, nil },
 		Unseal: func(r io.Reader) (io.Reader, error) { return xorReader{r}, nil }}
 	mem := NewMemory()
@@ -214,7 +214,7 @@ func TestArchiveSealHook(t *testing.T) {
 	if err := sealed.Read(*m, func(Doc) error { n++; return nil }); err != nil || n != 30 {
 		t.Errorf("read sealed: %d %v", n, err)
 	}
-	if err := (&Archive{Dir: dir}).Verify(*m); err == nil || !strings.Contains(err.Error(), "encrypted") {
+	if err := (&Archive{AllowUnauthenticated: true, Dir: dir}).Verify(*m); err == nil || !strings.Contains(err.Error(), "encrypted") {
 		t.Errorf("reading without the key: %v", err)
 	}
 }

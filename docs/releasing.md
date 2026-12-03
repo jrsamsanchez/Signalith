@@ -71,6 +71,16 @@ tab, so fix those before you tag.
 3. Watch Actions > Release. When it is green, the release is on the Releases page and
    the image on GHCR. The release's own `signalith-<version>-docker.tar.gz` always runs
    its own image, pinned by digest.
+4. Move the load balancer lab (`deploy/docker/docker-compose.cluster.yml`) to the new
+   release's image by digest, in a pull request of its own: the digest exists only once
+   the release is published, so this can't be part of the release commit.
+
+    ```sh
+    .github/scripts/pin-cluster-image.sh 0.1.0
+    ```
+
+   It reads the digest the release locked its quick start to, checked against the
+   release's `SHA256SUMS`.
 
 The first time an image is pushed, check that the package is public: the repository's
 **Packages** list > **signalith** > **Package settings** > **Change visibility** >

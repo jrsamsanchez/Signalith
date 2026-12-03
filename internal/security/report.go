@@ -242,6 +242,7 @@ var checks = []def{
 	{"host.account", "host", "Account Signalith runs as", 15, checkAccount},
 	{"host.service", "host", "Service protections", 20, checkService},
 	{"host.files", "host", "File permissions", 9, checkFiles},
+	{"host.package_repo", "host", "Package repository", 30, checkPackageRepo},
 }
 
 // CheckIDs lists every check's id.
