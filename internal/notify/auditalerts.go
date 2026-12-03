@@ -343,13 +343,13 @@ func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int
 	}
 	// The tap's records are returned with the error too: the alerts
 	// about them must go out while OpenSearch cannot be read.
-	mine, _, _ := w.Tap.AuditRecords(ctx, m, limit)
+	mine := w.Tap.alertRecords(m, limit)
 	have := map[string]bool{}
 	for _, r := range list {
 		have[sameRecord(r.Event)] = true
 	}
 	for _, r := range mine {
-		if slices.Contains(fromTap, r.Event.Action) && !have[sameRecord(r.Event)] {
+		if !have[sameRecord(r.Event)] {
 			list = append(list, r)
 		}
 	}
@@ -463,6 +463,37 @@ func (t *AuditTap) AuditRecords(_ context.Context, m audit.Match, limit int) ([]
 	return out, false, nil
 }
 
+// alertRecords returns the records m selects whose action is one of
+// fromTap, oldest first, at most limit of them. The action is checked
+// before the limit: other records the tap keeps, however many, must not
+// crowd these out.
+func (t *AuditTap) alertRecords(m audit.Match, limit int) []AuditRecord {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []AuditRecord
+	for _, r := range t.list {
+		if len(out) == limit {
+			break
+		}
+		if slices.Contains(fromTap, r.Event.Action) && m.Selects(r.Event) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// alertID is the ID the alerts about rec are sent under. For a record
+// the tap may also keep (see fromTap) it is a hash of sameRecord, so the
+// tap's copy and the copy read back from OpenSearch share their
+// deliveries and are sent and shown once.
+func alertID(rec AuditRecord) string {
+	if !slices.Contains(fromTap, rec.Event.Action) {
+		return rec.ID
+	}
+	sum := sha256.Sum256([]byte(sameRecord(rec.Event)))
+	return "rec-" + hex.EncodeToString(sum[:16])
+}
+
 // tapID is the ID of a record a tap keeps: a hash of what it says, as it
 // has no document ID.
 func tapID(ev audit.Event) string {
@@ -509,7 +540,7 @@ func AuditMessage(a AuditAlert, rec AuditRecord, link string) Message {
 		what = clean(ev.Action, 100)
 	}
 	m := Message{
-		Kind: KindAudit, AuditID: clean(rec.ID, 100), Title: clean(a.Name+": "+what, maxTitle), Urgency: a.Urgency,
+		Kind: KindAudit, AuditID: clean(alertID(rec), 100), Title: clean(a.Name+": "+what, maxTitle), Urgency: a.Urgency,
 		AuditAlert: clean(a.Name, 100), AuditAction: clean(ev.Action, 100), Created: ev.Time.UTC(), Link: link,
 		AuditTarget: shown(ev.Target, maxEntity), AuditServer: clean(ev.Server, 200),
 		AuditTenant: clean(field(ev, "tenant"), 100), AuditReason: shown(field(ev, "reason"), maxEntity),

@@ -319,7 +319,7 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 				cids = append(slices.Clip(cids), InAppChannel)
 			}
 			for _, cid := range cids {
-				id := AuditDeliveryID(rec.ID, cid)
+				id := AuditDeliveryID(alertID(rec), cid)
 				if _, ok := s.Channel(cid); (!ok && cid != InAppChannel) || seen[id] {
 					continue
 				}
@@ -1044,14 +1044,13 @@ func (d *Dispatcher) keepTapLocal(ctx context.Context) {
 		if !a.InApp || !r.Enabled {
 			continue
 		}
-		list, _, _ := d.Tap.AuditRecords(ctx, auditMatch([]AuditAlert{a}, now.Add(-InAppWindow)), MaxAudit)
-		for _, rec := range list {
-			if rec.Event.Time.Before(r.Since) || !a.Matches(rec.Event) || !slices.Contains(fromTap, rec.Event.Action) {
+		for _, rec := range d.Tap.alertRecords(auditMatch([]AuditAlert{a}, now.Add(-InAppWindow)), MaxAudit) {
+			if rec.Event.Time.Before(r.Since) || !a.Matches(rec.Event) {
 				continue
 			}
 			m := AuditMessage(a, rec, link)
 			d.keepLocal(Delivery{
-				ID: AuditDeliveryID(rec.ID, InAppChannel), Kind: KindAudit, Channel: InAppChannel, ChannelName: "Health page",
+				ID: AuditDeliveryID(alertID(rec), InAppChannel), Kind: KindAudit, Channel: InAppChannel, ChannelName: "Health page",
 				ChannelType: InAppChannel, Rule: "audit:" + a.ID, RuleName: a.Name, Status: StatusSent, Attempts: 1,
 				Message: m, Server: d.Server, Created: now, Updated: now, Claimed: now,
 			}, sameRecord(rec.Event), now)

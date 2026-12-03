@@ -158,8 +158,7 @@ Whoever can write to OpenSearch could change or delete audit lines there. With t
   names are not aliases; and checks the live audit index for blocks (OpenSearch's own
   `read_only_allow_delete` only while no disk is near its high watermark), a creation date
   before its month, and ISM settings that keep the retention policy off it. Each is an
-  `audit.tamper` line, raised again every hour while it lasts, and each template deleted is
-  one. The audit login creates each month's index itself before it writes there, with the
+  `audit.tamper` line, raised again every hour while it lasts. The audit login creates each month's index itself before it writes there, with the
   audit mappings, no blocks and no ingest pipeline named in the request, which win over any
   template. Just before, the server compares the templates once
   more and does not create the index while another template would still shape it (one set
@@ -208,8 +207,9 @@ changed or removed since:
   login could delete it, or store one of its ID first so it is never shown: detected, not
   prevented. Each server therefore also logs each one, a `WARN` line
   starting `signalith audit alert:`, to its own log (the journal for the packages), which
-  does not depend on OpenSearch, and its Health page shows those it raised in the last day
-  even when their deliveries are gone. A failed read of the findings or of the deliveries
+  does not depend on OpenSearch, and its Health page shows those it raised in the last day,
+  the latest 50, even when their deliveries are gone, until the server restarts (that copy
+  is kept in memory only; the log line stays). A failed read of the findings or of the deliveries
   (a closed or read-blocked index) does not stop this: the audit records are still read,
   and an alert whose earlier delivery cannot be looked up is logged and shown anyway. Send
   the alert to a channel too, and keep the service's log where Signalith's login can't
