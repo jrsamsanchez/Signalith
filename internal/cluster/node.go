@@ -205,7 +205,7 @@ type Node struct {
 	// unattendedLogged is set once the log has the error that nobody
 	// runs the disk guard for a holder gone unheard (UnattendedAlert).
 	unattendedLogged bool
-	probing   bool
+	probing          bool
 	// lastContact is when OpenSearch last answered a heartbeat or a read,
 	// and lastRead when the other servers were last read, on the
 	// monotonic clock; contacted is false until OpenSearch first answered.
@@ -1704,7 +1704,7 @@ type Status struct {
 	Jobs    JobsStatus     `json:"lease"`
 	// WritesRefused is true while OpenSearch refuses writes, as when its
 	// disk is full; heartbeats then stand still.
-	WritesRefused bool      `json:"writes_refused"`
+	WritesRefused bool `json:"writes_refused"`
 	// GuardUnattended is how long, while OpenSearch refuses writes, the
 	// server that holds the background jobs has not been heard from and
 	// nobody this server knows of runs the disk guard in its place; zero
