@@ -142,24 +142,32 @@ Whoever can write to OpenSearch could change or delete audit lines there. With t
 `roles.yml`, Signalith's own login can't. What OpenSearch cannot prevent:
 
 - The audit login can overwrite a line by its id: OpenSearch has no permission that only
-  creates, and none that limits writes to some documents.
+  creates, and none that limits writes to some documents. Signalith itself only ever sends
+  each line as a create of its own id, which OpenSearch refuses when that id is stored; the
+  hash chain and signatures show a line written over by anyone else.
 - Signalith's own login can change the templates audit indices are made from (template
   permissions are cluster-wide), for example to add a write block, an ingest pipeline, an
   old creation date (which the retention policy counts from) or no retention policy, or
   give one of its own indices an alias named like next month's audit index. Every five
   minutes each server compares what this month's and next month's audit index would get
-  with Signalith's template and puts the template back on a difference; deletes any other
-  index template that matches audit index names at the audit template's priority (500) or
-  above, or gives an alias named like an audit index (it never deletes Signalith's other
-  templates, only reports them); checks that this month's and next month's audit index
+  with Signalith's template, and compares the audit template's own index patterns,
+  priority, component templates and data stream, and puts the template back on a
+  difference; reports any other index template that matches audit index names at the audit
+  template's priority (500) or above, or gives an alias named like an audit index (it does
+  not delete them, as one may belong to other software sharing the OpenSearch); checks that this month's and next month's audit index
   names are not aliases; and checks the live audit index for blocks (OpenSearch's own
   `read_only_allow_delete` only while no disk is near its high watermark), a creation date
   before its month, and ISM settings that keep the retention policy off it. Each is an
   `audit.tamper` line, raised again every hour while it lasts, and each template deleted is
-  one. The audit login creates each month's index itself before it writes there, so a name
-  an alias holds fails, and the lines stay in the spool rather than go to that index. If
-  you keep templates of your own that match every index (`*`), give them a priority below
-  500, or Signalith deletes them. A check of these that keeps failing is logged and, after
+  one. The audit login creates each month's index itself before it writes there, with the
+  audit mappings, no blocks and no ingest pipeline named in the request, which win over any
+  template. Just before, the server compares the templates once
+  more and does not create the index while another template would still shape it (one set
+  above the audit template could, for example, give it an old creation date so the
+  retention policy deletes it at once); a name an alias holds fails too. Either way the
+  lines stay in the spool rather than go to that index, and `audit.tamper` says why. If you keep
+  templates of your own that match every index (`*`), give them a priority below 500, or
+  Signalith reports them every hour. A check of these that keeps failing is logged and, after
   three failures in a row, written as an `audit.check_failed` line.
 - An OpenSearch admin, or whoever controls the OpenSearch hosts, can do anything.
 
@@ -191,13 +199,18 @@ changed or removed since:
   alone: OpenSearch lifts it once there is room.
 - The **Audit records lost or settings tampered with** alert goes out for `audit.refused`,
   `audit.tamper`, `audit.lost` and `audit.check_failed` lines even while OpenSearch cannot be
-  read or refuses them: the server that wrote them hands them to the alerts directly.
+  read or refuses them: the server that wrote them hands them to the alerts directly. The
+  server that runs the background jobs sends the alerts; every other server logs its own
+  such lines and shows them on its own Health page, as described below, since they may
+  never reach the audit indices the sending server reads.
 - Its Health page copy is a delivery that Signalith's own login stores in OpenSearch, so that
   login could delete it, or store one of its ID first so it is never shown: detected, not
   prevented. The server that sends the alerts therefore also logs each one, a `WARN` line
   starting `signalith audit alert:`, to its own log (the journal for the packages), which
   does not depend on OpenSearch, and its Health page shows those it raised in the last day
-  even when their deliveries are gone. Send the alert to a channel too, and keep the
+  even when their deliveries are gone. A failed read of the findings or of the deliveries
+  (a closed or read-blocked index) does not stop this: the audit records are still read,
+  and an alert whose earlier delivery cannot be looked up is logged and shown anyway. Send the alert to a channel too, and keep the
   service's log where Signalith's login can't reach it.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells

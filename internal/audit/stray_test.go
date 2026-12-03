@@ -74,9 +74,8 @@ func sentCount(d *osDoer, key string) int {
 
 // Index templates other than the audit one that match audit index names
 // at its priority or above, or give an alias named like an audit index,
-// are deleted and raised each time; Signalith's other templates are
-// only raised, again each TamperRepeat while they stay.
-func TestStrayTemplatesAreDeleted(t *testing.T) {
+// are raised, again each TamperRepeat while they stay; none is deleted.
+func TestStrayTemplatesAreRaised(t *testing.T) {
 	d := &osDoer{answers: map[string]string{}}
 	s, tapped := healSink(t, d)
 	tpl := func(name string, prio int, patterns []string, aliases map[string]any) map[string]any {
@@ -94,30 +93,24 @@ func TestStrayTemplatesAreDeleted(t *testing.T) {
 	b, _ := json.Marshal(list)
 	d.answers["GET /_index_template"] = string(b)
 	s.healNow(context.Background(), true)
-	for _, name := range []string{"evil", "redirect"} {
-		if sentCount(d, "DELETE /_index_template/"+name) != 1 {
-			t.Errorf("%s was not deleted: %q", name, d.sent)
-		}
-	}
-	for _, name := range []string{TemplateName(testPrefix), testPrefix, "catchall", testPrefix + "_config"} {
-		if sentCount(d, "DELETE /_index_template/"+name) != 0 {
-			t.Errorf("%s was deleted", name)
+	for _, sent := range d.sent {
+		if strings.HasPrefix(sent, "DELETE ") {
+			t.Errorf("deleted: %s", sent)
 		}
 	}
 	if n := tamperCount(*tapped, ActionTamper); n != 3 {
 		t.Fatalf("%d tamper records, want 3: %+v", n, *tapped)
 	}
-	// Made again: raised again; the one not deleted not before
-	// TamperRepeat.
+	// Not raised again before TamperRepeat.
 	s.healNow(context.Background(), true)
-	if n := tamperCount(*tapped, ActionTamper); n != 5 {
-		t.Fatalf("%d tamper records, want 5", n)
+	if n := tamperCount(*tapped, ActionTamper); n != 3 {
+		t.Fatalf("%d tamper records, want 3", n)
 	}
 	TamperRepeat = 0
 	defer func() { TamperRepeat = time.Hour }()
 	s.healNow(context.Background(), true)
-	if n := tamperCount(*tapped, ActionTamper); n != 8 {
-		t.Fatalf("%d tamper records, want 8", n)
+	if n := tamperCount(*tapped, ActionTamper); n != 6 {
+		t.Fatalf("%d tamper records, want 6", n)
 	}
 }
 
@@ -312,5 +305,46 @@ func TestWriterCreatesTheIndexFirst(t *testing.T) {
 	}
 	if st := s3.Stats(); st.SpooledBytes == 0 {
 		t.Fatal("the records left the spool")
+	}
+}
+
+// A template above the audit one (one that sets an old creation date,
+// say, so the retention policy would delete the month at once) keeps a
+// new month's index from being made: the records stay in the spool and
+// audit.tamper says why, until the template is gone.
+func TestNoNewAuditIndexWhileATemplateWouldChangeIt(t *testing.T) {
+	d := &osDoer{answers: map[string]string{}, status: map[string]int{}}
+	s, tapped := healSink(t, d)
+	w := &creatingWriter{}
+	s.SetWriter(func() Bulker { return w })
+	cur := IndexName(testPrefix, s.now())
+	d.status["GET /"+cur+"/_settings"] = http.StatusNotFound
+	stray := map[string]any{"index_templates": []any{map[string]any{"name": "pastdate", "index_template": map[string]any{
+		"index_patterns": []string{testPrefix + "_audit-*"}, "priority": 1000,
+		"template": map[string]any{"settings": map[string]any{"index": map[string]any{"creation_date": "1"}}}}}}}
+	b, _ := json.Marshal(stray)
+	d.answers["GET /_index_template"] = string(b)
+	addN(s, 2, 0)
+	err := s.Flush(context.Background())
+	if err == nil || len(w.creates) != 0 || w.stored != 0 {
+		t.Fatalf("created %q, stored %d, err %v", w.creates, w.stored, err)
+	}
+	found := false
+	for _, ev := range *tapped {
+		if ev.Action == ActionTamper && strings.Contains(ev.Message, "not created") && strings.Contains(ev.Fields["detail"], "pastdate") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no tamper record about the index not made: %+v", *tapped)
+	}
+	// Once it is gone, the month is made and the records written.
+	d.answers["GET /_index_template"] = `{"index_templates":[]}`
+	if err := s.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The tamper records went into the spool too.
+	if !slices.Equal(w.creates, []string{cur}) || w.stored < 2 {
+		t.Fatalf("created %q, stored %d", w.creates, w.stored)
 	}
 }

@@ -282,6 +282,20 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_block/write", "")
 	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_mapping", `{"properties":{"message":{"type":"keyword","index":false}}}`)
 	refused(own, mainCert, mainKey, http.MethodPut, "/"+h.prefix+"_audit-2999.01", `{"settings":{"index":{"blocks":{"write":true}}}}`)
+	// Nor alias an audit index or take it out of its name, nor copy
+	// records into one.
+	refused(own, mainCert, mainKey, http.MethodPost, "/_aliases", `{"actions":[{"add":{"index":"`+idx+`","alias":"`+h.prefix+`_aliasprobe-main"}}]}`)
+	refused(own, mainCert, mainKey, http.MethodPost, "/_aliases", `{"actions":[{"remove_index":{"index":"`+idx+`"}}]}`)
+	// A record to copy, so the reindex has something to write.
+	if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/"+h.prefix+"_runtime/_doc/reindex-probe?refresh=true", `{"probe":true}`); err != nil || code/100 != 2 {
+		t.Fatalf("siem-a's own certificate cannot write its runtime index: %d %s %v", code, out, err)
+	}
+	if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPost, "/_reindex?refresh=true",
+		`{"source":{"index":"`+h.prefix+`_runtime"},"dest":{"index":"`+idx+`"}}`); err != nil {
+		t.Fatal(err)
+	} else if code != http.StatusForbidden && !strings.Contains(string(out), "security_exception") && !strings.Contains(string(out), `"status":403`) {
+		t.Errorf("%s may reindex into %s: %d %s", own, idx, code, out)
+	}
 	policy := "/_plugins/_ism/policies/" + audit.ISMPolicyID(h.prefix)
 	refused(own, mainCert, mainKey, http.MethodPut, policy, `{"policy":{"description":"x","default_state":"a","states":[{"name":"a","actions":[{"delete":{}}],"transitions":[]}]}}`)
 	refused(own, mainCert, mainKey, http.MethodDelete, policy, "")
@@ -336,6 +350,7 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 	refused(writer, auditCert, auditKey, http.MethodPost, "/"+pattern+"/_delete_by_query", `{"query":{"match_all":{}}}`)
 	refused(writer, auditCert, auditKey, http.MethodPut, "/"+idx+"/_settings", `{"index":{"number_of_replicas":0}}`)
 	refused(writer, auditCert, auditKey, http.MethodDelete, "/"+idx, "")
+	refused(writer, auditCert, auditKey, http.MethodPost, "/_aliases", `{"actions":[{"add":{"index":"`+idx+`","alias":"`+h.prefix+`_aliasprobe-writer"}}]}`)
 	refused(writer, auditCert, auditKey, http.MethodPost, "/_bulk", `{"create":{"_index":"`+h.prefix+`_runtime","_id":"probe-writer"}}`+"\n"+`{"probe":true}`+"\n")
 	// It may add one: a record of no chain, which the integrity check
 	// counts as unsigned.

@@ -128,6 +128,11 @@ func (e *QueryError) Error() string { return e.Msg }
 
 func (e *QueryError) Unwrap() error { return e.Err }
 
+// OnData reports whether the search failed on what the indices hold
+// rather than on what it asks, so the same search may run once they
+// hold something else.
+func (e *QueryError) OnData() bool { return e.data }
+
 type backgroundKey struct{}
 
 // Background marks ctx as the detection scheduler's own work. Those
@@ -264,13 +269,21 @@ type Result struct {
 	Estimated bool `json:"estimated,omitempty"`
 	// MixedFields lists fields that some indices store as numbers or
 	// booleans and others as text: text comparisons on them skipped the
-	// indices where they cannot run, and groups by them used their
-	// values as text.
+	// indices where they cannot run, groups by them used their values as
+	// text, and sums and the like read their numbers from text.
 	MixedFields []string `json:"mixed_fields,omitempty"`
+	// MixedCompared are those of MixedFields that a text comparison
+	// could not run on everywhere, so it matched nothing on some days.
+	MixedCompared []string `json:"-"`
 	// SkippedIndices lists indices the search failed on and so left out,
 	// as a field one sender stores differently can make a search fail
 	// there: the result covers the rest.
 	SkippedIndices []string `json:"skipped_indices,omitempty"`
+	// IntelCaseLimited lists the fields on which threatmatch, past
+	// OpenSearch's clause limit, matched some domains or emails only in
+	// lower or upper case; OlderDataNote marks those where that is so
+	// only in data stored before their lowercased copy.
+	IntelCaseLimited []string `json:"intel_case_limited,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -298,6 +311,8 @@ type Plan struct {
 	SampleLimit int `json:"sample_limit,omitempty"`
 
 	transform query.Command
+	// intelLimited is Result.IntelCaseLimited of a threatmatch.
+	intelLimited []string
 	// headCapped is set when a leading head asks for more events than a
 	// search returns, so a result with fewer rows than matched is cut.
 	headCapped bool
@@ -570,10 +585,11 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	// threatmatch right after the search becomes a filter too.
 	var threat *query.ThreatMatch
 	var threatDSL map[string]any
+	var intelLimited []string
 	if len(cmds) > 0 {
 		if tm, ok := cmds[0].(*query.ThreatMatch); ok {
 			var err error
-			if threatDSL, err = e.threatFilter(tm); err != nil {
+			if threatDSL, intelLimited, err = e.threatFilter(tm); err != nil {
 				return nil, err
 			}
 			threat = tm
@@ -640,7 +656,7 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	if err := checkPatterns(q); err != nil {
 		return nil, err
 	}
-	p := &Plan{Index: index, threat: threat, sum: sum, maxRows: o.MaxBuckets}
+	p := &Plan{Index: index, threat: threat, sum: sum, maxRows: o.MaxBuckets, intelLimited: intelLimited}
 	if q.MaxRows > p.maxRows {
 		p.maxRows = min(q.MaxRows, MaxRowsLimit)
 	}
@@ -987,6 +1003,7 @@ func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 			return nil, err
 		}
 	}
+	notes.addIntel(p.intelLimited)
 	res, err := e.run(ctx, q, p)
 	if err != nil {
 		return nil, err

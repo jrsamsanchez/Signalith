@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -75,7 +76,7 @@ var HealEvery = 5 * time.Minute
 // first flush that fails). It runs whether the flushes succeed or not:
 // a write block is what makes them fail. With the template check on
 // (CheckTemplate), it also looks for audit index names that are aliases,
-// deletes other index templates that would change where or how audit
+// reports other index templates that would change where or how audit
 // records are stored, and puts the audit template back.
 func (s *Sink) healNow(ctx context.Context, force bool) {
 	s.mu.Lock()
@@ -105,11 +106,16 @@ func (s *Sink) healNow(ctx context.Context, force bool) {
 				Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(strings.Join(lines, "; "), 500)}}
 		})
 	}
-	s.removeStrayTemplates(ctx, d, prefix)
-	// The audit indices' template, changed so that a new month's index
-	// starts with a pipeline or a block, or other mappings: raised while
-	// it stays so (again each TamperRepeat), and saved again.
-	lines, err = TemplateTampered(ctx, d, prefix, replicas, s.now())
+	s.reportStrayTemplates(ctx, d, prefix)
+	s.checkTemplate(ctx, d, prefix, replicas)
+}
+
+// checkTemplate compares the audit indices' template with Template: one
+// changed so that a new month's index starts with a pipeline or a block,
+// or other mappings, is raised while it stays so (again each
+// TamperRepeat), and saved again.
+func (s *Sink) checkTemplate(ctx context.Context, d settingsDoer, prefix, replicas string) {
+	lines, err := TemplateTampered(ctx, d, prefix, replicas, s.now())
 	s.noteCheck("template", "the check of the audit indices' index template", err)
 	if err != nil {
 		return
@@ -127,11 +133,12 @@ func (s *Sink) healNow(ctx context.Context, force bool) {
 	}
 }
 
-// removeStrayTemplates deletes the index templates StrayTemplates finds,
-// raising an audit.tamper record for each one deleted. One that cannot
-// be deleted, or that has the name of another of Signalith's templates
-// (never deleted), is raised while it is there, again each TamperRepeat.
-func (s *Sink) removeStrayTemplates(ctx context.Context, d settingsDoer, prefix string) {
+// reportStrayTemplates raises the index templates StrayTemplates finds,
+// again each TamperRepeat while they are there. They are not deleted: on
+// an OpenSearch other software shares, one may be someone else's, and the
+// audit login creates each month's index with the settings and mappings
+// that matter named in the request, which win over any template.
+func (s *Sink) reportStrayTemplates(ctx context.Context, d settingsDoer, prefix string) {
 	stray, err := StrayTemplates(ctx, d, prefix)
 	s.noteCheck("templates", "the check of the index templates that match audit indices", err)
 	if err != nil {
@@ -140,25 +147,10 @@ func (s *Sink) removeStrayTemplates(ctx context.Context, d settingsDoer, prefix 
 	present := map[string]bool{}
 	for _, t := range stray {
 		key := "stray:" + prefix + ":" + t.Name
-		why := "it has the name of another of Signalith's templates, so it is not deleted; an OpenSearch admin must put it right"
-		if !t.Own {
-			err := DeleteTemplate(ctx, d, t.Name)
-			if err == nil {
-				s.log.Warn("audit: deleted an index template that would change where or how audit records are stored", "template", t.String())
-				s.noteTamperRepeat(key, false, nil)
-				// Raised each time it is deleted: adding it again is
-				// tampering again.
-				s.raiseTamper(Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
-					Message: "audit.tamper: an index template would have changed where or how audit records are stored; it was deleted",
-					Fields:  map[string]string{"index": Pattern(prefix), "template": cut(t.String(), 500), "removed": "true"}})
-				continue
-			}
-			why = "it could not be deleted: " + err.Error()
-		}
 		present[key] = true
 		s.noteTamperRepeat(key, true, func() Event {
 			return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
-				Message: "audit.tamper: an index template would change where or how audit records are stored; " + cut(why, 300),
+				Message: "audit.tamper: an index template would change where or how audit records are stored; an OpenSearch admin must remove it or lower its priority",
 				Fields:  map[string]string{"index": Pattern(prefix), "template": cut(t.String(), 500), "removed": "false"}}
 		})
 	}
@@ -373,6 +365,10 @@ func (s *Sink) retryHeld(ctx context.Context) {
 	for len(docs) > 0 {
 		batch, batchEvs := docs[:min(bulkSize, len(docs))], evs[:min(bulkSize, len(docs))]
 		docs, evs = docs[len(batch):], evs[len(batch):]
+		if err := createOnly(batch); err != nil {
+			keep = append(append(keep, batchEvs...), evs...)
+			break
+		}
 		errs, err := client.Bulk(ctx, batch)
 		if err != nil {
 			// Not now: keep them all.
@@ -752,6 +748,69 @@ type indexCreator interface {
 // cannot be created: the records are then not written there, but stay in
 // the spool, and an audit.tamper record says so (B3). A writer that
 // cannot create indices writes as before.
+// createSettings are set on each audit index the audit login creates.
+var createSettings = map[string]any{
+	"index.blocks.write": false, "index.blocks.read_only": false, "index.blocks.read": false, "index.blocks.metadata": false,
+	"index.blocks.read_only_allow_delete": false,
+	"index.default_pipeline":              "_none", "index.final_pipeline": "_none",
+}
+
+func (s *Sink) markMade(index string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.made == nil {
+		s.made = map[string]bool{}
+	}
+	s.made[index] = true
+}
+
+// readyToCreate reports whether index exists already as an index. When it
+// does not, it first puts the audit template right (checkTemplate), and
+// then refuses, raising audit.tamper, while any template would still
+// shape the new index otherwise: another template above the audit one or
+// naming an alias after an audit index, or the audit template changed in
+// a way saving it again did not undo. A template can set what the create
+// request does not name, such as a retention setting that would have the
+// month deleted early, so the records stay in the spool instead, as for
+// an alias, and are tried again with the next flush. A check that cannot
+// run refuses too.
+func (s *Sink) readyToCreate(ctx context.Context, d settingsDoer, prefix, replicas, index string) (bool, error) {
+	var out map[string]json.RawMessage
+	err := d.Do(ctx, http.MethodGet, "/"+url.PathEscape(index)+"/_settings", nil, &out)
+	if err == nil {
+		if _, ok := out[index]; ok {
+			return true, nil
+		}
+		// An alias: the create below fails and says so.
+		return false, nil
+	}
+	if !notFound(err) {
+		return false, fmt.Errorf("could not check the audit index %s before creating it: %w", index, err)
+	}
+	s.checkTemplate(ctx, d, prefix, replicas)
+	lines, err := TemplateTampered(ctx, d, prefix, replicas, s.now())
+	if err != nil {
+		return false, fmt.Errorf("could not check the audit template before creating %s: %w", index, err)
+	}
+	stray, err := StrayTemplates(ctx, d, prefix)
+	if err != nil {
+		return false, fmt.Errorf("could not check the index templates before creating %s: %w", index, err)
+	}
+	for _, t := range stray {
+		lines = append(lines, "template "+t.String())
+	}
+	bad := len(lines) > 0
+	s.noteTamperRepeat("create:"+index, bad, func() Event {
+		return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+			Message: "audit.tamper: a new audit index is not created while index templates would change it, so its audit records stay in the spool; an OpenSearch admin must remove or lower those templates",
+			Fields:  map[string]string{"index": index, "detail": cut(strings.Join(lines, "; "), 500)}}
+	})
+	if bad {
+		return false, fmt.Errorf("the audit index %s is not created while index templates would change it: %s", index, cut(strings.Join(lines, "; "), 300))
+	}
+	return false, nil
+}
+
 func (s *Sink) makeIndices(ctx context.Context, w Bulker, docs []store.IndexedDoc) error {
 	c, ok := w.(indexCreator)
 	if !ok {
@@ -765,16 +824,32 @@ func (s *Sink) makeIndices(ctx context.Context, w Bulker, docs []store.IndexedDo
 		if done {
 			continue
 		}
+		// A template changed in the minutes before a month starts would
+		// shape its index before the next heal: look first.
+		s.mu.Lock()
+		check := s.templateCheck
+		s.mu.Unlock()
+		if r, ok := reader.(settingsDoer); ok && check {
+			exists, err := s.readyToCreate(ctx, r, prefix, replicas, d.Index)
+			if err != nil {
+				return err
+			}
+			if exists {
+				s.markMade(d.Index)
+				continue
+			}
+		}
 		tpl := Template(prefix, replicas)["template"].(map[string]any)
-		err := c.CreateIndex(ctx, d.Index, map[string]any{"settings": tpl["settings"], "mappings": tpl["mappings"]})
+		// What the request names wins over any template: no block and no
+		// pipeline, whatever a template says. (OpenSearch 2 refuses
+		// index.creation_date in a create request; readyToCreate keeps a
+		// template that would set it from shaping the index.)
+		settings := maps.Clone(tpl["settings"].(map[string]any))
+		maps.Copy(settings, createSettings)
+		err := c.CreateIndex(ctx, d.Index, map[string]any{"settings": settings, "mappings": tpl["mappings"]})
 		var se *store.Error
 		if err == nil || errors.As(err, &se) && se.Status == http.StatusBadRequest && strings.Contains(se.Body, "resource_already_exists_exception") {
-			s.mu.Lock()
-			if s.made == nil {
-				s.made = map[string]bool{}
-			}
-			s.made[d.Index] = true
-			s.mu.Unlock()
+			s.markMade(d.Index)
 			continue
 		}
 		var targets []string

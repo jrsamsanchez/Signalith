@@ -74,6 +74,11 @@ type Dispatcher struct {
 	// Allowed reports whether this server may send now: it runs the
 	// background jobs. nil always may.
 	Allowed func() bool
+	// Tap holds this server's own records about the audit log itself
+	// (audit.refused, audit.tamper, audit.lost, audit.check_failed). On a
+	// server that does not send, they are still logged and shown on its
+	// own Health page, as the sending server may never read them.
+	Tap *AuditTap
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	Log *slog.Logger
@@ -164,7 +169,11 @@ type item struct {
 
 // Pass sends what is due once.
 func (d *Dispatcher) Pass(ctx context.Context) {
-	if !d.allowed() || ctx.Err() != nil {
+	if ctx.Err() != nil {
+		return
+	}
+	if !d.allowed() {
+		d.keepTapLocal(ctx)
 		return
 	}
 	s, err := d.Settings.Settings()
@@ -202,15 +211,24 @@ func (d *Dispatcher) Pass(ctx context.Context) {
 		to[c.ID] = append(to[c.ID], item{msg: st.Message, stored: &st, urgency: urgencyRank(st.Message.Urgency),
 			rule: Rule{ID: st.Rule, Name: st.RuleName}})
 	}
-	if err := d.collect(ctx, s, now, perChannel); err != nil {
-		d.problem("could not read new findings to send", err)
-	} else if err := d.collectLate(ctx, s, now, perChannel); err != nil {
-		d.problem("could not read late findings to send", err)
-	} else if err := d.collectAudit(ctx, s, now, perAudit); err != nil {
-		d.problem("could not read the audit records to send", err)
-	} else if dueErr != nil {
+	// Each read runs whatever the others returned: a findings index that
+	// cannot be read must not keep the audit records from being read.
+	findErr := d.collect(ctx, s, now, perChannel)
+	var lateErr error
+	if findErr == nil {
+		lateErr = d.collectLate(ctx, s, now, perChannel)
+	}
+	auditErr := d.collectAudit(ctx, s, now, perAudit)
+	switch {
+	case auditErr != nil:
+		d.problem("could not read the audit records to send", auditErr)
+	case findErr != nil:
+		d.problem("could not read new findings to send", findErr)
+	case lateErr != nil:
+		d.problem("could not read late findings to send", lateErr)
+	case dueErr != nil:
 		d.problem("could not read the notifications to send again", dueErr)
-	} else {
+	default:
 		d.problem("", nil)
 	}
 	// What a failed read still returned is shown too.
@@ -369,6 +387,13 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 	if len(wants) > 0 {
 		have, err := d.Deliveries.Existing(ctx, ids)
 		if err != nil {
+			// Unsure which were sent before, all go on: the Health
+			// page copy and the log line are kept here whatever
+			// OpenSearch does, and a channel message is claimed before
+			// it is sent, so none goes out twice.
+			for i, w := range wants {
+				perChannel[channels[i]] = append(perChannel[channels[i]], w)
+			}
 			return err
 		}
 		for i, w := range wants {
@@ -983,4 +1008,39 @@ func (d *Dispatcher) LocalAlerts() []Delivery {
 		}
 	}
 	return out
+}
+
+// keepTapLocal logs, and keeps for this server's Health page, the InApp
+// audit alerts about the records this server's tap holds about the audit
+// log itself. It is how a server that does not send alerts still tells
+// someone when its own audit records are refused or tampered with: those
+// records may never reach the audit indices the sending server reads.
+func (d *Dispatcher) keepTapLocal(ctx context.Context) {
+	if d.Tap == nil {
+		return
+	}
+	s, err := d.Settings.Settings()
+	if err != nil {
+		return
+	}
+	now := d.now()
+	link := d.auditLink()
+	for _, a := range AuditAlerts {
+		r := s.AuditRule(a.ID)
+		if !a.InApp || !r.Enabled {
+			continue
+		}
+		list, _, _ := d.Tap.AuditRecords(ctx, auditMatch([]AuditAlert{a}, now.Add(-InAppWindow)), MaxAudit)
+		for _, rec := range list {
+			if rec.Event.Time.Before(r.Since) || !a.Matches(rec.Event) || !slices.Contains(fromTap, rec.Event.Action) {
+				continue
+			}
+			m := AuditMessage(a, rec, link)
+			d.keepLocal(Delivery{
+				ID: AuditDeliveryID(rec.ID, InAppChannel), Kind: KindAudit, Channel: InAppChannel, ChannelName: "Health page",
+				ChannelType: InAppChannel, Rule: "audit:" + a.ID, RuleName: a.Name, Status: StatusSent, Attempts: 1,
+				Message: m, Server: d.Server, Created: now, Updated: now, Claimed: now,
+			}, now)
+		}
+	}
 }

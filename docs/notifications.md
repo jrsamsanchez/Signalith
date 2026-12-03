@@ -307,8 +307,8 @@ sign-ins and lockouts, changes to users, tenants, tokens and settings, deletions
 records that were lost. They come from Signalith's [audit records](audit.md), not from
 detections. Each one is built in and **off** until you turn it on and pick its channels, in
 the **Audit alerts** card on the Notifications page, except **Audit records lost or settings
-tampered with**: it is **on** unless you turn it off, also on an upgraded server, and always
-shows on the **Health** page for a day, with no channel needed (it is listed in **Recent
+tampered with** and **Detections miss data**: they are **on** unless you turn them off, also on
+an upgraded server, and always show on the **Health** page for a day, with no channel needed (it is listed in **Recent
 deliveries** as sent to the Health page). Pick a channel for it too, so someone hears of it
 while no one is looking at Signalith; the Security page's
 [Who hears of audit tampering](security.md#who-hears-of-audit-tampering) check says when it has
@@ -317,6 +317,7 @@ none. Turning it off is kept as your choice.
 | Audit alert | Urgency | Sent when |
 | --- | --- | --- |
 | Audit records lost or settings tampered with | Critical | Audit records could not be kept (an `audit.lost` record), OpenSearch refused audit records or the server could not write them for 15 minutes (`audit.refused`), a pipeline or write block was found on the audit index (`audit.tamper`), the hourly integrity check found records changed or removed (`audit.tamper`) or could not run (`audit.check_failed`), a response action's audit record could not be written, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith |
+| Detections miss data | High | A detection ran on part of its data (`detection.partial`), moved past a time slot it could not search after a query error, a missing setup or three failed tries (`detection.gave_up`), or a sender's value could not be stored as its field because another sender gave that field another type that day (`ingest.type_clash`, naming both senders). Sent when it starts and at most hourly while it lasts |
 | Built-in admin signs in | High | Someone signs in as the built-in admin |
 | Sign-ins locked out | High | Wrong passwords or codes lock an account, or pause sign-ins from one address |
 | Two-step sign-in of admins changes or is required less | High | An admin sets up two-step sign-in or adds a passkey, an admin's two-step sign-in is turned off or reset (also by `signalith passwd -reset-mfa`), or **Require two-step sign-in** is lowered (for example from Admins to Not required). Someone who stole an admin's password and set up their own authenticator app shows here |
@@ -326,6 +327,7 @@ none. Turning it off is kept as your choice.
 | Settings change | Medium | Settings, notifications, retention, ticketing, agent collection, endpoint or vulnerability scan settings are saved, or the cluster's key or certificate authority is changed |
 | Deletions | Medium | A detection, lookup table, threat intel feed or indicator, custom parser, content update, endpoint, server, notebook or case file is deleted, sample data is removed, or a retention run is started by hand |
 | An admin signs in | Medium | Someone with the admin role signs in (other than the built-in admin) |
+| Detections miss late events | Medium | A detection gives up earlier time slots that late events fall in, or events dated in the past arrive faster than it may run again for them (at most once an hour per detection) |
 | Failed sign-ins and refused tokens | Low | Every wrong password or code, failed single sign-on, and refused API, SCIM or agent token |
 
 A good start is the first six, sent to the channel your security team watches. **Failed

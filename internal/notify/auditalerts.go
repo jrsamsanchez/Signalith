@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/audit"
+	"github.com/jrsamsanchez/signalith/internal/detect"
 )
 
 // Audit alerts tell admins about Signalith's own audit records: sign-ins
@@ -111,6 +112,14 @@ var AuditAlerts = []AuditAlert{
 		},
 	},
 	{
+		// Never a silent gap in detection: a run that left part of its
+		// data out, or a time slot moved past without a search, shows
+		// here as well as on the rule (GAP B).
+		ID: "detection_data", Name: "Detections miss data", Urgency: "high", InApp: true,
+		Description: "A detection ran on part of its data, or moved past a time slot it could not search, or a sender's value could not be stored as its field because another sender gave that field another type that day.",
+		actions:     []string{"detection.partial", "detection.gave_up", "ingest.type_clash"},
+	},
+	{
 		ID: "builtin_signin", Name: "Built-in admin signs in", Urgency: "high",
 		Description: "Someone signs in as the built-in admin. Most teams keep it for emergencies, or turn it off once they have admins of their own.",
 		messages:    []string{"signed in"},
@@ -189,6 +198,12 @@ var AuditAlerts = []AuditAlert{
 		check: func(ev audit.Event) bool {
 			return field(ev, "role") == "admin" && field(ev, "source") != "builtin"
 		},
+	},
+	{
+		ID: "detections_late", Name: "Detections miss late events", Urgency: "medium",
+		Description: "A detection gives up on earlier time slots that events arriving late fall in (they waited too long, or too many waited), " +
+			"or events dated in the past arrive faster than it may run again for them. Each detection writes it at most once an hour.",
+		messages: []string{detect.LateAuditMessage},
 	},
 	{
 		ID: "signin_failed", Name: "Failed sign-ins and refused tokens", Urgency: "low", Noisy: true,

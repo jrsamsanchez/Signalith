@@ -173,6 +173,9 @@ type Pipeline struct {
 	// (CustomTagPrefix); nil leaves them to the built-in parsers. Set it
 	// before the pipeline takes records.
 	Custom CustomParsers
+	// ByQuery, when set, runs the _update_by_query that stamps events a
+	// slow write stored without StoredField (see stampSlow).
+	ByQuery Doer
 	// Log, when set, gets a warning (at most once a minute per kind) when
 	// events are refiled under their arrival time or lose fields.
 	Log *slog.Logger
@@ -205,6 +208,11 @@ type Pipeline struct {
 	// ended, in Unix nanoseconds; zero when none lately.
 	slowAt  atomic.Int64
 	counter fieldCounter
+	// stamps are the time ranges, by index, of events a slow write
+	// stored without StoredField, still to stamp (see stampSlow).
+	stampMu   sync.Mutex
+	stamps    map[string][2]time.Time
+	stampBusy bool
 	// ownLimits are the pipeline's own Limits, when Limits is nil.
 	ownLimitsOnce sync.Once
 	ownLimits     *Limits
@@ -608,6 +616,11 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	errs, err := p.Store.Bulk(ctx, docs)
 	observeBulk(time.Since(start), err)
 	p.noteWrite(recv, p.now())
+	if err == nil && !slow && p.now().Sub(recv) > slowWrite {
+		// The events not stamped may be searchable only after their
+		// detections ran: stamp them now they are stored.
+		p.stampSlow(docs)
+	}
 	if err != nil {
 		p.notStored(len(docs), err)
 		countFailed(intakes)
@@ -688,7 +701,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	for _, c := range p.names.takeClashes() {
 		if p.Log != nil {
 			p.Log.Warn("a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field",
-				"index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
+				"audit", true, "action", "ingest.type_clash", "index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
 		}
 	}
 	if len(reserved) > 0 {

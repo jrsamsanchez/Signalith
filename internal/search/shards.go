@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -155,21 +156,22 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 	if !errors.As(err, &qe) || !qe.data {
 		return resp, err
 	}
-	guarded, fields, cerr := e.guardTypes(ctx, index, body)
+	guarded, rewrote, cerr := e.guardTypes(ctx, index, body)
 	if cerr != nil {
 		// Not the search's fault until the types say so: a detection
 		// retries the slot.
 		slog.Warn("could not read field types after a search failed on some indices", "index", index, "err", cerr)
 		return nil, fmt.Errorf("the search failed on part of the data, and the field types that would say why could not be read: %w", cerr)
 	}
-	if len(fields) > 0 {
+	if len(rewrote) > 0 {
+		fields := slices.Sorted(maps.Keys(rewrote))
 		// In place, so the later pages of the same search use it too.
 		for _, k := range []string{"query", "aggs"} {
 			if v, ok := guarded[k]; ok && v != nil {
 				body[k] = v
 			}
 		}
-		notesFrom(ctx).addMixed(fields)
+		notesFrom(ctx).addMixed(rewrote)
 		slog.Info("search ran around fields some indices store as numbers or booleans and others as text", "index", index, "fields", fields)
 		resp, err = e.searchOnce(ctx, index, body)
 		if !errors.As(err, &qe) || !qe.data {

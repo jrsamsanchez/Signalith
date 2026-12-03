@@ -36,8 +36,69 @@ func (d *osDoer) Do(_ context.Context, method, path string, body, out any) error
 	a, ok := d.answers[key]
 	if !ok {
 		a = "{}"
+		// The audit template as EnsureTemplate saved it.
+		if name, own := strings.CutPrefix(key, "GET /_index_template/"); own && strings.HasSuffix(name, "_audit") {
+			a = storedTemplate(strings.TrimSuffix(name, "_audit"), nil)
+		}
 	}
 	return json.Unmarshal([]byte(a), out)
+}
+
+// storedTemplate is how OpenSearch answers GET _index_template for the
+// audit template EnsureTemplate puts.
+func storedTemplate(prefix string, edit func(m map[string]any)) string {
+	m := map[string]any{"index_patterns": []string{Pattern(prefix)}, "priority": TemplatePriority, "composed_of": []string{}}
+	if edit != nil {
+		edit(m)
+	}
+	b, _ := json.Marshal(map[string]any{"index_templates": []any{map[string]any{"name": TemplateName(prefix), "index_template": m}}})
+	return string(b)
+}
+
+// The audit template's own patterns, priority, components and data
+// stream are compared too: the simulation does not show them.
+func TestTemplateTamperedOwnFields(t *testing.T) {
+	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	get := "GET /_index_template/signalith_audit"
+	for name, tc := range map[string]struct {
+		answer string
+		status int
+		want   string
+	}{
+		"patterns":    {answer: storedTemplate("signalith", func(m map[string]any) { m["index_patterns"] = []string{"signalith_audit-1999.*"} }), want: "index patterns"},
+		"priority":    {answer: storedTemplate("signalith", func(m map[string]any) { m["priority"] = 1 }), want: "priority is 1"},
+		"components":  {answer: storedTemplate("signalith", func(m map[string]any) { m["composed_of"] = []string{"evil"} }), want: "composed of"},
+		"data stream": {answer: storedTemplate("signalith", func(m map[string]any) { m["data_stream"] = map[string]any{} }), want: "data stream"},
+		"missing":     {status: http.StatusNotFound, want: "missing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &osDoer{answers: map[string]string{
+				"POST /_index_template/_simulate_index/signalith_audit-2027.01": simulated(t, "signalith", "", nil),
+				"POST /_index_template/_simulate_index/signalith_audit-2026.12": simulated(t, "signalith", "", nil),
+			}, status: map[string]int{}}
+			if tc.status != 0 {
+				d.status[get] = tc.status
+			} else {
+				d.answers[get] = tc.answer
+			}
+			lines, err := TemplateTampered(context.Background(), d, "signalith", "", now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(lines) != 1 || !strings.Contains(lines[0], tc.want) {
+				t.Fatalf("got %q, want one line with %q", lines, tc.want)
+			}
+		})
+	}
+	// Any other failure to read it is an error, not a difference.
+	d := &osDoer{status: map[string]int{get: http.StatusForbidden}}
+	d.answers = map[string]string{
+		"POST /_index_template/_simulate_index/signalith_audit-2027.01": simulated(t, "signalith", "", nil),
+		"POST /_index_template/_simulate_index/signalith_audit-2026.12": simulated(t, "signalith", "", nil),
+	}
+	if _, err := TemplateTampered(context.Background(), d, "signalith", "", now); err == nil {
+		t.Fatal("a refused read was not an error")
+	}
 }
 
 // simulated is how OpenSearch answers _simulate_index for the template

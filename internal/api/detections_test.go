@@ -363,7 +363,41 @@ func TestHealthWarnsOfPartialDetections(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, h := do(t, ts, "GET", "/api/health", "", true)
-	if w := fmt.Sprint(h["warnings"]); !strings.Contains(w, "Some detections ran on part of their data: ‘"+brute.BaseTitle()+"’") {
+	if w := fmt.Sprint(h["warnings"]); !strings.Contains(w, "Some detections ran on part of their data in the last day: ‘"+brute.BaseTitle()+"’") {
+		t.Errorf("warnings = %v", w)
+	}
+}
+
+// The Health page names the detections that gave up late events in the
+// last day, and those the hourly bound held back (round 2 re-check).
+func TestHealthWarnsOfMissedLateEvents(t *testing.T) {
+	var srv *Server
+	ts, _ := newTestServerWith(t, func(s *Server) { srv = s })
+	rs := detect.NewMemoryRunStore()
+	srv.Scheduler.Runtime = rs
+	var on []*detect.Detection
+	for _, d := range srv.Detections.List() {
+		if d.Enabled {
+			on = append(on, d)
+		}
+	}
+	if len(on) < 2 {
+		t.Skip("fewer than two detections are on by default")
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for i, doc := range []map[string]any{
+		{"late_missed_at": now, "late_expired": 3},
+		{"late_held_at": now, "late_senders": "noisy (40)"},
+	} {
+		doc["kind"], doc["detection_id"] = "detstate", on[i].ID
+		if _, err := rs.Create(context.Background(), "signalith_runtime", "detstate:"+on[i].ID, doc, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, h := do(t, ts, "GET", "/api/health", "", true)
+	w := fmt.Sprint(h["warnings"])
+	if !strings.Contains(w, "Some detections missed events that arrived late: ‘"+on[0].BaseTitle()+"’") ||
+		!strings.Contains(w, "faster than ‘"+on[1].BaseTitle()+"’ may run again") {
 		t.Errorf("warnings = %v", w)
 	}
 }

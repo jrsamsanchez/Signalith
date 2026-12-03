@@ -74,6 +74,9 @@ type Rollover struct {
 	// server and after a restart. Before reads them (ING3-06).
 	from     map[string]switched
 	closedAt map[string]time.Time
+	// carried holds tomorrow's indices carryTypes made or had nothing
+	// to carry to.
+	carried map[string]bool
 }
 
 // switched is the index events of a day went to before a switch, and
@@ -443,6 +446,7 @@ func (r *Rollover) Check(ctx context.Context) error {
 			}
 		}
 	}
+	r.carryTypes(ctx, rows, now)
 	return nil
 }
 
