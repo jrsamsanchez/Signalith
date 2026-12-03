@@ -375,10 +375,16 @@ func (o *OpenSearch) MarkRestored(ctx context.Context, index, until string, from
 		map[string]any{"_meta": map[string]any{"signalith": map[string]any{"restored_until": until, "restored_from": from}}}, nil)
 }
 
-// Import indexes documents with the bulk API, keeping their IDs.
+// Import indexes documents with the bulk API, keeping their IDs. Into an
+// audit index each goes as a create of its ID, never over a stored record:
+// one already there is left as it is.
 func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error {
 	if len(docs) == 0 {
 		return nil
+	}
+	op := "index"
+	if strings.Contains(index, "_audit-") {
+		op = "create"
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -386,8 +392,10 @@ func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error
 		action := map[string]any{"_index": index}
 		if d.ID != "" {
 			action["_id"] = d.ID
+		} else if op == "create" {
+			return fmt.Errorf("an audit record to restore into %s has no ID", index)
 		}
-		if err := enc.Encode(map[string]any{"index": action}); err != nil {
+		if err := enc.Encode(map[string]any{op: action}); err != nil {
 			return err
 		}
 		if err := json.Compact(&buf, d.Source); err != nil {
@@ -418,13 +426,16 @@ func (o *OpenSearch) Import(ctx context.Context, index string, docs []Doc) error
 	failed, first := 0, ""
 	for _, item := range out.Items {
 		for _, r := range item {
-			if r.Error != nil {
+			if r.Error != nil && !(op == "create" && r.Error.Type == "version_conflict_engine_exception") {
 				failed++
 				if first == "" {
 					first = r.Error.Type + ": " + r.Error.Reason
 				}
 			}
 		}
+	}
+	if failed == 0 {
+		return nil
 	}
 	return fmt.Errorf("OpenSearch rejected %d of %d documents; the first: %s", failed, len(docs), first)
 }

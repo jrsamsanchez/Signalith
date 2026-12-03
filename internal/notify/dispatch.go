@@ -118,6 +118,7 @@ type Dispatcher struct {
 	// LocalAlerts, and the records they are about.
 	local     []Delivery
 	localSeen map[string]time.Time
+	warnedAt  map[string]time.Time
 }
 
 func (d *Dispatcher) now() time.Time {
@@ -165,6 +166,9 @@ type item struct {
 	stored  *Stored // set for a retry
 	urgency int
 	late    bool // an escalation of a finding still unassigned
+	// rec is sameRecord of the audit record an audit alert is about,
+	// so one kept from the tap is not logged again from OpenSearch.
+	rec string
 }
 
 // Pass sends what is due once.
@@ -173,7 +177,6 @@ func (d *Dispatcher) Pass(ctx context.Context) {
 		return
 	}
 	if !d.allowed() {
-		d.keepTapLocal(ctx)
 		return
 	}
 	s, err := d.Settings.Settings()
@@ -325,7 +328,7 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 				if u := m.Entities["user"]; u != "" && typedName(rec.Event) && (d.KnownUser == nil || !d.KnownUser(rec.Event.User)) {
 					m.Entities["user"] = UnknownName
 				}
-				wants = append(wants, item{msg: m, rule: Rule{ID: "audit:" + o.alert.ID, Name: o.alert.Name}, urgency: urgencyRank(m.Urgency)})
+				wants = append(wants, item{msg: m, rule: Rule{ID: "audit:" + o.alert.ID, Name: o.alert.Name}, urgency: urgencyRank(m.Urgency), rec: sameRecord(rec.Event)})
 				ids = append(ids, id)
 				channels = append(channels, cid)
 			}
@@ -415,9 +418,9 @@ func (d *Dispatcher) showInApp(ctx context.Context, items []item, now time.Time)
 			ChannelType: InAppChannel, Rule: it.rule.ID, RuleName: it.rule.Name, Status: StatusSent, Attempts: 1,
 			Message: it.msg, Server: d.Server, Created: now, Updated: now, Claimed: now,
 		}
-		d.keepLocal(del, now)
+		d.keepLocal(del, it.rec, now)
 		if _, err := d.Deliveries.Claim(ctx, &del); err != nil && !errors.Is(err, store.ErrExists) {
-			d.log().Warn("could not show an audit alert on the Health page", "alert", it.rule.Name, "err", err)
+			d.warnEvery("show:"+it.rule.ID, "could not show an audit alert on the Health page", "alert", it.rule.Name, "err", err)
 		}
 	}
 }
@@ -750,7 +753,7 @@ func (d *Dispatcher) claim(ctx context.Context, c Channel, it item, summary int)
 		if err != nil {
 			d.mark(del.ID, false)
 			if !store.IsConflict(err) {
-				d.log().Warn("could not claim a notification to send again", "channel", c.Name, "err", err)
+				d.warnEvery("reclaim:"+c.ID, "could not claim a notification to send again", "channel", c.Name, "err", err)
 			}
 			return claimed{}, false
 		}
@@ -774,7 +777,7 @@ func (d *Dispatcher) claim(ctx context.Context, c Channel, it item, summary int)
 	if err != nil {
 		d.mark(del.ID, false)
 		if !errors.Is(err, store.ErrExists) {
-			d.log().Warn("could not claim a notification", "channel", c.Name, "finding", it.msg.FindingID, "err", err)
+			d.warnEvery("claim:"+c.ID, "could not claim a notification", "channel", c.Name, "finding", it.msg.FindingID, "err", err)
 		}
 		return claimed{}, false
 	}
@@ -970,7 +973,7 @@ const maxLocal = 50
 // LocalAlerts. Its delivery is stored in OpenSearch with Signalith's own
 // login, which could also delete it, or make one of its ID first: the
 // log line and this list do not depend on OpenSearch.
-func (d *Dispatcher) keepLocal(del Delivery, now time.Time) {
+func (d *Dispatcher) keepLocal(del Delivery, rec string, now time.Time) {
 	d.mu.Lock()
 	if d.localSeen == nil {
 		d.localSeen = map[string]time.Time{}
@@ -983,6 +986,13 @@ func (d *Dispatcher) keepLocal(del Delivery, now time.Time) {
 	if _, ok := d.localSeen[del.ID]; ok {
 		d.mu.Unlock()
 		return
+	}
+	if rec != "" {
+		if _, ok := d.localSeen["rec:"+rec]; ok {
+			d.mu.Unlock()
+			return
+		}
+		d.localSeen["rec:"+rec] = now
 	}
 	d.localSeen[del.ID] = now
 	d.local = append(d.local, del)
@@ -1019,9 +1029,13 @@ func (d *Dispatcher) keepTapLocal(ctx context.Context) {
 	if d.Tap == nil {
 		return
 	}
-	s, err := d.Settings.Settings()
-	if err != nil {
-		return
+	// Settings that cannot be read leave the alerts as they are by
+	// default: on.
+	var s Settings
+	if d.Settings != nil {
+		if got, err := d.Settings.Settings(); err == nil {
+			s = got
+		}
 	}
 	now := d.now()
 	link := d.auditLink()
@@ -1040,7 +1054,47 @@ func (d *Dispatcher) keepTapLocal(ctx context.Context) {
 				ID: AuditDeliveryID(rec.ID, InAppChannel), Kind: KindAudit, Channel: InAppChannel, ChannelName: "Health page",
 				ChannelType: InAppChannel, Rule: "audit:" + a.ID, RuleName: a.Name, Status: StatusSent, Attempts: 1,
 				Message: m, Server: d.Server, Created: now, Updated: now, Claimed: now,
-			}, now)
+			}, sameRecord(rec.Event), now)
 		}
 	}
+}
+
+// RunLocal logs, and keeps for this server's Health page, the alerts
+// about this server's own audit-log records (see keepTapLocal) every
+// Interval until ctx ends. Every server runs it, whether or not it holds
+// the lease that sends alerts, can reach OpenSearch, or could make its
+// indices: a frozen or missing sender, or a full disk, must not keep
+// these quiet.
+func (d *Dispatcher) RunLocal(ctx context.Context) {
+	t := time.NewTicker(Interval)
+	defer t.Stop()
+	for {
+		d.keepTapLocal(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// WarnEvery is how often one kind of repeated warning is logged.
+var WarnEvery = 10 * time.Minute
+
+// warnEvery logs msg at most once each WarnEvery for key, so a failure
+// that lasts does not log a line for every message on every pass.
+func (d *Dispatcher) warnEvery(key, msg string, args ...any) {
+	now := d.now()
+	d.mu.Lock()
+	if d.warnedAt == nil {
+		d.warnedAt = map[string]time.Time{}
+	}
+	last, ok := d.warnedAt[key]
+	if ok && now.Sub(last) < WarnEvery {
+		d.mu.Unlock()
+		return
+	}
+	d.warnedAt[key] = now
+	d.mu.Unlock()
+	d.log().Warn(msg, args...)
 }

@@ -200,18 +200,20 @@ changed or removed since:
 - The **Audit records lost or settings tampered with** alert goes out for `audit.refused`,
   `audit.tamper`, `audit.lost` and `audit.check_failed` lines even while OpenSearch cannot be
   read or refuses them: the server that wrote them hands them to the alerts directly. The
-  server that runs the background jobs sends the alerts; every other server logs its own
-  such lines and shows them on its own Health page, as described below, since they may
-  never reach the audit indices the sending server reads.
+  server that runs the background jobs sends the alerts to channels. Every server, whether
+  it sends or not, logs its own such lines and shows them on its own Health page from a loop
+  that runs apart from the background jobs, so a sending server that stopped, or one that
+  cannot write to OpenSearch (a full disk), does not keep them quiet.
 - Its Health page copy is a delivery that Signalith's own login stores in OpenSearch, so that
   login could delete it, or store one of its ID first so it is never shown: detected, not
-  prevented. The server that sends the alerts therefore also logs each one, a `WARN` line
+  prevented. Each server therefore also logs each one, a `WARN` line
   starting `signalith audit alert:`, to its own log (the journal for the packages), which
   does not depend on OpenSearch, and its Health page shows those it raised in the last day
   even when their deliveries are gone. A failed read of the findings or of the deliveries
   (a closed or read-blocked index) does not stop this: the audit records are still read,
-  and an alert whose earlier delivery cannot be looked up is logged and shown anyway. Send the alert to a channel too, and keep the
-  service's log where Signalith's login can't reach it.
+  and an alert whose earlier delivery cannot be looked up is logged and shown anyway. Send
+  the alert to a channel too, and keep the service's log where Signalith's login can't
+  reach it.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells
   that gap from a removal.
