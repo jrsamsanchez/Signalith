@@ -791,6 +791,20 @@ func checkProxies(f *Facts) *Check {
 	return &Check{State: Good, Line: "Signalith believes forwarded HTTPS and client addresses (" + header + ") only from " + shorten(prefixList(list), 3) + "."}
 }
 
+// checkNodeURLs: transit.node_url. Shown only among several servers.
+func checkNodeURLs(f *Facts) *Check {
+	if f.Runtime == nil || f.Runtime.ClusterServer == "" {
+		return nil
+	}
+	if plain := f.Runtime.PlainNodeURLs; len(plain) > 0 {
+		return &Check{State: Attention, Line: "The other servers reach " + shorten(plain, 3) + " at plain http://, where anyone on the network could answer for a server or hide it. " +
+			"So while OpenSearch's disk is full, no server runs the disk guard in place of such a server if it stops.",
+			Fix: &Fix{Steps: []string{"Set the address for the other servers (server.node_url) on each server named to its https:// address."},
+				Setting: "server.node_url", Docs: doc(docServersFullDisk)}}
+	}
+	return &Check{State: Good, Line: "The servers reach each other at https:// addresses."}
+}
+
 // checkAgentPort shows whether agents still send to the web port: on a
 // server installed before 0.3, server.agent_listen is not set, so the web
 // port keeps taking them besides the agent port, and the web page cannot

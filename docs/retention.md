@@ -151,7 +151,8 @@ too little in its reach, the page warns, and a run moves the rest of the month o
 biggest such models to daily indices: it creates today's index of each, and every
 server stores that model by day for the rest of the month. The monthly index stops
 growing, and the guard deletes it once its newest event is older than **Min days**;
-nothing newer is ever deleted. Runs do not do this above 90% (OpenSearch's default
+nothing newer is ever deleted. Each move shows in the activity list (and in the audit
+records when servers share OpenSearch). Runs do not do this above 90% (OpenSearch's default
 high watermark), where a new index may find no room. Add disk space, or turn the
 setting off so new months are stored by day.
 

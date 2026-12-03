@@ -70,6 +70,7 @@ var (
 	docDockerStart        = DocLink{File: "docker.md", Anchor: "start-it"}
 	docServersIdentity    = DocLink{File: "servers.md", Anchor: "identity"}
 	docServersCRL         = DocLink{File: "servers.md", Anchor: "ending-a-servers-opensearch-access-at-once"}
+	docServersFullDisk    = DocLink{File: "servers.md", Anchor: "when-opensearchs-disk-is-full"}
 	docOSAuditLogin       = DocLink{File: "opensearch-security.md", Anchor: "a-login-of-their-own-for-the-audit-records"}
 	docNotifyAudit        = DocLink{File: "notifications.md", Anchor: "audit-alerts"}
 	docSecSyslog          = DocLink{File: "security.md", Anchor: "syslog"}
@@ -92,7 +93,7 @@ func AllDocs() []DocLink {
 		docHTTPSAgents, docHTTPSTrust, docHTTPSOldToken, docClusterResetKey, docOSPoint, docOSLinux, docOSCerts, docOSDocker, docOSNotLoaded, docOSRoles, docEncDocker,
 		docEncElsewhere, docEncKey, docEncChange, docEncBackup, docEncWhat, docEncNot, docEncLosing, docEncDisk,
 		docEncInUse, docEncCommands, docRetArchives, docUsersBuiltin, docUsersLocal, docUsersDirectory, docStartLinux,
-		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docSecRepo, docTokensHow, docTokensReplace,
+		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docServersFullDisk, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docSecRepo, docTokensHow, docTokensReplace,
 		docAPITokens, docSecNotChecked, docKubernetesSecurity, docBackupRole, docOSAuditLogin, docNotifyAudit}
 }
 

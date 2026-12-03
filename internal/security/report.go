@@ -219,6 +219,7 @@ var checks = []def{
 	{"transit.opensearch", "transit", "Connection to OpenSearch", 1, checkOpenSearchTransit},
 	{"transit.outbound", "transit", "AI assistant and threat intel", 7, checkOutbound},
 	{"transit.proxies", "transit", "Trusted reverse proxies", 24, checkProxies},
+	{"transit.node_url", "transit", "Addresses between servers", 31, checkNodeURLs},
 	{"rest.master_key", "rest", "Master key", 8, checkMasterKey},
 	{"rest.stored_secrets", "rest", "Stored passwords and keys", 10, checkStoredSecrets},
 	{"rest.disk", "rest", "Disk encryption", 17, checkDisk},

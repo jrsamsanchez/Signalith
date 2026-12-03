@@ -660,7 +660,7 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 			plan = PlanIndices(st.snap, s)
 		}
 		if pass == 0 {
-			m.closeMonths(ctx, plan.CloseMonths, today)
+			m.closeMonths(ctx, run, plan.CloseMonths, today)
 		}
 		g := plan.Guard
 		run.Guard = &g
@@ -753,8 +753,10 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 // model, which every server's ingest takes as the sign to store the rest
 // of the month by day. The monthly index then stops growing, and the
 // disk guard deletes it, like any day, once its newest event is older
-// than min_days. Nothing is deleted here.
-func (m *Manager) closeMonths(ctx context.Context, names []string, today time.Time) {
+// than min_days. Nothing is deleted here. Each close, or failure to
+// close, is recorded in the retention history, which servers that share
+// OpenSearch keep as audit records.
+func (m *Manager) closeMonths(ctx context.Context, run *Run, names []string, today time.Time) {
 	for _, name := range names {
 		cat, day, ok := ParseIndex(m.Prefix, name)
 		if !ok || !EventMonth(m.Prefix, name) || day.After(today) || monthEnd(day).Before(today) {
@@ -765,11 +767,16 @@ func (m *Manager) closeMonths(ctx context.Context, names []string, today time.Ti
 			m.Log.Warn("retention: did not move the rest of this month's events to daily indices", "index", name, "err", err)
 			return
 		}
+		act := Action{Time: m.now(), Action: ActionCloseMonth, Category: cat, Index: name, Rule: RuleGuard,
+			Reason: "the disk is close to or above the guard's limit and this month's index is out of its reach, so the rest of the month goes to " + daily}
 		if err := m.Cluster.CreateIndex(ctx, daily); err != nil {
 			m.Log.Warn("retention: could not move the rest of this month's events to daily indices, to bring them within the disk guard's reach; the next run tries again",
 				"index", name, "daily", daily, "err", err)
+			act.Error = err.Error()
+			m.record(run, act)
 			continue
 		}
+		m.record(run, act)
 		m.Log.Warn("retention: the disk is close to or above the guard's limit, and this month's index is out of its reach, so the rest of its month goes to daily indices; "+
 			"the guard can delete the monthly index once its newest event is older than min_days", "index", name, "daily", daily)
 	}
