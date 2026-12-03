@@ -265,14 +265,12 @@ jobs:
 
   # The x64 .msi on Windows on ARM (arm64), where it runs under Windows' x64
   # emulation: the same install, upgrade and uninstall test. Not on pull
-  # requests, to spare Windows runners, and it does not fail the run while
-  # it is new: its result shows on the run's summary.
+  # requests, to spare Windows runners. A failure fails the run, as on x64.
   windows-arm:
     needs: [versions, windows]
     if: github.event_name != 'pull_request'
     runs-on: windows-11-arm
     timeout-minutes: 60
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
