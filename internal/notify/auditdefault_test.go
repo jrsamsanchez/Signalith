@@ -38,6 +38,15 @@ func TestAuditIntegrityIsOnByDefault(t *testing.T) {
 		AuditAlerts: &[]AuditRuleInput{{ID: "audit_integrity", Enabled: true}}}); err != nil {
 		t.Fatal(err)
 	}
+	// Kept as no rule, as it is the default: the settings compare equal
+	// with a server's that never saved it.
+	fresh := &Manager{File: filepath.Join(t.TempDir(), "n.yaml")}
+	if _, err := fresh.Save(Input{Channels: []ChannelInput{slackInput("aaa", "https://hooks.example.com/a")}}); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := m.Settings(); len(s.AuditAlerts) != 0 || m.Fingerprint() != fresh.Fingerprint() {
+		t.Fatalf("saved %+v", s.AuditAlerts)
+	}
 	if _, err := m.Save(Input{Channels: []ChannelInput{slackInput("aaa", "https://hooks.example.com/a")},
 		AuditAlerts: &[]AuditRuleInput{{ID: "access_change", Enabled: true}}}); err == nil {
 		t.Fatal("access_change saved on with no channel")

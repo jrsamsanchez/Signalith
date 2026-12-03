@@ -297,10 +297,15 @@ func mergeAudit(cur, next Settings, in *[]AuditRuleInput, now func() time.Time) 
 					kept = append(kept, id)
 				}
 			}
-			if a, _ := FindAuditAlert(r.ID); len(kept) == 0 && !a.InApp {
+			a, _ := FindAuditAlert(r.ID)
+			if len(kept) == 0 && !a.InApp {
 				r.Enabled = false
 			}
 			r.Channels = kept
+			if a.InApp && r.Enabled && len(kept) == 0 {
+				// What it is with no rule.
+				continue
+			}
 			out = append(out, r)
 		}
 		return out, nil
@@ -353,9 +358,14 @@ func mergeAudit(cur, next Settings, in *[]AuditRuleInput, now func() time.Time) 
 		default:
 			r.Since = old.Since
 		}
-		// An InApp alert is on when it has no rule, so one turned off is
-		// kept to say so.
-		if r.Enabled || len(r.Channels) > 0 || a.InApp {
+		// An InApp alert is on with no channels when it has no rule, so
+		// only one turned off or with channels is kept; servers whose
+		// settings mean the same then compare equal (Fingerprint).
+		keep := r.Enabled || len(r.Channels) > 0
+		if a.InApp {
+			keep = !r.Enabled || len(r.Channels) > 0
+		}
+		if keep {
 			out = append(out, r)
 		}
 	}
