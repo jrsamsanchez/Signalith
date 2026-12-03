@@ -409,10 +409,12 @@ at that sign-in. Both checks are off by default; turn one on only once the provi
 what it looks for, or nobody gets in with single sign-on:
 
 - **OpenID Connect: Check two-step sign-in** (`auth.oidc.require_mfa: true`). The ID
-  token's `amr` claim must name `mfa`, or a password with a strong second factor (such
-  as `pwd` and `otp`, or `pwd` and `hwk`), or two second-factor methods from RFC 8176.
-  `fed`, `wia` and `kba` never count, and a password with only `sms`, `tel`, `pin`,
-  `rsa` or `user` is not enough. Entra ID and Okta send `amr`; Keycloak does with its AMR mapper on the
+  token's `amr` claim must name `mfa`, or factors of two different kinds from RFC 8176:
+  something you know (`pwd`, `pin`), have (such as `otp`, `hwk`, `sms`) or are (such as
+  `fpt`, `face`). A password or PIN needs a strong second factor (such as `pwd` and `otp`,
+  or `pwd` and `hwk`). Two values of one kind (`sms` and `tel`, `otp` and `hwk`) are one
+  factor, `user` (presence) is none, `fed`, `wia` and `kba` never count, and a password
+  with only `sms`, `tel` or `rsa` is not enough. Entra ID and Okta send `amr`; Keycloak does with its AMR mapper on the
   client's scope; Google does not, so leave it off with Google. Only the signed ID token
   counts, not userinfo.
 - **SAML: Two-step sign-in context** (`auth.saml.mfa_context`). Signalith asks for this
