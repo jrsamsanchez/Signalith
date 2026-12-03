@@ -6,6 +6,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -965,22 +966,58 @@ func TestStampKeepsToTheBatch(t *testing.T) {
 	}
 }
 
-// A stamp that is not done in time holds the next ones back, so they do
-// not pile up in OpenSearch.
-func TestSlowStampPausesStamps(t *testing.T) {
+// A stamp waits out a pause instead of being dropped, and one that
+// fails is kept, with what comes meanwhile, for after the pause (round 3
+// security review, B1).
+func TestStampsWaitOutAPause(t *testing.T) {
 	clock := time.Now().UTC()
 	fb := &slowBulk{clock: &clock, took: 40 * time.Second}
 	rd := &recDoer{done: make(chan struct{}, 4)}
 	p := &Pipeline{Store: fb, ByQuery: rd, Prefix: "sig", Now: func() time.Time { return clock }}
 	p.stampMu.Lock()
-	p.stampHeld = time.Now().Add(time.Minute)
+	p.stampHeld = time.Now().Add(300 * time.Millisecond)
 	p.stampMu.Unlock()
 	if _, err := p.IngestEvents(context.Background(), []Event{{Time: clock, Model: "Other", Fields: map[string]any{"message": "x"}}}); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case <-rd.done:
-		t.Error("stamped while stamps pause")
-	case <-time.After(200 * time.Millisecond):
+		t.Fatal("stamped during the pause")
+	case <-time.After(100 * time.Millisecond):
+	}
+	select {
+	case <-rd.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stamp was dropped, not kept for after the pause")
 	}
 }
+
+func TestFailedStampIsKept(t *testing.T) {
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	m := mergeStamp(nil, "i", &stampSet{from: at, to: at, n: 1, ids: []string{"a"}, senders: map[string]bool{"x=1": true}})
+	m = mergeStamp(m, "i", &stampSet{from: at.Add(time.Minute), to: at.Add(time.Minute), n: 2, noID: true, senders: map[string]bool{"x=2": true}})
+	got := m["i"]
+	if got.n != 3 || !got.noID || got.ids != nil || !got.to.Equal(at.Add(time.Minute)) || len(got.senders) != 2 {
+		t.Errorf("merged %+v", got)
+	}
+	fail := &failDoer{}
+	p := &Pipeline{ByQuery: fail, Now: time.Now}
+	p.stampSlow([]store.IndexedDoc{{Index: "sig-other-2026.03.01", ID: "a", Doc: map[string]any{"@timestamp": at.Format(time.RFC3339Nano)}}})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		p.stampMu.Lock()
+		kept, held := len(p.stamps), p.stampHeld.After(time.Now())
+		p.stampMu.Unlock()
+		if kept == 1 && held {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after a failed stamp: kept %d, paused %v", kept, held)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+type failDoer struct{}
+
+func (failDoer) Do(context.Context, string, string, any, any) error { return errors.New("busy") }

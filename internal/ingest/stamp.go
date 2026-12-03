@@ -25,9 +25,9 @@ import (
 // in the background: those with a document ID by ID, the others by the
 // batch's time range and senders, at most twice as many as the batch
 // had. Each runs throttled (stampRate documents a second) and is waited
-// for, one at a time; one that does not end in stampWait holds further
-// stamps back for stampPause, so they never pile up on a struggling
-// cluster.
+// for, one at a time; after one that fails or does not end in stampWait
+// the next waits stampPause, so they never pile up on a struggling
+// cluster. What waits is kept, merged by index, never dropped.
 
 const (
 	// stampRate is how many documents a second a stamp updates.
@@ -36,8 +36,10 @@ const (
 	stampWait = 2 * time.Minute
 	// stampPause is how long stamps stop after one was not done in time.
 	stampPause = 10 * time.Minute
-	// maxStampIDs is the most document IDs one stamp names.
-	maxStampIDs = 10000
+	// maxStampIDs is the most document IDs one stamp names, and
+	// maxStampSenders the most senders.
+	maxStampIDs     = 10000
+	maxStampSenders = 1000
 )
 
 // stampSet is what one index's stamp updates.
@@ -58,12 +60,6 @@ func (p *Pipeline) stampSlow(docs []store.IndexedDoc) {
 	}
 	p.stampMu.Lock()
 	defer p.stampMu.Unlock()
-	if time.Now().Before(p.stampHeld) {
-		if p.Log != nil {
-			p.Log.Warn("a slow write's events were not marked as written late: the last mark took too long, so marks pause", "until", p.stampHeld.UTC().Format(time.RFC3339))
-		}
-		return
-	}
 	for _, d := range docs {
 		if _, ok := d.Doc[StoredField]; ok {
 			continue
@@ -89,6 +85,8 @@ func (p *Pipeline) stampSlow(docs []store.IndexedDoc) {
 			set.ids = append(set.ids, d.ID)
 		}
 		switch {
+		case len(set.senders) >= maxStampSenders:
+			set.noOrigin = true
 		case d.Doc[TokenIDField] != nil:
 			set.senders[TokenIDField+"="+fmt.Sprint(d.Doc[TokenIDField])] = true
 		case d.Doc[SenderField] != nil:
@@ -104,41 +102,77 @@ func (p *Pipeline) stampSlow(docs []store.IndexedDoc) {
 }
 
 // stampLoop runs the stamps stampSlow keeps, one at a time, until none
-// are left.
+// are left, waiting out a pause.
 func (p *Pipeline) stampLoop() {
 	for {
 		p.stampMu.Lock()
-		todo := p.stamps
-		p.stamps = nil
-		if len(todo) == 0 || time.Now().Before(p.stampHeld) {
-			p.stamps = nil
+		if len(p.stamps) == 0 {
 			p.stampBusy = false
 			p.stampMu.Unlock()
 			return
 		}
+		if wait := time.Until(p.stampHeld); wait > 0 {
+			p.stampMu.Unlock()
+			time.Sleep(wait)
+			continue
+		}
+		todo := p.stamps
+		p.stamps = nil
 		p.stampMu.Unlock()
 		for index, set := range todo {
 			ctx, cancel := context.WithTimeout(context.Background(), stampWait)
 			err := p.ByQuery.Do(ctx, http.MethodPost, fmt.Sprintf("/%s/_update_by_query?conflicts=proceed&requests_per_second=%d&scroll_size=%d",
 				url.PathEscape(index), stampRate, stampRate), stampBody(set, p.now()), nil)
-			timedOut := ctx.Err() != nil
 			cancel()
-			if timedOut {
-				// The update goes on in OpenSearch: let it end before
-				// another starts.
-				p.stampMu.Lock()
-				p.stampHeld = time.Now().Add(stampPause)
-				p.stampMu.Unlock()
+			if err == nil {
+				delete(todo, index)
+				continue
 			}
-			if err != nil && p.Log != nil {
-				p.Log.Warn("could not mark the events a slow write stored as written late; detections whose runs they missed may not find them",
-					"index", index, "err", err)
+			if p.Log != nil {
+				p.Log.Warn("could not mark the events a slow write stored as written late; the mark is tried again after a pause",
+					"index", index, "err", err, "pause", stampPause)
 			}
-			if timedOut {
-				break
+			// One that timed out may still run in OpenSearch, and one
+			// that failed found it struggling: this and the rest are
+			// kept, with what came meanwhile, and tried after a pause.
+			p.stampMu.Lock()
+			p.stampHeld = time.Now().Add(stampPause)
+			for i, set := range todo {
+				p.stamps = mergeStamp(p.stamps, i, set)
 			}
+			p.stampMu.Unlock()
+			break
 		}
 	}
+}
+
+// mergeStamp adds set to m's set of index, as one stamp.
+func mergeStamp(m map[string]*stampSet, index string, set *stampSet) map[string]*stampSet {
+	if m == nil {
+		m = map[string]*stampSet{}
+	}
+	cur := m[index]
+	if cur == nil {
+		m[index] = set
+		return m
+	}
+	cur.from, cur.to = minTime(cur.from, set.from), maxTime(cur.to, set.to)
+	cur.n += set.n
+	cur.noID = cur.noID || set.noID || len(cur.ids)+len(set.ids) > maxStampIDs
+	if cur.noID {
+		cur.ids = nil
+	} else {
+		cur.ids = append(cur.ids, set.ids...)
+	}
+	cur.noOrigin = cur.noOrigin || set.noOrigin
+	for k := range set.senders {
+		if len(cur.senders) >= maxStampSenders {
+			cur.noOrigin = true
+			break
+		}
+		cur.senders[k] = true
+	}
+	return m
 }
 
 // stampBody is the _update_by_query that stamps set at at.
