@@ -185,7 +185,8 @@
     https: ['SAML sign-in needs HTTPS.', 'Open Signalith at its https:// address and try again, or ask a Signalith admin.'],
     replay: ['That sign-in was already used.', 'Start a new sign-in from this page.'],
     mfa: ['Signalith needs you to sign in with two steps at your identity provider.', 'Your identity provider didn’t say you used a second factor. Try again, or ask a Signalith admin.'],
-    mfa_check: ['Signalith can’t let you in as an admin yet.', 'Admins must use two steps to sign in, and Signalith doesn’t yet check that your identity provider asked you for a second factor. Ask a Signalith admin to turn on the two-step sign-in check under Settings, Single sign-on.'],
+    reauth: ['Sign in again with single sign-on.', 'Your account must now use two steps to sign in at your identity provider, and Signalith did not check them when this session began.'],
+    mfa_check: ['Signalith can’t let you in with single sign-on yet.', 'Your account must use two steps to sign in, and Signalith doesn’t yet check that your identity provider asked you for a second factor. Ask a Signalith admin to turn on the two-step sign-in check under Settings, Single sign-on.'],
     domain: ['Your email address isn’t in a domain that can use Signalith.', 'Sign in with your work account, or ask a Signalith admin.'],
     role: ['Your account can’t use Signalith yet.', 'It isn’t in a group that Signalith lets in. Ask a Signalith admin to add you to one.'],
     new: ['You haven’t used Signalith before, and new users aren’t added.', 'Ask a Signalith admin to let you in.'],
@@ -826,6 +827,7 @@
   const cSubmit = $('change-submit');
   const cLabel = $('change-submit-label');
   let temporary = '';
+  let tooShort = false;
 
   function changeError(title, text, input) {
     $('change-error-title').textContent = title;
@@ -843,10 +845,16 @@
 
   function showChange(me, typed) {
     temporary = typed || '';
+    // A password set before 15 characters were asked for, on an account
+    // with no second step, is replaced like a temporary one.
+    tooShort = !!(me && me.password_too_short);
     const who = me && (me.name || me.username);
     // The built-in admin's first password is one Signalith made.
     const made = me && me.source === 'builtin' ? 'the first password Signalith made' : 'a temporary password';
-    $('change-sub').textContent = (who ? who + ', you' : 'You') + ' signed in with ' + made + '. Choose your own to continue.';
+    $('change-sub').textContent = tooShort
+      ? (who ? who + ', your' : 'Your') + ' password is shorter than 15 characters; choose a longer one to continue.'
+      : (who ? who + ', you' : 'You') + ' signed in with ' + made + '. Choose your own to continue.';
+    $('change-current-label').textContent = tooShort ? 'Current password' : 'Temporary password';
     $('change-current-field').hidden = !!temporary;
     $('change-error').hidden = true;
     showOnly(change);
@@ -873,10 +881,11 @@
     ev.preventDefault();
     if (cSubmit.disabled) return;
     const current = temporary || cCurrent.value;
-    if (!current) { changeError('Enter your temporary password.', '', cCurrent); return; }
-    if (cNew.value.length < 15) { changeError('Use at least 15 characters.', '', cNew); return; }
+    const kind = tooShort ? 'current' : 'temporary';
+    if (!current) { changeError('Enter your ' + kind + ' password.', '', cCurrent); return; }
+    if ([...cNew.value].length < 15) { changeError('Use at least 15 characters.', '', cNew); return; }
     if (cNew.value !== cAgain.value) { changeError('The two new passwords don’t match.', 'Type the same password in both boxes.', cAgain); return; }
-    if (cNew.value === current) { changeError('Choose a password that is different from the temporary one.', '', cNew); return; }
+    if (cNew.value === current) { changeError('Choose a password that is different from the ' + kind + ' one.', '', cNew); return; }
     cSubmit.disabled = true;
     cLabel.textContent = 'Saving…';
     let resp;
@@ -898,13 +907,14 @@
       location.replace(nextPath());
       return;
     }
-    if (resp.status === 401) { showSignIn(); showError('Your session ended.', 'Sign in again with your temporary password.'); return; }
+    if (resp.status === 401) { showSignIn(); showError('Your session ended.', tooShort ? 'Sign in again.' : 'Sign in again with your temporary password.'); return; }
     if (resp.status === 429) { changeError('Too many tries.', sentence(data.error)); return; }
     if (data.field === 'current_password') {
       // The typed temporary password was replaced in the meantime: ask for it.
       temporary = '';
       $('change-current-field').hidden = false;
-      changeError('Your temporary password is not right.', 'An admin may have reset it again. Ask them for the newest one.', cCurrent);
+      if (tooShort) changeError('Your current password is not right.', '', cCurrent);
+      else changeError('Your temporary password is not right.', 'An admin may have reset it again. Ask them for the newest one.', cCurrent);
       return;
     }
     changeError(sentence(data.error) || 'Your password could not be changed.', '', data.field === 'new_password' ? cNew : null);

@@ -805,6 +805,27 @@ func TestComposeOpenSearchEntrypointNeedsTheCRL(t *testing.T) {
 	}
 }
 
+// The load balancer lab requires two-step sign-in of admins like every
+// other install; its smoke test signs in with a session and sets it up.
+func TestClusterLabRequiresTwoStep(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(dockerDir, "signalith-cluster.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^\s*mfa_required:\s*"?(\w*)"?`).FindSubmatch(raw)
+	if m != nil && string(m[1]) != "admins" && string(m[1]) != "everyone" {
+		t.Errorf("signalith-cluster.yaml sets auth.mfa_required to %q", m[1])
+	}
+	script, err := os.ReadFile(filepath.Join(dockerDir, "cluster-smoke.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(script), "-u \"signalithadmin") || strings.Contains(string(script), "-u 'signalithadmin") ||
+		!strings.Contains(string(script), "ci-two-step.sh") {
+		t.Error("cluster-smoke.sh should sign in with a session and set up two-step sign-in, not use HTTP Basic")
+	}
+}
+
 // The other Docker files run the quick start's release, except the public
 // demo, which shows the newest build of main.
 // laterRelease reports whether release a (1.2.3) comes after b.

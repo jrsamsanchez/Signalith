@@ -213,6 +213,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.rememberBrowser(w, r, req.Username, p.Username)
 	p.Method = "session"
 	s.noteMFA(p)
+	s.noteShortPassword(p)
 	if !p.MFA && s.mfaRequired(p) && !p.MustSetupMFA {
 		s.Log.Warn("two-step sign-in set-up skipped while the shared users cannot be written", "audit", true, "user", p.Username, "source", p.Source, "role", p.Role)
 	}
@@ -239,7 +240,7 @@ func (s *Server) keepSignedIn(p *principal, remember bool) bool {
 // or an account disabled since ends it.
 func (s *Server) startSession(r *http.Request, p *principal, remember bool) (string, error) {
 	remember = s.keepSignedIn(p, remember)
-	n := auth.NewSession{User: p.Username, Remember: remember, Method: p.Source, Epoch: p.epoch}
+	n := auth.NewSession{User: p.Username, Remember: remember, Method: p.Source, Epoch: p.epoch, MFA: p.ssoMFA}
 	if a := s.client(r).Addr; a.IsValid() {
 		n.Client = a.String()
 	}
@@ -281,9 +282,12 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	// browser back and forth.
 	if c, err := r.Cookie(s.cookieName(r)); err == nil && (!s.demo() || s.demoAdminClient(r)) {
 		if ss, ok := s.sessions().Lookup(r.Context(), c.Value, true); ok {
-			if p := s.principalFor(ss.User); p != nil && !p.MustChangePassword && !p.MustSetupMFA {
-				http.Redirect(w, r, "/", http.StatusSeeOther)
-				return
+			if p := s.principalFor(ss.User); p != nil {
+				s.noteShortPassword(p)
+				if !p.MustChangePassword && !p.MustSetupMFA && s.ssoSessionRefusal(p, ss) == "" {
+					http.Redirect(w, r, "/", http.StatusSeeOther)
+					return
+				}
 			}
 		}
 	}

@@ -231,6 +231,7 @@ var checks = []def{
 	{"accounts.builtin_password", "accounts", "Built-in admin's password", 4, checkBuiltinPassword},
 	{"accounts.builtin_use", "accounts", "Everyday sign-in", 21, checkBuiltinUse},
 	{"accounts.temp_passwords", "accounts", "Temporary passwords", 22, checkTempPasswords},
+	{"accounts.short_passwords", "accounts", "Short passwords", 30, checkShortPasswords},
 	{"accounts.directory", "accounts", "Directory sign-in", 5, checkDirectory},
 	{"accounts.sessions", "accounts", "Sign-in sessions", 23, checkSessions},
 	{"accounts.mfa", "accounts", "Two-step sign-in", 5, checkMFA},

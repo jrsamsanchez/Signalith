@@ -16,12 +16,16 @@ import (
 type StoredMFA struct {
 	// Secret is the key, encrypted (enc:v1:...) for MFAField or
 	// BuiltinMFAField.
-	Secret   string    `json:"secret"`
-	Pending  bool      `json:"pending,omitempty"`
-	NoApp    bool      `json:"no_app,omitempty"`
-	Recovery []string  `json:"recovery,omitempty"`
-	Since    time.Time `json:"since"`
-	LastStep int64     `json:"last_step,omitempty"`
+	Secret  string `json:"secret"`
+	Pending bool   `json:"pending,omitempty"`
+	// SetupSecret is MFA.SetupSecret, encrypted for the same field as
+	// Secret. A server from before it drops it, and a set-up under way
+	// then starts again.
+	SetupSecret string    `json:"setup_secret,omitempty"`
+	NoApp       bool      `json:"no_app,omitempty"`
+	Recovery    []string  `json:"recovery,omitempty"`
+	Since       time.Time `json:"since"`
+	LastStep    int64     `json:"last_step,omitempty"`
 	// Failures is MFA.Failures. A server from before it ignores it, and
 	// writes it back as 0 when it changes the user: the count starts
 	// again, so a rolling upgrade can never lock anyone out.
@@ -68,6 +72,12 @@ func (m *StoredMFA) Open(keys MFAKeys, field string) *MFA {
 	if secrets.IsSealed(m.Secret) {
 		out.Sealed = m.Secret
 	}
+	if m.SetupSecret != "" {
+		// One that cannot be decrypted only ends the set-up under way.
+		if plain, err := keys.Open(field, m.SetupSecret); err == nil {
+			out.SetupSecret = plain
+		}
+	}
 	plain, err := keys.Open(field, m.Secret)
 	if err != nil {
 		out.Problem = err.Error()
@@ -88,6 +98,13 @@ func SealMFA(keys MFAKeys, field string, m *MFA) (*StoredMFA, error) {
 	c := m.clone()
 	out := &StoredMFA{Pending: m.Pending, NoApp: m.NoApp, Recovery: c.Recovery, Since: m.Since.UTC(), LastStep: m.LastStep,
 		Handle: c.Handle, Passkeys: c.Passkeys, Spent: c.Spent, Failures: m.Failures}
+	if m.SetupSecret != "" {
+		sealed, err := keys.Seal(field, m.SetupSecret)
+		if err != nil {
+			return nil, err
+		}
+		out.SetupSecret = sealed
+	}
 	switch {
 	case m.Secret == "":
 		out.Secret = m.Sealed
@@ -113,16 +130,21 @@ func ResealUsersFile(data []byte, fn secrets.Reseal) ([]byte, int, error) {
 	}
 	n := 0
 	reseal := func(m *StoredMFA, field, label string) error {
-		if m == nil || m.Secret == "" {
+		if m == nil {
 			return nil
 		}
-		v, err := fn(secrets.Stored{Field: field, Label: label, Value: m.Secret})
-		if err != nil {
-			return err
-		}
-		if v != m.Secret {
-			m.Secret = v
-			n++
+		for _, v := range []*string{&m.Secret, &m.SetupSecret} {
+			if *v == "" {
+				continue
+			}
+			got, err := fn(secrets.Stored{Field: field, Label: label, Value: *v})
+			if err != nil {
+				return err
+			}
+			if got != *v {
+				*v = got
+				n++
+			}
 		}
 		return nil
 	}

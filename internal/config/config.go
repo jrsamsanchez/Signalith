@@ -967,10 +967,10 @@ func (c *Config) MFARequiredMode() string {
 }
 
 // SSOMFAUnchecked names the single sign-on settings to turn on so that
-// admins who sign in that way can: while two-step sign-in is required of
-// admins or everyone, Signalith gives the admin role at a single sign-on
-// only when it checks the provider's second factor (auth.oidc.require_mfa,
-// auth.saml.mfa_context). Empty when single sign-on is off, checked, or
+// admins who sign in that way can (everyone, while two-step sign-in is
+// required of everyone): Signalith gives the admin role at a single
+// sign-on, or with everyone any role, only when it checks the provider's
+// second factor (auth.oidc.require_mfa, auth.saml.mfa_context). Empty when single sign-on is off, checked, or
 // two-step sign-in is not required (SH-16 follow-up).
 func (c *Config) SSOMFAUnchecked() []string {
 	if c.MFARequiredMode() == "off" {

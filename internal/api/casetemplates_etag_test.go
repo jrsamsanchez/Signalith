@@ -4,7 +4,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -42,8 +44,41 @@ func TestCaseTemplatesSaveIsRefusedWhenStale(t *testing.T) {
 		t.Errorf("the stale save changed the list: %v", list)
 	}
 
-	// A script that sends no If-Match replaces the list, as before.
-	if code, out := do(t, ts, "PUT", "/api/case-templates", `{"templates":[]}`, true); code != http.StatusOK {
+	// A save without If-Match is refused with 428, naming what to send
+	// (WF3-01), and the list stays as it is.
+	code, out = do(t, ts, "PUT", "/api/case-templates", `{"templates":[]}`, true)
+	if msg, _ := out["error"].(string); code != http.StatusPreconditionRequired || out["code"] != "if_match_required" || !strings.Contains(msg, "If-Match") {
 		t.Errorf("save without If-Match: %d %v", code, out)
+	}
+	_, out = do(t, ts, "GET", "/api/case-templates", "", true)
+	if out["etag"] != saved {
+		t.Errorf("a save without If-Match changed the list: %v", out)
+	}
+}
+
+// A case change through the API names the values it was based on: a
+// change to a field without them is refused with 428, naming the fields,
+// and a note alone needs none (WF3-01).
+func TestCaseUpdateNeedsExpect(t *testing.T) {
+	ts, _ := newTestServer(t)
+	code, out := do(t, ts, "POST", "/api/cases", `{"title":"Phish","severity":"medium"}`, true)
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	id := out["case"].(map[string]any)["id"].(string)
+	code, out = do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"closed","severity":"low","expect":{"severity":"medium"}}`, true)
+	if msg, _ := out["error"].(string); code != http.StatusPreconditionRequired || out["code"] != "expect_required" ||
+		!strings.Contains(msg, `"expect"`) || !strings.Contains(msg, "status") || fmt.Sprint(out["fields"]) != "[status]" {
+		t.Fatalf("without expect: %d %v", code, out)
+	}
+	_, out = do(t, ts, "GET", "/api/cases/"+id, "", true)
+	if c := out["case"].(map[string]any); c["status"] != "new" || c["severity"] != "medium" {
+		t.Errorf("a refused change was saved: %v", c)
+	}
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"comment":"Reported by two users"}`, true); code != http.StatusOK {
+		t.Errorf("note alone: %d %v", code, out)
+	}
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"closed","expect":{"status":"new"}}`, true); code != http.StatusOK || out["case"].(map[string]any)["status"] != "closed" {
+		t.Errorf("with expect: %d %v", code, out)
 	}
 }

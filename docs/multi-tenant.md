@@ -140,16 +140,19 @@ From the release after 0.4.2, a request with an `X-Signalith-Tenant` header nami
 session works in is refused with `409`, code `tenant_changed`, and `active` naming the
 tenant the session works in. The web app sends the header with every request, naming the
 tenant the page was loaded for, so a tab left open after a switch in another tab cannot
-work on the new tenant's data under the old tenant's name. Requests without the header,
-the switch itself and the user's own routes (`/api/me`, signing out) are not checked.
+work on the new tenant's data under the old tenant's name. Reads without the header, the
+switch itself and the user's own routes (`/api/me`, signing out) are not checked.
 
 Only a browser session can be in a tenant other than the one it started in, since only a
 session can switch. API tokens and HTTP Basic sign-ins always work in the default tenant
 (and a tenant's users always in their own), so a script that uses them cannot act on the
 wrong tenant. A script that drives a signed-in session's cookie instead should send
-`X-Signalith-Tenant` with every request, as the web app does: without it, the request works
-in whichever tenant the session is in at that moment, which another tab may have changed.
-Requests without the header are still answered, so such scripts keep working.
+`X-Signalith-Tenant` with every request, as the web app does: without it, a read works in
+whichever tenant the session is in at that moment, which another tab may have changed.
+From the release after 0.4.2, a change (any request but `GET` or `HEAD`) to a tenant's data
+without the header, from a session switched to another tenant than the user's own, is
+refused with `428`, code `tenant_header_required`, and `active` naming the tenant; send the
+header with that tenant's ID. In the user's own tenant no header is needed.
 
 `POST /api/tenants` with `{"id": "acme", "name": "Acme Corp"}` adds a tenant and starts its
 data. `PATCH /api/tenants/{id}` with `{"name": "..."}` renames it, and with

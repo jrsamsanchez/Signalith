@@ -474,15 +474,28 @@ const tenantHeader = "X-Signalith-Tenant"
 // than the one the session works in now, as when the user switched
 // tenants in another tab (WF3-02): otherwise that page would read and
 // write the other tenant's data while it still shows the first one's
-// name. It answers 409 tenant_changed and reports true. Requests without
-// the header (API clients, scripts) are not checked; nor, by their route
-// flags, are the switch itself and the user's own routes.
-func (s *Server) tenantChanged(w http.ResponseWriter, r *http.Request, p *principal) bool {
+// name. It answers 409 tenant_changed and reports true. Reads without the
+// header (API clients, scripts) are not checked. A change to a tenant's
+// data without it, from a session switched to another tenant than its
+// user's own, is refused with 428 (WF3-02): only a session can switch, and
+// a script driving that session's cookie would otherwise write to
+// whichever tenant the user last picked in a browser. The switch itself
+// and the user's own routes are not checked, by their route flags.
+func (s *Server) tenantChanged(w http.ResponseWriter, r *http.Request, p *principal, rt route) bool {
 	want := strings.TrimSpace(r.Header.Get(tenantHeader))
-	if want == "" {
-		return false
-	}
 	active := cmp.Or(p.Active, tenants.Default)
+	if want == "" {
+		read := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+		if read || rt.Platform || rt.Shared || p.Method != "session" || p.Tenant != "" || active == tenants.Default {
+			return false
+		}
+		writeJSON(w, http.StatusPreconditionRequired, map[string]any{
+			"error":  fmt.Sprintf("This session works in tenant %q, not your own. Send the %s header with %q to change its data, so a change never lands in a tenant you did not mean.", active, tenantHeader, active),
+			"code":   "tenant_header_required",
+			"active": active,
+		})
+		return true
+	}
 	if want == active {
 		return false
 	}

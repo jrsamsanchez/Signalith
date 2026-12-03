@@ -51,7 +51,13 @@ type UserBody struct {
 	// otherwise the temporary password expires counting from Updated.
 	TempSignInSet time.Time `json:"temp_sign_in_set,omitzero"`
 	TempSignInFor string    `json:"temp_sign_in_for,omitempty"`
-	shared.Extra  `json:"-"`
+	// ShortPasswordSeen is users.User.ShortPasswordSeen, and
+	// ShortPasswordFor names the password hash it was seen with, as
+	// TempSignInFor does: a server of an older version that gives the
+	// user a new password leaves both, and they then no longer count.
+	ShortPasswordSeen time.Time `json:"short_password_seen,omitzero"`
+	ShortPasswordFor  string    `json:"short_password_for,omitempty"`
+	shared.Extra      `json:"-"`
 }
 
 // tempSignInFor names a password hash for UserBody.TempSignInFor: the
@@ -105,6 +111,9 @@ func bodyOf(r users.Record, old *UserBody, keys users.MFAKeys) (*UserBody, error
 		if !r.TempSignInSet.IsZero() {
 			b.TempSignInSet, b.TempSignInFor = r.TempSignInSet.UTC(), tempSignInFor(r.Hash)
 		}
+		if !r.ShortPasswordSeen.IsZero() {
+			b.ShortPasswordSeen, b.ShortPasswordFor = r.ShortPasswordSeen.UTC(), tempSignInFor(r.Hash)
+		}
 	}
 	if old != nil {
 		b.Extra = old.Extra
@@ -127,6 +136,9 @@ func record(b *UserBody, etag string, keys users.MFAKeys) users.Record {
 		r.Hash = b.PasswordHash
 		if !b.TempSignInSet.IsZero() && b.TempSignInFor != "" && b.TempSignInFor == tempSignInFor(b.PasswordHash) {
 			r.TempSignInSet = b.TempSignInSet
+		}
+		if !b.ShortPasswordSeen.IsZero() && b.ShortPasswordFor != "" && b.ShortPasswordFor == tempSignInFor(b.PasswordHash) {
+			r.ShortPasswordSeen = b.ShortPasswordSeen
 		}
 	}
 	return r
@@ -406,8 +418,9 @@ func (b *UsersBackend) ChangeBuiltinMFA(ctx context.Context, by string, fn users
 // built-in admin's too) again with the active cluster key, for a key
 // rotation.
 func (d *Docs) resealMFA(ctx context.Context, keys *shared.KeySet) error {
+	current := func(v string) bool { return v == "" || (mfaKeys{keys}).Current(v) }
 	for _, it := range d.Users().List() {
-		if it.Value == nil || it.Value.MFA == nil || it.Value.MFA.Secret == "" || (mfaKeys{keys}).Current(it.Value.MFA.Secret) {
+		if it.Value == nil || it.Value.MFA == nil || current(it.Value.MFA.Secret) && current(it.Value.MFA.SetupSecret) {
 			continue
 		}
 		field := users.MFAField(it.Name)
@@ -415,14 +428,19 @@ func (d *Docs) resealMFA(ctx context.Context, keys *shared.KeySet) error {
 			field = users.BuiltinMFAField
 		}
 		if _, err := d.Users().Mutate(ctx, "signalith", it.Name, func(v *UserBody) error {
-			if v.MFA == nil || v.MFA.Secret == "" {
+			if v.MFA == nil {
 				return nil
 			}
-			sealed, err := shared.Reseal(keys, field, v.MFA.Secret)
-			if err != nil {
-				return err
+			for _, s := range []*string{&v.MFA.Secret, &v.MFA.SetupSecret} {
+				if *s == "" {
+					continue
+				}
+				sealed, err := shared.Reseal(keys, field, *s)
+				if err != nil {
+					return err
+				}
+				*s = sealed
 			}
-			v.MFA.Secret = sealed
 			return nil
 		}); err != nil {
 			return fmt.Errorf("two-step sign-in of %s: %w", it.Name, err)

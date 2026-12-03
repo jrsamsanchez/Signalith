@@ -558,7 +558,7 @@ function caseHead(c, linked) {
     if (saving || t === shown || t === c.title) return;
     if (!t) { title.value = shown; return; }
     saving = true;
-    if (await caseCall(c.id, '', { title: t }, 'PATCH', 'Couldn’t rename the case')) toast('Case renamed.');
+    if (await caseCall(c.id, '', { title: t, expect: { title: c.title } }, 'PATCH', 'Couldn’t rename the case')) toast('Case renamed.');
     else title.value = shown;
     saving = false;
   };
@@ -572,7 +572,7 @@ function caseHead(c, linked) {
     ? el('button', { type: 'button', class: 'btn btn--secondary', onclick: () => resolveCase(c, linked, 'resolved', caseState.detailsValues && caseState.detailsValues()) }, icon('circle-check'), 'Resolve case')
     : el('button', { type: 'button', class: 'btn btn--secondary', onclick: async (ev) => {
       const done = busy(ev.currentTarget);
-      if (await caseCall(c.id, '', { status: 'in_progress' }, 'PATCH')) toast('Case reopened.');
+      if (await caseCall(c.id, '', { status: 'in_progress', expect: { status: c.status } }, 'PATCH')) toast('Case reopened.');
       else done();
     } }, icon('rotate-ccw'), 'Reopen case');
 

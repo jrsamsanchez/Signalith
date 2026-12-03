@@ -259,7 +259,14 @@ icacls D:\SignalithArchive /grant "NT SERVICE\Signalith:(OI)(CI)M"
 ```
 
 A certificate kept outside the config folder needs `/grant "NT SERVICE\Signalith:RX"` on the
-file. Access an earlier version gave is left as it is.
+file. The first upgrade or repair with this version takes back the access an earlier
+version gave to such a folder or file (the log names each one), once: access you give
+yourself afterwards is kept.
+
+Junctions and symbolic links inside the config folder, and inside the folders the service
+is given, are removed (with a warning in the log) before each install, upgrade and repair
+changes owners and permissions there, since the service could make one that leads to a
+folder of Windows or of an administrator. Only the link is removed, never what it leads to.
 
 A new install takes syslog over TLS on port 6514 only, and opens only that syslog port.
 Plain syslog over UDP and TCP 514 is unencrypted and can be forged, so it is off; turn it

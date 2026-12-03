@@ -82,8 +82,11 @@ func meView(p *principal) map[string]any {
 		"role_label":           p.Role.Label(),
 		"source":               p.Source,
 		"must_change_password": p.MustChangePassword,
-		"mfa":                  p.MFA,
-		"must_setup_mfa":       p.MustSetupMFA,
+		// Why: the password is shorter than users.MinPasswordLength and
+		// the account has no second step (noteShortPassword).
+		"password_too_short": p.ShortChange,
+		"mfa":                p.MFA,
+		"must_setup_mfa":     p.MustSetupMFA,
 		// Only local users' passwords are kept by Signalith, and the
 		// built-in admin's once it is shared by the servers of a cluster,
 		// or while it is the first one Signalith made.
@@ -502,7 +505,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	generated := ""
 	if req.Password == "" {
-		generated = users.GeneratePassword()
+		generated = users.GeneratePasswordFor(req.Username)
 		req.Password = generated
 	}
 	mustChange := req.MustChangePassword == nil || *req.MustChangePassword
@@ -754,7 +757,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	name = cur.Username
 	generated := ""
 	if req.Password == "" {
-		generated = users.GeneratePassword()
+		generated = users.GeneratePasswordFor(name)
 		req.Password = generated
 	}
 	u, err := s.userStore().SetPasswordIf(changeContext(r), name, r.Header.Get("If-Match"), req.Password, true)

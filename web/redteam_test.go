@@ -122,7 +122,7 @@ console.log(JSON.stringify({
 // however it ends, and when someone else signs in on the same browser.
 func TestUserStorageEndsWithTheSession(t *testing.T) {
 	src := readScript(t, "app.js")
-	sign := cut(t, src, "const toSignIn = (change, mfa) => {", "};")
+	sign := cut(t, src, "const toSignIn = (change, mfa, reauth) => {", "};")
 	if !strings.Contains(sign, "if (!change && !mfa) clearUserStorage();") {
 		t.Errorf("toSignIn does not clear the user's storage: %s", sign)
 	}

@@ -494,6 +494,11 @@ func UserFactsFrom(st *users.Store, builtin string, now time.Time) UserFacts {
 		if x.Source == users.SourceLocal && x.MustChangePassword && x.TempSignInSince().Before(week) {
 			u.StaleTemporary = append(u.StaleTemporary, x.Username)
 		}
+		// With a second step, 8 characters are allowed (NIST SP
+		// 800-63B-4), so only single-factor accounts count.
+		if x.Source == users.SourceLocal && !x.ShortPasswordSeen.IsZero() && !st.MFAOn(x.Username) {
+			u.ShortPasswords = append(u.ShortPasswords, x.Username)
+		}
 	}
 	return u
 }

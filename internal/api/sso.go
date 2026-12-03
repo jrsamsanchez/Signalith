@@ -6,8 +6,10 @@ package api
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +24,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jrsamsanchez/signalith/internal/auth"
 	"github.com/jrsamsanchez/signalith/internal/clusterauth"
 	"github.com/jrsamsanchez/signalith/internal/config"
 	"github.com/jrsamsanchez/signalith/internal/oidc"
@@ -439,22 +442,75 @@ func ssoNeedsMFA(c *config.Config, role users.Role) bool {
 	return false
 }
 
-// ssoAdminUnchecked reports whether a single sign-on user with role is
-// refused because they would be an admin, two-step sign-in is required
-// of admins (or everyone), and Signalith does not check the provider's
-// second factor (checked is false): Signalith cannot ask such a user for
-// a code of its own, so an admin role is given only with the provider's
-// check on (SH-16 follow-up). Local admins and the built-in admin are
-// not affected.
-func ssoAdminUnchecked(c *config.Config, role users.Role, checked bool) bool {
-	return !checked && role == users.Admin && c.MFARequiredMode() != "off"
+// ssoUnchecked reports whether a single sign-on user with role is
+// refused because auth.mfa_required asks them for a second factor (an
+// admin while it is admins, anyone while it is everyone) and Signalith
+// does not check the provider's second factor (checked is false):
+// Signalith cannot ask such a user for a code of its own, so it lets them
+// in only with the provider's check on (SH-16 follow-up). Local users and
+// the built-in admin are not affected.
+func ssoUnchecked(c *config.Config, role users.Role, checked bool) bool {
+	return !checked && ssoNeedsMFA(c, role)
 }
 
-// ssoUncheckedRefusal is the log's reason for a refusal of
-// ssoAdminUnchecked; setting names the provider's check to turn on.
-func ssoUncheckedRefusal(setting string) string {
-	return "the groups make this user an admin, and two-step sign-in is required of admins, but Signalith does not check that the identity provider asked for a second factor; " +
-		"turn on " + setting + " on the Single sign-on tab, sign in as a local admin or the built-in admin meanwhile, or set auth.mfa_required to off"
+// ssoUncheckedRefusal is the log's reason for a refusal of ssoUnchecked
+// in config c; setting names the provider's check to turn on.
+func ssoUncheckedRefusal(c *config.Config, setting string) string {
+	who := "the groups make this user an admin, and two-step sign-in is required of admins"
+	if c.MFARequiredMode() == "everyone" {
+		who = "two-step sign-in is required of everyone"
+	}
+	return who + ", but Signalith does not check that the identity provider asked for a second factor; " +
+		"turn on " + setting + " on the Single sign-on tab, sign in as a local admin or the built-in admin meanwhile, or lower auth.mfa_required"
+}
+
+// errSSOReauth refuses the requests of a single sign-on session that the
+// two-step sign-in policy no longer lets in (ssoSessionRefusal): the page
+// sends the browser to sign in again.
+var errSSOReauth = &signInError{status: http.StatusUnauthorized, code: "sso_reauth",
+	msg: "Sign in again with single sign-on: your account must now use two steps to sign in at your identity provider, and Signalith did not check them when this session began."}
+
+// ssoSessionRefusal says why a session ss of the single sign-on user p no
+// longer works, or is "" when it does: auth.mfa_required asks p for a
+// second factor (ssoNeedsMFA), and either Signalith does not check the
+// provider's (a new sign-in would be refused, see ssoUnchecked), or it
+// did not check it when the session was made (auth.Session.MFA). A
+// session made before the policy asked this of p, or before the check
+// was turned on, so ends instead of lasting until it times out.
+func (s *Server) ssoSessionRefusal(p *principal, ss auth.Session) string {
+	if p == nil || p.Source != users.SourceSSO {
+		return ""
+	}
+	c := s.conf()
+	if !ssoNeedsMFA(c, p.Role) {
+		return ""
+	}
+	var checked bool
+	if p.ssoSAML {
+		checked = samlMFAContext(c) != ""
+	} else {
+		checked = c.OIDCSettings().RequireMFA
+	}
+	switch {
+	case !checked:
+		return "two-step sign-in is required of this user, and Signalith does not check the identity provider's second factor"
+	case !ss.MFA:
+		return "two-step sign-in is required of this user, and the session was made without the identity provider's second factor being checked"
+	}
+	return ""
+}
+
+// noteSSOReauth writes the audit record of a request refused with
+// errSSOReauth: at most once a minute for each session.
+func (s *Server) noteSSOReauth(r *http.Request, token string, p *principal, why string) {
+	sum := sha256.Sum256([]byte(token))
+	n, skipped := s.ssoReauth.noteAll(hex.EncodeToString(sum[:8]), time.Now())
+	s.logSkipped("single sign-on sessions ended by the two-step sign-in policy", skipped)
+	if n == 0 {
+		return
+	}
+	s.Log.Warn("single sign-on session ended: sign in again", slices.Concat([]any{"audit", true, "user", p.Username, "role", p.Role, "source", p.Source},
+		s.client(r).logAttrs(), []any{"reason", why})...)
 }
 
 // oidcText is text from the provider, or from whoever called the
@@ -562,18 +618,20 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, set config.OI
 		s.ssoFail(w, r, "mfa", id.user.Username, mfa.refusal())
 		return
 	}
-	if ssoAdminUnchecked(s.conf(), id.user.Role, set.RequireMFA) {
-		s.ssoFail(w, r, "mfa_check", id.user.Username, ssoUncheckedRefusal("Check two-step sign-in (auth.oidc.require_mfa)"))
+	if ssoUnchecked(s.conf(), id.user.Role, set.RequireMFA) {
+		s.ssoFail(w, r, "mfa_check", id.user.Username, ssoUncheckedRefusal(s.conf(), "Check two-step sign-in (auth.oidc.require_mfa)"))
 		return
 	}
-	s.signInSSO(w, r, id.user, set.NewUsers(), next, append([]any{"issuer", set.Issuer, "groups_matched", strings.Join(id.matched, ",")},
+	s.signInSSO(w, r, id.user, set.RequireMFA && mfa.shown, set.NewUsers(), next, append([]any{"issuer", set.Issuer, "groups_matched", strings.Join(id.matched, ",")},
 		ssoNoticeLog(agreed)...))
 }
 
 // signInSSO signs in u, whom an identity provider vouched for, adding
-// them when create allows, and sends the browser on to next. logAttrs go
-// to the sign-in's audit line.
-func (s *Server) signInSSO(w http.ResponseWriter, r *http.Request, u users.SSOUser, create bool, next string, logAttrs []any) {
+// them when create allows, and sends the browser on to next. mfa says
+// Signalith checked that the provider asked for a second factor (the
+// session records it, see ssoSessionRefusal). logAttrs go to the
+// sign-in's audit line.
+func (s *Server) signInSSO(w http.ResponseWriter, r *http.Request, u users.SSOUser, mfa bool, create bool, next string, logAttrs []any) {
 	// The cookie's path was checked when the sign-in started; check it
 	// again, as a cookie can be set by others on plain HTTP.
 	next = localPath(next)
@@ -603,6 +661,7 @@ func (s *Server) signInSSO(w http.ResponseWriter, r *http.Request, u users.SSOUs
 	}
 	p := principalFromUser(rec)
 	p.shared = s.SharedUsers != nil
+	p.ssoMFA = mfa
 	token, err := s.startSession(r, p, false)
 	if err != nil {
 		s.ssoFail(w, r, "store", u.Username, "could not start a session: "+err.Error())
@@ -610,7 +669,7 @@ func (s *Server) signInSSO(w http.ResponseWriter, r *http.Request, u users.SSOUs
 	}
 	s.setSessionCookie(w, r, token, false)
 	s.Log.Info("signed in", slices.Concat([]any{"audit", true, "user", p.Username, "role", p.Role, "source", p.Source}, s.client(r).logAttrs(),
-		[]any{"method", "sso"}, logAttrs)...)
+		[]any{"method", "sso", "provider_mfa", mfa}, logAttrs)...)
 	// The session cookie is SameSite=Strict, and this answer ends a
 	// navigation that came from the provider's site, so a redirect would
 	// arrive without it. A page that moves on by itself starts a new,

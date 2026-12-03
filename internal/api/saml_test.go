@@ -436,10 +436,12 @@ func TestSAMLRequiresSecondFactorFromProvider(t *testing.T) {
 		{name: "another class", mode: "everyone", context: multi, asks: true,
 			change: func(r *samltest.Response) { r.AuthnContext = "urn:oasis:names:tc:SAML:2.0:ac:classes:X509" }, want: "mfa"},
 		// Without a context to check, Signalith cannot know an admin used
-		// a second factor, so it gives no admin role (SH-16 follow-up).
+		// a second factor, so it gives no admin role (SH-16 follow-up);
+		// with everyone, no role at all.
 		{name: "no context set", mode: "everyone", want: "mfa_check"},
-		{name: "no context set, analyst", mode: "everyone", change: func(r *samltest.Response) { r.Attributes["groups"] = []string{"soc"} }},
+		{name: "no context set, analyst", mode: "everyone", change: func(r *samltest.Response) { r.Attributes["groups"] = []string{"soc"} }, want: "mfa_check"},
 		{name: "admins, no context set", mode: "admins", want: "mfa_check"},
+		{name: "admins, no context set, analyst", mode: "admins", change: func(r *samltest.Response) { r.Attributes["groups"] = []string{"soc"} }},
 		{name: "off, no context set", mode: "off"},
 		// With admins required, the context is asked of everyone and
 		// required of admins only (SH-16). The provider's user is an admin.

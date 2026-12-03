@@ -528,37 +528,54 @@ func (c Claims) Strings(name string) []string {
 func (c Claims) Has(name string) bool { return c.lookup(name) != nil }
 
 // MFA reports whether the amr claim (RFC 8176) shows a second factor: it
-// names mfa, or two or more of the factor values in amrFactors (such as hwk
-// and fpt), or a password together with one strong factor in amrStrong
-// (pwd and otp, as Keycloak's AMR mapper sends). Federation, Windows
-// sign-in and knowledge questions (fed, wia, kba) never count, and a
-// password with a weaker value such as sms is not enough on its own.
+// names mfa, or factors of two different kinds: something the user knows
+// (pwd, pin), has (such as otp, hwk, sms) or is (such as fpt, face). Two
+// values of one kind (sms and tel, otp and hwk, pwd and pin) are one
+// factor, and a proof of presence (user) is none. Something known goes
+// only with a strong factor (amrStrong): a password with sms alone is not
+// enough. Federation, Windows sign-in and knowledge questions (fed, wia,
+// kba) never count.
 func (c Claims) MFA() bool {
-	seen := map[string]bool{}
-	pwd, strong := false, false
+	var know, have, are, strong bool
 	for _, m := range c.Strings("amr") {
 		m = strings.ToLower(m)
-		switch {
-		case m == "mfa":
+		if m == "mfa" {
 			return true
-		case m == "pwd":
-			pwd = true
-		case amrFactors[m]:
-			seen[m] = true
-			strong = strong || amrStrong[m]
 		}
+		switch amrKinds[m] {
+		case amrKnow:
+			know = true
+		case amrHave:
+			have = true
+		case amrAre:
+			are = true
+		}
+		strong = strong || amrStrong[m]
 	}
-	return len(seen) >= 2 || (pwd && strong)
+	return have && are || know && strong
 }
 
-// amrFactors are the RFC 8176 values that count towards two factors.
-var amrFactors = map[string]bool{
-	"otp": true, "hwk": true, "swk": true, "sms": true, "tel": true,
-	"face": true, "fpt": true, "iris": true, "retina": true, "vbm": true,
-	"pop": true, "sc": true, "pin": true, "rsa": true, "user": true, "mca": true,
+// amrKind is the kind of factor an amr value is (RFC 8176).
+type amrKind int
+
+const (
+	amrKnow amrKind = iota + 1
+	amrHave
+	amrAre
+)
+
+// amrKinds are the RFC 8176 values that count towards two factors, by
+// kind.
+var amrKinds = map[string]amrKind{
+	"pwd": amrKnow, "pin": amrKnow,
+	"otp": amrHave, "hwk": amrHave, "swk": amrHave, "sms": amrHave, "tel": amrHave,
+	"sc": amrHave, "pop": amrHave, "rsa": amrHave, "mca": amrHave,
+	"face": amrAre, "fpt": amrAre, "iris": amrAre, "retina": amrAre, "vbm": amrAre,
 }
 
-// amrStrong are the factors that make a second factor with a password.
+// amrStrong are the factors that make a second factor with something
+// known: something the user has, other than a text or call to a phone or
+// a bare RSA key, or something they are.
 var amrStrong = map[string]bool{
 	"otp": true, "hwk": true, "swk": true, "sc": true, "pop": true,
 	"face": true, "fpt": true, "iris": true, "retina": true, "vbm": true, "mca": true,

@@ -164,7 +164,7 @@ func cliFacts(f *security.Facts, c *config.Config) {
 	}
 	people, err := users.Open(c.UsersFile())
 	if err != nil {
-		denied(err, "accounts.builtin_use", "accounts.temp_passwords")
+		denied(err, "accounts.builtin_use", "accounts.temp_passwords", "accounts.short_passwords")
 	}
 	f.Users = security.UserFactsFrom(people, c.Auth.AdminUser, f.Now)
 	if fromFile, err := c.LDAP(); err == nil {

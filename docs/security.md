@@ -554,6 +554,20 @@ more than 7 days ago.
 **To fix:** remind them to sign in and choose a password, or disable their account until
 they need it ([Managing local users](users.md#managing-local-users)).
 
+### Short passwords
+
+Shown when there are local users.
+
+**Looks at:** enabled local users without two-step sign-in whose password was shorter
+than 15 characters at their last sign-in (set before 0.4.3, when 8 were enough). A
+sign-in on the page asks them to change it first; over HTTP Basic it keeps working.
+Accounts with two-step sign-in are not counted: 8 characters are allowed as one of two
+factors. Accounts that have not signed in since the upgrade cannot be told yet.
+
+**To fix:** ask them to sign in and choose a longer password, or turn on two-step sign-in
+for them; for a script that signs in with HTTP Basic, give its account a longer password
+or use an API token ([Short passwords from before](users.md#short-passwords-from-before)).
+
 ### Directory sign-in
 
 Shown while directory sign-in is on.
@@ -949,8 +963,9 @@ server:
   `auth.keep_signed_in` (from 0.4.3; it was on by default before). An admin's sign-in
   always ends after `auth.session_timeout` without use.
 - New passwords need at least 15 characters (from 0.4.3; 8 before), as NIST SP
-  800-63B-4 asks for a password that is the only way an account signs in. Passwords set
-  before keep working.
+  800-63B-4 asks for a password that is the only way an account signs in. A local user
+  whose older, shorter password is that only way must change it at their next sign-in
+  on the page ([Short passwords from before](users.md#short-passwords-from-before)).
 - From the release after 0.4.2, temporary passwords from an admin stop working after 24 hours by
   default (`auth.temp_password_max_age`).
 - Passwords are stored only as bcrypt hashes.

@@ -396,6 +396,10 @@ type UserFacts struct {
 	// StaleTemporary lists those who haven't changed a temporary
 	// password given more than a week ago.
 	StaleTemporary []string
+	// ShortPasswords lists the enabled local users without two-step
+	// sign-in whose password was shorter than users.MinPasswordLength at
+	// their last sign-in (users.User.ShortPasswordSeen).
+	ShortPasswords []string
 }
 
 // AdminFacts is about the built-in admin's password.

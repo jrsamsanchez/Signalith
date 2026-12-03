@@ -20,6 +20,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/safelog"
 	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
@@ -304,13 +305,16 @@ func installService(m *mgr.Mgr, path string) error {
 	// whatever signalith.yaml or the Settings page names: the service may
 	// change the Settings page's file (and could change signalith.yaml
 	// before this version), and could otherwise be given what it needs to
-	// run code as SYSTEM. Access given before is left as it is.
+	// run code as SYSTEM. Access earlier versions gave elsewhere is taken
+	// back once (revokeOutsideAccess).
 	limits := windowsGrantLimits(exe, filepath.Dir(abs), adminFolders(os.Getenv))
+	var outside []string
 	refused := func(path string, err error, fix string) bool {
 		var r *refusedError
 		if !errors.As(err, &r) {
 			return false
 		}
+		outside = append(outside, path)
 		fmt.Printf("Warning: %s was not given access to %s, since %s. If the service needs it, move it into %s, or give the access yourself once you have checked it is the folder or file you expect: %s\n", serviceAccount, path, r.why, filepath.Dir(abs), fix)
 		return true
 	}
@@ -326,6 +330,7 @@ func installService(m *mgr.Mgr, path string) error {
 			fmt.Printf("Warning: %s may not be able to read %s, which signalith.yaml or the Settings page names (%v). Run: %s\n", serviceAccount, f, err, fix)
 		}
 	}
+	revokeOutsideAccess(sid, outside, limits)
 	// The service reads signalith.yaml but never writes it, so it may not
 	// change it, nor delete or rename the config folder, though it may
 	// change the rest of what is in that folder.
@@ -339,6 +344,51 @@ func installService(m *mgr.Mgr, path string) error {
 	}
 	fmt.Println("Start it with: signalith service start")
 	return nil
+}
+
+// outsideAccessRevoked is a value in the service's registry key, set
+// once revokeOutsideAccess has run: access an administrator gives by
+// hand afterwards, as the warnings say, is kept.
+const outsideAccessRevoked = "SignalithOutsideAccessRevoked"
+
+// revokeOutsideAccess takes back the access earlier versions gave
+// the service account to the folders and files in outside, which
+// signalith.yaml or the Settings page names but which are outside the
+// places it may now be given (grantLimits). It runs once, at the first
+// install, upgrade or repair with this version; the service's registry
+// key, which only administrators can change, remembers that it did.
+// Nothing in the allowed places is touched, entries that deny access are
+// kept, and a failure is a warning, never a failed install. The program's
+// folder keeps "Read & execute", which install.ps1 gives it.
+func revokeOutsideAccess(sid string, outside []string, limits grantLimits) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+serviceName, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		fmt.Printf("Warning: could not open the %s service's registry key to check for access an earlier version gave (%v).\n", serviceName, err)
+		return
+	}
+	defer k.Close()
+	if done, _, err := k.GetIntegerValue(outsideAccessRevoked); err == nil && done == 1 {
+		return
+	}
+	for _, p := range outside {
+		removed, err := revokeServiceAccess(p, sid, limits.refusal)
+		if err != nil {
+			fmt.Printf("Warning: could not check %s for access an earlier version gave %s (%v). To take it back: icacls \"%s\" /remove:g \"*%s\"\n", p, serviceAccount, err, p, sid)
+			continue
+		}
+		if !removed {
+			continue
+		}
+		fmt.Printf("Removed the access an earlier version gave %s to %s, which is outside Signalith's folders. If the service needs it, set the folder in the service's environment (such as SIGNALITH_ARCHIVE_DIR) or give it again with the command above.\n", serviceAccount, p)
+		if winEqual(realPath(p), limits.program) {
+			if err := grantAccess(p, sid, readAccess, true); err != nil {
+				fmt.Printf("Warning: could not give %s Read & execute on %s again (%v). Run: icacls \"%s\" /grant \"*%s:(OI)(CI)RX\"\n", serviceAccount, p, err, p, sid)
+			}
+		}
+	}
+	if err := k.SetDWordValue(outsideAccessRevoked, 1); err != nil {
+		fmt.Printf("Warning: could not note in the registry that access given outside Signalith's folders was checked (%v); the next upgrade checks again.\n", err)
+	}
 }
 
 // readAccess is the "Read & execute" right on a file.

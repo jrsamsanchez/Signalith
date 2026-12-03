@@ -1053,7 +1053,8 @@ func TestCasesEndToEnd(t *testing.T) {
 		t.Errorf("by finding = %v", out)
 	}
 
-	out = call("PATCH", "/api/cases/"+id, map[string]any{"status": "closed", "resolution": "Contained", "close_findings": true, "disposition": "true_positive"}, 200)
+	out = call("PATCH", "/api/cases/"+id, map[string]any{"status": "closed", "resolution": "Contained", "close_findings": true, "disposition": "true_positive",
+		"expect": map[string]any{"status": c["status"], "resolution": ""}}, 200)
 	if out["findings_closed"] != float64(2) {
 		t.Errorf("close = %v", out)
 	}

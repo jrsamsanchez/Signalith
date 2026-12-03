@@ -35,7 +35,7 @@ func TestGrantServiceAccessFollowsJunctions(t *testing.T) {
 	junction := func(link, target string) {
 		t.Helper()
 		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-			t.Skipf("mklink /J: %v %s", err, out)
+			needOnCI(t, "mklink /J: %v %s", err, out)
 		}
 	}
 	out := filepath.Join(config, "archive")
@@ -86,7 +86,7 @@ func TestGrantServiceAccessRefusesHardLinks(t *testing.T) {
 		t.Fatalf("a plain file in the config folder: %v", err)
 	}
 	if err := os.Link(f, filepath.Join(config, "other.pem")); err != nil {
-		t.Skipf("hard link: %v", err)
+		needOnCI(t, "hard link: %v", err)
 	}
 	var r *refusedError
 	if err := grantServiceAccess(f, sid, readAccess, false, l.refusal); !errors.As(err, &r) {

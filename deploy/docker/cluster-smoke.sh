@@ -6,7 +6,10 @@
 # HAProxy reach both servers and can be searched, each client is seen by
 # its own address, and the other server carries on when one stops. Run it after
 #   docker compose -f deploy/docker/docker-compose.cluster.yml up -d
-# from the folder Signalith is cloned into. Set COMPOSE to add -f files.
+# from the folder Signalith is cloned into, on a new lab (down -v first):
+# it signs in as the built-in admin with a browser session, chooses a new
+# password and sets up two-step sign-in, which the lab requires of admins.
+# Set COMPOSE to add -f files. Needs curl, jq and python3.
 set -eu
 COMPOSE=${COMPOSE:-docker compose -f deploy/docker/docker-compose.cluster.yml}
 LB=https://localhost:8443
@@ -29,18 +32,64 @@ until_ok() {
   echo "ok: $what"
 }
 
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+CA=$WORK/ca.pem
+COOKIES=$WORK/cookies
+
 until_ok 600 "HAProxy passes /readyz on" sh -c "curl -sfk $LB/readyz | grep -q '\"ready\":true'"
+# Passwords stay in the environment and on stdin, never on a command line.
 FIRST=$($COMPOSE exec -T signalith-a signalith initial-password | tail -n 1)
-TOKEN=$($COMPOSE exec -T signalith-a cat /run/signalith-secrets/ingest-token)
-# The first password Signalith made allows only choosing a new one. Until
-# the servers share their users each keeps its own, so each try first
-# replaces it on whichever server still has it.
 PW=$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')
-change="curl -sfk -o /dev/null -u 'signalithadmin:$FIRST' -H 'Content-Type: application/json' -d '{\"current_password\":\"$FIRST\",\"new_password\":\"$PW\"}' $LB/api/me/password || true"
-api() { curl -sfk -u "signalithadmin:$PW" "$LB$1"; }
-until_ok 120 "both servers are listed" sh -c "$change; curl -sfk -u 'signalithadmin:$PW' $LB/api/cluster | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if sum(s[\"state\"]==\"ready\" for s in v[\"servers\"])==2 else 1)'"
-# Both servers have the new password: each answers it.
-until_ok 60 "the new password works on both servers" sh -c "$change; for i in 1 2 3 4 5 6; do curl -sfk -o /dev/null -u 'signalithadmin:$PW' $LB/api/health || exit 1; done"
+export FIRST PW
+TOKEN=$($COMPOSE exec -T signalith-a cat /run/signalith-secrets/ingest-token)
+
+# Each server makes its own certificate authority in this lab: trust both,
+# and check that requests through HAProxy, to either server, verify.
+trust() {
+  $COMPOSE cp signalith-a:/var/lib/signalith/tls/ca.pem "$WORK/a.pem" &&
+    $COMPOSE cp signalith-b:/var/lib/signalith/tls/ca.pem "$WORK/b.pem" &&
+    cat "$WORK/a.pem" "$WORK/b.pem" > "$CA" || return 1
+  for i in 1 2 3 4 5 6; do curl -sf -o /dev/null --cacert "$CA" "$LB/api/tls/ca.pem" || return 1; done
+}
+until_ok 120 "both servers' certificates verify" trust
+
+# get <path> and post <path> <json> use the admin's browser session in
+# $COOKIES; post prints the status and leaves the answer in $WORK/out.
+get() { curl -sf --cacert "$CA" -b "$COOKIES" -c "$COOKIES" "$LB$1"; }
+post() {
+  printf '%s' "$2" | curl -s -o "$WORK/out" -w '%{http_code}' --cacert "$CA" -b "$COOKIES" -c "$COOKIES" \
+    -H "Origin: $LB" -H 'Content-Type: application/json' --data-binary @- "$LB$1"
+}
+api() { get "$1"; }
+# The first password Signalith made allows only choosing a new one. Until
+# the servers share their users and sessions each keeps its own, so each
+# try signs in with the new password, or else with the first and replaces
+# it on whichever server still has it, until one session works on both.
+signin() {
+  : > "$COOKIES"
+  st=$(post /api/login "$(jq -n '{username: "signalithadmin", password: env.PW}')")
+  if [ "$st" != 200 ]; then
+    st=$(post /api/login "$(jq -n '{username: "signalithadmin", password: env.FIRST}')")
+    [ "$st" = 200 ] || return 1
+    st=$(post /api/me/password "$(jq -n '{current_password: env.FIRST, new_password: env.PW}')")
+    [ "$st" = 200 ] || return 1
+  fi
+  for i in 1 2 3 4 5 6; do
+    get /api/me | jq -e '.must_change_password != true' > /dev/null || return 1
+  done
+}
+until_ok 180 "the admin signs in with a new password, on both servers" signin
+# Admins must use two-step sign-in, and are asked to set it up next.
+SIGNALITH=$LB SIGNALITH_CA=$CA COOKIES=$COOKIES PASSWORD=$PW sh "$(dirname "$0")/../../.github/scripts/ci-two-step.sh" ||
+  fail "two-step sign-in set-up"
+listed() {
+  get /api/cluster | python3 -c 'import json,sys; v=json.load(sys.stdin); sys.exit(0 if sum(s["state"]=="ready" for s in v["servers"])==2 else 1)'
+}
+until_ok 120 "both servers are listed" listed
+# The session works on both servers.
+on_both() { for i in 1 2 3 4 5 6; do get /api/health > /dev/null || return 1; done; }
+until_ok 60 "the session works on both servers" on_both
 
 batch() {
   curl -sfk -o /dev/null -H "Authorization: Bearer $TOKEN" -H "X-Signalith-Agent: smoke" \
@@ -86,7 +135,7 @@ until_ok 60 "both servers got agent batches, and Health totals them" check_total
 # its agent events, so they were written to OpenSearch and read back.
 found() {
   python3 -c 'import json, sys; print(json.dumps({"query": "host=" + sys.argv[1], "earliest": "-1h", "latest": "now"}))' "$HOST" |
-    curl -sfk -u "signalithadmin:$PW" -H "Origin: $LB" -H 'Content-Type: application/json' --data-binary @- "$LB/api/search" |
+    curl -sf --cacert "$CA" -b "$COOKIES" -c "$COOKIES" -H "Origin: $LB" -H 'Content-Type: application/json' --data-binary @- "$LB/api/search" |
     python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("matched", 0) >= int(sys.argv[1]) else 1)' "$1"
 }
 until_ok 120 "a search finds the agent events" found 20

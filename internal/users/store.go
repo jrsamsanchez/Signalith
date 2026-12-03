@@ -93,6 +93,12 @@ type User struct {
 	// as it did then.
 	TempSignInSet time.Time  `json:"temp_sign_in_set,omitzero"`
 	LastSignIn    *time.Time `json:"last_sign_in,omitempty"`
+	// ShortPasswordSeen is when a sign-in of a local user last showed
+	// that their password is shorter than MinPasswordLength (set before
+	// that was the minimum), zero when it is not or nobody knows. Only
+	// that is kept of it, nothing else about the password. A new password
+	// clears it, and so does a sign-in with a long one.
+	ShortPasswordSeen time.Time `json:"short_password_seen,omitzero"`
 	// SessionEpoch moves on whenever the user's sessions must end on
 	// every server: a new password, disabled, refused by the directory.
 	// Sessions record the epoch they were made in.
@@ -401,6 +407,17 @@ func WasteTime(pw string) {
 	if n != pw {
 		_ = bcrypt.CompareHashAndPassword(dummyHash(), bcryptInput(pw))
 	}
+}
+
+// GeneratePasswordFor returns GeneratePassword's kind of password that
+// CheckNewPassword accepts for username: a random one can, now and then,
+// contain a short user name, which the rules refuse.
+func GeneratePasswordFor(username string) string {
+	pw := GeneratePassword()
+	for i := 0; i < 100 && CheckNewPassword(username, pw) != nil; i++ {
+		pw = GeneratePassword()
+	}
+	return pw
 }
 
 // GeneratePassword returns a random temporary password such as
@@ -918,6 +935,7 @@ func (s *Store) SetPasswordIf(ctx context.Context, name, etag, password string, 
 		r.MustChangePassword = mustChange
 		r.Updated = s.now()
 		r.TempSignInSet = tempSignInSet(mustChange, r.Updated)
+		r.ShortPasswordSeen = time.Time{}
 		r.Hash = hash
 		r.Epoch++
 		return nil
@@ -1008,6 +1026,28 @@ func (s *Store) RecordSignIn(ctx context.Context, name string) {
 			return ErrNoChange
 		}
 		r.LastSignIn = &now
+		return nil
+	})
+}
+
+// NoteShortPassword records whether the password a local user just
+// signed in with is shorter than MinPasswordLength (User.
+// ShortPasswordSeen). It writes only when that changes.
+func (s *Store) NoteShortPassword(ctx context.Context, name string, short bool) {
+	name = NormalizeUsername(name)
+	if u, ok := s.Get(name); !ok || u.Source != SourceLocal || short == !u.ShortPasswordSeen.IsZero() {
+		return
+	}
+	now := s.now()
+	_, _ = s.b.Change(ctx, Actor(ctx), name, "", func(r *Record) error {
+		if r.Source != SourceLocal || short == !r.ShortPasswordSeen.IsZero() {
+			return ErrNoChange
+		}
+		if short {
+			r.ShortPasswordSeen = now
+		} else {
+			r.ShortPasswordSeen = time.Time{}
+		}
 		return nil
 	})
 }
