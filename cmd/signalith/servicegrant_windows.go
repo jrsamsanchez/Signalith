@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -112,6 +113,23 @@ func grantServiceAccess(path, sid string, rights windows.ACCESS_MASK, inherit bo
 	if fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 && fi.NumberOfLinks > 1 {
 		return &refusedError{path: final, why: "it is a file with other names (hard links), which may be anywhere on the disk"}
 	}
+	// The service may change what is in a folder it is given, so it could
+	// have put a junction or link in it to a folder of Windows or of an
+	// administrator. Windows passes the new entry down to what is in the
+	// folder (SetSecurityInfo below) without following junctions and
+	// links: the link itself gets it, the folder it leads to does not
+	// (TestGrantDoesNotPassThroughLinks checks this). They are removed
+	// first all the same, as install.ps1 does in the config folder before
+	// it runs icacls, which may follow them.
+	if inherit && fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		removed, errs := removeLinksIn(final)
+		for _, r := range removed {
+			fmt.Printf("Warning: removed %s, a junction or link to %s, from a folder %s may change. Only the link was removed, not what it led to.\n", winClean(r.path), r.target, serviceAccount)
+		}
+		for _, err := range errs {
+			fmt.Printf("Warning: %v\n", err)
+		}
+	}
 	s, err := windows.StringToSid(sid)
 	if err != nil {
 		return err
@@ -210,4 +228,172 @@ func finalPath(h windows.Handle) (string, error) {
 		}
 		buf = make([]uint16, n+1)
 	}
+}
+
+// removedLink is a junction, mount point or symbolic link removeLinksIn
+// removed, and the path it led to ("" when that could not be read).
+type removedLink struct{ path, target string }
+
+// removeLinksIn removes the junctions, mount points and symbolic links
+// anywhere in dir, but not dir itself, without following any: a folder is
+// looked into only when it is not a reparse point. Only the link is
+// removed (RemoveDirectory or DeleteFile on the link's own name), never
+// what it leads to. Other reparse points, such as deduplicated or cloud
+// files, are kept and not looked into.
+func removeLinksIn(dir string) (removed []removedLink, errs []error) {
+	var walk func(d string)
+	walk = func(d string) {
+		pattern, err := windows.UTF16PtrFromString(d + `\*`)
+		if err != nil {
+			errs = append(errs, err)
+			return
+		}
+		var fd windows.Win32finddata
+		h, err := windows.FindFirstFile(pattern, &fd)
+		if err != nil {
+			if err != windows.ERROR_FILE_NOT_FOUND {
+				errs = append(errs, fmt.Errorf("could not look for links in %s: %w", winClean(d), err))
+			}
+			return
+		}
+		var dirs []string
+		for {
+			name := windows.UTF16ToString(fd.FileName[:])
+			p := d + `\` + name
+			isDir := fd.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+			switch {
+			case name == "." || name == "..":
+			case fd.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+				// For a reparse point, Reserved0 is its tag.
+				if fd.Reserved0 != windows.IO_REPARSE_TAG_MOUNT_POINT && fd.Reserved0 != windows.IO_REPARSE_TAG_SYMLINK {
+					break
+				}
+				target, _ := os.Readlink(p)
+				if err := removeLink(p, isDir); err != nil {
+					errs = append(errs, fmt.Errorf("could not remove %s, a junction or link to %s: %w", winClean(p), target, err))
+					break
+				}
+				removed = append(removed, removedLink{path: p, target: target})
+			case isDir:
+				dirs = append(dirs, p)
+			}
+			if err := windows.FindNextFile(h, &fd); err != nil {
+				if err != windows.ERROR_NO_MORE_FILES {
+					errs = append(errs, fmt.Errorf("could not look for links in %s: %w", winClean(d), err))
+				}
+				break
+			}
+		}
+		windows.FindClose(h)
+		for _, sub := range dirs {
+			walk(sub)
+		}
+	}
+	walk(dir)
+	return removed, errs
+}
+
+// removeLink removes a junction or link itself: RemoveDirectory and
+// DeleteFile act on a reparse point's own name, not on what it leads to.
+func removeLink(path string, isDir bool) error {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	if isDir {
+		return windows.RemoveDirectory(p)
+	}
+	return windows.DeleteFile(p)
+}
+
+// revokeServiceAccess removes the entries of path's access list that
+// allow sid something (its own entries, not those passed down from the
+// folder above), when refuse names a reason against the path it really
+// is, and reports whether there were any. Earlier versions gave the
+// service account every folder and file signalith.yaml and the Settings
+// page named; this takes back what is now outside the places it may be
+// given. As grantServiceAccess does, it checks the path it opened and
+// changes the access list through that handle. Entries that deny access
+// are kept.
+func revokeServiceAccess(path, sid string, refuse func(string) string) (bool, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false, err
+	}
+	h, err := windows.CreateFile(p, windows.READ_CONTROL|windows.WRITE_DAC,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(h)
+	final, err := finalPath(h)
+	if err != nil {
+		return false, fmt.Errorf("could not tell where %s is: %w", path, err)
+	}
+	if refuse(final) == "" {
+		return false, nil
+	}
+	s, err := windows.StringToSid(sid)
+	if err != nil {
+		return false, err
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false, err
+	}
+	allows := explicitAllows(sd, s)
+	if len(allows) == 0 {
+		return false, nil
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return false, err
+	}
+	// The entries are removed from sd's own copy of the list, last first
+	// so the earlier ones keep their places.
+	for i := len(allows) - 1; i >= 0; i-- {
+		if r, _, err := procDeleteAce.Call(uintptr(unsafe.Pointer(dacl)), uintptr(allows[i])); r == 0 {
+			return false, err
+		}
+	}
+	ctrl, _, err := sd.Control()
+	if err != nil {
+		return false, err
+	}
+	info := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.UNPROTECTED_DACL_SECURITY_INFORMATION)
+	if ctrl&windows.SE_DACL_PROTECTED != 0 {
+		info = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
+	}
+	if err := windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, info, nil, nil, dacl, nil); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// procDeleteAce is advapi32's DeleteAce, which golang.org/x/sys/windows
+// does not wrap.
+var procDeleteAce = windows.NewLazySystemDLL("advapi32.dll").NewProc("DeleteAce")
+
+// explicitAllows returns the places in sd's access list of the entries of
+// its own (not passed down from the folder above) that allow s something.
+func explicitAllows(sd *windows.SECURITY_DESCRIPTOR, s *windows.SID) []uint32 {
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil {
+		return nil
+	}
+	var out []uint32
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(dacl, i, &ace) != nil {
+			return nil
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
+			continue
+		}
+		if (*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(s) {
+			out = append(out, i)
+		}
+	}
+	return out
 }

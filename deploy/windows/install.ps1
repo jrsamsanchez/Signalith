@@ -267,6 +267,35 @@ $freshConfigDir = -not (Test-Path -LiteralPath $ConfigDir)
 if ($freshConfigDir) { New-PrivateFolder $ConfigDir }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
+# Remove-FolderLinks removes the junctions, mount points and symbolic links
+# anywhere in a folder, but not the folder itself, without following any:
+# a folder is looked into only when it is not a reparse point, and only
+# the link is removed, never what it leads to. The service may change what
+# is in the config folder, so it could put a junction there to a folder of
+# Windows or of an administrator, and the icacls lines below, run as an
+# administrator, would then change that folder's owner and access list.
+# Other reparse points (deduplicated or cloud files) are kept as they are.
+function Remove-FolderLinks {
+  param([string]$Path)
+  $pending = New-Object System.Collections.Stack
+  $pending.Push($Path)
+  while ($pending.Count -gt 0) {
+    $dir = $pending.Pop()
+    foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force)) {
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        if (@("Junction", "SymbolicLink") -contains $item.LinkType) {
+          $target = @($item.Target) -join ", "
+          if ($item.PSIsContainer) { [IO.Directory]::Delete($item.FullName, $false) } else { [IO.File]::Delete($item.FullName) }
+          Write-Warning "Removed $($item.FullName), a $($item.LinkType) to $target, from $Path, which the service may change. Only the link was removed, not what it led to."
+        }
+      } elseif ($item.PSIsContainer) {
+        $pending.Push($item.FullName)
+      }
+    }
+  }
+}
+Remove-FolderLinks $ConfigDir
+
 # Any user may create folders in ProgramData, so a config folder, or
 # anything in it, that someone else made first could hold settings,
 # users or keys of theirs. They are used only when SYSTEM,
@@ -293,12 +322,15 @@ if (-not (Test-Path -LiteralPath $config) -and @(Get-ChildItem -LiteralPath $Con
 # read) before signalith init writes anything into it. Everything inside
 # gets that list, the state folder's files too: the master key (keys), the
 # HTTPS certificate (tls) and this server's identity (node.id,
-# cluster\lock).
+# cluster\lock). Links in it are removed first, and /L makes icacls change
+# a link that still got in itself, not what it leads to.
 function Protect-ConfigFolder {
-  Invoke-Checked "Taking ownership of $ConfigDir" { icacls $ConfigDir /setowner "*$admins" /T /C /Q }
+  Remove-FolderLinks $ConfigDir
+  Invoke-Checked "Taking ownership of $ConfigDir" { icacls $ConfigDir /setowner "*$admins" /C /Q }
   Invoke-Checked "Protecting $ConfigDir" { icacls $ConfigDir /inheritance:r /grant:r "*${system}:(OI)(CI)F" "*${admins}:(OI)(CI)F" /Q }
   if (@(Get-ChildItem -LiteralPath $ConfigDir -Force).Count -gt 0) {
-    Invoke-Checked "Resetting the permissions inside $ConfigDir" { icacls "$ConfigDir\*" /reset /T /C /Q }
+    Invoke-Checked "Taking ownership of what is in $ConfigDir" { icacls "$ConfigDir\*" /setowner "*$admins" /T /C /L /Q }
+    Invoke-Checked "Resetting the permissions inside $ConfigDir" { icacls "$ConfigDir\*" /reset /T /C /L /Q }
   }
 }
 Protect-ConfigFolder
