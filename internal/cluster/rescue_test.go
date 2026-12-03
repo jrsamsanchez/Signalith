@@ -538,6 +538,24 @@ func TestHTTPProbe(t *testing.T) {
 		}
 		front.Close()
 	}
+	// Something that accepts the connection and closes it at once.
+	closer, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer.Close()
+	go func() {
+		for {
+			c, err := closer.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	if err := probe(ctx(), "n_a", "https://"+closer.Addr().String()); !errors.Is(err, ErrProbeUnsure) {
+		t.Errorf("closed after accept: %v", err)
+	}
 	if err := probe(ctx(), "n_a", "not a url"); err == nil {
 		t.Error("bad address")
 	}

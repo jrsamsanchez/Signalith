@@ -310,14 +310,23 @@ func PlainNodeURL(u string) bool {
 
 // answeredTLS reports whether a probe error shows that something at the
 // address answered, though not with a reply: plain HTTP on the HTTPS port,
-// or a TLS alert (a version it refuses, a client certificate it asks
-// for). Something that answers so is alive, so it proves nothing about
+// a TLS alert (a version it refuses, a client certificate it asks for),
+// or a connection closed or reset after it was accepted. Only a refused
+// connection and no answer in time count as gone. Something that answers so is alive, so it proves nothing about
 // the server meant (STO3-03).
 func answeredTLS(err error) bool {
 	if rec := (tls.RecordHeaderError{}); errors.As(err, &rec) {
 		return true
 	}
-	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "remote error" {
+	if op := (*net.OpError)(nil); errors.As(err, &op) && !op.Timeout() &&
+		(op.Op == "remote error" || op.Op == "read" || op.Op == "write") {
+		// A TLS alert, or a connection reset or broken once it was made:
+		// something accepted it (a TLS passthrough or SNI router with no
+		// route closes it so while the server behind it runs).
+		return true
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		// Closed after it was accepted.
 		return true
 	}
 	// net/http words a plain HTTP reply to a TLS hello this way, without
