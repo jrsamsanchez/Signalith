@@ -74,9 +74,12 @@ type Rollover struct {
 	// server and after a restart. Before reads them (ING3-06).
 	from     map[string]switched
 	closedAt map[string]time.Time
-	// carried holds tomorrow's indices carryTypes made or had nothing
-	// to carry to.
-	carried map[string]bool
+	// carried holds the next indices carryTypes made or had nothing to
+	// pin in; pins the pinned fields of the indices the last check saw
+	// (loadPins); releasedFields those never to pin.
+	carried        map[string]bool
+	pins           map[string]map[string]byte
+	releasedFields map[string]bool
 }
 
 // switched is the index events of a day went to before a switch, and
@@ -338,8 +341,9 @@ func (r *Rollover) Check(ctx context.Context) error {
 	// created is when each index was made; firstDaily, per monthly index
 	// name, when the first daily index of its model and month seen was.
 	created, firstDaily := map[string]time.Time{}, map[string]time.Time{}
-	monthRows := map[string]bool{}
+	monthRows, exists := map[string]bool{}, map[string]bool{}
 	for _, row := range rows {
+		exists[row.Index] = true
 		if ms, err := strconv.ParseInt(row.Created, 10, 64); err == nil && ms > 0 {
 			created[row.Index] = time.UnixMilli(ms).UTC()
 		}
@@ -384,6 +388,25 @@ func (r *Rollover) Check(ctx context.Context) error {
 		}
 		if n > 1 {
 			write[day] = datamodel.PartName(day, n)
+		}
+	}
+	// A day moving to its next part: that part is made first, with the
+	// day's field types pinned (see carryTypes).
+	r.mu.RLock()
+	prevWrite := r.write
+	r.mu.RUnlock()
+	for day, idx := range write {
+		if prevWrite[day] == idx || exists[idx] {
+			continue
+		}
+		if t, ok := partTarget(day, idx); ok {
+			// Bounded: the switch to the part waits for it.
+			pctx, cancel := context.WithTimeout(ctx, partPinTimeout)
+			err := r.pinIndex(pctx, t)
+			cancel()
+			if err != nil && r.Log != nil {
+				r.Log.Warn("could not make a day's next part with the day's field types; the first value of each field types it", "index", idx, "err", err)
+			}
 		}
 	}
 	r.mu.Lock()
@@ -447,7 +470,26 @@ func (r *Rollover) Check(ctx context.Context) error {
 		}
 	}
 	r.carryTypes(ctx, rows, now)
+	r.loadPins(ctx, rows)
 	return nil
+}
+
+// partPinTimeout bounds how long a day's move to its next part waits to
+// make the part with pins; past it, the part is typed by its first values.
+const partPinTimeout = 15 * time.Second
+
+// partTarget is the target that makes part, the next part of the day's
+// index day: it pins the fields of the day's parts so far that the day
+// before also stores as numbers.
+func partTarget(day, part string) (target, bool) {
+	ds := day[len(day)-len("2006.01.02"):]
+	t, err := time.Parse("2006.01.02", ds)
+	if err != nil {
+		return target{}, false
+	}
+	stem := day[:len(day)-len(ds)]
+	prev := t.Add(-24 * time.Hour)
+	return target{next: part, from: day + "*", before: stem + dayOf(prev) + "*," + stem + datamodel.MonthOf(prev)}, true
 }
 
 // catRow is a row of _cat/indices as Check reads it.

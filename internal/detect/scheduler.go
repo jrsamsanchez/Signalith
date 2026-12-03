@@ -786,7 +786,8 @@ func (s *Scheduler) plan(ctx context.Context, d *Detection, now time.Time, limit
 			e.doc.LastSlot, e.doc.NextSlot, e.doc.Attempts = to, NextSlot(d.ID, S, to), 0
 			s.log().Warn(fmt.Sprintf("detections were not running from %s to %s; %d runs of %q skipped",
 				last.UTC().Format("2006-01-02 15:04 UTC"), to.UTC().Format("2006-01-02 15:04 UTC"), e.doc.Skipped.Count, d.Title),
-				"detection", d.ID, "catch_up", limit)
+				"audit", true, "action", ActionGaveUp, "kind", "catch_up", "detection", d.ID, "catch_up", limit,
+				"from", last.UTC(), "to", to.UTC(), "skipped", e.doc.Skipped.Count)
 			if !s.save(ctx, e, epoch) {
 				return batch{}, false
 			}

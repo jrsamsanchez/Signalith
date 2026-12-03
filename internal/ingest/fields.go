@@ -483,9 +483,18 @@ func validFieldName(name string) bool {
 type fieldBudget struct {
 	mu      sync.Mutex
 	indices map[string]*indexNames // by index name
-	// clashes are the type clashes limitTo found since takeClashes.
-	clashes []TypeClash
+	// clashes are the type clashes limitTo found since takeClashes, and
+	// rejected the values a field's type in an index could not take.
+	clashes  []TypeClash
+	rejected int64
+	// pins gives the fields an index was made with a type for (see
+	// Rollover.Pinned), which a new index's names start with.
+	pins func(index string) map[string]byte
 }
+
+// PinnedBy is the TypeClash.First of a field whose type Signalith set
+// when it made the index (Rollover.carryTypes).
+const PinnedBy = "pinned type"
 
 type indexNames struct {
 	// day is the newest day the budget was counted for: the index's own
@@ -505,6 +514,28 @@ type indexNames struct {
 	firstBy map[string]string
 	// clashed holds the names whose type clash was reported.
 	clashed map[string]bool
+	// pinsRead is whether the index's pins were added (seedPins).
+	pinsRead bool
+}
+
+// seedPins adds the fields the index was made with a type for, as typed
+// by PinnedBy: the index's mapping has them whatever a sender sent first.
+func (ix *indexNames) seedPins(pins map[string]byte) {
+	for k, kind := range pins {
+		parts := strings.Split(k, ".")
+		ok := true
+		for i := 1; i < len(parts) && ok; i++ {
+			isObject, seen := ix.paths[strings.Join(parts[:i], ".")]
+			ok = !seen || isObject
+		}
+		if isObject := ix.paths[k]; !ok || isObject {
+			continue // not as the mapping has it: left as seen
+		}
+		for i := 1; i < len(parts); i++ {
+			ix.paths[strings.Join(parts[:i], ".")] = true
+		}
+		ix.paths[k], ix.kinds[k], ix.firstBy[k] = false, kind, PinnedBy
+	}
 }
 
 // TypeClash is a sender-chosen field whose value a daily index cannot
@@ -555,13 +586,26 @@ func fits(kind byte, v any) bool {
 	return true
 }
 
-// takeClashes returns the type clashes found since the last call.
-func (b *fieldBudget) takeClashes() []TypeClash {
+// takeClashes returns the type clashes found since the last call, and
+// how many values were not indexed for their type.
+func (b *fieldBudget) takeClashes() ([]TypeClash, int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	c := b.clashes
-	b.clashes = nil
-	return c
+	c, n := b.clashes, b.rejected
+	b.clashes, b.rejected = nil, 0
+	return c, n
+}
+
+// usePins makes new indices' names start with the fields r pinned.
+func (b *fieldBudget) usePins(r *Rollover) {
+	if r == nil {
+		return
+	}
+	b.mu.Lock()
+	if b.pins == nil {
+		b.pins = r.Pinned
+	}
+	b.mu.Unlock()
 }
 
 // limit is limitTo with the whole budget, as on a server alone, for no
@@ -650,6 +694,15 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 		ix.granted = 0
 		clear(ix.bySender)
 	}
+	if !ix.pinsRead && b.pins != nil {
+		// The pins of the index, once this server knows them (it made
+		// the index, or a check read its mapping): asked until then, so
+		// events that came first do not leave the index unpinned here.
+		if pins := b.pins(index); pins != nil {
+			ix.pinsRead = true
+			ix.seedPins(pins)
+		}
+	}
 	for _, k := range unknown {
 		if !validFieldName(k) {
 			name, ok := spacedName(k, f)
@@ -664,11 +717,18 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 		if isObject, seen := ix.paths[k]; seen {
 			if isObject {
 				drop(k) // "a" when the index already has "a.b"
-			} else if kind, ok := ix.kinds[k]; ok && !ix.clashed[k] && !fits(kind, f[k]) && len(b.clashes) < maxClashes {
-				// The value is kept, as it would be anyway; that it is
-				// not indexed is reported once per index and name.
-				ix.clashed[k] = true
-				b.clashes = append(b.clashes, TypeClash{Index: index, Field: k, First: ix.firstBy[k], Sender: sender})
+			} else if kind, ok := ix.kinds[k]; ok && !fits(kind, f[k]) {
+				// The value is kept, as it would be anyway; every one
+				// not indexed is counted, and reported once per index
+				// and name. (A true or false field refuses the whole
+				// event instead, which the bulk result counts.)
+				if kind == kindNumber {
+					b.rejected++
+				}
+				if !ix.clashed[k] && len(b.clashes) < maxClashes {
+					ix.clashed[k] = true
+					b.clashes = append(b.clashes, TypeClash{Index: index, Field: k, First: ix.firstBy[k], Sender: sender})
+				}
 			}
 			continue
 		}

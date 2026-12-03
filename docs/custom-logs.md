@@ -152,13 +152,20 @@ page, and **Partial** on a detection's health, which the Health page also lists)
 **Detections miss data** audit alert names the detection. Send a field the same way every day
 to avoid it.
 
-To keep a sender from retyping a field for a whole day by writing first, Signalith makes
-each data model's index for the next day three hours before midnight (UTC) with the types
-of today's: a field senders added that today's and yesterday's indices both store as a
-number, or both as true or false, keeps that type, up to 100 fields. A value of another kind
-is then kept in the event but not as the field, and the **Detections miss data** alert names
-the sender. A field already stored differently on those days is typed by its first value, as
-before.
+To keep a sender from retyping a field by writing first, Signalith makes each data model's
+next index itself, with the types it should keep ("pins" them): three hours before midnight
+(UTC) the next day's index, or the next month's for a model stored by month, and a day's next
+part as the day moves to it. A field senders added is pinned as a number when the current and
+the previous index both store it as one and the current one holds values of it, up to 100
+fields: those the current index pinned first, then the most used. Every candidate's use is
+counted, so made-up names cannot push out a field that is already pinned. True or
+false is not pinned. A value of another kind is then kept in the event but not as the field:
+each one is counted (`signalith_ingest_values_not_indexed_total` on the metrics page), and the
+**Detections miss data** alert names the sender. Each pin is in the audit log
+(`ingest.pin_types`, with the index and its fields), and so is a full budget
+(`ingest.pin_budget_full`, naming fields left out). To stop pinning
+a field, add it to **Fields whose type is not kept** (`ingest.unpinned_fields`, Settings >
+General); it applies from the next index made.
 
 Field names must be valid Signalith field names, and a parser cannot write the fields
 Signalith sets itself (`datamodel`, `@timestamp`, risk fields and the like). A parser that

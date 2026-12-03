@@ -1438,6 +1438,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), ByQuery: cl, Prefix: c.OpenSearch.IndexPrefix, MaxEventAge: maxAge, Limits: ingestLimits, Log: log,
 		Rollover: &ingest.Rollover{Client: cl, Prefix: c.OpenSearch.IndexPrefix, MaxShardBytes: c.OpenSearch.RolloverBytes(), Log: log,
 			ByMonth: byMonth(c, ret, r.shared)}}
+	pipeline.Rollover.SetReleased(c.Ingest.UnpinnedFields)
 	in.jobs.Go(func() { pipeline.Rollover.Run(ctx) })
 	pipeline.SetURLQuery(c.URLQueryMode())
 	// Each day's new field names are shared out among the servers that

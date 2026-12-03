@@ -1119,6 +1119,10 @@ type Ingest struct {
 	// Collector (/services/collector/event and /raw on the agent port),
 	// which take an agent token. Off by default. See docs/hec.md.
 	HEC bool `yaml:"hec,omitempty"`
+	// UnpinnedFields are fields senders add whose type is never pinned
+	// in the next day's indices (see ingest.Rollover.carryTypes): each
+	// new index takes the type of their first value, as before.
+	UnpinnedFields []string `yaml:"unpinned_fields,omitempty"`
 }
 
 // URLQueryMode returns ingest.url_query: keep, redact or drop, keep when

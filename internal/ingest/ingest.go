@@ -251,29 +251,35 @@ type Stats struct {
 	// many fields, names over an index's budget, or names Signalith sets
 	// itself (Reserved).
 	FieldsDropped atomic.Int64
+	// ValuesNotIndexed counts field values kept in the event but not
+	// indexed, because the field holds another type in that index.
+	ValuesNotIndexed atomic.Int64
 }
 
 // Snapshot is a JSON-friendly copy of Stats.
 type Snapshot struct {
-	Received      int64     `json:"received"`
-	Indexed       int64     `json:"indexed"`
-	Failed        int64     `json:"failed"`
-	RefusedForNow int64     `json:"refused_for_now"`
-	Retimed       int64     `json:"retimed"`
-	FieldsDropped int64     `json:"fields_dropped"`
-	LastSeen      time.Time `json:"last_seen,omitzero"`
-	LastIndexed   time.Time `json:"last_indexed,omitzero"`
+	Received      int64 `json:"received"`
+	Indexed       int64 `json:"indexed"`
+	Failed        int64 `json:"failed"`
+	RefusedForNow int64 `json:"refused_for_now"`
+	Retimed       int64 `json:"retimed"`
+	FieldsDropped int64 `json:"fields_dropped"`
+	// ValuesNotIndexed is as in Stats.
+	ValuesNotIndexed int64     `json:"values_not_indexed"`
+	LastSeen         time.Time `json:"last_seen,omitzero"`
+	LastIndexed      time.Time `json:"last_indexed,omitzero"`
 }
 
 // Stats returns current counters.
 func (p *Pipeline) Stats() Snapshot {
 	s := Snapshot{
-		Received:      p.stats.Received.Load(),
-		Indexed:       p.stats.Indexed.Load(),
-		Failed:        p.stats.Failed.Load(),
-		RefusedForNow: p.stats.RefusedForNow.Load(),
-		Retimed:       p.stats.Retimed.Load(),
-		FieldsDropped: p.stats.FieldsDropped.Load(),
+		Received:         p.stats.Received.Load(),
+		Indexed:          p.stats.Indexed.Load(),
+		Failed:           p.stats.Failed.Load(),
+		RefusedForNow:    p.stats.RefusedForNow.Load(),
+		Retimed:          p.stats.Retimed.Load(),
+		FieldsDropped:    p.stats.FieldsDropped.Load(),
+		ValuesNotIndexed: p.stats.ValuesNotIndexed.Load(),
 	}
 	if ls := p.stats.LastSeen.Load(); ls > 0 {
 		s.LastSeen = time.Unix(ls, 0).UTC()
@@ -589,6 +595,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 			}
 			full[index] = isFull
 		}
+		p.names.usePins(p.Rollover)
 		var lost map[string]any
 		n := nReserved + p.names.limitTo(index, day, oldest, sender, ev.Fields, budget, isFull, func(k string, v any) {
 			if lost == nil {
@@ -699,9 +706,19 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	// Each once per index and field (fieldBudget.limitTo), so a sender
 	// whose values another sender's typed out of the index can be told
 	// (ING-07).
-	for _, c := range p.names.takeClashes() {
+	clashes, rejected := p.names.takeClashes()
+	if rejected > 0 {
+		p.stats.ValuesNotIndexed.Add(rejected)
+		p.warn("typeclash", "some field values were not indexed: their field holds another type in that index (a number, say), so they are kept in the event but are not searchable by the field",
+			"values", rejected)
+	}
+	for _, c := range clashes {
 		if p.Log != nil {
-			p.Log.Warn("a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field",
+			msg := "a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field"
+			if c.First == PinnedBy {
+				msg = "a field's value could not be indexed: Signalith pinned the field as a number in that index, so values of other kinds are kept in the event but are not searchable by the field"
+			}
+			p.Log.Warn(msg,
 				"audit", true, "action", "ingest.type_clash", "index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
 		}
 	}
