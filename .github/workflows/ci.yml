@@ -308,9 +308,9 @@ jobs:
           echo "Signalith stopped in ${took}s"
           if [ "$took" -gt 30 ]; then $COMPOSE logs --no-color --tail 50 signalith; exit 1; fi
           go test -tags integration -count=1 -v -timeout 20m -skip '^TestCluster' ./internal/integration/
-      # These two register snapshot repositories, which only OpenSearch's
-      # admin certificate may do, so they run here with it, and must run:
-      # a skip fails the job.
+      # These register snapshot repositories or take snapshots, which only
+      # OpenSearch's admin certificate may do, so they run here with it, and
+      # must run: a skip fails the job.
       - name: Cold storage and scheduled snapshots end-to-end tests
         env:
           SIGNALITH_TEST_OPENSEARCH: https://localhost:9200
@@ -319,6 +319,8 @@ jobs:
           SIGNALITH_TEST_OPENSEARCH_KEY: ${{ runner.temp }}/os-admin/admin-key.pem
           SIGNALITH_TEST_COLD_PATH: /usr/share/opensearch/cold
           SIGNALITH_TEST_SNAPSHOT_REPO: ci-snapshots
+          SIGNALITH_TEST_MAIN_CERT: ${{ runner.temp }}/signalith-secrets/opensearch-client.pem
+          SIGNALITH_TEST_MAIN_KEY: ${{ runner.temp }}/signalith-secrets/opensearch-client-key.pem
         run: |
           admin="$RUNNER_TEMP/os-admin"
           mkdir -p "$admin"
@@ -329,8 +331,8 @@ jobs:
             -X PUT -H 'Content-Type: application/json' -d '{"type":"fs","settings":{"location":"/usr/share/opensearch/cold/ci-snapshots"}}' \
             "$SIGNALITH_TEST_OPENSEARCH/_snapshot/$SIGNALITH_TEST_SNAPSHOT_REPO"; echo
           set -o pipefail
-          go test -tags integration -count=1 -v -timeout 10m -run '^(TestRetentionColdStorage|TestScheduledSnapshots)$' ./internal/integration/ | tee "$RUNNER_TEMP/must-run.txt"
-          for t in TestRetentionColdStorage TestScheduledSnapshots; do
+          go test -tags integration -count=1 -v -timeout 10m -run '^(TestRetentionColdStorage|TestScheduledSnapshots|TestMainLoginCannotRestoreAuditIndices)$' ./internal/integration/ | tee "$RUNNER_TEMP/must-run.txt"
+          for t in TestRetentionColdStorage TestScheduledSnapshots TestMainLoginCannotRestoreAuditIndices; do
             grep -q -- "--- PASS: $t " "$RUNNER_TEMP/must-run.txt" || { echo "::error::$t did not run and pass"; exit 1; }
           done
       # Only each container's last lines, so the test output above is not
