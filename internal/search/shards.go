@@ -184,8 +184,12 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 	}
 	// Out of the index list, not by a filter: a shard checks an
 	// aggregation's field before it matches anything.
-	without, err := e.withoutIndices(ctx, index, qe.indices)
-	if err != nil {
+	without, werr := e.withoutIndices(ctx, index, qe.indices)
+	if werr != nil {
+		return nil, werr
+	}
+	if without == "" {
+		// Nothing left to search: it fails as it did.
 		return nil, err
 	}
 	notesFrom(ctx).addSkipped(qe.indices)
@@ -194,6 +198,11 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 }
 
 func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
+	// An empty list, or one that starts with an exclusion, means every
+	// index the login can read.
+	if index == "" || strings.HasPrefix(index, "-") {
+		return nil, fmt.Errorf("search: no index to search in %q", index)
+	}
 	resp, err := e.Store.Search(ctx, index, body)
 	if err != nil {
 		return nil, storeSearchError(err)
@@ -289,10 +298,14 @@ func (e *Engine) withoutIndices(ctx context.Context, index string, failed []stri
 		}
 		keep = append(keep, it)
 	}
-	if wild {
-		for _, n := range failed {
-			keep = append(keep, "-"+n)
-		}
+	if !wild {
+		// Without a positive wildcard, only names count; a list of
+		// exclusions alone would mean every other index.
+		positive := slices.DeleteFunc(keep, func(it string) bool { return strings.HasPrefix(it, "-") })
+		return strings.Join(positive, ","), nil
+	}
+	for _, n := range failed {
+		keep = append(keep, "-"+n)
 	}
 	return strings.Join(keep, ","), nil
 }

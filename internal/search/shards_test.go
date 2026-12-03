@@ -164,11 +164,21 @@ func TestWithoutIndices(t *testing.T) {
 		"p-a-2026.11.30*,p-a-2026.11,p-a-2026.12.01*": "p-a-2026.11.30*,p-a-2026.12.01*,-p-a-2026.11.30",
 		"p-a-2026.11.30*,p-a-2026.12,p-a-2026.12.01*": "p-a-2026.11.30*,p-a-2026.12,p-a-2026.12.01*,-p-a-2026.11.30",
 		"p-a-2026.11.30,p-a-2026.12.01":               "p-a-2026.12.01",
+		"p-a-2026.11.30":                              "",
+		"p-a-2026.11.30,p-a-2026.11,-p-x":             "",
 	}
 	for in, want := range cases {
 		if got, err := e.withoutIndices(context.Background(), in, []string{"p-a-2026.11.30"}); err != nil || got != want {
 			t.Errorf("%s: %q %v, want %q", in, got, err, want)
 		}
+	}
+	// Nothing left: the search fails as it did, never runs on every index.
+	fs := &capsStore{fakeStore: fakeStore{responses: []string{partialFailure}}, caps: `{"indices":["day-3"],"fields":{}}`}
+	if _, err := (&Engine{Store: fs}).searchStore(context.Background(), "day-3", map[string]any{}); err == nil || len(fs.indexes) != 1 {
+		t.Errorf("only the failed index: %v, searched %v", err, fs.indexes)
+	}
+	if _, err := (&Engine{}).searchOnce(context.Background(), "-day-3", nil); err == nil {
+		t.Error("searched a list that starts with an exclusion")
 	}
 	if _, err := (&Engine{Store: &capsStore{err: errors.New("down")}}).withoutIndices(context.Background(), "p-*", []string{"p-1"}); err == nil {
 		t.Error("indices unreadable: no error")
