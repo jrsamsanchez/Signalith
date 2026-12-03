@@ -156,12 +156,14 @@ To keep a sender from retyping a field by writing first, Signalith makes each da
 next index itself, with the types it should keep ("pins" them): three hours before midnight
 (UTC) the next day's index, or the next month's for a model stored by month, and a day's next
 part as the day moves to it. A field senders added is pinned as a number when the current and
-the previous index both store it as one and the current one holds values of it; the most used
-first, up to 100 fields, so a sender cannot push real fields out with made-up names. True or
+the previous index both store it as one and the current one holds values of it, up to 100
+fields: those the current index pinned first, then the most used. Every candidate's use is
+counted, so made-up names cannot push out a field that is already pinned. True or
 false is not pinned. A value of another kind is then kept in the event but not as the field:
 each one is counted (`signalith_ingest_values_not_indexed_total` on the metrics page), and the
 **Detections miss data** alert names the sender. Each pin is in the audit log
-(`ingest.pin_types`, with the index and its fields), and so is a full budget. To stop pinning
+(`ingest.pin_types`, with the index and its fields), and so is a full budget
+(`ingest.pin_budget_full`, naming fields left out). To stop pinning
 a field, add it to **Fields whose type is not kept** (`ingest.unpinned_fields`, Settings >
 General); it applies from the next index made.
 

@@ -514,6 +514,28 @@ type indexNames struct {
 	firstBy map[string]string
 	// clashed holds the names whose type clash was reported.
 	clashed map[string]bool
+	// pinsRead is whether the index's pins were added (seedPins).
+	pinsRead bool
+}
+
+// seedPins adds the fields the index was made with a type for, as typed
+// by PinnedBy: the index's mapping has them whatever a sender sent first.
+func (ix *indexNames) seedPins(pins map[string]byte) {
+	for k, kind := range pins {
+		parts := strings.Split(k, ".")
+		ok := true
+		for i := 1; i < len(parts) && ok; i++ {
+			isObject, seen := ix.paths[strings.Join(parts[:i], ".")]
+			ok = !seen || isObject
+		}
+		if isObject := ix.paths[k]; !ok || isObject {
+			continue // not as the mapping has it: left as seen
+		}
+		for i := 1; i < len(parts); i++ {
+			ix.paths[strings.Join(parts[:i], ".")] = true
+		}
+		ix.paths[k], ix.kinds[k], ix.firstBy[k] = false, kind, PinnedBy
+	}
 }
 
 // TypeClash is a sender-chosen field whose value a daily index cannot
@@ -660,15 +682,6 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 		}
 		ix = &indexNames{day: day, paths: map[string]bool{}, bySender: map[string]int{},
 			kinds: map[string]byte{}, firstBy: map[string]string{}, clashed: map[string]bool{}}
-		if b.pins != nil {
-			for k, kind := range b.pins(index) {
-				parts := strings.Split(k, ".")
-				for i := 1; i < len(parts); i++ {
-					ix.paths[strings.Join(parts[:i], ".")] = true
-				}
-				ix.paths[k], ix.kinds[k], ix.firstBy[k] = false, kind, PinnedBy
-			}
-		}
 		b.indices[index] = ix
 	} else if day > ix.day && !strings.Contains(index, ix.day) {
 		// A monthly index (its name has no day) on a new day: the day's
@@ -680,6 +693,15 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 		ix.day = day
 		ix.granted = 0
 		clear(ix.bySender)
+	}
+	if !ix.pinsRead && b.pins != nil {
+		// The pins of the index, once this server knows them (it made
+		// the index, or a check read its mapping): asked until then, so
+		// events that came first do not leave the index unpinned here.
+		if pins := b.pins(index); pins != nil {
+			ix.pinsRead = true
+			ix.seedPins(pins)
+		}
 	}
 	for _, k := range unknown {
 		if !validFieldName(k) {
@@ -698,8 +720,11 @@ func (b *fieldBudget) limitTo(index, day, oldest, sender string, f map[string]an
 			} else if kind, ok := ix.kinds[k]; ok && !fits(kind, f[k]) {
 				// The value is kept, as it would be anyway; every one
 				// not indexed is counted, and reported once per index
-				// and name.
-				b.rejected++
+				// and name. (A true or false field refuses the whole
+				// event instead, which the bulk result counts.)
+				if kind == kindNumber {
+					b.rejected++
+				}
 				if !ix.clashed[k] && len(b.clashes) < maxClashes {
 					ix.clashed[k] = true
 					b.clashes = append(b.clashes, TypeClash{Index: index, Field: k, First: ix.firstBy[k], Sender: sender})

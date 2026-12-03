@@ -276,3 +276,24 @@ func TestPinnedTypeClashIsCounted(t *testing.T) {
 		t.Errorf("taken twice: %+v %d", c, n)
 	}
 }
+
+// Pins this server learns after an index's first events are still added:
+// a text value sent first does not leave the index unpinned here.
+func TestPinsReadAfterFirstEvents(t *testing.T) {
+	const ix, day = "sig-other-2026.10.11", "2026.10.11"
+	var pins map[string]byte
+	b := fieldBudget{pins: func(string) map[string]byte { return pins }}
+	b.limitTo(ix, day, "", "token:first", map[string]any{"xfer_ms": "slow"}, 1000, false, nil)
+	pins = map[string]byte{"xfer_ms": kindNumber}
+	b.limitTo(ix, day, "", "token:other", map[string]any{"xfer_ms": "slower"}, 1000, false, nil)
+	c, n := b.takeClashes()
+	if len(c) != 1 || c[0].First != PinnedBy || c[0].Sender != "token:other" || n != 1 {
+		t.Fatalf("clashes = %+v, rejected %d", c, n)
+	}
+	// A true or false field refuses the event instead: not counted here.
+	b.limitTo(ix, day, "", "token:first", map[string]any{"ok": true}, 1000, false, nil)
+	b.limitTo(ix, day, "", "token:other", map[string]any{"ok": "maybe"}, 1000, false, nil)
+	if _, n := b.takeClashes(); n != 0 {
+		t.Errorf("a refused event counted as a value not indexed: %d", n)
+	}
+}

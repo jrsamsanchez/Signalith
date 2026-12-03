@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jrsamsanchez/signalith/internal/assistant"
+	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/oidc"
 	"github.com/jrsamsanchez/signalith/internal/redact"
 	"github.com/jrsamsanchez/signalith/internal/saml"
@@ -1256,7 +1257,7 @@ func addressListProblem(list []string) string {
 func checkFieldNames(v any) error {
 	for _, f := range v.([]string) {
 		f = strings.TrimSpace(f)
-		if f == "" || len(f) > 256 || strings.Trim(f, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.@") != "" {
+		if !ingest.ValidFieldName(f) {
 			return fmt.Errorf("“%s” isn't a field name", f)
 		}
 	}

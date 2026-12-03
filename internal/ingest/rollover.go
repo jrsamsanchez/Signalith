@@ -400,7 +400,11 @@ func (r *Rollover) Check(ctx context.Context) error {
 			continue
 		}
 		if t, ok := partTarget(day, idx); ok {
-			if err := r.pinIndex(ctx, t); err != nil && r.Log != nil {
+			// Bounded: the switch to the part waits for it.
+			pctx, cancel := context.WithTimeout(ctx, partPinTimeout)
+			err := r.pinIndex(pctx, t)
+			cancel()
+			if err != nil && r.Log != nil {
 				r.Log.Warn("could not make a day's next part with the day's field types; the first value of each field types it", "index", idx, "err", err)
 			}
 		}
@@ -469,6 +473,10 @@ func (r *Rollover) Check(ctx context.Context) error {
 	r.loadPins(ctx, rows)
 	return nil
 }
+
+// partPinTimeout bounds how long a day's move to its next part waits to
+// make the part with pins; past it, the part is typed by its first values.
+const partPinTimeout = 15 * time.Second
 
 // partTarget is the target that makes part, the next part of the day's
 // index day: it pins the fields of the day's parts so far that the day

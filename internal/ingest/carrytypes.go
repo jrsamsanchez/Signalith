@@ -42,8 +42,8 @@ const (
 	// maxCarried is the most field types one index pins, a small share
 	// of the room totalFieldsLimit leaves.
 	maxCarried = 100
-	// maxCandidates is the most fields whose use one pin decision counts.
-	maxCandidates = 1000
+	// countChunk is how many fields one search counts the use of.
+	countChunk = 500
 	// pinMeta marks a field's mapping as pinned.
 	pinMeta = "signalith_pinned"
 )
@@ -82,10 +82,12 @@ func (r *Rollover) carryTypes(ctx context.Context, rows []catRow, now time.Time)
 			if model, known = datamodel.Get(strings.TrimSuffix(stem[len(r.Prefix)+1:], "-")); !known {
 				continue
 			}
-			from, before = row.Index, datamodel.MonthIndexName(r.Prefix, model.Name, lastMonth)
+			// Last month, whether stored by month or by day.
+			from = row.Index
+			before = datamodel.MonthIndexName(r.Prefix, model.Name, lastMonth) + "," + datamodel.MonthIndexName(r.Prefix, model.Name, lastMonth) + ".*"
 		} else {
 			day, n, ok := datamodel.SplitPart(row.Index)
-			if !ok || n != 1 || !strings.HasSuffix(day, "-"+today) || !strings.HasPrefix(day, r.Prefix+"-") {
+			if !ok || n != 1 || len(day) <= len(r.Prefix)+len(today)+2 || !strings.HasSuffix(day, "-"+today) || !strings.HasPrefix(day, r.Prefix+"-") {
 				continue
 			}
 			var known bool
@@ -205,7 +207,11 @@ func (r *Rollover) typesToCarry(ctx context.Context, from, before string) (map[s
 	}
 	kinds, clash := map[string]string{}, map[string]bool{}
 	onFrom, onBefore := map[string]bool{}, map[string]bool{}
+	pinned := map[string]byte{}
 	for index, m := range out {
+		if inFrom(index) {
+			pinnedLeaves("", m.Mappings.Properties, pinned)
+		}
 		flat := map[string]string{}
 		flatten("", m.Mappings.Properties, flat)
 		for f, t := range flat {
@@ -240,48 +246,59 @@ func (r *Rollover) typesToCarry(ctx context.Context, from, before string) (map[s
 			names = append(names, f)
 		}
 	}
-	slices.Sort(names)
-	if len(names) > maxCandidates {
-		if r.Log != nil {
-			r.Log.Warn("too many number fields to pin; the first by name are counted", "index", from, "fields", len(names), "counted", maxCandidates)
-		}
-		names = names[:maxCandidates]
-	}
 	if len(names) == 0 {
 		return nil, nil
 	}
-	// How many events of from hold each: a field no event holds there
-	// any more (pinned before, but no longer sent) is not pinned again.
-	filters := map[string]any{}
+	slices.Sort(names)
+	// How many events of from hold each, every candidate counted (a cut
+	// before counting would let made-up names crowd real ones out): a
+	// field no event holds there any more is not pinned again.
+	count := make(map[string]int64, len(names))
+	for chunk := range slices.Chunk(names, countChunk) {
+		filters := map[string]any{}
+		for _, f := range chunk {
+			filters[f] = map[string]any{"exists": map[string]any{"field": f}}
+		}
+		var res struct {
+			Aggs struct {
+				Use struct {
+					Buckets map[string]struct {
+						Count int64 `json:"doc_count"`
+					} `json:"buckets"`
+				} `json:"use"`
+			} `json:"aggregations"`
+		}
+		body := map[string]any{"size": 0, "track_total_hits": false, "aggs": map[string]any{"use": map[string]any{"filters": map[string]any{"filters": filters}}}}
+		if err := r.Client.Do(ctx, http.MethodPost, "/"+url.PathEscape(from)+"/_search?ignore_unavailable=true&allow_no_indices=true", body, &res); err != nil {
+			return nil, err
+		}
+		for _, f := range chunk {
+			count[f] = res.Aggs.Use.Buckets[f].Count
+		}
+	}
+	var used []string
 	for _, f := range names {
-		filters[f] = map[string]any{"exists": map[string]any{"field": f}}
-	}
-	var res struct {
-		Aggs struct {
-			Use struct {
-				Buckets map[string]struct {
-					Count int64 `json:"doc_count"`
-				} `json:"buckets"`
-			} `json:"use"`
-		} `json:"aggregations"`
-	}
-	body := map[string]any{"size": 0, "track_total_hits": false, "aggs": map[string]any{"use": map[string]any{"filters": map[string]any{"filters": filters}}}}
-	if err := r.Client.Do(ctx, http.MethodPost, "/"+url.PathEscape(from)+"/_search?ignore_unavailable=true&allow_no_indices=true", body, &res); err != nil {
-		return nil, err
-	}
-	used := names[:0]
-	for _, f := range names {
-		if res.Aggs.Use.Buckets[f].Count > 0 {
+		if count[f] > 0 {
 			used = append(used, f)
 		}
 	}
+	// Fields the current index was made with a pin for come first, so a
+	// newcomer cannot push one out however often it is sent; then the
+	// most used.
 	slices.SortStableFunc(used, func(a, b string) int {
-		return cmp.Compare(res.Aggs.Use.Buckets[b].Count, res.Aggs.Use.Buckets[a].Count)
+		if pa, pb := pinned[a] != 0, pinned[b] != 0; pa != pb {
+			if pa {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(count[b], count[a])
 	})
 	if len(used) > maxCarried {
 		if r.Log != nil {
-			r.Log.Warn("more number fields to pin than one index takes; the most used are pinned, the rest are typed by their first value",
-				"index", from, "fields", len(used), "pinned", maxCarried, "left_out", strings.Join(used[maxCarried:min(len(used), maxCarried+20)], ","))
+			r.Log.Warn("more number fields to pin than one index takes; those pinned before and then the most used are pinned, the rest are typed by their first value",
+				"audit", true, "action", "ingest.pin_budget_full", "index", from, "fields", len(used), "pinned", maxCarried,
+				"left_out", strings.Join(used[maxCarried:min(len(used), maxCarried+20)], ","))
 		}
 		used = used[:maxCarried]
 	}

@@ -233,6 +233,12 @@ func TestCarryTypesMonthly(t *testing.T) {
 	if want := `{"/sig-authentication-2026.12":{"mappings":{"properties":{"xfer_ms":{"meta":{"signalith_pinned":"true"},"type":"double"}}}}}`; string(got) != want {
 		t.Errorf("made %s, want %s", got, want)
 	}
+	// A model stored by day last month: its days are the second opinion.
+	c = &carryClient{rows: rows, mapping: strings.Replace(mapping, `"sig-authentication-2026.10"`, `"sig-authentication-2026.10.31"`, 1)}
+	r = &Rollover{Client: c, Prefix: "sig", Now: func() time.Time { return time.Date(2026, 11, 30, 23, 0, 0, 0, time.UTC) }, ByMonth: byMonth}
+	if err := r.Check(context.Background()); err != nil || c.made["/sig-authentication-2026.12"] == nil {
+		t.Errorf("after a month by day: made %v, %v", c.made, err)
+	}
 	c = &carryClient{rows: rows, mapping: mapping}
 	r = &Rollover{Client: c, Prefix: "sig", Now: func() time.Time { return time.Date(2026, 11, 29, 23, 0, 0, 0, time.UTC) }, ByMonth: byMonth}
 	if err := r.Check(context.Background()); err != nil || c.made != nil {
@@ -276,5 +282,54 @@ func TestCarryTypesToNextPart(t *testing.T) {
 	}
 	if p := r.Pinned("sig-authentication-2026.12.03-2"); p["xfer_ms"] != kindNumber {
 		t.Errorf("pins %v", p)
+	}
+}
+
+// A sender's made-up number fields cannot keep a real one from being
+// pinned: every candidate's use is counted, however many sort before it
+// by name, and a field the current index has pinned stays ahead of any
+// newcomer, however often that is sent.
+func TestCarryTypesJunkCannotCrowdOut(t *testing.T) {
+	at := time.Date(2026, 12, 3, 22, 30, 0, 0, time.UTC)
+	rows := []map[string]any{row("sig-authentication-2026.12.03", 1, 0)}
+	pin := `{"type": "double", "meta": {"signalith_pinned": "true"}}`
+	for name, tc := range map[string]struct {
+		junk  int
+		uses  int64
+		real  string
+		today string // the real field's mapping today
+		count int64
+	}{
+		"many names first by name": {junk: 1000, uses: 1, real: "zz_bytes", today: `{"type": "double"}`, count: 1_000_000},
+		"busier newcomers":         {junk: maxCarried, uses: 501, real: "rare_ms", today: pin, count: 500},
+	} {
+		var today, before strings.Builder
+		use := map[string]int64{tc.real: tc.count}
+		for i := range tc.junk {
+			f := fmt.Sprintf("a%04d", i)
+			fmt.Fprintf(&today, `"%s": {"type": "double"},`, f)
+			fmt.Fprintf(&before, `"%s": {"type": "double"},`, f)
+			use[f] = tc.uses
+		}
+		mapping := `{
+		  "sig-authentication-2026.12.03": {"mappings": {"properties": {` + today.String() + `"` + tc.real + `": ` + tc.today + `}}},
+		  "sig-authentication-2026.12.02": {"mappings": {"properties": {` + before.String() + `"` + tc.real + `": {"type": "double"}}}}
+		}`
+		c := &carryClient{rows: rows, mapping: mapping, use: use}
+		var logged bytes.Buffer
+		r := &Rollover{Client: c, Prefix: "sig", Now: func() time.Time { return at }, Log: slog.New(slog.NewTextHandler(&logged, nil))}
+		if err := r.Check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		props := c.made["/sig-authentication-2026.12.04"].(map[string]any)["mappings"].(map[string]any)["properties"].(map[string]any)
+		if props[tc.real] == nil || len(props) != maxCarried {
+			t.Errorf("%s: %s not pinned (%d pinned)", name, tc.real, len(props))
+		}
+		if want := (tc.junk + 1 + countChunk - 1) / countChunk; len(c.searched) != want {
+			t.Errorf("%s: %d searches, want %d", name, len(c.searched), want)
+		}
+		if l := logged.String(); !strings.Contains(l, "action=ingest.pin_budget_full") || !strings.Contains(l, "audit=true") {
+			t.Errorf("%s: full budget not audited: %s", name, l)
+		}
 	}
 }

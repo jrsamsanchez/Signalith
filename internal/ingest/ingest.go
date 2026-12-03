@@ -713,7 +713,11 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	}
 	for _, c := range clashes {
 		if p.Log != nil {
-			p.Log.Warn("a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field",
+			msg := "a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field"
+			if c.First == PinnedBy {
+				msg = "a field's value could not be indexed: Signalith pinned the field as a number in that index, so values of other kinds are kept in the event but are not searchable by the field"
+			}
+			p.Log.Warn(msg,
 				"audit", true, "action", "ingest.type_clash", "index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
 		}
 	}
