@@ -608,8 +608,7 @@ less on the **Settings** page.
 
 ### Two-step sign-in
 
-**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; from the release after
-0.4.2, `admins` unless set to `off`, also when left out of `signalith.yaml`):
+**Looks at:** **Require two-step sign-in** (`auth.mfa_required`; from 0.4.3, `admins` unless set to `off`, also when left out of `signalith.yaml`):
 whether people who sign in with a password must also use a passkey or a code from
 an authenticator app (see [Two-step sign-in](users.md#two-step-sign-in)). Single sign-on
 users get their second step from their identity provider; with single sign-on on, it
@@ -950,7 +949,7 @@ server:
 - With HTTPS on, browsers that reach Signalith by name are told to use HTTPS only
   (HSTS).
 - The web UI and API, the agent port and syslog over TLS accept TLS 1.2 or newer. From
-  the release after 0.4.2, TLS 1.2 is offered only with forward secret, authenticated
+  0.4.3, TLS 1.2 is offered only with forward secret, authenticated
   encryption (ECDHE with AES-GCM or ChaCha20-Poly1305), not the older CBC and SHA-1
   suites.
 - Every page has a strict Content Security Policy and can't be shown inside another
@@ -966,7 +965,7 @@ server:
   800-63B-4 asks for a password that is the only way an account signs in. A local user
   whose older, shorter password is that only way must change it at their next sign-in
   on the page ([Short passwords from before](users.md#short-passwords-from-before)).
-- From the release after 0.4.2, temporary passwords from an admin stop working after 24 hours by
+- From 0.4.3, temporary passwords from an admin stop working after 24 hours by
   default (`auth.temp_password_max_age`).
 - Passwords are stored only as bcrypt hashes.
 - Logs, pages and the API never show stored passwords or keys.

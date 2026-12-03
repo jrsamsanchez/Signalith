@@ -54,7 +54,7 @@ Coming from an older version? See
 
 Ports 9000 (the web page) and 7779 (agents) are open on every network this computer is
 on, and so is 6514 for syslog over TLS. Syslog over TLS asks devices for no certificate,
-so from the release after 0.4.2, while `syslog.allow` is empty it is taken only from private, loopback and link-local
+so from 0.4.3, while `syslog.allow` is empty it is taken only from private, loopback and link-local
 addresses (such as `192.168.0.0/16` and `10.0.0.0/8`); list your devices' addresses or
 ranges in **Allowed senders** (`syslog.allow`) to narrow that, or to take syslog from a
 public address (see [Syslog](sending-data.md#syslog)). Docker Desktop shows every

@@ -396,9 +396,8 @@ snapshots. It is not given to Signalith until you want scheduled snapshots (see
 
 ## A login of their own for the audit records
 
-!!! note "Arriving with the next release"
-    The audit login and the `roles.yml` below are on `main` and come with the release
-    after 0.4.2. On 0.4.2, keep the `roles.yml` you have: loading this one takes audit
+!!! note "New in 0.4.3"
+    The audit login and the `roles.yml` below came with 0.4.3. On 0.4.2, keep the `roles.yml` you have: loading this one takes audit
     writes away from 0.4.2 servers.
 
 When several Signalith servers share one OpenSearch, they keep their [audit

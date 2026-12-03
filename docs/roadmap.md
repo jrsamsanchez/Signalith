@@ -21,17 +21,6 @@ Ideas and requests are welcome as
 
 ## Now <span class="sg-pill sg-pill--now">In progress</span> { #now data-toc-label="Now" }
 
-**The next release**
-:   Finished and waiting for the next release: temporary passwords that stop working after
-    24 hours, `signalith passwd -reset-mfa` for a built-in admin who lost their
-    two-step sign-in, quiet data models stored by month so a single OpenSearch node
-    stays under its shard limit, detections that still catch events arriving late, risk
-    for one person or host shown under one name, a size cap on cases, saves that no
-    longer undo a teammate's change, Windows firewall rules limited to domain and
-    private networks, syslog taken only from private addresses until you list your
-    devices, saved searches and custom time ranges, **Release name** for a reinstalled
-    agent, and agent installs on computers without internet access.
-
 **Correct answers**
 :   Fixes for the remaining findings of an internal review, and searches checked against
     Splunk's answers where the two should agree.
@@ -124,6 +113,18 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.4.3**
+
+- Temporary passwords that stop working after
+  24 hours, `signalith passwd -reset-mfa` for a built-in admin who lost their
+  two-step sign-in, quiet data models stored by month so a single OpenSearch node
+  stays under its shard limit, detections that still catch events arriving late, risk
+  for one person or host shown under one name, a size cap on cases, saves that no
+  longer undo a teammate's change, Windows firewall rules limited to domain and
+  private networks, syslog taken only from private addresses until you list your
+  devices, saved searches and custom time ranges, **Release name** for a reinstalled
+  agent, and agent installs on computers without internet access.
 
 **Search foundation**
 

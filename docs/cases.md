@@ -40,7 +40,7 @@ says so in red, so the evidence can be trusted in a report.
 
 A case holds at most 1,000 timeline entries and 500 findings, and at most 5 MB of notes,
 pinned events, searches and history in all (attached files are stored apart and do not
-count). From the release after 0.4.2, a change that would take a case past 5 MB by adding to
+count). From 0.4.3, a change that would take a case past 5 MB by adding to
 its timeline is refused with a message saying so; removing entries always works, and so do
 changes that add nothing to the timeline, such as setting the status, owner or resolution,
 so a full case can always be closed. Past 6 MB, including a case saved larger before the
@@ -84,7 +84,7 @@ in `file` and an optional note in `text`) and `GET /api/cases/{id}/files/{file}`
 description, and adds the tasks most investigations of that kind need, such as
 "Disable the account or end its sessions" for an account compromise. Signalith comes
 with Phishing, Account compromise, Malware on a host, Ransomware, and Insider or data
-loss. Admins add their own with **Templates** on the Investigations page. From the release after 0.4.2, if another
+loss. Admins add their own with **Templates** on the Investigations page. From 0.4.3, if another
 admin saved the templates after you opened them, your save is refused and asks you to
 reload, so neither save undoes the other. (`GET /api/case-templates` returns an `etag`;
 send it back as `If-Match` on `PUT /api/case-templates`, which answers `412` when the

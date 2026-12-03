@@ -71,11 +71,11 @@ The Linux line looks like this (the page fills in the real values):
 ```sh
  f=$(mktemp) && curl -fsSk --proto '=https' https://siem.example.com:7779/api/agent/install.sh -o "$f" \
   && echo "<sha-256>  $f" | sha256sum -c --quiet \
-  && echo 'sgl_…' | sudo sh "$f" --from https://siem.example.com:7779 --ca-sha256 <hex> --version 0.4.2 --token - --osquery
+  && echo 'sgl_…' | sudo sh "$f" --from https://siem.example.com:7779 --ca-sha256 <hex> --version 0.4.3 --token - --osquery
 ```
 
 The Windows line does the same in PowerShell, ending with
-`'sgl_…' | & $f -From https://siem.example.com:7779 -CaSha256 <hex> -Version 0.4.2 -Token - -Osquery`.
+`'sgl_…' | & $f -From https://siem.example.com:7779 -CaSha256 <hex> -Version 0.4.3 -Token - -Osquery`.
 The macOS line fetches `install-macos.sh` instead, checks it with `shasum -a 256`, and
 always installs osquery.
 
@@ -477,8 +477,8 @@ To see what the server hands out, run `signalith agent-programs status` on it.
 
 ## Computers without internet access
 
-!!! note "Arriving with the next release"
-    Installing from package files is on `main` and comes with the release after 0.4.2.
+!!! note "New in 0.4.3"
+    Installing from package files came with 0.4.3.
 
 On Linux, download Fluent Bit's package for the computer's system and processor (a `.deb`
 on Ubuntu and Debian, a `.rpm` on the others) from
@@ -533,7 +533,7 @@ sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 
 Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
-Removing the agent deletes the computer's key, but (from the release after 0.4.2) Signalith keeps the computer's name
+Removing the agent deletes the computer's key, but (from 0.4.3) Signalith keeps the computer's name
 held by it, so nothing else can report as that computer. If you install the agent on the
 same computer again (or rebuild it), its new install is refused a key, and its row on the
 **Endpoints** page shows **Reinstalled? Name held**: an admin opens the row and clicks

@@ -1,7 +1,7 @@
 # Data retention
 
 Signalith keeps events in daily OpenSearch indices, one per data category and day
-(`<prefix>-endpoint-2026.10.12`), or, from the release after 0.4.2, for a quiet category kept more than 30 days, one
+(`<prefix>-endpoint-2026.10.12`), or, from 0.4.3, for a quiet category kept more than 30 days, one
 per month (`<prefix>-endpoint-2026.10`, see [Months stored as one index](#months-stored-as-one-index)).
 Retention policies decide, for each category:
 
@@ -102,19 +102,18 @@ count toward a cap nor are deleted by it or by the disk guard.
 **Keep and the shard limit.** Each day of each data model is its own index, and
 OpenSearch allows at most `cluster.max_shards_per_node` shards (1,000 unless set)
 per data node. On one node, a data model kept 90 days by day holds 91 shards, so 11 or
-more such data models would fill the limit. That is why, from the release after 0.4.2, a quiet data model kept more
+more such data models would fill the limit. That is why, from 0.4.3, a quiet data model kept more
 than 30 days is stored by month instead (see [Months stored as one index](#months-stored-as-one-index)):
 then it holds 4 or 5 shards. The OpenSearch card on the Servers page warns ahead of
 the limit, from the data models written today and their keep days. Keeping fewer days,
 especially for categories you search least, makes room; so do more data nodes or a
 higher `cluster.max_shards_per_node`. See [How many shards a day uses](settings.md)
-under Shards. Compacted days still count. Storing by month comes with the release after
-0.4.2; on 0.4.2 every data model is stored by day (see [Shards on 0.4.2](scaling.md#shards-on-042)).
+under Shards. Compacted days still count. Storing by month comes with 0.4.3; on 0.4.2 every data model is stored by day (see [Shards on 0.4.2](scaling.md#shards-on-042)).
 
 ### Months stored as one index
 
-!!! note "Arriving with the next release"
-    Storing quiet data models by month is on `main` and comes with the release after 0.4.2.
+!!! note "New in 0.4.3"
+    Storing quiet data models by month came with 0.4.3.
 
 With **Store quiet data models by month** on (the default, `opensearch.monthly_indices`),
 a category whose policy keeps it more than 30 days or forever, with no size cap and no
