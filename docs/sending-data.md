@@ -214,7 +214,10 @@ and differs from when Signalith got them. From the release after 0.4.2, when an 
 from its time, `signalith_stored` says when it was written; it differs from
 `signalith_received` for a syslog event kept in the spool. Detections use it to look at
 events that are written after their time has passed (see
-[Detections](detections.md#events-that-arrive-late)).
+[Detections](detections.md#events-that-arrive-late)). After a write to OpenSearch that
+took longer than 10 seconds, Signalith sets `signalith_stored` on the events it wrote
+that had none, in the background and a little at a time; if the server stops before
+it is done, the events not yet marked are not looked at again by the detections.
 
 A syslog line with no time zone, such as `Oct 11 09:15:02` in an RFC 3164 auth.log, could
 be in any zone, and reading it as the server's would file the event hours off. Such an

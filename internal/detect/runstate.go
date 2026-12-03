@@ -111,6 +111,9 @@ type DetState struct {
 	LateSenders   string    `json:"late_senders,omitempty"`
 	LateSendersAt time.Time `json:"late_senders_at,omitzero"`
 	LateNoted     time.Time `json:"late_noted,omitzero"`
+	// LateRaised are the earlier slots run again that raised for a
+	// throttled group (lateWork.raised).
+	LateRaised []lateRaise `json:"late_raised,omitempty"`
 	// Schedule and Enabled are what the rule said when this server last
 	// saw it: a change of either resets the watermark.
 	Schedule  string    `json:"schedule"`
@@ -130,14 +133,14 @@ type DetState struct {
 // lateWork is the late work a run of the rule carries over.
 func (st DetState) lateWork() lateWork {
 	return lateWork{slots: st.LateSlots, from: st.LateFrom, recent: st.LateRecent, hour: st.LateHour, hourRuns: st.LateHourRuns,
-		senders: st.LateSenders, sendersAt: st.LateSendersAt}
+		senders: st.LateSenders, sendersAt: st.LateSendersAt, raised: st.LateRaised}
 }
 
 // setLateWork keeps w for the rule's next run.
 func (st *DetState) setLateWork(w lateWork) {
 	st.LateSlots = w.slots
 	st.LateFrom, st.LateRecent, st.LateHour, st.LateHourRuns = w.from, w.recent, w.hour, w.hourRuns
-	st.LateSenders, st.LateSendersAt = w.senders, w.sendersAt
+	st.LateSenders, st.LateSendersAt, st.LateRaised = w.senders, w.sendersAt, w.raised
 }
 
 // keepAsking makes the next run ask for the late events written since

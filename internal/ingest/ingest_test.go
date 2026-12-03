@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -953,12 +955,12 @@ func TestSlowWriteStampsWhatItStored(t *testing.T) {
 func TestStampKeepsToTheBatch(t *testing.T) {
 	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
 	ided := &stampSet{from: at, to: at, n: 2, ids: []string{"a", "b"}, senders: map[string]bool{}}
-	b, _ := json.Marshal(stampBody(ided, at))
+	b, _ := json.Marshal(stampBody(ided, 4, at))
 	if !strings.Contains(string(b), `"ids":{"values":["a","b"]}`) || strings.Contains(string(b), `"range"`) || !strings.Contains(string(b), `"max_docs":4`) {
 		t.Errorf("by ID: %s", b)
 	}
 	ranged := &stampSet{from: at, to: at.Add(time.Second), n: 3, noID: true, senders: map[string]bool{TokenIDField + "=t1": true, SenderField + "=10.0.0.1": true}}
-	b, _ = json.Marshal(stampBody(ranged, at))
+	b, _ = json.Marshal(stampBody(ranged, 6, at))
 	for _, want := range []string{`"range"`, `{"terms":{"` + TokenIDField + `":["t1"]}}`, `{"terms":{"` + SenderField + `":["10.0.0.1"]}}`, `"max_docs":6`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("by range lacks %s: %s", want, b)
@@ -1016,6 +1018,67 @@ func TestFailedStampIsKept(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// A large stamp runs in chunks, each with the time it starts, so none
+// runs long with an old time; it stops once a chunk finds fewer than it
+// may stamp (round 4 re-check, 3).
+func TestLargeStampRunsInChunks(t *testing.T) {
+	clock := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	cd := &chunkDoer{totals: []int{stampChunk, stampChunk, 7}}
+	p := &Pipeline{ByQuery: cd, Now: func() time.Time { clock = clock.Add(time.Minute); return clock }}
+	set := &stampSet{from: clock, to: clock, n: 3 * stampChunk, noID: true, noOrigin: true}
+	if err := p.stampChunks("i", set); err != nil {
+		t.Fatal(err)
+	}
+	if len(cd.bodies) != 3 {
+		t.Fatalf("%d chunks, want 3", len(cd.bodies))
+	}
+	seen := map[string]bool{}
+	for _, b := range cd.bodies {
+		if !strings.Contains(b, fmt.Sprintf(`"max_docs":%d`, stampChunk)) {
+			t.Errorf("chunk not bounded: %s", b)
+		}
+		at := regexp.MustCompile(`"at":"([^"]+)"`).FindStringSubmatch(b)
+		if at == nil || seen[at[1]] {
+			t.Errorf("chunk without a time of its own: %s", b)
+		} else {
+			seen[at[1]] = true
+		}
+	}
+	// A chunk that fails: the next try stamps again what it stamped.
+	cd = &chunkDoer{totals: []int{stampChunk}, failAt: 1}
+	p.ByQuery = cd
+	set = &stampSet{from: clock, to: clock, n: stampChunk, noID: true, noOrigin: true}
+	if err := p.stampChunks("i", set); err == nil || set.restamp.IsZero() {
+		t.Fatalf("err %v, restamp %v", err, set.restamp)
+	}
+	b, _ := json.Marshal(stampBody(set, stampChunk, clock))
+	if !strings.Contains(string(b), `"range":{"`+StoredField+`":{"lte":"`+FormatStored(set.restamp)+`"}}`) {
+		t.Errorf("does not stamp again: %s", b)
+	}
+}
+
+// chunkDoer answers stamps with totals in turn, and fails the failAt-th
+// (from 0) when failAt > 0.
+type chunkDoer struct {
+	totals []int
+	failAt int
+	bodies []string
+}
+
+func (c *chunkDoer) Do(_ context.Context, _, _ string, body any, out any) error {
+	b, _ := json.Marshal(body)
+	c.bodies = append(c.bodies, string(b))
+	i := len(c.bodies) - 1
+	if c.failAt > 0 && i == c.failAt {
+		return errors.New("timed out")
+	}
+	n := 0
+	if i < len(c.totals) {
+		n = c.totals[i]
+	}
+	return json.Unmarshal([]byte(fmt.Sprintf(`{"total":%d}`, n)), out)
 }
 
 type failDoer struct{}

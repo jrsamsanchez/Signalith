@@ -6,6 +6,8 @@ package detect
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"slices"
@@ -51,8 +53,9 @@ import (
 // date them in the past: a slot runs again at most once in lateRepeat,
 // a run takes at most maxLateRuns slots and stops when half its time is
 // used, a rule at most lateRunsPerHour in an hour, and every rule on a
-// server together at most Scheduler.LateRunsPerMinute. The newest slots
-// go first. What the bounds hold back waits in the rule's run state
+// server together at most Scheduler.LateLimiter's rate, past a share each
+// scheduler (each tenant) has of its own (lateShare). Slots go in the
+// order found (lateOrder). What the bounds hold back waits in the rule's run state
 // (late_slots); a slot waiting longer than LateHorizon is given up and
 // counted (late_expired), as are the oldest beyond maxLateSlots
 // (late_dropped). The rule's health, the Health page and the audit
@@ -73,6 +76,10 @@ const (
 	// DefaultLateRunsPerMinute is how many earlier slots the rules of a
 	// server run again in a minute, all together.
 	DefaultLateRunsPerMinute = 120
+	// lateShare is how many earlier slots the rules of one scheduler (one
+	// tenant) run again in a minute before they take from a LateLimiter
+	// shared with others, so the rules of one cannot hold back another's.
+	lateShare = 12
 	// lateRepeat is how long after a slot ran again for late events it
 	// may run again for more of them.
 	lateRepeat = 10 * time.Minute
@@ -135,6 +142,23 @@ type lateWork struct {
 	// senders are who sent the late events, asked for at sendersAt.
 	senders   string
 	sendersAt time.Time
+	// raised are the earlier slots run again that raised a finding or
+	// risk for a throttled group, kept so a later run's slot within the
+	// throttle window of one is held, as within one run (lateRaised).
+	raised []lateRaise
+}
+
+// lateRaise is an earlier slot run again that raised for a group: Key is
+// lateKey of its group key.
+type lateRaise struct {
+	Key string    `json:"key"`
+	End time.Time `json:"slot"`
+}
+
+// lateKey is the short hash a group key is kept under in lateRaise.
+func lateKey(key string) string {
+	h := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(h[:8])
 }
 
 // lateOutcome is what a run did with late events.
@@ -351,7 +375,11 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 	if dl, ok := ctx.Deadline(); ok {
 		budget = dl.Sub(start) / 2
 	}
-	horizon := spec.slot.Add(-LateHorizon)
+	// Events are asked for as far back as they were written: the
+	// schedule, or LateHorizon for a rule that runs more often, with
+	// lateOverlap to spare. Only a question that failed for longer
+	// leaves some unasked.
+	horizon := spec.slot.Add(-askBack(spec.arrived) - lateOverlap)
 	oldest := lateHorizon(spec.slot, spec.arrived)
 	from := spec.slot.Add(-spec.arrived - lateOverlap)
 	if f := spec.late.from; !f.IsZero() && f.Before(from) {
@@ -442,9 +470,17 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 	}
 	own := q.Earliest
 	defer func() { q.Earliest = own }()
+	// What earlier runs raised for throttled groups, while it can still
+	// hold a slot that may run again.
 	spec.lateRaised = map[string][]time.Time{}
+	keep := oldest.Add(-LateHorizon)
+	for _, r := range spec.late.raised {
+		if r.End.After(keep) {
+			spec.lateRaised[r.Key] = append(spec.lateRaised[r.Key], r.End)
+		}
+	}
 	var wait []lateSlot
-	fails, stop := 0, false
+	fails, stop, limited := 0, false, false
 	for _, w := range todo {
 		e := w.End
 		if stop || w.Due.After(now) {
@@ -458,8 +494,15 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 			wait = append(wait, w)
 			continue
 		}
-		if lo.runs >= maxLateRuns || (lo.runs > 0 && time.Since(start) > budget) || ctx.Err() != nil || !s.lateLimiter().Take() {
+		if lo.runs >= maxLateRuns || (lo.runs > 0 && time.Since(start) > budget) || ctx.Err() != nil {
 			lo.held = true
+			wait = append(wait, w)
+			continue
+		}
+		// Once the limiter has none left, the rest wait without asking it
+		// again.
+		if limited || !s.takeLate() {
+			limited, lo.held = true, true
 			wait = append(wait, w)
 			continue
 		}
@@ -530,6 +573,21 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		recent = recent[len(recent)-maxLateSlots:]
 	}
 	lo.work.slots, lo.work.recent = slices.Clip(wait), slices.Clip(recent)
+	lo.work.raised = nil
+	for k, ends := range spec.lateRaised {
+		for _, e := range ends {
+			if e.After(keep) {
+				lo.work.raised = append(lo.work.raised, lateRaise{Key: k, End: e.UTC()})
+			}
+		}
+	}
+	slices.SortFunc(lo.work.raised, func(a, b lateRaise) int {
+		return cmp.Or(a.End.Compare(b.End), strings.Compare(a.Key, b.Key))
+	})
+	if len(lo.work.raised) > maxLateSlots {
+		lo.work.raised = lo.work.raised[len(lo.work.raised)-maxLateSlots:]
+	}
+	lo.work.raised = slices.Clip(lo.work.raised)
 	if lo.pressed && now.Sub(lo.work.sendersAt) >= lateSendersEvery {
 		lo.work.senders, lo.work.sendersAt = s.lateSenders(ctx, q, spec.arrived, sample, from, spec.slot), now
 		s.log().Warn("detection holds back earlier slots to run again for late events: more come than it may run",
@@ -630,17 +688,25 @@ func (l *LateLimiter) Take() bool {
 	return true
 }
 
-// lateLimiter is s.LateLimiter, or one of its own.
-func (s *Scheduler) lateLimiter() *LateLimiter {
+// takeLate takes one run of an earlier slot: from the scheduler's own
+// share (lateShare) first when it shares s.LateLimiter with others, then
+// from s.LateLimiter, or from one of its own when it has none.
+func (s *Scheduler) takeLate() bool {
 	s.lateMu.Lock()
-	defer s.lateMu.Unlock()
-	if s.LateLimiter != nil {
-		return s.LateLimiter
+	if s.LateLimiter == nil {
+		if s.ownLate == nil {
+			s.ownLate = &LateLimiter{PerMinute: DefaultLateRunsPerMinute, Now: s.now}
+		}
+		own := s.ownLate
+		s.lateMu.Unlock()
+		return own.Take()
 	}
-	if s.ownLate == nil {
-		s.ownLate = &LateLimiter{PerMinute: DefaultLateRunsPerMinute, Now: s.now}
+	if s.shareLate == nil {
+		s.shareLate = &LateLimiter{PerMinute: lateShare, Now: s.now}
 	}
-	return s.ownLate
+	share, shared := s.shareLate, s.LateLimiter
+	s.lateMu.Unlock()
+	return share.Take() || shared.Take()
 }
 
 // lateOrder orders the slots to run again: those that did not run again
