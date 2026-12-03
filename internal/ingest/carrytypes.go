@@ -6,6 +6,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -140,6 +141,15 @@ func (r *Rollover) typesToCarry(ctx context.Context, today, yesterday string) (m
 			}
 		}
 	}
+	// A name that is both a value and an object ("a" and "a.b", in
+	// today's parts or across days) is a clash too.
+	for f := range kinds {
+		for i := strings.IndexByte(f, '.'); i > 0; i = nextDot(f, i) {
+			if _, ok := kinds[f[:i]]; ok {
+				clash[f], clash[f[:i]] = true, true
+			}
+		}
+	}
 	names := make([]string, 0, len(kinds))
 	for f, k := range kinds {
 		if k != "" && !clash[f] && onToday[f] && validFieldName(f) {
@@ -200,9 +210,17 @@ func (r *Rollover) makeIndex(ctx context.Context, index string, fields map[strin
 				obj = map[string]any{"properties": map[string]any{}}
 				at[p] = obj
 			}
-			at = obj["properties"].(map[string]any)
+			sub, ok := obj["properties"].(map[string]any)
+			if !ok {
+				return fmt.Errorf("field %q is under a field that holds a value", f)
+			}
+			at = sub
 		}
-		at[parts[len(parts)-1]] = map[string]any{"type": t}
+		leaf := parts[len(parts)-1]
+		if _, taken := at[leaf]; taken {
+			return fmt.Errorf("field %q holds fields under it", f)
+		}
+		at[leaf] = map[string]any{"type": t}
 	}
 	err := r.Client.Do(ctx, http.MethodPut, "/"+url.PathEscape(index), map[string]any{"mappings": map[string]any{"properties": props}}, nil)
 	var se *store.Error
@@ -210,4 +228,12 @@ func (r *Rollover) makeIndex(ctx context.Context, index string, fields map[strin
 		return nil
 	}
 	return err
+}
+
+// nextDot is the index of the next '.' in f after i, or -1.
+func nextDot(f string, i int) int {
+	if j := strings.IndexByte(f[i+1:], '.'); j >= 0 {
+		return i + 1 + j
+	}
+	return -1
 }

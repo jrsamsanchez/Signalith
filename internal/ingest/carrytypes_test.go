@@ -96,3 +96,29 @@ func TestCarryTypesToTomorrow(t *testing.T) {
 		t.Errorf("already made: %v %v", r.carried, err)
 	}
 }
+
+// A name that holds a value in one of today's parts and fields under it
+// in another is carried as neither, and makeIndex refuses such a set
+// rather than failing the check.
+func TestCarryTypesValueAndObject(t *testing.T) {
+	mapping := `{
+	  "sig-authentication-2026.12.03": {"mappings": {"properties": {"a": {"type": "double"}, "n": {"type": "double"}}}},
+	  "sig-authentication-2026.12.03-2": {"mappings": {"properties": {"a": {"properties": {"b": {"type": "double"}}}}}}
+	}`
+	rows := []map[string]any{row("sig-authentication-2026.12.03", 1, 0), row("sig-authentication-2026.12.03-2", 1, 0)}
+	at := time.Date(2026, 12, 3, 22, 30, 0, 0, time.UTC)
+	c := &carryClient{rows: rows, mapping: mapping}
+	r := &Rollover{Client: c, Prefix: "sig", Now: func() time.Time { return at }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(c.made)
+	if want := `{"/sig-authentication-2026.12.04":{"mappings":{"properties":{"n":{"type":"double"}}}}}`; string(got) != want {
+		t.Errorf("made %s, want %s", got, want)
+	}
+	for _, fields := range []map[string]string{{"a": "double", "a.b": "double"}, {"a.b": "double", "a.b.c": "boolean"}} {
+		if err := r.makeIndex(context.Background(), "x", fields); err == nil {
+			t.Errorf("%v: no error", fields)
+		}
+	}
+}
