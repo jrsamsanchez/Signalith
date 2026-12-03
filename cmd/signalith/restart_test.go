@@ -66,6 +66,9 @@ func freeAddr(t *testing.T) string {
 // running is a server started with serve's runner, as signalith serve
 // runs it.
 type running struct {
+	// tenant is the tenant this session last switched to, sent with each
+	// call as the web page does (X-Signalith-Tenant).
+	tenant string
 	t      *testing.T
 	r      *runner
 	addr   string
@@ -297,6 +300,9 @@ func (rs *running) call(addr, method, path, body string) (int, map[string]any, e
 	req, _ := http.NewRequest(method, rs.scheme+"://"+addr+path, strings.NewReader(body))
 	req.Header.Set("Cookie", rs.cookie)
 	req.Header.Set("Content-Type", "application/json")
+	if rs.tenant != "" {
+		req.Header.Set("X-Signalith-Tenant", rs.tenant)
+	}
 	resp, err := rs.client.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -304,6 +310,11 @@ func (rs *running) call(addr, method, path, body string) (int, map[string]any, e
 	defer resp.Body.Close()
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if method == "POST" && path == "/api/tenants/switch" && resp.StatusCode == http.StatusOK {
+		var sw struct{ Tenant string }
+		_ = json.Unmarshal([]byte(body), &sw)
+		rs.tenant = sw.Tenant
+	}
 	return resp.StatusCode, out, nil
 }
 
