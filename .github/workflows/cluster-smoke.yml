@@ -30,6 +30,8 @@ jobs:
       COMPOSE: docker compose -f deploy/docker/docker-compose.cluster.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the image
         run: docker build -f deploy/docker/Dockerfile -t signalith:local .
       - name: Start the lab
