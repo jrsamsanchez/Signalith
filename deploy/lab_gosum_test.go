@@ -18,7 +18,7 @@ func TestLabPinsTheGoOfGoMod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^go (\S+)$`).FindSubmatch(mod)
+	m := regexp.MustCompile(`(?m)^go (\S+)\r?$`).FindSubmatch(mod)
 	if m == nil {
 		t.Fatal("no go line in go.mod")
 	}
@@ -29,7 +29,7 @@ func TestLabPinsTheGoOfGoMod(t *testing.T) {
 	pinned := map[string]bool{}
 	line := regexp.MustCompile(`^[0-9a-f]{64}  (\S+)$`)
 	for _, l := range strings.Split(strings.TrimSpace(string(sums)), "\n") {
-		f := line.FindStringSubmatch(l)
+		f := line.FindStringSubmatch(strings.TrimSuffix(l, "\r"))
 		if f == nil {
 			t.Fatalf("lab/go.sha256: %q is not a sha256sum line", l)
 		}

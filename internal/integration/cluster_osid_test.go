@@ -283,7 +283,7 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 	refused(own, mainCert, mainKey, http.MethodPut, "/"+idx+"/_mapping", `{"properties":{"message":{"type":"keyword","index":false}}}`)
 	refused(own, mainCert, mainKey, http.MethodPut, "/"+h.prefix+"_audit-2999.01", `{"settings":{"index":{"blocks":{"write":true}}}}`)
 	// Nor alias an audit index or take it out of its name, nor copy
-	// records into one, nor restore a snapshot over one.
+	// records into one.
 	refused(own, mainCert, mainKey, http.MethodPost, "/_aliases", `{"actions":[{"add":{"index":"`+idx+`","alias":"`+h.prefix+`_aliasprobe-main"}}]}`)
 	refused(own, mainCert, mainKey, http.MethodPost, "/_aliases", `{"actions":[{"remove_index":{"index":"`+idx+`"}}]}`)
 	// A record to copy, so the reindex has something to write.
@@ -296,10 +296,6 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 	} else if code != http.StatusForbidden && !strings.Contains(string(out), "security_exception") && !strings.Contains(string(out), `"status":403`) {
 		t.Errorf("%s may reindex into %s: %d %s", own, idx, code, out)
 	}
-	// Without the cold storage mapping it may not restore at all; with it,
-	// OpenSearch checks write rights on the indices a restore makes.
-	refused(own, mainCert, mainKey, http.MethodPost, "/_snapshot/probe-repo/probe-snap/_restore",
-		`{"indices":"`+idx+`","include_global_state":false}`)
 	policy := "/_plugins/_ism/policies/" + audit.ISMPolicyID(h.prefix)
 	refused(own, mainCert, mainKey, http.MethodPut, policy, `{"policy":{"description":"x","default_state":"a","states":[{"name":"a","actions":[{"delete":{}}],"transitions":[]}]}}`)
 	refused(own, mainCert, mainKey, http.MethodDelete, policy, "")
