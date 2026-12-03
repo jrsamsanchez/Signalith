@@ -466,6 +466,8 @@ func TestHTTPProbe(t *testing.T) {
 			http.Error(w, "Bad Gateway", http.StatusBadGateway)
 		case node == "n_503":
 			http.Error(w, "no healthy upstream", http.StatusServiceUnavailable)
+		case node == "n_redirect":
+			http.Redirect(w, r, "https://example.invalid/livez", http.StatusMovedPermanently)
 		case node == "n_page":
 			_, _ = w.Write([]byte("<html>maintenance</html>"))
 		default:
@@ -484,6 +486,9 @@ func TestHTTPProbe(t *testing.T) {
 	}
 	if err := probe(ctx(), "n_a", srv.URL); err != nil {
 		t.Errorf("the server meant: %v", err)
+	}
+	if err := probe(ctx(), "n_redirect", srv.URL); !errors.Is(err, ErrProbeUnsure) || !strings.Contains(err.Error(), "redirects") {
+		t.Errorf("an address that redirects: %v", err)
 	}
 	if err := probe(ctx(), "n_old", srv.URL); !errors.Is(err, ErrProbeUnsure) {
 		t.Errorf("an older server: %v", err)

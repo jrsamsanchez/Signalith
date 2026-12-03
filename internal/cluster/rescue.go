@@ -287,6 +287,10 @@ func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, no
 			return fmt.Errorf("%w (%s)", ErrProbeOtherNode, nodeURL)
 		case resp.StatusCode == http.StatusOK && bytes.HasPrefix(bytes.TrimSpace(body), []byte(`{"live":true`)):
 			return fmt.Errorf("%w (%s)", ErrProbeUnsure, nodeURL)
+		case resp.StatusCode >= 300 && resp.StatusCode < 400:
+			// Something in front redirects (http:// to https://, say):
+			// the probe does not follow it, so it learns nothing either way.
+			return fmt.Errorf("%w (server.node_url %s redirects: %s)", ErrProbeUnsure, nodeURL, resp.Status)
 		}
 		return fmt.Errorf("%s answers %s, not as the server meant", nodeURL, resp.Status)
 	}
