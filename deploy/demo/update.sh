@@ -8,8 +8,8 @@
 # the check fails, the demo keeps running the image it has and this script
 # exits with an error, which `systemctl status signalith-demo-update` shows.
 #
-# The new commit of main is checked first too: the demo moves to it only
-# when GitHub signed it (main changes only through pull requests merged on
+# The new commits of main are checked first too: the demo moves to them
+# only when GitHub signed each one (main changes only through pull requests merged on
 # GitHub, which signs each one with its web-flow key), so the compose files
 # the demo runs come from main and nowhere else.
 #
@@ -36,16 +36,21 @@ main() {
     curl -fsSL https://github.com/web-flow.gpg | GNUPGHOME=$gnupghome gpg --batch --quiet --import
   fi
   git fetch --quiet origin main
-  sig=$(GNUPGHOME=$gnupghome git log -1 --format='%G?:%GF' FETCH_HEAD)
-  case "$sig" in
-    # G or U: a good signature (U only says the key is not marked trusted,
-    # which a keyring holding nothing but this key does not need).
-    [GU]:*"$webflow_key") ;;
-    *)
-      echo "The newest commit of main ($(git rev-parse --short FETCH_HEAD)) is not signed by GitHub ($sig); the demo was not changed." >&2
-      exit 1
-      ;;
-  esac
+  # Every new commit, not only the newest: a commit GitHub signed can sit
+  # on top of one pushed without it.
+  bad=$(GNUPGHOME=$gnupghome git log --format='%H %G? %GF' HEAD..FETCH_HEAD |
+    while read -r commit status fpr; do
+      # G or U: a good signature (U only says the key is not marked trusted,
+      # which a keyring holding nothing but this key does not need).
+      case "$status:$fpr" in
+        [GU]:*"$webflow_key") ;;
+        *) echo "$commit ($status)" ;;
+      esac
+    done)
+  if [ -n "$bad" ]; then
+    echo "Commits of main not signed by GitHub: $bad; the demo was not changed." >&2
+    exit 1
+  fi
   git merge --quiet --ff-only FETCH_HEAD
 
   docker pull --quiet "$repo:main" >/dev/null
