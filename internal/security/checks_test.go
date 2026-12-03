@@ -809,6 +809,28 @@ func TestProxies(t *testing.T) {
 	})
 }
 
+// Among several servers, a plain http:// address for the others means
+// no server stands in for that one while OpenSearch's disk is full
+// (STO3-03).
+func TestNodeURLs(t *testing.T) {
+	runCases(t, "transit.node_url", []checkCase{
+		{name: "one server", state: ""},
+		{name: "one server, plain", set: func(f *Facts) { f.Runtime.PlainNodeURLs = []string{"siem-1"} }, state: ""},
+		{name: "https", set: func(f *Facts) { f.Runtime.ClusterServer = "siem-1" }, state: Good,
+			line: "The servers reach each other at https:// addresses."},
+		{name: "plain", set: func(f *Facts) {
+			f.Runtime.ClusterServer, f.Runtime.PlainNodeURLs = "siem-1", []string{"siem-1", "siem-2"}
+		}, state: Attention,
+			line: "The other servers reach siem-1 and siem-2 at plain http://, where anyone on the network could answer for a server or hide it. " +
+				"So while OpenSearch's disk is full, no server runs the disk guard in place of such a server if it stops.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Setting != "server.node_url" || c.Fix.Docs == nil || c.Fix.Docs.Anchor != "when-opensearchs-disk-is-full" {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+	})
+}
+
 func TestMasterKey(t *testing.T) {
 	path := "/var/lib/signalith/keys/master.key"
 	runCases(t, "rest.master_key", []checkCase{

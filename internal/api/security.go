@@ -411,6 +411,11 @@ func (s *Server) runtimeFacts(now time.Time, inContainer bool) *security.Runtime
 		servers := s.Cluster.Status().Servers
 		if len(servers) > 1 {
 			rt.ClusterServer = s.serverName()
+			for _, sv := range servers {
+				if sv.Detail != nil && cluster.PlainNodeURL(sv.Detail.NodeURL) {
+					rt.PlainNodeURLs = append(rt.PlainNodeURLs, sv.Name)
+				}
+			}
 		}
 		for _, sv := range servers {
 			if sv.Self && sv.Detail != nil && sv.Detail.OSIdentity != nil && sv.Detail.OSIdentity.CRL != nil {

@@ -224,8 +224,9 @@ var (
 	// many servers share (server.node_url is a load balancer's).
 	ErrProbeOtherNode = errors.New("another server answers at this address")
 	// ErrProbeUnsure: a server that does not say which one it is (an
-	// older version, one that is starting), or a certificate this server
-	// cannot verify.
+	// older version, one that is starting), a certificate this server
+	// cannot verify, or any other answer, such as a proxy's error page or a
+	// sign-in prompt, that cannot be told to come from the server meant.
 	ErrProbeUnsure = errors.New("what answers does not show which server it is")
 )
 
@@ -239,11 +240,13 @@ func probeUnsure(err error) bool {
 // the server meant answers and says so (ProbeNodeHeader names its node
 // id). Another server at the address (ProbeOtherNode), a Signalith that
 // does not say which server it is, or a certificate this server cannot
-// verify return an error that wraps ErrProbeOtherNode or ErrProbeUnsure:
-// they show neither that it runs nor that it is gone. Any other error
-// (nothing answers in time, a server that is hung though its computer
-// still accepts connections, or another answer such as a reverse proxy's
-// 502 for a backend that is down) counts as the server being gone.
+// verify, and any other HTTP answer (a reverse proxy's 502, a front that
+// asks to sign in or does not route /livez) return an error that wraps
+// ErrProbeOtherNode or ErrProbeUnsure: they show neither that it runs nor
+// that it is gone, since something in front may answer so while the
+// server runs. Only no answer at all (nothing listens, or nothing answers
+// in time, as for a server that is hung though its computer still
+// accepts connections) counts as the server being gone.
 // roots returns the certificate authorities to trust, nil for the
 // system's.
 func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, nodeURL string) error {
@@ -292,8 +295,15 @@ func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, no
 			// the probe does not follow it, so it learns nothing either way.
 			return fmt.Errorf("%w (server.node_url %s redirects: %s)", ErrProbeUnsure, nodeURL, resp.Status)
 		}
-		return fmt.Errorf("%s answers %s, not as the server meant", nodeURL, resp.Status)
+		return fmt.Errorf("%w (%s answers %s, not as the server meant)", ErrProbeUnsure, nodeURL, resp.Status)
 	}
+}
+
+// PlainNodeURL reports whether a node URL is plain http://, over which a
+// probe's answer, or its lack, proves nothing: no server stands in for one
+// it reaches only so.
+func PlainNodeURL(u string) bool {
+	return len(u) >= 7 && strings.EqualFold(u[:7], "http://")
 }
 
 // probeEvery is how often, while OpenSearch refuses writes, a server
@@ -435,6 +445,10 @@ func (n *Node) mayRescue(doc LeaseDoc) (bool, string) {
 	m := n.members[doc.Holder]
 	if m == nil || m.hb.NodeURL == "" {
 		return false, fmt.Sprintf("%s's address for the other servers (server.node_url) is not known, so it cannot tell whether %s still runs", name, name)
+	}
+	if PlainNodeURL(m.hb.NodeURL) {
+		// Anyone on the path could drop the probes, or answer for it.
+		return false, fmt.Sprintf("%s's address for the other servers (server.node_url) %s is plain http://, so nobody on the network can be ruled out answering for it or hiding it; set server.node_url to its https:// address", name, m.hb.NodeURL)
 	}
 	if !n.silentLocked(m) {
 		if n.answersLocked(m) {

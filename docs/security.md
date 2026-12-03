@@ -299,6 +299,22 @@ older reason in the last day.
 **To fix:** list only the proxies' own addresses. See
 [Behind a reverse proxy](https.md#behind-a-reverse-proxy).
 
+### Addresses between servers
+
+Shown when several servers share OpenSearch.
+
+**Looks at:** each server's address for the other servers (`server.node_url`), from
+its last sign of life.
+
+- Good: every server's address is `https://`.
+- Needs attention: a server's address is plain `http://`. While OpenSearch's disk is
+  full, the other servers ask that address whether the server that runs the jobs
+  still runs. Over plain `http://` anyone on the network could answer for it or hide
+  it, so no server stands in for one reached that way, and the disk guard waits.
+
+**To fix:** set `server.node_url` on that server to its `https://` address. See
+[When OpenSearch's disk is full](servers.md#when-opensearchs-disk-is-full).
+
 ## At rest
 
 Whether stored passwords, keys and events are protected on disk.

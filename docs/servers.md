@@ -244,15 +244,18 @@ If the server that runs the jobs stops while the disk is full, nobody can take t
 jobs over until OpenSearch takes writes again. So the other servers check whether it
 still answers at its address for the other servers (`server.node_url`): they ask its
 `/livez` for that server by node id, and only an answer in which it names itself
-counts. A server that is hung (its computer still accepts connections, but nothing
-answers) counts as gone, and so does any other answer, such as a reverse proxy's
-`502` or `503` for a server that is down. An answer from another server behind the
-same address (a load balancer), from a server of an earlier version, or with a
-certificate the asking server can't check proves nothing either way: it does not
-count as an answer, but a server is never taken for gone while such answers come
-back. So `server.node_url` must be each server's own address: when it is a load
-balancer's, nobody stands in for that server, and the Servers page and the log say
-so. Once it has
+counts. Only no answer at all counts as gone: nothing listens, or nothing answers in
+time (a server that is hung while its computer still accepts connections). Any other
+answer proves nothing either way: one from another server behind the same address (a
+load balancer), from a server of an earlier version, with a certificate the asking
+server can't check, or from something in front of it (a reverse proxy's `502`, a
+sign-in prompt, a `404`). It does not count as an answer, but a server is never taken
+for gone while such answers come back. So `server.node_url` must be each server's own
+address: when it is a load balancer's, nobody stands in for that server, and the
+Servers page and the log say so. It must also be `https://`: over plain `http://`
+anyone on the network could answer for a server or hide it, so nobody stands in for a
+server reached that way, and the Security page says so
+([Addresses between servers](security.md#addresses-between-servers)). Once it has
 not answered for 30 seconds, one server that may run the jobs (the one with the
 lowest node id of those up, whose files are the same) runs the disk guard in its
 place. It writes nothing to the cluster's records, and stops as soon as writes work
