@@ -314,34 +314,6 @@ func lateScope(q *query.Query, sample query.Expr, from, to time.Time) (query.Exp
 	return andExpr(q.Search, writtenIn(from, to)), q.Datamodel, q.Index
 }
 
-// lateHorizon is the oldest end, not included, of a slot that runs again
-// for late events in the run of slot: LateHorizon back, and the slot
-// before for a rule that runs once a day or less often.
-func lateHorizon(slot time.Time, sched time.Duration) time.Time {
-	return slot.Add(-LateHorizon - sched + time.Second)
-}
-
-// lateGrid is every how many slots a rule runs slots again for late
-// events: those half its lookback apart, at least every slot.
-func lateGrid(sched, lookback time.Duration) int64 {
-	return max(int64(lookback/2/sched), 1)
-}
-
-// onGrid says whether the slot ending at e is one of every grid slots.
-func onGrid(e time.Time, sched time.Duration, grid int64) bool {
-	return grid <= 1 || floorDiv(e.Unix(), slotSeconds(sched))%grid == 0
-}
-
-// lateScope is what a question about late events searches: the events of
-// q's own search written in [from, to), or of every source for a query
-// that reads others.
-func lateScope(q *query.Query, sample query.Expr, from, to time.Time) (query.Expr, string, string) {
-	if readsOthers(q) {
-		return andExpr(sample, writtenIn(from, to)), "", ""
-	}
-	return andExpr(q.Search, writtenIn(from, to)), q.Datamodel, q.Index
-}
-
 // lateCount counts the events of q written in [from, to) before its
 // window, as lateSlots asks about them.
 func (s *Scheduler) lateCount(ctx context.Context, q *query.Query, sched time.Duration, sample query.Expr, from, slot time.Time) (int64, error) {
