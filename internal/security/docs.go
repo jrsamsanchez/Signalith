@@ -63,6 +63,7 @@ var (
 	docRetArchives        = DocLink{File: "retention.md", Anchor: "archives"}
 	docUsersBuiltin       = DocLink{File: "users.md", Anchor: "the-built-in-admin"}
 	docUsersLocal         = DocLink{File: "users.md", Anchor: "managing-local-users"}
+	docUsersShort         = DocLink{File: "users.md", Anchor: "short-passwords-from-before"}
 	docUsersDirectory     = DocLink{File: "users.md", Anchor: "set-it-up"}
 	docUsersMFA           = DocLink{File: "users.md", Anchor: "two-step-sign-in"}
 	docStartLinux         = DocLink{File: "getting-started.md", Anchor: "linux"}
@@ -89,7 +90,7 @@ func AllDocs() []DocLink {
 	return []DocLink{docHTTPSUpgrade, docHTTPSProxy, docHTTPSOwn, docHTTPSNames, docHTTPSSwitch, docHTTPSReach,
 		docHTTPSAgents, docHTTPSTrust, docHTTPSOldToken, docClusterResetKey, docOSPoint, docOSLinux, docOSCerts, docOSDocker, docOSNotLoaded, docOSRoles, docEncDocker,
 		docEncElsewhere, docEncKey, docEncChange, docEncBackup, docEncWhat, docEncNot, docEncLosing, docEncDisk,
-		docEncInUse, docEncCommands, docRetArchives, docUsersBuiltin, docUsersLocal, docUsersDirectory, docStartLinux,
+		docEncInUse, docEncCommands, docRetArchives, docUsersBuiltin, docUsersLocal, docUsersShort, docUsersDirectory, docStartLinux,
 		docStartWindows, docDockerStart, docServersIdentity, docServersCRL, docSecSyslog, docSecDisk, docSecOSDisk, docSecFiles, docTokensHow, docTokensReplace,
 		docAPITokens, docSecNotChecked, docKubernetesSecurity, docBackupRole, docOSAuditLogin}
 }

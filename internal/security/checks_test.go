@@ -1297,10 +1297,39 @@ func TestUserFactsFrom(t *testing.T) {
 	mk("bob", users.Viewer, true)
 	st.Now = func() time.Time { return now }
 	mk("carol", users.Viewer, true)
+	mk("dave", users.Analyst, false)
+	mk("erin", users.Analyst, false)
+	// Short passwords seen at sign-in: only accounts without a second
+	// step count.
+	ctx := context.Background()
+	st.NoteShortPassword(ctx, "dave", true)
+	st.NoteShortPassword(ctx, "erin", true)
+	st.Now = time.Now
+	secret, _ := st.BeginMFA(ctx, "erin")
+	code, _ := users.TOTP(secret, time.Now())
+	if _, err := st.ConfirmMFA(ctx, "erin", code); err != nil {
+		t.Fatal(err)
+	}
 	u := UserFactsFrom(st, "admin", now)
-	if !u.Local || u.OtherAdmins != 1 || u.Others != 2 || len(u.StaleTemporary) != 1 || u.StaleTemporary[0] != "bob" {
+	if !u.Local || u.OtherAdmins != 1 || u.Others != 4 || len(u.StaleTemporary) != 1 || u.StaleTemporary[0] != "bob" ||
+		strings.Join(u.ShortPasswords, ",") != "dave" {
 		t.Errorf("%+v", u)
 	}
+}
+
+func TestShortPasswords(t *testing.T) {
+	runCases(t, "accounts.short_passwords", []checkCase{
+		{name: "no local users", state: ""},
+		{name: "good", set: func(f *Facts) { f.Users.Local = true }, state: Good,
+			line: "No account without a second step signed in with a password shorter than 15 characters."},
+		{name: "short", set: func(f *Facts) { f.Users.Local = true; f.Users.ShortPasswords = []string{"bob", "carol"} }, state: Attention,
+			line: "2 accounts sign in with a password shorter than 15 characters and no second step: bob and carol.",
+			fix: func(t *testing.T, c *Check) {
+				if c.Fix.Docs == nil || c.Fix.Docs.Anchor != "short-passwords-from-before" || c.Fix.Page == nil {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
+	})
 }
 
 // With shared users the store cannot tell the built-in admin's last

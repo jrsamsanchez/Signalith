@@ -311,11 +311,30 @@ These follow NIST SP 800-63B: there are no rules about mixing upper case, digits
 symbols. The minimum is 15 characters for every account, what SP 800-63B-4 asks for
 when a password is the only way an account signs in (analysts and viewers, unless
 [two-step sign-in](#two-step-sign-in) is required of them); a passphrase of a few
-words is the easy way to get there. Passwords set before these rules (versions before
-0.4.3 asked for 8 characters) are not checked again: sign-in never checks the length,
-and they keep working until they are changed. A `SIGNALITH_ADMIN_PASSWORD` shorter than
-15 characters also keeps working, with a warning on the Health page. Temporary
-passwords Signalith makes up always pass.
+words is the easy way to get there. Temporary passwords Signalith makes up always pass.
+
+### Short passwords from before
+
+Passwords set before these rules (versions before 0.4.3 asked for 8 characters) are not
+checked against the rules again, but their length is, at each sign-in of a local user:
+
+- **On the sign-in page, without two-step sign-in**, a password shorter than 15
+  characters must be changed before anything else, as a temporary password must. The
+  page says "Your password is shorter than 15 characters; choose a longer one."
+- **With two-step sign-in on** for the account (an authenticator app or a passkey), it
+  is not asked: SP 800-63B-4 allows 8 characters when the password is one of two
+  factors. Should two-step sign-in be turned off later, the change is asked at once.
+- **Over HTTP Basic** (scripts), it keeps working, so nothing breaks; the sign-in's
+  audit record says `short_password=true`. The next sign-in on the page asks for the
+  change.
+
+Signalith keeps only the fact that the password was short and when that was seen
+(`short_password_seen`), nothing else about it; a new password, or a sign-in with a long
+one, clears it. The Security page counts the accounts that still have one and no second
+step ([Short passwords](security.md#short-passwords)). The built-in admin and directory
+users are not asked: a `SIGNALITH_ADMIN_PASSWORD` shorter than 15 characters keeps
+working, with a warning on the Health page, and a directory user's password is the
+directory's.
 
 ## Signing in
 

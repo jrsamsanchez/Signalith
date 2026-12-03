@@ -138,6 +138,28 @@ func checkTempPasswords(f *Facts) *Check {
 	return &Check{State: Good, Line: "Nobody is left on a temporary password."}
 }
 
+// checkShortPasswords: accounts.short_passwords. NIST SP 800-63B-4 asks
+// for 15 characters when a password is the only way an account signs in;
+// versions before 0.4.3 took 8. Only sign-in sees the password, so an
+// account counts once it signed in since.
+func checkShortPasswords(f *Facts) *Check {
+	u := f.Users
+	if !u.Local {
+		return nil
+	}
+	if n := len(u.ShortPasswords); n > 0 {
+		return &Check{State: Attention, Line: itoa(n) + plural(n, " account signs", " accounts sign") +
+			" in with a password shorter than 15 characters and no second step: " + shorten(u.ShortPasswords, 5) + ".",
+			Details: []string{"These passwords were set before 15 characters were asked for. A sign-in on the page asks for a longer one first; over HTTP Basic they still work. " +
+				"Accounts with two-step sign-in are not counted, and accounts that have not signed in since the upgrade cannot be told yet."},
+			Fix: &Fix{Steps: []string{
+				"Ask them to sign in and choose a longer password, or turn on two-step sign-in for them.",
+				"For a script that signs in with HTTP Basic, give its account a longer password or use an API token.",
+			}, Page: &PageLink{ID: "users", Label: "Open Users"}, Docs: docLabeled(docUsersShort, "Short passwords from before")}}
+	}
+	return &Check{State: Good, Line: "No account without a second step signed in with a password shorter than 15 characters."}
+}
+
 // checkDirectory: accounts.directory.
 func checkDirectory(f *Facts) *Check {
 	d := f.Directory
