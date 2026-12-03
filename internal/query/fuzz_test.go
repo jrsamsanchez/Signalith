@@ -12,6 +12,7 @@ import (
 )
 
 var fuzzSeeds = []string{
+	"index=signalith-a-2026.11.01 OR index=signalith-b-2026.11.02 | stats count",
 	`datamodel=Authentication action=failure earliest=-24h latest=now`,
 	`a=1 b=2 OR c=3`,
 	`NOT user=root src IN (10.0.0.1, "10.0.0.2") "failed password" ssh*`,

@@ -252,6 +252,12 @@ type Result struct {
 	// Approximate is set when OpenSearch could not be sure the series
 	// a timechart split by a field shows are those with the most events.
 	Approximate bool `json:"approximate,omitempty"`
+	// Estimated is set when OpenSearch estimated some numbers: a
+	// percentile or median, or a distinct count above 3,000.
+	Estimated bool `json:"estimated,omitempty"`
+	// MixedFields lists fields that some indices store as numbers, so
+	// the search's text comparisons on them skipped those indices.
+	MixedFields []string `json:"mixed_fields,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -279,9 +285,12 @@ type Plan struct {
 	SampleLimit int `json:"sample_limit,omitempty"`
 
 	transform query.Command
-	post      []query.Command
-	threat    *query.ThreatMatch
-	sum       *summaryUse
+	// headCapped is set when a leading head asks for more events than a
+	// search returns, so a result with fewer rows than matched is cut.
+	headCapped bool
+	post       []query.Command
+	threat     *query.ThreatMatch
+	sum        *summaryUse
 	// fill is a fillnull of by fields just before stats, run in
 	// OpenSearch as buckets for events that lack those fields.
 	fill *query.Fillnull
@@ -694,6 +703,9 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 		// A head after commands that work row by row, or on the rows
 		// above (accum), needs only that many events.
 		size = min(n, o.MaxEvents)
+		if n > size {
+			p.headCapped = true
+		}
 	} else if needsAllEvents(cmds) {
 		size = o.MaxEvents
 		p.SampleLimit = size
@@ -941,6 +953,9 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 		res, err = e.eventCount(ctx, p)
 	default:
 		res, err = e.fetch(ctx, p)
+		if err == nil && (p.Mode == "stats" || p.Mode == "timechart") {
+			res.Estimated = estimatedAggs(p.transform, res.Rows)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -950,6 +965,10 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 	}
 	if p.SampleLimit > 0 && p.Mode == "events" && res.Matched > int64(len(res.Rows)) {
 		res.Sampled = len(res.Rows)
+	}
+	if p.headCapped && res.Matched > int64(len(res.Rows)) {
+		// head asked for more events than a search returns (SRCH3-12).
+		res.Truncated = true
 	}
 	if len(p.post) == 0 {
 		return res, nil
@@ -1046,6 +1065,7 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries}
+	res.MixedFields, _ = resp[mixedFieldsKey].([]string)
 	summed := p.sum != nil
 	if summed {
 		aggs, _ := resp["aggregations"].(map[string]any)

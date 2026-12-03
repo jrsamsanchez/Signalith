@@ -58,10 +58,10 @@ func TestGuardDSL(t *testing.T) {
 	if strings.Join(fields, ",") != "mixf,mixf,bytes,user" {
 		t.Errorf("fields %v", fields)
 	}
-	changed := false
-	got := asJSONString(guardDSL(q, map[string][]string{"mixf": {"day-1"}, "bytes": nil}, &changed))
+	guarded := map[string]bool{}
+	got := asJSONString(guardDSL(q, map[string][]string{"mixf": {"day-1"}, "bytes": nil}, guarded))
 	want := `{"bool":{"filter":[{"bool":{"filter":[{"terms":{"_index":["day-1"]}},{"term":{"mixf":{"case_insensitive":true,"value":"abc"}}}]}},{"term":{"mixf":{"value":"5"}}},{"bool":{"must_not":[{"bool":{"filter":[{"terms":{"_index":["day-1"]}},{"wildcard":{"mixf":{"value":"a*"}}}]}}]}},{"match_none":{}},{"term":{"user":{"case_insensitive":true,"value":"bob"}}}],"minimum_should_match":1}}`
-	if !changed || got != want {
+	if len(guarded) != 2 || !guarded["mixf"] || !guarded["bytes"] || got != want {
 		t.Errorf("guarded:\n%s\nwant\n%s", got, want)
 	}
 }

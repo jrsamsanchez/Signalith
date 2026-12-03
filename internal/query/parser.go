@@ -176,8 +176,10 @@ func (p *parser) parseSearch(q *Query) error {
 			p.next()
 			continue
 		}
-		// Pull out the special top-level terms.
-		if t.kind == tokWord && p.peekAt(1).kind == tokOp && p.peekAt(1).text == "=" {
+		// Pull out the special top-level terms. An index= next to OR, or
+		// after another index=, stays a term that filters the index field,
+		// so index=a OR index=b reads both (STO3-02).
+		if t.kind == tokWord && p.peekAt(1).kind == tokOp && p.peekAt(1).text == "=" && !p.indexTerm(q) {
 			switch strings.ToLower(t.text) {
 			case "datamodel", "index", "earliest", "latest":
 				p.next()
@@ -224,6 +226,23 @@ func (p *parser) parseSearch(q *Query) error {
 	}
 	q.Search = simplifyAnd(terms)
 	return nil
+}
+
+// indexTerm reports whether the index= at the current token is a term
+// rather than the search's index pattern: a pattern is already set, or
+// OR comes before or after it.
+func (p *parser) indexTerm(q *Query) bool {
+	if !strings.EqualFold(p.peek().text, "index") {
+		return false
+	}
+	if q.Index != "" {
+		return true
+	}
+	if p.i > 0 && p.toks[p.i-1].kind == tokWord && p.toks[p.i-1].text == "OR" {
+		return true
+	}
+	after := p.peekAt(3)
+	return after.kind == tokWord && after.text == "OR"
 }
 
 func simplifyAnd(terms []Expr) Expr {
