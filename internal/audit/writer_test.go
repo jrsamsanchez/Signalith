@@ -5,6 +5,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,5 +203,49 @@ func TestLoginRefusalKeepsTheSpool(t *testing.T) {
 				t.Fatalf("report %+v, stats %+v", r, s2.Stats())
 			}
 		})
+	}
+}
+
+// A login OpenSearch keeps refusing is raised once as an audit.refused
+// record, handed to the tap, before the spool fills.
+func TestLoginRefusalIsRaised(t *testing.T) {
+	LoginRefusedAlert = 0
+	defer func() { LoginRefusedAlert = 15 * time.Minute }()
+	refusing := bulkFunc(func(_ context.Context, docs []store.IndexedDoc) ([]store.BulkItemError, error) {
+		var errs []store.BulkItemError
+		for i, d := range docs {
+			errs = append(errs, store.BulkItemError{Index: d.Index, Pos: i, Type: "security_exception", Status: 403, Reason: "no permissions"})
+		}
+		return errs, nil
+	})
+	s := newTestSink(t, SinkOptions{Dir: filepath.Join(t.TempDir(), "spool"), NodeID: "n1", Prefix: testPrefix})
+	s.SetKeySource(keySource("k1"))
+	var tapped []Event
+	s.SetTap(func(ev Event) { tapped = append(tapped, ev) })
+	s.SetTarget(refusing, testPrefix)
+	addN(s, 2, 0)
+	for range 3 {
+		if err := s.Flush(context.Background()); err == nil {
+			t.Fatal("flush succeeded while OpenSearch refused the login")
+		}
+	}
+	n := 0
+	for _, ev := range tapped {
+		if ev.Action == ActionRefused {
+			n++
+			if ev.Fields["since"] == "" || !strings.Contains(ev.Message, "login") {
+				t.Errorf("record %+v", ev)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d audit.refused records tapped, want 1: %+v", n, tapped)
+	}
+	// Another kind of failure is not a login refusal.
+	if isLoginRefused(errors.New("connection refused")) {
+		t.Error("a connection failure counted as a login refusal")
+	}
+	if !isLoginRefused(&store.Error{Status: 403}) {
+		t.Error("a 403 answer did not count as a login refusal")
 	}
 }

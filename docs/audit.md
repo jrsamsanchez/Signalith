@@ -118,7 +118,9 @@ an API key, and a feed's password and headers are only said to have changed, nev
 - When OpenSearch refuses the login a server writes with (401 or 403, such as a server of an
   earlier version after the security settings that take that right from its own login were
   loaded), the lines stay in the spool, in order, and are written once it may; they are not
-  dropped or counted as lost.
+  dropped or counted as lost. When the refusals go on for 15 minutes, the server writes an
+  `audit.refused` line saying so, and the **Audit records lost or settings tampered with**
+  alert goes out, before the spool fills and drops the oldest lines.
 - They are kept 400 days by default. Change that, or archive them before they are
   deleted, with the **Audit records** policy on the [Data retention](retention.md)
   page. The current month is never deleted.

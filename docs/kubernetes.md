@@ -218,11 +218,13 @@ opensearch:
 
 Its user needs the rights in
 [roles.yml](https://github.com/jrsamsanchez/Signalith/blob/main/deploy/docker/opensearch/security/roles.yml)
-([Securing OpenSearch](opensearch-security.md)).
+([Securing OpenSearch](opensearch-security.md)): both `signalith_server` and
+`signalith_audit_writer`, as a user that signs in with a password writes the audit records
+too ([A login of their own for the audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)).
 
 **Amazon OpenSearch Service** works this way. Put the domain in the cluster's VPC with
 fine-grained access control, allow HTTPS (443) to it from the cluster's security group
-only, and make an internal user for Signalith with a role holding the rights above; never
+only, and make an internal user for Signalith with roles holding the rights above (both roles); never
 give Signalith the master user. A domain access policy that allows `es:ESHttp*` to everyone
 is safe only together with the VPC and fine-grained access control, which then decides
 what each user may do. Its `ca.crt` is

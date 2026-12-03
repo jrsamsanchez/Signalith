@@ -132,6 +132,11 @@ type Sink struct {
 	lastErr   string
 	lastFlush time.Time
 	failing   bool
+	// refusedSince is when OpenSearch began refusing this server's
+	// login for audit writes, and refusedTold whether that has been
+	// raised as an audit.refused record since.
+	refusedSince time.Time
+	refusedTold  bool
 
 	// The chain (see chain.go): the key events are signed with now and
 	// the function giving it, where the chain is, whether that changed
@@ -779,9 +784,16 @@ func (s *Sink) Flush(ctx context.Context) error {
 			s.lastErr = err.Error()
 			first := !s.failing
 			s.failing = true
+			news := s.loginRefusedLocked(err)
 			s.mu.Unlock()
 			if first {
 				s.log.Warn("audit: cannot write the audit records to OpenSearch, keeping them spooled", "err", err)
+			}
+			if news != nil {
+				s.log.Warn("audit: OpenSearch keeps refusing this server's login for audit records; they stay in the spool", "err", err)
+				if tap := s.tapped(); tap != nil {
+					tap(*news)
+				}
 			}
 			return err
 		}
@@ -807,6 +819,7 @@ func (s *Sink) Flush(ctx context.Context) error {
 		s.log.Info("audit: writing the audit records to OpenSearch again")
 	}
 	s.failing = false
+	s.refusedSince, s.refusedTold = time.Time{}, false
 	s.lastErr = ""
 	s.lastFlush = s.now()
 	s.mu.Unlock()
@@ -857,6 +870,8 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 		for _, e := range errs {
 			switch {
 			case e.Conflict():
+			case loginRefusal(e):
+				return fmt.Errorf("opensearch refused an audit record for now: %s: %w", e.Reason, ErrLoginRefused)
 			case retryable(e):
 				return fmt.Errorf("opensearch refused an audit record for now: %s", e.Reason)
 			default:
@@ -901,6 +916,59 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 		s.mu.Unlock()
 	}
 	return nil
+}
+
+// ErrLoginRefused: OpenSearch refused the login the audit records are
+// written with.
+var ErrLoginRefused = errors.New("the login may not write audit records")
+
+// LoginRefusedAlert is how long OpenSearch may refuse the login for audit
+// writes before an audit.refused record says so: the records stay in the
+// spool meanwhile, and would be lost once it is full.
+var LoginRefusedAlert = 15 * time.Minute
+
+func loginRefusal(e store.BulkItemError) bool {
+	return e.Status == http.StatusForbidden || e.Status == http.StatusUnauthorized || e.Type == "security_exception"
+}
+
+// loginRefusedLocked notes a failed flush and returns the audit.refused
+// record to raise once OpenSearch has refused the login for
+// LoginRefusedAlert, once until a flush succeeds.
+func (s *Sink) loginRefusedLocked(err error) *Event {
+	if !isLoginRefused(err) {
+		s.refusedSince = time.Time{}
+		return nil
+	}
+	now := s.now()
+	if s.refusedSince.IsZero() {
+		s.refusedSince = now
+	}
+	if s.refusedTold || now.Sub(s.refusedSince) < LoginRefusedAlert {
+		return nil
+	}
+	s.refusedTold = true
+	ev := s.fillLocked(Event{
+		Action: ActionRefused, Level: slog.LevelWarn.String(),
+		Message: "audit.refused: OpenSearch refuses this server's login for audit records; they stay in the spool, and the oldest are lost once it is full",
+		Fields: map[string]string{"reason": cut(err.Error(), 500), "since": s.refusedSince.UTC().Format(time.RFC3339),
+			"spooled_bytes": strconv.FormatInt(s.total, 10)},
+	})
+	ev.Time = now.UTC()
+	s.addLocked(ev)
+	return &ev
+}
+
+// isLoginRefused reports whether err is OpenSearch refusing the login,
+// for one record or the whole request.
+func isLoginRefused(err error) bool {
+	if errors.Is(err, ErrLoginRefused) {
+		return true
+	}
+	var se *store.Error
+	if errors.As(err, &se) {
+		return se.Status == http.StatusForbidden || se.Status == http.StatusUnauthorized
+	}
+	return strings.Contains(err.Error(), "security_exception")
 }
 
 // retryable reports whether OpenSearch refused a document only for now.
