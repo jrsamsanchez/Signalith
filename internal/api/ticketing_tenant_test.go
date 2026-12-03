@@ -111,7 +111,8 @@ func TestTicketingStaysInTenant(t *testing.T) {
 	}
 	save := `{"connections":[{"id":"desk","name":"Desk","type":"servicenow","url":"` + sn.URL + `","auth":"basic",
 		"username":"svc","password":"sn-password-123","allow_loopback":true}]}`
-	if code, body, _ := call(t, front, "PUT", "/api/ticketing", save, "", "", cookie); code != 200 {
+	// The page names its tenant, as the web app does (WF3-02).
+	if code, body := callTenant(t, front, "PUT", "/api/ticketing", save, "acme", cookie); code != 200 {
 		t.Fatalf("save in acme: %d %v", code, body)
 	}
 	if set, _ := svcs["acme"].Settings.Settings(); len(set.Connections) != 1 {

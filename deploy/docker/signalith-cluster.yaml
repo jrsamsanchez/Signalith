@@ -47,10 +47,9 @@ auth:
   # 0.3.1 keeps the name it has (admin): the name its servers share is
   # used, so it signs in as before.
   admin_user: signalithadmin
-  # Left out, admins must set up two-step sign-in, and their password no
-  # longer works over HTTP Basic. This lab's smoke test (cluster-smoke.sh)
-  # signs in that way, so it is off here: use admins for anything else.
-  mfa_required: "off"
+  # Admins set up two-step sign-in when they first sign in, and their
+  # password no longer works over HTTP Basic (the default, here too).
+  mfa_required: admins
 cluster:
   # May run the background jobs (detections, threat intel downloads,
   # retention). Servers that share one OpenSearch take turns; turn it off

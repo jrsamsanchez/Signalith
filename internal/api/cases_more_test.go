@@ -157,7 +157,7 @@ func TestCasesErrors(t *testing.T) {
 	if err := srv.Findings.Delete(context.Background(), "f-done"); err != nil {
 		t.Fatal(err)
 	}
-	code, out = do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"resolved","close_findings":true,"disposition":"true_positive"}`, true)
+	code, out = do(t, ts, "PATCH", "/api/cases/"+id, `{"status":"resolved","close_findings":true,"disposition":"true_positive","expect":{"status":"in_progress"}}`, true)
 	if code != http.StatusOK || out["findings_closed"] != float64(1) || out["failed"].(map[string]any)["f-done"] == nil {
 		t.Fatalf("close: %d %v", code, out)
 	}
@@ -185,7 +185,7 @@ func TestCasesErrors(t *testing.T) {
 		}
 	}
 	store.failing(cases.ErrBusy)
-	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"severity":"low"}`, true); code != http.StatusConflict || out["error"] != errCaseBusy.Error() {
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"severity":"low","expect":{"severity":"medium"}}`, true); code != http.StatusConflict || out["error"] != errCaseBusy.Error() {
 		t.Errorf("busy: %d %v", code, out)
 	}
 	store.failing(nil)

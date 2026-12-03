@@ -508,8 +508,17 @@ func (r *runner) cleanup() {
 		}
 	}
 	if r.caseID != "" {
-		closed := "closed"
-		_ = r.admin[0].Do(ctx, http.MethodPatch, "/api/cases/"+url.PathEscape(r.caseID), map[string]any{"status": &closed}, nil)
+		// A change names the status it was based on (WF3-01).
+		var cur struct {
+			Case struct {
+				Status string `json:"status"`
+			} `json:"case"`
+		}
+		if r.admin[0].Do(ctx, http.MethodGet, "/api/cases/"+url.PathEscape(r.caseID), nil, &cur) == nil {
+			closed := "closed"
+			_ = r.admin[0].Do(ctx, http.MethodPatch, "/api/cases/"+url.PathEscape(r.caseID),
+				map[string]any{"status": &closed, "expect": map[string]string{"status": cur.Case.Status}}, nil)
+		}
 	}
 }
 

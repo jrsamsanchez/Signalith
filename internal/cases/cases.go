@@ -64,6 +64,16 @@ const (
 	// Headroom is how far past MaxBytes a full case may still grow by
 	// changes that add no timeline entry, such as closing it (WF3-06).
 	Headroom = 1 << 20
+	// SmallChange is the most a change may add to a case past its
+	// headroom, or to one stored too large before the limit existed: room
+	// for a status, owner or severity and a short resolution, so such a
+	// case can always be closed, reopened or reassigned.
+	SmallChange = 2 << 10
+	// MaxHistory is how many field changes a case past its headroom
+	// keeps: a small change there drops the oldest beyond it, so repeated
+	// small changes cannot grow the case without bound. The audit log
+	// keeps every change.
+	MaxHistory = 1000
 )
 
 // ErrTooBig refuses a change that would grow a case past MaxBytes.
@@ -82,23 +92,35 @@ func (c *Case) Size() int {
 // would grow the case past MaxBytes.
 func GuardSize(change func(c *Case) (bool, error)) func(c *Case) (bool, error) {
 	return func(c *Case) (bool, error) {
-		before := -1
-		if len(c.Entries) > 0 || len(c.History) > 0 {
-			before = c.Size()
-		}
+		before := c.Size()
 		entries := len(c.Entries)
+		lists := func() [4]int { return [4]int{len(c.Entities), len(c.Findings), len(c.Tasks), len(c.Tickets)} }
+		had := lists()
 		changed, err := change(c)
 		if err != nil || !changed {
 			return changed, err
 		}
 		after := c.Size()
-		if after <= MaxBytes || (before >= 0 && after <= before) {
+		if after <= MaxBytes || after <= before {
 			return changed, nil
 		}
 		// A full case can still be worked: a change that adds nothing to
 		// the timeline (status, owner, severity, a resolution, tasks)
 		// may use the headroom, so the case can always be closed.
-		if len(c.Entries) <= entries && after <= MaxBytes+Headroom {
+		if len(c.Entries) > entries {
+			return false, ErrTooBig
+		}
+		if after <= MaxBytes+Headroom {
+			return changed, nil
+		}
+		// Past the headroom, a small change to the case's own fields is
+		// still taken, with the history kept to its last MaxHistory
+		// changes, so closing never gets stuck and repeated small changes
+		// stay bounded. Adding entities, findings, tasks or tickets is not.
+		if after-before <= SmallChange && lists() == had {
+			if n := len(c.History); n > MaxHistory {
+				c.History = slices.Clone(c.History[n-MaxHistory:])
+			}
 			return changed, nil
 		}
 		return false, ErrTooBig
@@ -290,6 +312,24 @@ type Update struct {
 
 // ExpectFields are the case fields an Update's Expect may name.
 var ExpectFields = []string{"title", "description", "status", "severity", "owner", "resolution"}
+
+// Unexpected lists the fields the Update sets without saying in Expect
+// what it was based on. An API change must name each one, so a script
+// that read a case earlier cannot silently undo a teammate's change
+// (WF3-01). A note alone changes no field and needs nothing.
+func (u Update) Unexpected() []string {
+	var out []string
+	for _, f := range []struct {
+		name string
+		v    *string
+	}{{"title", u.Title}, {"description", u.Description}, {"status", u.Status},
+		{"severity", u.Severity}, {"owner", u.Owner}, {"resolution", u.Resolution}} {
+		if _, ok := u.Expect[f.name]; f.v != nil && !ok {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
 
 // CheckExpected refuses an Update based on values that changed since,
 // with a findings.StaleError.

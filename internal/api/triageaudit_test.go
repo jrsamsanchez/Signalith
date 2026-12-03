@@ -101,7 +101,7 @@ func TestTriageAndCaseChangesAreAudited(t *testing.T) {
 	}
 	caseID := out["case"].(map[string]any)["id"].(string)
 	wantAudit(t, &logs, "case.create:", "target="+caseID, "findings=f-1")
-	if code, out := do(t, ts, "PATCH", "/api/cases/"+caseID, `{"status":"in_progress","owner":"carol"}`, true); code != 200 {
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+caseID, `{"status":"in_progress","owner":"carol","expect":{"status":"new","owner":""}}`, true); code != 200 {
 		t.Fatalf("case patch = %d %v", code, out)
 	}
 	wantAudit(t, &logs, "case.update:", "target="+caseID, "owner: (none) -> carol")
@@ -274,15 +274,15 @@ func TestOwnersMustBeKnownUsers(t *testing.T) {
 	}
 	c := out["case"].(map[string]any)
 	id := c["id"].(string)
-	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"owner":"bob"}`, true); code != 400 {
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"owner":"bob","expect":{"owner":"admin"}}`, true); code != 400 {
 		t.Errorf("case to an unknown owner = %d %v", code, out)
 	}
-	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"owner":"ana"}`, true); code != 200 || out["case"].(map[string]any)["owner"] != "ana" {
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id, `{"owner":"ana","expect":{"owner":"admin"}}`, true); code != 200 || out["case"].(map[string]any)["owner"] != "ana" {
 		t.Errorf("case to a known owner = %d %v", code, out)
 	}
 	_, out = do(t, ts, "POST", "/api/cases/"+id+"/tasks", `{"titles":["Call the user"]}`, true)
 	task := out["tasks"].([]any)[0].(map[string]any)["id"].(string)
-	if code, out := do(t, ts, "PATCH", "/api/cases/"+id+"/tasks/"+task, `{"owner":"bob"}`, true); code != 400 {
+	if code, out := do(t, ts, "PATCH", "/api/cases/"+id+"/tasks/"+task, `{"owner":"bob","expect":{"owner":"admin"}}`, true); code != 400 {
 		t.Errorf("task to an unknown owner = %d %v", code, out)
 	}
 	if code, out := do(t, ts, "PATCH", "/api/cases/"+id+"/tasks/nope", `{"owner":"bob"}`, true); code != 404 {

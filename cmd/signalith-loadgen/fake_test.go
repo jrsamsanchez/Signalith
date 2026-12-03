@@ -225,7 +225,22 @@ func (f *fakeSignalith) handler(name string, idx int) http.Handler {
 		out = append(out, map[string]string{"id": "other", "title": r.URL.Query().Get("q") + " (copy)"})
 		writeJSON(w, map[string]any{"cases": out})
 	})
+	authed("GET /api/cases/{id}", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"case": map[string]string{"id": r.PathValue("id"), "status": "in_progress"}})
+	})
 	authed("PATCH /api/cases/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// Like the server, a status change must name the status it was
+		// based on (WF3-01).
+		var in struct {
+			Status *string           `json:"status"`
+			Expect map[string]string `json:"expect"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if _, ok := in.Expect["status"]; in.Status != nil && !ok {
+			w.WriteHeader(http.StatusPreconditionRequired)
+			writeJSON(w, map[string]string{"error": "send expect"})
+			return
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		delete(f.cases, r.PathValue("id"))

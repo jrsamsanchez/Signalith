@@ -402,15 +402,16 @@ func cleanupCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	var cases struct {
 		Cases []struct {
-			ID    string `json:"id"`
-			Title string `json:"title"`
+			ID     string `json:"id"`
+			Title  string `json:"title"`
+			Status string `json:"status"`
 		} `json:"cases"`
 	}
 	if err := sess.Do(ctx, http.MethodGet, "/api/cases?status=new,in_progress,pending&q="+url.QueryEscape(caseTitle(c.runID)), nil, &cases); err == nil {
 		closed := "closed"
 		for _, cs := range cases.Cases {
 			if cs.Title == caseTitle(c.runID) {
-				if err := sess.Do(ctx, http.MethodPatch, "/api/cases/"+url.PathEscape(cs.ID), map[string]any{"status": &closed}, nil); err != nil {
+				if err := sess.Do(ctx, http.MethodPatch, "/api/cases/"+url.PathEscape(cs.ID), map[string]any{"status": &closed, "expect": map[string]string{"status": cs.Status}}, nil); err != nil {
 					failed = true
 				} else {
 					fmt.Fprintf(stdout, "closed case %s\n", cs.ID)

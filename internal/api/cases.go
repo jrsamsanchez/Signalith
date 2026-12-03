@@ -435,6 +435,15 @@ func (s *Server) handleUpdateCase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("pick a disposition for the findings this closes (true positive, benign, false positive or undetermined)"))
 		return
 	}
+	// A change to a field must say what it was based on (WF3-01): the web
+	// pages always do, and a script that leaves it out would otherwise
+	// save over whatever a teammate changed since it read the case.
+	if missing := req.Update.Unexpected(); len(missing) > 0 {
+		writeJSON(w, http.StatusPreconditionRequired, map[string]any{"code": "expect_required", "fields": missing,
+			"error": fmt.Sprintf(`send "expect" with the value you read of %s (GET /api/cases/{id}), such as {"status": "closed", "expect": {"status": "in_progress"}}, so the change cannot undo someone else's`,
+				strings.Join(missing, ", "))})
+		return
+	}
 	user := userOf(r)
 	var changes []findings.Change
 	c, err := s.modifyCase(r.Context(), r.PathValue("id"), func(c *cases.Case) (bool, error) {
