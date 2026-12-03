@@ -80,6 +80,14 @@ type DetState struct {
 	// looked at, and LateEvents how many all runs have (see lateSince).
 	LastLateEvents int64 `json:"last_late_events,omitempty"`
 	LateEvents     int64 `json:"late_events,omitempty"`
+	// LateSlots are the earlier slots still to run again for late events,
+	// LateFrom where to ask for written events from when the last
+	// question failed, LateError why it or a run of a slot failed, and
+	// LateDropped how many slots waiting were dropped (see late.go).
+	LateSlots   []time.Time `json:"late_slots,omitempty"`
+	LateFrom    time.Time   `json:"late_from,omitzero"`
+	LateError   string      `json:"late_error,omitempty"`
+	LateDropped int64       `json:"late_dropped,omitempty"`
 	// Schedule and Enabled are what the rule said when this server last
 	// saw it: a change of either resets the watermark.
 	Schedule  string    `json:"schedule"`
@@ -528,6 +536,7 @@ func runStateOf(st DetState) RunState {
 		Sampled: st.Sampled, SampledOf: st.SampledOf,
 		Lag: st.LagMS, LateRuns: st.LateRuns, LastLate: st.LastLate, LateNode: st.LateNode, Node: st.Node,
 		Since: st.Created, LastLateEvents: st.LastLateEvents, LateEvents: st.LateEvents,
+		LateWaiting: len(st.LateSlots), LateError: st.LateError, LateDropped: st.LateDropped,
 	}
 	if st.Skipped.Count > 0 {
 		sk := st.Skipped

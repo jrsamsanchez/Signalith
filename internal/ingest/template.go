@@ -25,7 +25,7 @@ import (
 // hashes the template says so): a server only replaces a template of a
 // lower version, so an older Signalith started next to a newer one does
 // not put its older template back.
-const TemplateVersion = 51
+const TemplateVersion = 52
 
 // totalFieldsLimit is index.mapping.total_fields.limit: the most fields one
 // daily index may have. It leaves room above the known fields, a day's
@@ -36,7 +36,7 @@ const totalFieldsLimit = 2500
 // templateHash is the SHA-256 of IndexTemplate("p", auto replicas) as
 // JSON, which TestTemplateVersionBumped compares, so a change to the
 // template cannot go out without a new TemplateVersion.
-const templateHash = "152d2e03600dd17a844562e0bd6f70205463ff726bf65622d7dc34419db0769a"
+const templateHash = "89ef2ba09601d5deb3530cf589ea8e9f8ad8620ea66970e974d52c22349cea9e"
 
 // IndexTemplate returns the OpenSearch index template every Signalith index
 // uses: strings are exact-match keywords (fast filters and stats), the raw
@@ -80,6 +80,22 @@ func IndexTemplate(prefix string, replicas map[string]any) map[string]any {
 			props[name] = map[string]any{"type": typ}
 		}
 	}
+	// The fields threat intel matches domains and emails in also keep a
+	// lowercased copy, so an indicator matches however an event writes
+	// it in a terms query of any size (datamodel.FoldedFields).
+	folded := map[string]any{"type": "keyword", "normalizer": "lowercase", "ignore_above": 8191}
+	var foldTemplates []any
+	for _, name := range datamodel.FoldedFields {
+		if p, ok := props[name].(map[string]any); ok && p["type"] == "keyword" {
+			p["fields"] = map[string]any{datamodel.FoldedSub: folded}
+			continue
+		}
+		foldTemplates = append(foldTemplates, map[string]any{"folded_" + name: map[string]any{
+			"match":              name,
+			"match_mapping_type": "string",
+			"mapping":            map[string]any{"type": "keyword", "ignore_above": 8191, "fields": map[string]any{datamodel.FoldedSub: folded}},
+		}})
+	}
 	settings := map[string]any{
 		"number_of_shards": 1,
 		"refresh_interval": "5s",
@@ -99,7 +115,7 @@ func IndexTemplate(prefix string, replicas map[string]any) map[string]any {
 			"settings": settings,
 			"mappings": map[string]any{
 				"date_detection": false,
-				"dynamic_templates": []any{
+				"dynamic_templates": append(foldTemplates,
 					// Every number a sender adds is a double, whole or not:
 					// typed by the first value of each day, a whole number
 					// first made the field long, which cut the fractions of
@@ -117,7 +133,7 @@ func IndexTemplate(prefix string, replicas map[string]any) map[string]any {
 						"match_mapping_type": "string",
 						"mapping":            map[string]any{"type": "keyword", "ignore_above": 8191},
 					}},
-				},
+				),
 				"properties": props,
 			},
 		},
