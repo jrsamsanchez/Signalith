@@ -39,6 +39,8 @@ func CustomInput(tag, name, hostOS string, paths []string) (string, error) {
 		{"Path", strings.Join(paths, ",")},
 		{"Path_Key", "file"},
 		{"DB", db},
+		{"Refresh_Interval", "10"},
+		{"Rotate_Wait", "30"},
 		{"Read_from_Head", "Off"},
 		{"Buffer_Max_Size", longLineBuffer},
 		{"Skip_Long_Lines", "On"},

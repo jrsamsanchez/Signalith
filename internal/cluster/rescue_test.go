@@ -5,8 +5,11 @@ package cluster
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -278,7 +281,7 @@ func TestLapsedFrozenHolderRunsTheGuardAgain(t *testing.T) {
 
 // rescueNode is a node, not started, whose other servers are members:
 // enough for mayRescue and the probes.
-func rescueNode(t *testing.T, id string, probe func(context.Context, string) error) (*Node, *ostest.Clock) {
+func rescueNode(t *testing.T, id string, probe func(context.Context, string, string) error) (*Node, *ostest.Clock) {
 	t.Helper()
 	clock := ostest.NewClock(time.Now())
 	n := &Node{local: &Local{Identity: Identity{NodeID: id, Name: "siem-" + strings.TrimPrefix(id, "n_")}, BootID: "boot2", LastBoot: "boot1"},
@@ -313,7 +316,7 @@ func probeAll(t *testing.T, n *Node) {
 func TestMayRescue(t *testing.T) {
 	var mu sync.Mutex
 	down := map[string]bool{}
-	probe := func(_ context.Context, url string) error {
+	probe := func(_ context.Context, _, url string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if down[url] {
@@ -378,7 +381,7 @@ func TestMayRescue(t *testing.T) {
 
 func TestMayRescueWithoutAnAddressOrAProbe(t *testing.T) {
 	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1"}
-	n, _ := rescueNode(t, "n_m", func(context.Context, string) error { return nil })
+	n, _ := rescueNode(t, "n_m", func(context.Context, string, string) error { return nil })
 	n.addMember("n_h", "", true)
 	if ok, why := n.mayRescue(holder); ok || !strings.Contains(why, "server.node_url") {
 		t.Errorf("no address: %v %q", ok, why)
@@ -428,31 +431,66 @@ func TestFullDiskWarningForAHolderNotHeardFrom(t *testing.T) {
 	}
 }
 
-func TestDialProbe(t *testing.T) {
+// TestHTTPProbe: the server meant answers; nothing listening, a server
+// that accepts connections but never answers, and another server behind
+// the same address (a load balancer) do not; a certificate the prober
+// cannot verify, or an older server that ignores the node id, count as
+// answering (STO3-03).
+func TestHTTPProbe(t *testing.T) {
+	var hang atomic.Bool
+	release := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hang.Load() {
+			<-release
+			return
+		}
+		switch {
+		case r.URL.Path != "/livez":
+			http.NotFound(w, r)
+		case r.URL.Query().Get(ProbeNodeParam) == "n_old":
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Query().Get(ProbeNodeParam) != "n_a":
+			w.WriteHeader(ProbeOtherNode)
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	probe := HTTPProbe(func() *x509.CertPool { return pool })
+	ctx := func() context.Context {
+		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		t.Cleanup(cancel)
+		return c
+	}
+	if err := probe(ctx(), "n_a", srv.URL); err != nil {
+		t.Errorf("the server meant: %v", err)
+	}
+	if err := probe(ctx(), "n_old", srv.URL); err != nil {
+		t.Errorf("an older server: %v", err)
+	}
+	if err := probe(ctx(), "n_b", srv.URL); err == nil {
+		t.Error("another server behind the address answers for it")
+	}
+	if err := HTTPProbe(nil)(ctx(), "n_b", srv.URL); err != nil {
+		t.Errorf("a certificate this server cannot verify: %v", err)
+	}
+	if err := probe(ctx(), "n_a", "not a url"); err == nil {
+		t.Error("bad address")
+	}
+	hang.Store(true)
+	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := probe(short, "n_a", srv.URL); err == nil {
+		t.Error("a server that never answers counts as up")
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			c.Close()
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := DialProbe(ctx, "https://"+addr); err != nil {
-		t.Errorf("listening: %v", err)
-	}
 	ln.Close()
-	if err := DialProbe(ctx, "https://"+addr); err == nil {
+	if err := probe(ctx(), "n_a", "https://"+addr); err == nil {
 		t.Error("closed port answers")
-	}
-	if err := DialProbe(ctx, "not a url"); err == nil {
-		t.Error("bad address")
 	}
 }

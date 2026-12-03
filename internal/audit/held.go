@@ -236,6 +236,20 @@ func (s *Sink) healIndex(ctx context.Context, d settingsDoer, index string) {
 			continue
 		}
 		s.log.Warn("audit: took an ingest pipeline off the audit index; Signalith never sets one there", "index", index, "settings", fmt.Sprint(v.Settings.Index["default_pipeline"], " ", v.Settings.Index["final_pipeline"]))
+		// A pipeline on the audit index is a sign of tampering: it is an
+		// audit record of its own, which the audit integrity alert is
+		// about.
+		ev := Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+			Message: "audit.tamper: an ingest pipeline was set on the audit index, making OpenSearch refuse audit records; it was taken off",
+			Fields: map[string]string{"index": index, "default_pipeline": fmt.Sprint(v.Settings.Index["default_pipeline"]),
+				"final_pipeline": fmt.Sprint(v.Settings.Index["final_pipeline"])}}
+		s.Add(ev)
+		if tap := s.tapped(); tap != nil {
+			s.mu.Lock()
+			ev = s.fillLocked(ev)
+			s.mu.Unlock()
+			tap(ev)
+		}
 	}
 }
 

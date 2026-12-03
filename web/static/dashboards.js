@@ -212,13 +212,14 @@
 
   // ---------- charts ----------
   // seriesData reads a timechart: series names (more than eight fold into
-  // Other), one array of values per row, a colour class and a label each.
+  // "N more"), one array of values per row, a colour class and a label each.
   function seriesData(res, opts = {}) {
     const rows = res.rows || [];
     let series = opts.series || (res.columns || []).filter((c) => c !== '_time');
     let extra = [];
     if (!opts.classFor && series.length > 8) { extra = series.slice(7); series = series.slice(0, 7); }
-    const names = extra.length ? [...series, 'Other'] : series;
+    // The rest are "N more", not "Other": a data model may be named Other.
+    const names = extra.length ? [...series, `${extra.length} more`] : series;
     const values = rows.map((r) => names.map((nm, si) => (si === series.length ? extra.reduce((a, c) => a + num(r[c]), 0) : num(r[nm]))));
     return {
       rows, names, values, other: extra.length > 0,
@@ -1384,18 +1385,19 @@
     if (!isNew && (!dash.def || isBuiltinPanels())) return;
     const d = isNew ? { title: '', description: '', time_range: dash.range, refresh: '', panels: [] } : dash.def;
     const title = el('input', { class: 'input', type: 'text', value: d.title || '', placeholder: 'For example: Authentication overview', maxlength: '200', autocomplete: 'off' });
-    const titleErr = el('p', { class: 'field-error', hidden: '' }, icon('circle-alert'), 'Give the dashboard a title.');
+    const titleErr = el('p', { class: 'field-error', id: 'db-f-title-err', hidden: '' }, icon('circle-alert'), 'Give the dashboard a title.');
     const desc = el('input', { class: 'input', type: 'text', value: d.description || '', placeholder: 'Optional: what this dashboard is for', autocomplete: 'off' });
     const range = rangeSelect(d.time_range);
     const refresh = refreshSelect(d.refresh);
     const msg = el('div', {});
     const saveBtn = el('button', { class: 'btn btn--primary', type: 'submit' }, isNew ? 'Create dashboard' : 'Save');
-    title.addEventListener('input', () => { title.removeAttribute('aria-invalid'); titleErr.hidden = true; });
+    title.addEventListener('input', () => { title.removeAttribute('aria-invalid'); title.removeAttribute('aria-describedby'); titleErr.hidden = true; });
     const save = async (ev) => {
       ev.preventDefault();
       if (!title.value.trim()) {
         title.setAttribute('aria-invalid', 'true');
         titleErr.hidden = false;
+        title.setAttribute('aria-describedby', titleErr.id);
         title.focus();
         return;
       }
@@ -1458,10 +1460,12 @@
       say(`Deleted “${d.title}”.`);
     });
     const dlg = openModal(false);
+    const cancel = ghost('Cancel', () => openDashboardEditor(false));
     put(dlg, modalHead('Delete this dashboard?', `“${d.title}” and its YAML file are removed from the server. This can’t be undone.`),
       msg,
-      el('div', { class: 'modal__foot' }, ghost('Cancel', () => openDashboardEditor(false)), btn));
-    btn.focus();
+      el('div', { class: 'modal__foot' }, cancel, btn));
+    // Focus starts on Cancel, so a stray Enter deletes nothing.
+    cancel.focus();
   }
 
   // suggestViz mirrors the server: timechart is a line, stats without "by" a
@@ -1764,6 +1768,10 @@
         dash.auto = a != null ? a === '1' : every > 0;
       } catch (_) { /* ignore */ }
       setAutoRefresh();
+      // The cards' outline shows at once, not after the list of
+      // dashboards arrives (UI-X-07).
+      const body = $('db-body');
+      if (!body.dataset.view) { body.dataset.view = 'list-loading'; body.setAttribute('aria-busy', 'true'); put(body, ...postureSkeleton()); }
       dashReady = loadDashboardList().then(() => showDashboard(dash.current));
     } else if (linkId && linkId !== dash.current) {
       if (link.get('range')) setRange(link.get('range'));

@@ -366,3 +366,69 @@ func TestFounderGone(t *testing.T) {
 		}
 	}
 }
+
+// STO3-09: a server removed from the cluster while it still ran holds the
+// level back only while its heartbeat moves; once it stops it no longer
+// counts, without a second removal. A server removed and added back to
+// the keyring counts again.
+func TestLevelRemovedServer(t *testing.T) {
+	self := Peer{NodeID: "n_siem-a", Name: "siem-a", Live: true, LevelMax: LevelMax, Version: "1.6.0"}
+	old := Peer{NodeID: "n_siem-old", Name: "siem-old", Live: true, Version: "1.5.0"} // reads level 1
+	e := newEnv(t)
+	var peers peerList
+	peers.set(self, old)
+	a := e.server("siem-a", func(o *RuntimeOptions) {
+		o.Peers = peers.get
+		o.Version = "1.6.0"
+	})
+	a.holds.Store(true)
+	a.step()
+	a.wantMode(ModeMember)
+	wantLevel(t, e, 1)
+	ctx := context.Background()
+	if _, err := a.rt.Cluster().Mutate(ctx, "test", func(b *ClusterBody) error {
+		b.Removed = append(b.Removed, RemovedServer{NodeID: old.NodeID, Name: old.Name, At: e.clock.Now(), By: "admin"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Removed, but still running: it still counts, and the warning says
+	// to stop it.
+	a.step()
+	wantLevel(t, e, 1)
+	mustContain(t, "warnings", warningsText(a.rt), "upgrade siem-old (1.5.0), removed from the cluster but still running: stop it, and it stops counting at once.")
+
+	// Added back to the keyring (import-key): a stopped one counts again.
+	stopped := old
+	stopped.Live, stopped.SeenAgo = false, time.Minute
+	peers.set(self, stopped)
+	if _, err := a.rt.Keyring().Mutate(ctx, "test", func(b *KeyringBody) error {
+		b.Members[old.NodeID] = KeyringMember{Name: old.Name}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.step()
+	wantLevel(t, e, 1)
+	if _, err := a.rt.Keyring().Mutate(ctx, "test", func(b *KeyringBody) error {
+		delete(b.Members, old.NodeID)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stopped and out of the keyring: it no longer counts.
+	if w := a.rt.levelWarning(); w != nil && strings.Contains(w.Text, "siem-old") {
+		t.Errorf("a stopped removed server is still named: %+v", w)
+	}
+	for _, f := range a.rt.FeatureStates() {
+		if slices.ContainsFunc(f.Waiting, func(p Peer) bool { return p.NodeID == old.NodeID }) {
+			t.Errorf("feature %s waits for a stopped removed server", f.Name)
+		}
+	}
+	a.step()
+	if _, body := clusterBody(t, e); body.Level < 2 {
+		t.Fatalf("level = %d after the removed server stopped", body.Level)
+	}
+}

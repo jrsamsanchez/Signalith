@@ -1704,7 +1704,7 @@ function rtRenderArchive() {
         }
         rtArchSyncChecks();
       });
-      head[0] = el('th', { class: 'col-check' }, el('label', { class: 'check' }, all));
+      head[0] = el('th', { class: 'col-check' }, el('label', { class: 'check' }, all, el('span', { class: 'sr-only' }, 'Select')));
     }
     $('rt-arch').replaceChildren(el('table', { class: 'table rt-arch-table' + (canPick ? '' : ' rt-arch--view') }, el('thead', {}, el('tr', {}, ...head)),
 

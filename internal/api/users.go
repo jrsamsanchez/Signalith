@@ -91,8 +91,9 @@ func meView(p *principal) map[string]any {
 		"auth":                p.Method,
 		// The tenant the user belongs to ("" for the provider's own
 		// users) and the one they work in now.
-		"tenant":        p.Tenant,
-		"active_tenant": cmp.Or(p.Active, tenants.Default),
+		"tenant": p.Tenant,
+		// A new session of a tenant user has no Active yet (WF3-09).
+		"active_tenant": cmp.Or(p.Active, p.Tenant, tenants.Default),
 		// The public demo's visitor, who only reads (see docs/demo.md).
 		"demo": p.Source == sourceDemo,
 	}

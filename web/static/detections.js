@@ -220,11 +220,13 @@ function dxInspectorBar(o) {
 function dxSection(title, ...kids) {
   return el('section', { class: 'section' }, el('h3', { class: 'section-title' }, title), ...kids.filter((k) => k != null));
 }
-const dxDots = (...items) => {
-  const out = [];
-  items.filter(Boolean).forEach((n, i) => { if (i) out.push(el('span', { class: 'dotsep', 'aria-hidden': 'true' })); out.push(n); });
-  return out;
-};
+// dxDots sets items apart with dots. Each item after the first draws its
+// dot to its left (CSS .dotted), and the line clips what is outside it, so
+// a wrapped line never starts or ends with a lone dot.
+const dxDots = (...items) => items.filter(Boolean).map((n, i) => {
+  if (i) n.classList.add('dotted');
+  return n;
+});
 const dxKv = (pairs) => el('dl', { class: 'kv dx-kv' }, ...pairs.filter(Boolean).flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
 const dxPlural = (n, word) => `${typeof n === 'number' ? n.toLocaleString() : n} ${word}${n === 1 ? '' : 's'}`;
 const dxClock = (t) => fmtTime(t, { seconds: false });
@@ -1361,7 +1363,12 @@ function renderFindingDetail(box, data, opts = {}) {
 // field opens Search on every event with it around the finding's time.
 // Numbers are left alone: most are counts from the detection's stats, with
 // no single value to search for.
+// A number in a time field (first_seen, last_time, min(_time)) is an
+// epoch time; it reads as a date, with the number kept in the tooltip.
+const TIME_KEY = /(^|[_(])(time|seen)\)?$|_at$/i;
+const isEpoch = (v) => /^\d{10}(\d{3})?(\.\d+)?$/.test(String(v));
 function findingValue(f, k, v) {
+  if (k !== '_time' && TIME_KEY.test(k) && isEpoch(v)) return el('span', { class: 'mono', title: String(v) }, fmtTime(v));
   const text = k === '_time' ? fmtTime(v) : fmtValue(v);
   if (k === '_time' || k.includes('(') || v == null || v === '' || typeof v !== 'string') return el('span', { class: 'mono' }, text);
   // Risk events are left out of searches unless asked for, as findingEntity does.
@@ -1784,7 +1791,7 @@ async function uploadContent(pick, btn) {
   await contentAction(btn, async () => {
     const resp = await apiRaw('api/detections/content/upload', { method: 'POST', body: form });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || resp.statusText);
+    if (!resp.ok) throw new Error(data.error || plainStatus(resp.status));
     return data;
   });
 }
@@ -2324,7 +2331,7 @@ function exceptionsSection(d, admin) {
   return el('section', { class: 'section' },
     el('div', { class: 'dx-sec-head' }, el('h3', { class: 'section-title' }, 'Exceptions', es.length ? el('span', { class: 'count' }, String(es.length)) : null), add),
     es.length ? el('ul', { class: 'dx-exlist' }, ...items)
-      : el('p', { class: 'muted' }, admin ? 'None. Use Don’t alert on this again on a finding, or Add, to stop alerts for a host, user or time window.' : 'None.'));
+      : el('p', { class: 'muted' }, admin ? 'None. Use Don’t alert on this again on a finding, or Add, to stop alerts for a host, user or time window.' : can('analyst') ? 'None. Use Propose an exception… on a finding; an admin approves it on Approvals.' : 'None.'));
 }
 
 // addException adds an exception by hand: field values to match, or none
@@ -2406,7 +2413,9 @@ function scopedExceptionsDialog() {
   let etag = '';
   const render = (es) => {
     if (!es.length) {
-      fill(list, el('p', { class: 'muted' }, 'None. Use Don’t alert on this again on a finding, and choose All detections, to stop every rule alerting on a host or user.'));
+      fill(list, el('p', { class: 'muted' }, admin
+        ? 'None. Use Don’t alert on this again on a finding, and choose All detections, to stop every rule alerting on a host or user.'
+        : 'None. Use Propose an exception… on a finding; an admin approves it on Approvals.'));
       return;
     }
     fill(list, el('ul', { class: 'dx-exlist' }, ...es.map((e) => {
@@ -2558,7 +2567,7 @@ function editDetection(d, opts = {}) {
   riskOnly.checked = !!(risk && risk.only);
   const enabled = el('input', { type: 'checkbox', id: 'de-enabled', role: 'switch' });
   enabled.checked = !!d.enabled;
-  const errBox = el('div', { class: 'hidden' });
+  const errBox = el('div', { class: 'hidden', id: 'de-errors' });
   const out = el('div', { class: 'dx-test-out', 'aria-live': 'polite' });
   const list = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
   const read = () => ({
@@ -2576,13 +2585,30 @@ function editDetection(d, opts = {}) {
     } : undefined,
   });
   const body = el('div', { class: 'modal__body' });
+  // A problem names the field it is about first ("title is required"):
+  // that field is marked invalid and described by the list, so a screen
+  // reader hears why, and focus goes to the first one.
+  const FIELD_OF = { id, title, query, schedule, lookback, severity, mitre, throttle: twindow, risk: riskScore };
+  const unmark = () => Object.values(FIELD_OF).forEach((n) => {
+    if (!n || !n.hasAttribute('aria-invalid')) return;
+    n.removeAttribute('aria-invalid');
+    const ids = (n.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== errBox.id);
+    if (ids.length) n.setAttribute('aria-describedby', ids.join(' ')); else n.removeAttribute('aria-describedby');
+  });
   const fail = (e) => {
-    fill(errBox, dxAlert('danger', e.problems ? 'Please fix these first:' : 'That didn’t work.', e.problems ? null : e.message,
-      e.problems ? el('ul', { class: 'dx-problems' }, ...e.problems.map((p) => el('li', {}, p))) : null));
+    unmark();
+    fill(errBox, dxAlert('danger', e.problems ? 'Fix these, then save again:' : 'That didn’t work.', e.problems ? null : e.message,
+      e.problems ? el('ul', { class: 'dx-problems' }, ...e.problems.map((p) => el('li', {}, sentence(p)))) : null));
     errBox.classList.remove('hidden');
     body.scrollTop = 0;
+    const bad = (e.problems || []).map((p) => FIELD_OF[String(p).split(/[\s.:]/)[0].toLowerCase()]).filter(Boolean);
+    for (const n of bad) {
+      n.setAttribute('aria-invalid', 'true');
+      n.setAttribute('aria-describedby', [...(n.getAttribute('aria-describedby') || '').split(' ').filter((x) => x && x !== errBox.id), errBox.id].join(' '));
+    }
+    if (bad.length) bad[0].focus();
   };
-  const ok = () => errBox.classList.add('hidden');
+  const ok = () => { errBox.classList.add('hidden'); unmark(); };
 
   const testBtn = dxBtn('ghost', 'Test', null, { icon: 'scan-search', title: 'Search the lookback window without raising findings' });
   testBtn.addEventListener('click', async () => {

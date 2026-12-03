@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -217,6 +218,12 @@ func newRunner(path string, log *slog.Logger) *runner {
 	}
 	r.front.ready = r.ready
 	r.front.confirmMove = r.confirmProbe
+	r.front.nodeID = func() string {
+		if r.node == nil {
+			return ""
+		}
+		return r.node.ID()
+	}
 	// While the users are shared, the limits are shared out among the
 	// servers that take sign-ins, and a lock tripped here is reported to
 	// the others; otherwise these change nothing. Set once, as the limiter
@@ -1638,6 +1645,9 @@ type front struct {
 	// made, with the token the server that asked probes /readyz?move=
 	// with (see runner.probeMoves).
 	confirmMove func(*http.Request, string) bool
+	// nodeID returns this server's node id, for /livez?node= (see
+	// cluster.HTTPProbe); nil or "" answers every such probe.
+	nodeID func() string
 }
 
 func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) { f.serve(w, r, false) }
@@ -1686,6 +1696,13 @@ func (f *front) probe(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	status, body := http.StatusOK, `{"live":true}`
+	if want := r.URL.Query().Get(cluster.ProbeNodeParam); want != "" && r.URL.Path == "/livez" && f.nodeID != nil {
+		// Another server's probe of the one that holds the background
+		// jobs: say when this is not that one (behind a load balancer).
+		if id := f.nodeID(); id != "" && subtle.ConstantTimeCompare([]byte(id), []byte(want)) != 1 {
+			status, body = cluster.ProbeOtherNode, `{"live":true,"node":false}`
+		}
+	}
 	if t := r.URL.Query().Get("move"); t != "" && r.URL.Path == "/readyz" && f.confirmMove != nil {
 		f.confirmMove(r, t)
 	}

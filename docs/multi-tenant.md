@@ -76,8 +76,10 @@ configured index prefix and folders, so nothing moves when you upgrade.
   kept per tenant, but only provider users can change or test them, so a tenant's users
   can never make the server reach the provider's own network.
 - **Pages about the server.** Tenant users get `403` (code `provider_only`) from every
-  route about the server itself, whatever their role, and see only whether things work,
-  never how the server runs (see [Roles of every route](users.md#roles-of-every-route)).
+  route about the server itself, whatever their role, and never see how the server runs
+  (see [Roles of every route](users.md#roles-of-every-route)). `GET /api/health` gives
+  them only the version, not the state of the provider's OpenSearch, ingest or other
+  tenants' traffic, and the Health card and page are hidden for them.
 - **Turning a tenant off.** Its users cannot sign in (they are told their organization's
   access is turned off), its agents are refused, its background jobs stop, and its data
   stays.
@@ -140,6 +142,14 @@ tenant the session works in. The web app sends the header with every request, na
 tenant the page was loaded for, so a tab left open after a switch in another tab cannot
 work on the new tenant's data under the old tenant's name. Requests without the header,
 the switch itself and the user's own routes (`/api/me`, signing out) are not checked.
+
+Only a browser session can be in a tenant other than the one it started in, since only a
+session can switch. API tokens and HTTP Basic sign-ins always work in the default tenant
+(and a tenant's users always in their own), so a script that uses them cannot act on the
+wrong tenant. A script that drives a signed-in session's cookie instead should send
+`X-Signalith-Tenant` with every request, as the web app does: without it, the request works
+in whichever tenant the session is in at that moment, which another tab may have changed.
+Requests without the header are still answered, so such scripts keep working.
 
 `POST /api/tenants` with `{"id": "acme", "name": "Acme Corp"}` adds a tenant and starts its
 data. `PATCH /api/tenants/{id}` with `{"name": "..."}` renames it, and with

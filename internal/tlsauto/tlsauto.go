@@ -869,20 +869,30 @@ func (m *Manager) loadOrIssue() error {
 		// no client trusts, kept in memory only, until the cluster's
 		// certificate authority is in reach and UseStore issues one. It
 		// never makes a certificate authority.
+		// At a start this runs before the shared settings, which carry
+		// the authority's key, are loaded: that is no fault yet. An
+		// OpenSearch out of reach is reported by the shared settings,
+		// and a key that cannot be taken in once they are read by the
+		// server that follows them (UseStore's caller).
 		kept, err := m.keptLeaf()
 		if err != nil {
 			if kept, err = m.standIn(); err != nil {
 				return err
 			}
-			m.log().Error("HTTPS: " + errNoCAKey.Error() + "; until then this server's certificate is a stand-in that agents and browsers refuse")
+			m.log().Warn("HTTPS: " + caNotLoaded + ", and this server has no certificate from it: until they are, its certificate is a stand-in that agents and browsers refuse")
 		} else {
-			m.log().Error("HTTPS: " + errNoCAKey.Error())
+			m.log().Info("HTTPS: " + caNotLoaded + "; until they are, this server serves the certificate it has from it")
 		}
 		m.cert.Store(kept)
 		return nil
 	}
 	return m.issue()
 }
+
+// caNotLoaded is what a server that uses the cluster's certificate
+// authority logs when it starts without its key: the key comes with the
+// shared settings, which are read from OpenSearch after this.
+const caNotLoaded = "the key of the cluster's certificate authority is not loaded yet (it comes with the shared settings from OpenSearch, which are still loading)"
 
 // standInValidity is how long a stand-in certificate lasts (see standIn).
 const standInValidity = 24 * time.Hour

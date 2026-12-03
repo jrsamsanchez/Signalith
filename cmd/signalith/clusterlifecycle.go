@@ -481,6 +481,9 @@ func (x *clusterCLI) removeCLI(ctx context.Context, which string, noRotate, yes 
 	}
 	x.audit("cluster.remove: removed a server from the cluster", "server", rec.Name, "node_id", id, "warnings", warnings)
 	fmt.Fprintf(x.out, "Removed %s from the cluster.\n", rec.Name)
+	if live {
+		fmt.Fprintln(x.out, api.StillRunningText(rec.Name))
+	}
 	x.caKeptNote(rec.Name)
 	x.osCAKeptNote(rec.Name)
 	rotErr := x.rotateAfterRemove(ctx, rt, []string{id}, rec.Name, noRotate)

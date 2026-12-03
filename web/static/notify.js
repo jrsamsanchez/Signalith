@@ -816,7 +816,7 @@
         b.addEventListener('click', () => { if (kind !== k) { kind = k; if (!typed) name.value = ''; draw(); } });
         return b;
       }));
-      name.placeholder = t.name;
+      name.placeholder = 'e.g. ' + t.name;
       clearErrors(form);
       fill(msg);
       const parts = [field('Name', name, kind === 'slack' ? 'Shown in messages and on this page, such as the Slack channel it posts to.' : null)];

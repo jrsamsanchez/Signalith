@@ -186,8 +186,10 @@ across days as long as its time is its own. An event filed under the time it arr
 time of its own, or one outside the window below) goes to the day it arrived instead: a
 batch first sent just before UTC midnight and sent again within 30 minutes after it is
 still stored once, as Signalith looks for its records in the previous day's index; one
-sent again later than that is stored again in the new day. An event sent again after its
-day [rolled over to a new part](settings.md) is stored again in that part.
+sent again later than that is stored again in the new day. In the same way, a batch sent
+again within 10 minutes after its day [rolled over to a new part](settings.md), or its
+month's index closed and the rest of the month went to daily indices, is looked for in
+the index it went to before; one sent again later than that is stored again.
 
 Each event keeps its own time unless that is older than `ingest.max_event_age` (a week
 by default, or the shortest retention period if shorter) or more than an hour ahead. Then it is filed
@@ -208,8 +210,11 @@ Within that window the sender's time is the event's time, so a sender can date a
 days back or up to an hour ahead. When that time is more than 30 seconds (5 minutes before the release after 0.4.2) from
 when the event arrived, the arrival is stored with it in `signalith_received` (as Splunk's
 `_indextime`), so `signalith_received=*` finds events whose time came from the sender
-and differs from when Signalith got them. Detections use it to look at events that
-arrive after their time has passed (see [Detections](detections.md#events-that-arrive-late)).
+and differs from when Signalith got them. When an event is written more than 30 seconds
+from its time, `signalith_stored` says when it was written; it differs from
+`signalith_received` for a syslog event kept in the spool. Detections use it to look at
+events that are written after their time has passed (see
+[Detections](detections.md#events-that-arrive-late)).
 
 A syslog line with no time zone, such as `Oct 11 09:15:02` in an RFC 3164 auth.log, could
 be in any zone, and reading it as the server's would file the event hours off. Such an
@@ -381,9 +386,11 @@ most recent senders.
 UDP has no way to slow a sender down: when messages come faster than the server reads
 them (bursts of tens of thousands a second, or a sustained rate above roughly 10,000 a
 second on a small server), the operating system drops what does not fit in the socket's
-buffer before Signalith sees it. On Linux the Health page counts these as
-`udp_kernel_dropped` (and the `signalith_syslog_udp_kernel_dropped_total` metric); other
-systems do not say. For busy senders, such as firewalls, use TCP or TLS, which make the
+buffer before Signalith sees it. The Health page counts these as `udp_kernel_dropped`
+(and the `signalith_syslog_udp_kernel_dropped_total` metric): on Linux for the syslog
+socket itself; on Windows, which counts only for the whole computer, every UDP message
+received with an error since syslog started, which on a busy syslog server are mostly
+syslog's. macOS and other systems do not say. For busy senders, such as firewalls, use TCP or TLS, which make the
 sender wait instead of losing messages.
 
 ### When OpenSearch is down
@@ -397,17 +404,20 @@ spooled batches again, oldest first, as soon as OpenSearch takes writes, trying 
 a second and then waiting longer each time, up to a minute. While OpenSearch refuses whole
 writes (it is down, say), new batches go straight to the spool, so the receiver never waits
 for OpenSearch and keeps reading from devices. Events kept in the spool keep when they
-arrived (`signalith_received`) and their `dropped_fields`.
+arrived (`signalith_received`) and their `dropped_fields`, and say when they were written
+(`signalith_stored`), so the detections still look at them.
 
 A spooled event that OpenSearch refuses for now while it takes the others never holds
-back the newer batches: they are written after it. When it has been refused, for a
-reason about the event (such as the shard limit for its day's new index), in 20 replays
-while OpenSearch took other events, the first at least a day before, it is taken out of
-the spool, logged and counted as `spool_gave_up` (and in `write_failed`). Refusals
-because of OpenSearch's load (too busy, a 5xx error, a full disk or another block on the
-whole cluster) never count, nor do replays while OpenSearch takes nothing, as during an
-outage, however long that lasts, so a sender flooding OpenSearch cannot make the spool
-give up on other devices' events.
+back the newer batches: they are written after it. Refusals because of OpenSearch's load
+or room (too busy, a 5xx error, a full disk, another block on the whole cluster, or no
+room for a new index under the shard limit) never make the spool give up on an event,
+however long they last: it keeps the event until OpenSearch takes it, or until the spool
+is full and drops its oldest batches (`spool_dropped`). Nor do replays while OpenSearch
+takes nothing, as during an outage, so a sender flooding OpenSearch cannot make the spool
+give up on other devices' events. Only an event refused for now for a reason about the
+event itself, in 20 replays while OpenSearch took other events, the first at least a day
+before, is taken out of the spool, logged and counted as `spool_gave_up` (and in
+`write_failed`).
 The spool survives a restart: a server that starts with batches in it writes them once
 OpenSearch is ready. Each event gets its own document ID before its first write and keeps
 it in the spool, so a batch written again is stored once, even one OpenSearch stored but

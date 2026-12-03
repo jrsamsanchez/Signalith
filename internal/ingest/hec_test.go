@@ -163,7 +163,7 @@ func FuzzHEC(f *testing.F) {
 			ids[d.ID] = true
 			checkDocTime(t, d.Doc)
 			for k := range d.Doc {
-				if Reserved(k) && k != "@timestamp" && k != "datamodel" && k != "device_time" && k != "dropped_fields" && k != IntakeField && k != ReceivedField {
+				if Reserved(k) && k != "@timestamp" && k != "datamodel" && k != "device_time" && k != "dropped_fields" && k != IntakeField && k != ReceivedField && k != StoredField {
 					t.Fatalf("sender set %q", k)
 				}
 			}

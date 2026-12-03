@@ -22,7 +22,7 @@ import (
 // its line's token for a key of its own (POST /api/agent/enroll) and
 // sends with it. Requests about a computer that has a key must come with
 // that key: one made with the line's token is refused, or, for events,
-// does not move the computer's row on the Agents page.
+// does not move the computer's row on the Endpoints page.
 
 func (s *Server) routeAgentHosts(api *router) {
 	api.analyst("GET /api/agent-hosts", s.handleListAgentHosts)
@@ -125,7 +125,7 @@ const codeHostKeysWait = "host_keys_unavailable"
 
 // msgHostEnrolled answers a line's token that names a computer with a
 // key of its own.
-const msgHostEnrolled = "A computer with this name has its own key, so it must send with that key. If this computer was installed again, release the name on the Agents page and the agent enrolls by itself."
+const msgHostEnrolled = "A computer with this name has its own key, so it must send with that key. If this computer was installed again, an admin releases the name on the Endpoints page (Release name) and the agent enrolls by itself."
 
 func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	if s.agentManagedTenant(w, r, (*Server).handleAgentEnroll) {
@@ -171,6 +171,12 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 			// of the line trying to pass for it.
 			s.Log.Warn("an agent asked for the key of a computer that has one; refused", "audit", true,
 				"host", name, "token_id", who.ID, "token_name", who.Name, "client", from, "code", e.Code)
+			// Noted on that computer's key, for the Endpoints page to
+			// offer to release the name. Never released here: only an
+			// admin can tell a new install from another computer.
+			if err := s.tokens().NoteRefused(ctx, name, from, who.ID); err != nil {
+				s.Log.Warn("a refused agent could not be noted on the computer's key", "host", name, "err", err)
+			}
 		}
 		s.writeTokenError(w, err)
 		return

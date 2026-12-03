@@ -720,7 +720,7 @@ $('l-form').addEventListener('submit', async (ev) => {
       return;
     }
     if (!resp.ok) {
-      msg.replaceChildren(riAlert('danger', riCap(data.error || resp.statusText) + '.', riLineErrors(data.lines)));
+      msg.replaceChildren(riAlert('danger', riCap(data.error || plainStatus(resp.status).replace(/\.$/, '')) + '.', riLineErrors(data.lines)));
       return;
     }
     $('l-dialog').close();

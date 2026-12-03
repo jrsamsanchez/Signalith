@@ -165,6 +165,23 @@ function modalHead(id, title, desc, onClose) {
     el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm modal__close', 'aria-label': 'Close', onclick: onClose }, icon('x')));
 }
 const formAlert = () => el('div', { class: 'alert hidden', 'data-tone': 'danger', role: 'alert' });
+// shownOnce guards a dialog that shows a secret only once (a password,
+// a token, recovery codes): Escape and its X close it only once kept()
+// says the secret was kept, or after a warning, on a second try. warn is
+// the warning, for the dialog's body; tryClose is for its X (UI-ACC-07).
+function shownOnce(d, kept, what) {
+  const warn = el('div', { class: 'alert hidden', 'data-tone': 'danger', role: 'alert' }, icon('triangle-alert'),
+    el('div', {}, el('b', {}, `Close without saving ${what}?`), el('p', {}, 'You won’t see it again. Press Escape or the close button again to close anyway.')));
+  let warned = false;
+  const tryClose = () => {
+    if (kept() || warned) { d.close(); return; }
+    warned = true;
+    warn.classList.remove('hidden');
+  };
+  d.oncancel = (ev) => { ev.preventDefault(); tryClose(); };
+  d.addEventListener('close', () => { d.oncancel = null; }, { once: true });
+  return { warn, tryClose };
+}
 function showAlert(box, title, text) {
   fill(box, icon('circle-alert'), el('div', {}, el('b', {}, title), text ? el('p', {}, text) : null));
   box.classList.remove('hidden');
@@ -176,11 +193,13 @@ function caseConfirm({ title, text, confirm }) {
   return new Promise((resolve) => {
     let answer = false;
     const ok = el('button', { type: 'button', class: 'btn btn--danger', onclick: () => { answer = true; d.close(); } }, confirm);
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel');
     fill(d, modalHead('c-confirm', title, text, () => d.close()),
-      el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'), ok));
+      el('div', { class: 'modal__foot' }, cancel, ok));
     d.onclose = () => resolve(answer);
     d.showModal();
-    ok.focus();
+    // Focus starts on Cancel, so a stray Enter or Space removes nothing.
+    cancel.focus();
   });
 }
 
@@ -900,7 +919,7 @@ function timelineCard(c, linked) {
     try {
       const resp = await apiRaw('api/cases/' + encodeURIComponent(c.id) + '/files', { method: 'POST', body: fd });
       const r = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(r.error || resp.statusText);
+      if (!resp.ok) throw new Error(r.error || plainStatus(resp.status));
     } catch (e) {
       done();
       showFileErr(e.message);
@@ -1486,8 +1505,14 @@ function pickCase({ title = '', heading = 'Add to case', only = '' } = {}) {
 // and remove their own, saved together.
 async function editCaseTemplates() {
   const dlg = $('case-templates');
-  let all;
-  try { all = await caseTemplates(true); } catch (e) { toastError('Couldn’t load the templates', e); return; }
+  // etag is the version of the list this editor opened, so a save made
+  // meanwhile by another admin is not undone (412 asks for a reload).
+  let all, etag;
+  try {
+    const r = await api('api/case-templates');
+    all = r.templates || [];
+    etag = r.etag;
+  } catch (e) { toastError('Couldn’t load the templates', e); return; }
   const builtin = all.filter((t) => t.builtin);
   const mine = all.filter((t) => !t.builtin).map((t) => ({ ...t, tasks: [...(t.tasks || [])] }));
   const err = formAlert();
@@ -1536,7 +1561,7 @@ async function editCaseTemplates() {
     });
     const done = busy(save, 'Saving…');
     try {
-      await api('api/case-templates', { templates: body }, 'PUT');
+      await api('api/case-templates', { templates: body }, 'PUT', etag ? { 'If-Match': '"' + etag + '"' } : undefined);
       caseTemplates(true).catch(() => {});
       dlg.close();
       toast('Templates saved.');
@@ -1630,7 +1655,7 @@ async function openReportCheck() {
     try {
       const resp = await apiRaw('api/cases/reports/verify', { method: 'POST', body: f, headers: { 'Content-Type': 'application/octet-stream' } });
       const r = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(r.error || resp.statusText);
+      if (!resp.ok) throw new Error(r.error || plainStatus(resp.status));
       showResult(r);
     } catch (e) { showResult({ verified: false, error: e.message }); }
     done();

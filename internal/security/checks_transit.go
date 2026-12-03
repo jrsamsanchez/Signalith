@@ -514,14 +514,21 @@ func checkSyslog(f *Facts) *Check {
 	// sender for no certificate, so it limits who sends no more than
 	// plain syslog does.
 	reach, reachPorts := plain, ports
+	reachTLS, tlsPort := false, ""
 	if s.TLS != "" {
 		if host, port := listenHost(s.TLS); host == "" || !isLoopback(host) {
+			reachTLS, tlsPort = true, port
 			reach = append(slices.Clone(plain), "TLS")
 			if port != "" && !slices.Contains(ports, port) {
 				reachPorts = append(slices.Clone(ports), port)
 			}
 		}
 	}
+	reachText := "port " + joinAnd(reachPorts)
+	if len(reachPorts) > 1 {
+		reachText = "ports " + joinAnd(reachPorts)
+	}
+	natted := f.Runtime != nil && f.Runtime.SyslogNATed
 	var everyone []string
 	for _, p := range s.AllowList() {
 		if p.Bits() == 0 {
@@ -538,12 +545,26 @@ func checkSyslog(f *Facts) *Check {
 			", so anyone who can reach " + anyPort + " could send fake events.", Fix: &Fix{
 			Steps:   []string{"Replace it with the addresses or ranges of the devices that send syslog, such as 10.0.0.0/8."},
 			Setting: "syslog.allow", Docs: doc(docSecSyslog)}}
-	case len(plain) == 0 && len(local) == 0:
+	case len(plain) == 0 && !reachTLS && s.TLS != "" && len(local) == 0:
 		c = &Check{State: Good, Line: "Syslog arrives only over TLS, so it's encrypted."}
-	case len(plain) == 0 && s.TLS != "":
+	case len(plain) == 0 && !reachTLS && s.TLS != "":
 		c = &Check{State: Good, Line: "Syslog over TLS is encrypted, and syslog over " + joinAnd(local) + " is accepted only from this computer."}
-	case len(plain) == 0:
+	case len(plain) == 0 && !reachTLS:
 		c = &Check{State: Good, Line: "Syslog is accepted only from this computer."}
+	// Syslog over TLS that other computers reach: it asks devices for no
+	// certificate, so who may send is the allow list (SH-20).
+	case len(plain) == 0 && len(allow) > 0:
+		c = &Check{State: Good, Line: "Syslog arrives only over TLS, so it's encrypted, and is accepted only from " + shorten(allow, 3) + "."}
+	case len(plain) == 0 && natted:
+		c = &Check{State: Unknown, Line: "Docker hides syslog senders' real addresses here, so Signalith can't limit who sends over TLS. Limit who reaches port " +
+			tlsPort + " with this computer's firewall, or list the senders' addresses as Docker shows them.", Fix: &Fix{
+			Steps: []string{"Allow only the devices that send syslog to reach port " + tlsPort + " in this computer's firewall."},
+			Docs:  doc(docSecSyslog)}}
+	case len(plain) == 0:
+		c = &Check{State: Attention, Line: "Syslog over TLS is encrypted, but it asks devices for no certificate, so any computer on a private network that can reach port " +
+			tlsPort + " could send fake events.", Fix: &Fix{
+			Steps:   []string{"List the addresses or ranges of the devices that send syslog, such as 10.0.0.0/8."},
+			Setting: "syslog.allow", Docs: doc(docSecSyslog)}}
 	case len(allow) > 0:
 		c = &Check{State: Good, Line: "Syslog over " + joinAnd(plain) + " is accepted only from " + shorten(allow, 3) +
 			". It isn't encrypted, which is normal for devices that can't use TLS."}
@@ -551,10 +572,10 @@ func checkSyslog(f *Facts) *Check {
 			c.Tip = &Fix{Steps: []string{"Devices that can send over TLS, such as rsyslog, syslog-ng and many firewalls, can use syslog over TLS. " +
 				"Turn on TLS address, then set them up from Add data > Syslog."}, Setting: "syslog.tls", Docs: doc(docHTTPSAgents)}
 		}
-	case f.Runtime != nil && f.Runtime.SyslogNATed:
+	case natted:
 		c = &Check{State: Unknown, Line: "Docker hides syslog senders' real addresses here, so Signalith can't limit who sends. Limit who reaches " +
-			portText + " with this computer's firewall.", Fix: &Fix{
-			Steps: []string{"Allow only the devices that send syslog to reach " + portText + " in this computer's firewall."},
+			reachText + " with this computer's firewall.", Fix: &Fix{
+			Steps: []string{"Allow only the devices that send syslog to reach " + reachText + " in this computer's firewall."},
 			Docs:  doc(docSecSyslog)}}
 	default:
 		// With Allowed senders empty, only private, loopback and
@@ -564,7 +585,7 @@ func checkSyslog(f *Facts) *Check {
 			Steps:   []string{"List the addresses or ranges of the devices that send syslog, such as 10.0.0.0/8."},
 			Setting: "syslog.allow", Docs: doc(docSecSyslog)}}
 	}
-	if len(plain) > 0 && len(local) > 0 {
+	if (len(plain) > 0 || reachTLS) && len(local) > 0 {
 		c.Details = append(c.Details, localLine)
 	}
 	if f.Runtime != nil && f.Runtime.SyslogSenders != nil {

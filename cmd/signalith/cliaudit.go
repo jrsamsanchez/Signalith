@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -80,13 +81,32 @@ func leaveAuditLine(stateDir, by, msg string, args ...any) error {
 	giveToOwnerOf(dir, spool)
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
-	name := filepath.Join(dir, fmt.Sprintf("%020d-%s.json", time.Now().UnixNano(), hex.EncodeToString(b)))
+	name := filepath.Join(dir, fmt.Sprintf("%020d-%s.json", inboxStamp(), hex.EncodeToString(b)))
 	tmp := name + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
 	giveToOwnerOf(tmp, dir)
 	return os.Rename(tmp, name)
+}
+
+// lastInboxStamp is the last inbox name stamp this process used.
+var lastInboxStamp atomic.Int64
+
+// inboxStamp returns the time now in nanoseconds for an inbox file name,
+// above any this process used before: on a coarse clock (Windows ticks
+// about every 15ms) two lines one command leaves at once still sort in
+// the order it left them.
+func inboxStamp() int64 {
+	for {
+		last, now := lastInboxStamp.Load(), time.Now().UnixNano()
+		if now <= last {
+			now = last + 1
+		}
+		if lastInboxStamp.CompareAndSwap(last, now) {
+			return now
+		}
+	}
 }
 
 // readAuditInbox logs, as audit lines, the lines commands left in the
@@ -119,12 +139,20 @@ func drainAuditInbox(spool string, log *slog.Logger) {
 	sort.Strings(names)
 	for _, n := range names[:min(len(names), maxInboxFiles)] {
 		p := filepath.Join(dir, n)
-		data, err := os.ReadFile(p)
+		// Only plain files of a line's size are read: never a link, or a
+		// file too large to be a line.
+		st, err := os.Lstat(p)
 		if err != nil {
 			continue
 		}
+		var data []byte
+		if st.Mode().IsRegular() && st.Size() <= maxInboxLine {
+			if data, err = os.ReadFile(p); err != nil {
+				continue
+			}
+		}
 		var l inboxLine
-		if len(data) > maxInboxLine || json.Unmarshal(data, &l) != nil || l.Message == "" {
+		if data == nil || len(data) > maxInboxLine || json.Unmarshal(data, &l) != nil || l.Message == "" {
 			log.Warn("an audit line left by a command could not be read; it was set aside", "file", n)
 			_ = os.Rename(p, p+".bad")
 			continue
