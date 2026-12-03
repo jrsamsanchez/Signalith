@@ -409,6 +409,17 @@ func WasteTime(pw string) {
 	}
 }
 
+// GeneratePasswordFor returns GeneratePassword's kind of password that
+// CheckNewPassword accepts for username: a random one can, now and then,
+// contain a short user name, which the rules refuse.
+func GeneratePasswordFor(username string) string {
+	pw := GeneratePassword()
+	for i := 0; i < 100 && CheckNewPassword(username, pw) != nil; i++ {
+		pw = GeneratePassword()
+	}
+	return pw
+}
+
 // GeneratePassword returns a random temporary password such as
 // "kq7m-3xhp-9tvd-w2fa": 16 characters (about 79 bits) from letters and
 // digits that are hard to confuse, in groups of four to read out easily.
