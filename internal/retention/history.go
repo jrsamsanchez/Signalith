@@ -110,6 +110,9 @@ func (h *history) Source() string { return HistoryFromFile }
 const (
 	ActionDeleteRecords = "delete_records"
 	ActionRestore       = "restore"
+	// ActionCloseMonth is the disk guard moving the rest of a month of
+	// events to daily indices (Plan.CloseMonths).
+	ActionCloseMonth = "close_month"
 )
 
 // history is the last run and recent actions, kept in a JSON file.

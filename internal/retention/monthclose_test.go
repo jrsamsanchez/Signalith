@@ -45,6 +45,16 @@ func TestGuardClosesAMonthItCannotReach(t *testing.T) {
 	if f.exists(IndexName("signalith", "web", today)) {
 		t.Error("closed a month the disk did not need closed")
 	}
+	// The close is in the retention history (audit records when servers
+	// share OpenSearch), with the run's trigger.
+	_, acts, err := f.m.hist.Recent(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(acts, func(a Action) bool { return a.Action == ActionCloseMonth }); i < 0 ||
+		acts[i].Index != busy || acts[i].Category != "authentication" || acts[i].Rule != RuleGuard || !strings.Contains(acts[i].Reason, daily) {
+		t.Errorf("history %+v", acts)
+	}
 	plan, err := f.m.plan(context.Background(), mustSettings(t, f.m), mustSnapshot(t, f.m))
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +112,7 @@ func TestCloseMonthsIsFenced(t *testing.T) {
 	f.mem.AddIndex(month, 600*GB, eventsAt(now.Add(-time.Hour))...)
 	f.m.Fence = func(context.Context) error { return errors.New("lease lost") }
 	f.m.init()
-	f.m.closeMonths(context.Background(), []string{month, monthName("web", now.AddDate(0, -1, 0))}, startOfDay(now))
+	f.m.closeMonths(context.Background(), nil, []string{month, monthName("web", now.AddDate(0, -1, 0))}, startOfDay(now))
 	if slices.ContainsFunc(f.mem.Calls, func(c string) bool { return strings.HasPrefix(c, "create ") }) {
 		t.Errorf("created an index without the fence: %v", f.mem.Calls)
 	}

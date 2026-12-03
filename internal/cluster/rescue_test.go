@@ -435,12 +435,13 @@ func TestFullDiskWarningForAHolderNotHeardFrom(t *testing.T) {
 	}
 }
 
-// TestHTTPProbe: only the server meant, saying so, answers. Nothing
-// listening, a server that accepts connections but never answers, and a
-// reverse proxy's 502 or 503 for a backend that is down count as gone;
-// another server behind the same address (a load balancer), a Signalith
-// that does not say which server it is, and a certificate the prober
-// cannot verify say nothing either way (STO3-03).
+// TestHTTPProbe: only the server meant, saying so, answers. Only nothing
+// listening and a server that accepts connections but never answers
+// count as gone; another server behind the same address (a load
+// balancer), a Signalith that does not say which server it is, a
+// certificate the prober cannot verify, and anything a front may answer
+// while the server runs (a reverse proxy's 502 or 503, a sign-in prompt,
+// a 404, a page) say nothing either way (STO3-03).
 func TestHTTPProbe(t *testing.T) {
 	var hang atomic.Bool
 	release := make(chan struct{})
@@ -468,6 +469,13 @@ func TestHTTPProbe(t *testing.T) {
 			http.Error(w, "no healthy upstream", http.StatusServiceUnavailable)
 		case node == "n_redirect":
 			http.Redirect(w, r, "https://example.invalid/livez", http.StatusMovedPermanently)
+		case node == "n_401":
+			w.Header().Set("WWW-Authenticate", `Basic realm="front"`)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		case node == "n_403":
+			http.Error(w, "Forbidden", http.StatusForbidden)
+		case node == "n_404":
+			http.NotFound(w, r)
 		case node == "n_page":
 			_, _ = w.Write([]byte("<html>maintenance</html>"))
 		default:
@@ -498,9 +506,9 @@ func TestHTTPProbe(t *testing.T) {
 			t.Errorf("another server behind the address (%s): %v", id, err)
 		}
 	}
-	for _, id := range []string{"n_502", "n_503", "n_page"} {
-		if err := probe(ctx(), id, srv.URL); err == nil || probeUnsure(err) {
-			t.Errorf("%s counts as up or unsure: %v", id, err)
+	for _, id := range []string{"n_502", "n_503", "n_401", "n_403", "n_404", "n_page"} {
+		if err := probe(ctx(), id, srv.URL); !errors.Is(err, ErrProbeUnsure) {
+			t.Errorf("%s does not count as unsure: %v", id, err)
 		}
 	}
 	if err := HTTPProbe(nil)(ctx(), "n_a", srv.URL); !errors.Is(err, ErrProbeUnsure) {
@@ -565,7 +573,7 @@ func rescueWindow(t *testing.T, n *Node, clock *ostest.Clock, holder LeaseDoc) (
 var (
 	errOther   = fmt.Errorf("%w (https://lb:8443)", ErrProbeOtherNode)
 	errRefused = errors.New("connection refused")
-	errProxy   = errors.New("https://lb:8443 answers 502 Bad Gateway, not as the server meant")
+	errProxy   = fmt.Errorf("%w (https://lb:8443 answers 502 Bad Gateway, not as the server meant)", ErrProbeUnsure)
 )
 
 // A holder probed through an address it shares with other servers (a
@@ -607,9 +615,10 @@ func TestNoRescueThroughASharedAddress(t *testing.T) {
 	}
 }
 
-// A holder whose own address answers only with a reverse proxy's 502 or
-// 503, or does not answer, for the takeover time is gone; one that
-// answers as itself even once in the window is not (STO3-03).
+// A holder whose own address does not answer at all for the takeover time
+// is gone; one that answers as itself even once in the window is not, nor
+// one for which something in front answers (a reverse proxy's 502 or 503,
+// a sign-in prompt, a 404), nor one reached over plain http:// (STO3-03).
 func TestRescueByProbeAnswers(t *testing.T) {
 	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1", Epoch: 4}
 	timeout := fmt.Errorf("probe: %w", context.DeadlineExceeded)
@@ -617,8 +626,8 @@ func TestRescueByProbeAnswers(t *testing.T) {
 		answers []error
 		rescue  bool
 	}{
-		"proxy 502":                {[]error{errProxy}, true},
-		"proxy 503":                {[]error{errors.New("https://h:8443 answers 503 Service Unavailable, not as the server meant")}, true},
+		"proxy 502":                {[]error{errProxy}, false},
+		"front asks to sign in":    {[]error{fmt.Errorf("%w (https://h:8443 answers 401 Unauthorized, not as the server meant)", ErrProbeUnsure)}, false},
 		"timeouts":                 {[]error{timeout}, true},
 		"refused":                  {[]error{errRefused}, true},
 		"answers within window":    {[]error{errRefused, errRefused, errRefused, errRefused, errRefused, nil, errRefused, errRefused, errRefused, errRefused, errRefused, nil}, false},
@@ -639,5 +648,103 @@ func TestRescueByProbeAnswers(t *testing.T) {
 				t.Errorf("warnings %+v", w)
 			}
 		})
+	}
+}
+
+// A holder reached over plain http:// is never stood in for, however long
+// it does not answer: anyone on the path could drop the probes (STO3-03).
+func TestNoRescueOverPlainHTTP(t *testing.T) {
+	holder := LeaseDoc{Holder: "n_h", HolderName: "siem-h", HolderBoot: "hb1", Epoch: 4}
+	p := &probeScript{answers: []error{errRefused}}
+	n, clock := rescueNode(t, "n_m", p.probe)
+	n.addMember("n_h", "HTTP://h:8080", true)
+	ok, why := rescueWindow(t, n, clock, holder)
+	if ok || !strings.Contains(why, "plain http://") || !strings.Contains(why, "https://") {
+		t.Fatalf("rescue %v: %q", ok, why)
+	}
+	if !PlainNodeURL("http://h") || PlainNodeURL("https://h") || PlainNodeURL("") {
+		t.Error("PlainNodeURL")
+	}
+}
+
+// probeRescue wires n's Rescue to a real mayRescue fed by probes of a's
+// address: refused while aDown, answered as a otherwise.
+func probeRescue(t *testing.T, s *sim, n *simNode, id string, aDown *flag) {
+	t.Helper()
+	node := &Node{local: &Local{Identity: Identity{NodeID: id, Name: "siem-" + strings.TrimPrefix(id, "n_")}, BootID: "b_" + id},
+		clock: s.clock, timing: DefaultTiming, members: map[string]*member{}, wake: make(chan struct{}, 1), leaseWake: make(chan struct{}, 1),
+		hb: heartbeatState{checked: true}, writesRefused: true, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	probe := func(_ context.Context, target, _ string) error {
+		if target == "n_a" && aDown.get() {
+			return errRefused
+		}
+		return nil
+	}
+	node.settings = Settings{Eligible: true, Probe: probe}
+	node.lease = &Lease{Clock: s.clock, Timing: DefaultTiming}
+	node.addMember("n_a", "https://siem-a:8443", true)
+	n.l.Rescue = func(doc LeaseDoc) (bool, string) {
+		node.probeRound(context.Background(), probe, map[string]string{"n_a": "https://siem-a:8443"}, s.clock.Mono())
+		return node.mayRescue(doc)
+	}
+}
+
+// With the probe deciding, a holder whose lease lapsed while it was gone
+// stays without it: once it answers again, the standby stops standing in,
+// the lapsed holder does not hold a valid lease again,
+// the lease document is untouched, and the lease is only taken again,
+// once writes work, with a new epoch (STO3-03, #499).
+func TestLapsedLeaseStaysLostUnderTheProbe(t *testing.T) {
+	s := newSim(t)
+	a, b := s.add("n_a", nil), s.add("n_b", nil)
+	aGuard, bGuard := &probe{}, &probe{}
+	a.l.SetJobs([]Job{aGuard.job("retention", true)})
+	b.l.SetJobs([]Job{bGuard.job("retention", true)})
+	refused := &flag{}
+	aDown := &flag{}
+	a.l.WritesRefused, b.l.WritesRefused = refused.get, refused.get
+	probeRescue(t, s, b, "n_b", aDown)
+	s.run(time.Second)
+	if !a.l.Holding() {
+		t.Fatal("a does not hold the lease")
+	}
+	s.os.Block(true)
+	refused.set(true)
+	s.run(15 * time.Second)
+	// a stops answering; its lease runs out.
+	a.paused = true
+	aDown.set(true)
+	s.run(2 * time.Minute)
+	if !b.l.Rescuing() || b.l.Holding() || b.l.Valid() {
+		t.Fatalf("b does not stand in: %+v", b.l.View())
+	}
+	if d := s.lease(); d.Holder != "n_a" || d.Epoch != 1 {
+		t.Fatalf("the lease moved: %+v", d)
+	}
+	// a comes back and answers: b stops; a's lapsed lease stays lost.
+	aDown.set(false)
+	a.paused = false
+	a.next = s.clock.Mono()
+	s.run(20 * time.Second)
+	if b.l.Rescuing() {
+		t.Fatal("b still stands in for a holder that answers")
+	}
+	if a.l.Holding() || a.l.Valid() {
+		t.Fatalf("a regained a lapsed lease: %+v", a.l.View())
+	}
+	if d := s.lease(); d.Holder != "n_a" || d.Epoch != 1 {
+		t.Fatalf("the lease moved while writes are refused: %+v", d)
+	}
+	// Writes work again: the lease is taken with a new epoch.
+	s.os.Block(false)
+	refused.set(false)
+	s.run(2 * time.Minute)
+	d := s.lease()
+	if d.Epoch != 2 {
+		t.Fatalf("after writes came back: %+v", d)
+	}
+	holder := map[string]*simNode{"n_a": a, "n_b": b}[d.Holder]
+	if holder == nil || !holder.l.Valid() || holder.l.Epoch() != 2 {
+		t.Fatalf("holder %s: %+v", d.Holder, d)
 	}
 }
