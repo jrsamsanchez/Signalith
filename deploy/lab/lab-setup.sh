@@ -246,6 +246,8 @@ lab_key() {
       [ -s "$BOOT_KEY" ] || fail "$m does not take signalith-1's key and the first key is gone. Add $LAB/id_lab.pub to $m's /root/.ssh/authorized_keys from the Hetzner Console."
       boot_ready "$m" || say "  waiting for $m"
       retry 90 boot_ready "$m" || fail "$m did not finish starting (cloud-init). Check it in the Hetzner Console."
+      # The command runs on $m, which expands $k there.
+      # shellcheck disable=SC2016
       printf '%s\n' "$pub" | with_key "$BOOT_KEY" "$m" \
         'install -d -m 700 /root/.ssh && read -r k && { grep -qxF "$k" /root/.ssh/authorized_keys 2>/dev/null || printf "%s\n" "$k" >>/root/.ssh/authorized_keys; }'
       with_key "$LAB/id_lab" "$m" true || fail "$m does not take signalith-1's new key."
