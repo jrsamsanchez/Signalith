@@ -50,7 +50,7 @@ func TestStandInStopsWhileAnotherGuardDeletes(t *testing.T) {
 	now = now.Add(standInPoll)
 	f.m.watchStandIn(ctx)
 	why := f.m.standInBlocked()
-	if !strings.Contains(why, "another disk guard is at work") || !strings.Contains(why, old) {
+	if !strings.Contains(why, "another disk guard") || !strings.Contains(why, old) {
 		t.Fatalf("not stopped: %q", why)
 	}
 	if err := f.m.fence(ctx); err == nil || !strings.Contains(err.Error(), "another disk guard") {
@@ -64,13 +64,20 @@ func TestStandInStopsWhileAnotherGuardDeletes(t *testing.T) {
 	if !f.exists(older) || run.Deleted != 0 {
 		t.Errorf("deleted while another guard is at work: %+v", run)
 	}
-	// Once it no longer sees that, after a fresh watch, the guard deletes.
-	standing = false
+	// One index deleted by someone else (by hand, say) holds it off only
+	// for a watch: once nothing else goes for StandInWatch, it deletes.
+	for range int(StandInWatch/standInPoll) - 1 {
+		now = now.Add(standInPoll)
+		f.m.watchStandIn(ctx)
+		if why := f.m.standInBlocked(); why == "" {
+			t.Fatal("resumed too soon")
+		}
+	}
+	now = now.Add(standInPoll)
 	f.m.watchStandIn(ctx)
-	standing = true
-	f.m.watchStandIn(ctx)
-	now = now.Add(StandInWatch)
-	f.m.watchStandIn(ctx)
+	if why := f.m.standInBlocked(); why != "" {
+		t.Fatalf("still held off after a quiet watch: %q", why)
+	}
 	f.m.pauseGuard("")
 	if run, err := f.m.Run(ctx, TriggerGuard, ""); err != nil || f.exists(older) {
 		t.Errorf("the guard does not delete after a clean watch: %+v %v", run, err)

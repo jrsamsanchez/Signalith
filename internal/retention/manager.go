@@ -705,6 +705,12 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 				continue
 			}
 			attempted[d.Index] = true
+			if d.Removes() {
+				// Before the delete, so one that half works, or that a
+				// stand-in's watch sees go first, still counts as this
+				// server's.
+				m.standInDeleted(d.Index)
+			}
 			act := m.apply(ctx, d, today)
 			m.record(run, act)
 			if act.Error != "" {
@@ -718,9 +724,6 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 				continue
 			}
 			run.FreedBytes += act.Freed
-			if d.Removes() {
-				m.standInDeleted(d.Index)
-			}
 			switch act.Action {
 			case ActionCompact:
 				run.Compacted++

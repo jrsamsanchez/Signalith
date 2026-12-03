@@ -6,7 +6,6 @@ package retention
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"time"
 )
@@ -16,8 +15,11 @@ import (
 // write that would move the lease. If the holder in fact still runs (only
 // this server cannot reach it), its own guard deletes days too. So before
 // deleting anything, the stand-in watches the indices for StandInWatch,
-// and it deletes nothing while indices it did not delete disappear: then
-// another guard is at work, and this one stops and says why.
+// and it deletes nothing for StandInWatch after an index it did not
+// delete went away: then another guard is at work, and this one holds off
+// and says why. A guard at work deletes at each of its disk checks, so it
+// keeps this one out; one index deleted by hand holds it off only for a
+// while.
 
 const (
 	// StandInWatch is how long a stand-in watches the indices before its
@@ -36,8 +38,8 @@ type standIn struct {
 	// seen is the indices at the last look, and mine those this server
 	// deleted while standing in.
 	seen, mine map[string]bool
-	// foreign names indices that went away without this server deleting
-	// them, and foreignAt when it last saw one go.
+	// foreign names the indices that went away last without this server
+	// deleting them, and foreignAt when it saw them go.
 	foreign   []string
 	foreignAt time.Time
 }
@@ -88,15 +90,10 @@ func (m *Manager) watchStandIn(ctx context.Context) {
 		return
 	}
 	sort.Strings(gone)
-	st.foreignAt = m.now()
-	for _, g := range gone {
-		if !slices.Contains(st.foreign, g) {
-			st.foreign = append(st.foreign, g)
-		}
-	}
+	st.foreignAt, st.foreign = m.now(), gone
 	m.Log.Warn("retention: indices this server did not delete went away while it stands in for the server that holds the background jobs, "+
-		"so another disk guard is at work (that server most likely still runs, and only this one cannot reach it); this server deletes nothing while it stands in",
-		"indices", gone)
+		"so another disk guard is at work (that server most likely still runs, and only this one cannot reach it); this server deletes nothing while that goes on",
+		"indices", gone, "for", StandInWatch)
 }
 
 // standInBlocked says why a stand-in may not delete now: it has not
@@ -112,9 +109,9 @@ func (m *Manager) standInBlocked() string {
 	switch {
 	case st.since.IsZero():
 		return "it stands in for the server that holds the background jobs, and has not looked at the indices yet"
-	case len(st.foreign) > 0:
-		return fmt.Sprintf("it stands in for the server that holds the background jobs, and indices it did not delete went away (%s), so another disk guard is at work",
-			st.foreign[0])
+	case len(st.foreign) > 0 && m.now().Sub(st.foreignAt) < StandInWatch:
+		return fmt.Sprintf("it stands in for the server that holds the background jobs, and %s went away %s ago without this server deleting it, so another disk guard seems at work",
+			st.foreign[0], m.now().Sub(st.foreignAt).Round(time.Second))
 	case m.now().Sub(st.since) < StandInWatch:
 		return "it stands in for the server that holds the background jobs, and watches first whether that server's own disk guard still deletes days"
 	}
