@@ -197,6 +197,12 @@ opensearch:
 Signalith keeps a copy of each day's events on a second node once there is one. Give
 OpenSearch about half its memory limit as heap ([Performance and sizing](performance.md)).
 
+Keep `opensearch.replicas` in your values file, because an upgrade that leaves it out uses
+the default of 1. An upgrade can't lower it: the chart stops with an error instead,
+because the nodes it removed would stop at once and take their data with them. The chart
+checks this only when Helm itself upgrades, not under `helm template` or tools that render
+the chart that way, such as Argo CD: there, keeping the value is up to you.
+
 **An OpenSearch you already run**, which must use HTTPS and a sign-in:
 
 ```yaml
@@ -211,6 +217,17 @@ opensearch:
 Its user needs the rights in
 [roles.yml](https://github.com/jrsamsanchez/Signalith/blob/main/deploy/docker/opensearch/security/roles.yml)
 ([Securing OpenSearch](opensearch-security.md)).
+
+**Amazon OpenSearch Service** works this way. Put the domain in the cluster's VPC with
+fine-grained access control, allow HTTPS (443) to it from the cluster's security group
+only, and make an internal user for Signalith with a role holding the rights above; never
+give Signalith the master user. A domain access policy that allows `es:ESHttp*` to everyone
+is safe only together with the VPC and fine-grained access control, which then decides
+what each user may do. Its `ca.crt` is
+Amazon's root certificates (Amazon Root CA 1 to 4, from
+[Amazon Trust Services](https://www.amazontrust.com/repository/)). Making the first domain
+in an account needs the service-linked role:
+`aws iam create-service-linked-role --aws-service-name opensearchservice.amazonaws.com`.
 
 ## Secrets
 
@@ -232,6 +249,8 @@ readable by their own user alone.
 To use your own values, such as from an external secrets manager, create the Secrets
 before installing, with the same names and keys: the Job keeps them and makes only what is
 missing.
+[Secrets from a cloud store](cloud-secrets.md#kubernetes) shows how, with the External
+Secrets Operator and AWS, Azure or Google Cloud.
 
 Helm does not own these Secrets or the volumes, so `helm uninstall` keeps them, and
 installing again picks up where you left off. To remove everything:
@@ -252,6 +271,24 @@ kubectl -n signalith patch secret signalith-secrets --type=json \
 ```
 
 Turn on [two-factor sign-in](users.md) for every admin.
+
+## Amazon EKS
+
+The chart is tested on EKS 1.33 by
+[deploy/cloudtest/aws.sh](https://github.com/jrsamsanchez/Signalith/blob/main/deploy/cloudtest/aws.sh),
+which builds a cluster, runs the chart's smoke test, checks Amazon OpenSearch Service, and
+deletes everything again. What a cluster needs:
+
+- **The add-ons** `vpc-cni` with network policy turned on (`enableNetworkPolicy: "true"`),
+  `kube-proxy`, `coredns`, and `aws-ebs-csi-driver` with an IAM role of its own. Without the
+  first, the chart's NetworkPolicies are accepted but not enforced.
+- **An encrypted StorageClass**, such as gp3 with `encrypted: "true"`, set in
+  `server.persistence.storageClass` and `opensearch.persistence.storageClass` before the
+  first install.
+- **Room.** Three OpenSearch nodes, two servers and a scanner request about 4.5 CPUs and
+  9 GiB with the default values, plus what EKS's own pods take on each node. The test
+  runs two such releases on five nodes with 2 CPUs and 8 GiB each.
+- **Nodes in private subnets**, with IMDSv1 off and encrypted root volumes.
 
 ## Backup and volumes
 
