@@ -79,9 +79,11 @@ func TestSiblingAuditFiles(t *testing.T) {
 	if cert, key := c.SiblingOpenSearchAuditFiles(); cert != "" || key != "" {
 		t.Errorf("without a client certificate: %q %q", cert, key)
 	}
-	c.OpenSearch.CertFile, c.OpenSearch.KeyFile = "/run/secrets/opensearch-client.pem", "/run/secrets/opensearch-client-key.pem"
+	// An absolute folder, so the check holds on Windows too.
+	dir := filepath.Join(t.TempDir(), "secrets")
+	c.OpenSearch.CertFile, c.OpenSearch.KeyFile = filepath.Join(dir, "opensearch-client.pem"), filepath.Join(dir, "opensearch-client-key.pem")
 	cert, key := c.SiblingOpenSearchAuditFiles()
-	if cert != filepath.Join("/run/secrets", "opensearch-audit.pem") || key != filepath.Join("/run/secrets", "opensearch-audit-key.pem") {
+	if cert != filepath.Join(dir, "opensearch-audit.pem") || key != filepath.Join(dir, "opensearch-audit-key.pem") {
 		t.Errorf("%q %q", cert, key)
 	}
 }
