@@ -71,9 +71,10 @@ type Archive struct {
 	// but the file's encryption does not name its index or day, so without
 	// a MAC one day's file and manifest could be put in place of another's
 	// (CRYPTO-01). A plain archive without a MAC could be anything at all
-	// (SH-32). Legacy, when set, accepts a manifest without a MAC that is
-	// known from before manifests had MACs (see cmd/signalith's legacy
-	// archive list); AllowUnauthenticated accepts any.
+	// (SH-32). Legacy, when set, accepts a manifest without a MAC that an
+	// admin trusted, whole, with signalith archive trust-legacy (see
+	// cmd/signalith's legacy archive list); AllowUnauthenticated accepts
+	// any.
 	//
 	// An Archive without Authenticate has no key to check a manifest with,
 	// so it reads none, unless AllowUnauthenticated: a reader that forgot

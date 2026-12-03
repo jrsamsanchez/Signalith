@@ -364,45 +364,41 @@ encrypted". An **encrypted** archive needs a MAC too: decrypting it proves your 
 wrote it, but not which day it holds, so without a MAC one day's file and manifest
 could be copied over another's.
 
-Encrypted archives written by 0.3.0 to 0.4.1, before manifests had MACs, keep reading
-after the upgrade without any setting: the first time this version starts, each
-server lists the encrypted archives without a MAC that are in the archive folder then
-(their IDs and SHA-256 checksums), in its state folder
-(`archive-legacy-<id>.json`), which the archive folder's owner can't write. Such an
-archive reads only while it still has the checksum it had then. An encrypted archive
-without a MAC that was not in the folder at the upgrade (copied back in from a backup
-later, say, or with the folder not mounted when the server first started) needs
-`signalith archive trust-legacy` (below) or the setting below to restore.
-
-From the release after 0.4.2, with encryption off, plain archives need a MAC as well,
-since otherwise anyone who can write to the archive folder could add a day of their
-own. The server does **not** list plain archives without a MAC by itself: a plain
-file needs no key to make, so whatever was in the folder at the upgrade would have
-been accepted for good. Instead, each start logs a warning naming the archives
-without a MAC that are not trusted yet, and a restore of one fails with a message
-naming the command below. After you have checked that they are yours (they were
-written before the upgrade, and nobody else could write to the archive folder),
-trust them, as the server's account and with the server's config, archive folder and
-state folder (these are the .deb and .rpm package's):
+Archives written before manifests had MACs (encrypted ones by 0.3.0 to 0.4.1, plain
+ones by any version before 0.4.3) are refused until you trust them. The server does
+**not** trust any by itself: a plain file needs no key to make, and anyone who can
+write to the archive folder could copy a genuine encrypted file under another
+archive's name with a manifest naming another day. 0.4.2 listed the encrypted ones it
+found at its first start by their file's checksum alone; that list is no longer
+trusted (the command below shows it, as a hint). Instead, each start logs a warning
+naming the archives without a MAC that are not trusted yet, and a restore of one
+fails with a message naming the command below. After you have checked that they are
+yours (they were written before the upgrade, and nobody else could write to the
+archive folder), trust them, as the server's account and with the server's config,
+archive folder and state folder (these are the .deb and .rpm package's):
 
 ```sh
 sudo -u signalith env SIGNALITH_STATE_DIR=/var/lib/signalith signalith archive trust-legacy \
-  -c /etc/signalith/signalith.yaml -dir /var/lib/signalith/archive -all    # shows them; changes nothing
-# then the same with -yes before -all (or name archive IDs instead of -all)
+  -c /etc/signalith/signalith.yaml -dir /var/lib/signalith/archive -all    # shows them and a digest; changes nothing
+# then, after checking them: the same with -yes -digest <the digest it printed> before -all
 ```
 
 It reads each archive in full first and refuses one whose file doesn't match its
-manifest (checksum, event count, and, for an encrypted one, a key here opens it). It
-then lists each archive in the state folder by the digest of its whole manifest, so
-a trusted one can't be changed to name another day, and leaves an audit line
-(`legacy archives trusted`) that the server logs. Servers that restore from a shared
-archive folder each keep their own list: run it on each. Listed plain archives read
-while encryption stays off.
+manifest (checksum, event count, and, for an encrypted one, a key here opens it), and
+one whose file is the same as another archive's (a copy under another day). It shows
+each archive's index and days: compare them with your own records, since the dates
+it shows come from the archive folder too. The run with `-yes` trusts only what the
+run without it showed: if anything was added or changed since, the digest doesn't
+match and nothing is trusted. It then lists each archive in the state folder
+(`archive-legacy-<id>.json`, which the archive folder's owner can't write) by the
+digest of its whole manifest, so a trusted one can't be changed to name another index
+or day, and leaves an audit line (`legacy archives trusted`) that the server logs.
+Servers that restore from a shared archive folder each keep their own list: run it on
+each. Listed plain archives read while encryption stays off.
 
 Plain archives written before encryption was turned on, or by a version before
 manifests had MACs, are refused while encryption is on (trust-legacy doesn't list
-them then), and so are encrypted archives without a MAC that are neither listed nor
-trusted. If you know where such an archive came from, let this server read them for
+them then), and so are encrypted archives without a MAC that are not trusted. If you know where such an archive came from, let this server read them for
 as long as you restore them:
 
 ```yaml
@@ -570,7 +566,7 @@ retention:
 | `retention.interval` | `1h` | How often policies are enforced (5m to 24h) |
 | `retention.archive_dir` | `archive` next to `lookups.dir` | Archive folder; relative paths are relative to signalith.yaml. `SIGNALITH_ARCHIVE_DIR` overrides it |
 | `retention.encrypt_archives` | `true` | Encrypt archive files ([Encryption](#encryption)); only signalith.yaml can turn it off |
-| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC neither listed at the upgrade nor trusted with `signalith archive trust-legacy` ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
+| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC not trusted with `signalith archive trust-legacy` ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
 | `retention.default` | none | Default event policy: `keep_days`, `max_size_gb`, `compact_after_days`, `cold_after_days`, `archive` |
 | `retention.policies.<id>` | none | Policy for one category (IDs above). Findings and cases accept only `keep_days` |
 | `retention.guard.enabled` | `true` | Disk guard on or off |

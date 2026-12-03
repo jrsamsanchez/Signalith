@@ -333,9 +333,6 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 
 	ret := newRetention(c, cl, log)
 	archiveCrypto(ret.Archive, c, t.r.clusterKey)
-	if err := recordLegacyArchives(ret.Archive, c); err != nil {
-		log.Warn("could not list the archives written before manifests had MACs; those will need retention.allow_unauthenticated_archives to restore", "err", err)
-	}
 	warnUntrustedArchives(log, ret.Archive, c)
 	maxAge := eventAge(c, ret)
 	pipeline := &ingest.Pipeline{Store: store.NewBulkGroup(cl, 0), Prefix: prefix, MaxEventAge: maxAge, Limits: t.limits, Tenant: id, Log: log,

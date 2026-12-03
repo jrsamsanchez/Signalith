@@ -4,6 +4,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,25 +23,29 @@ import (
 
 // trustLegacyArchives lists, after checking them, archives in folder
 // whose manifest has no MAC, so that they restore without
-// retention.allow_unauthenticated_archives (SH-32). ids names them; all
-// takes every one not listed yet. Each archive's file must match its
-// manifest (checksum, event count, and for an encrypted one, a key here
-// opens it). Without yes it only shows what it would list. It leaves an
-// audit line for the server.
-func trustLegacyArchives(c *config.Config, folder string, ids []string, all, yes bool, out io.Writer, log *slog.Logger) error {
+// retention.allow_unauthenticated_archives (SH-32, CRYPTO-01). ids names
+// them; all takes every one not listed yet. Each archive's file must
+// match its manifest (checksum, event count, and for an encrypted one, a
+// key here opens it), and no other archive may have the same file. Each
+// is listed by the digest of its whole manifest, index and day included.
+// Without yes it only shows what it would list, and the digest of that
+// set; with yes, digest must be that digest, so that what is trusted is
+// what the admin was shown. It leaves an audit line for the server.
+func trustLegacyArchives(c *config.Config, folder string, ids []string, all, yes bool, digest string, out io.Writer, log *slog.Logger) error {
 	if all == (len(ids) > 0) {
 		return errors.New("name the archive IDs to trust, or -all for every archive without a MAC; list them with: signalith archive list")
 	}
+	if yes && digest == "" {
+		return errors.New("-yes needs the -digest that the same command without -yes prints, after you have checked the archives it shows")
+	}
 	a := &retention.Archive{Dir: folder}
 	archiveCrypto(a, c, nil)
-	// The list of encrypted archives the server makes at its first start
-	// is made first, so that listing here does not stand in for it.
-	if err := recordLegacyArchives(a, c); err != nil {
-		return fmt.Errorf("could not read or make the list of archives from before MACs: %w", err)
-	}
+	// A missing list is made only when something is trusted (and then
+	// owned like the state folder): a dry run as root leaves nothing the
+	// server could not read.
 	file := legacyArchivesFile(c, folder)
 	l, err := readLegacyList(file)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("could not read the list of archives from before MACs (%s): %w", file, err)
 	}
 	list, problems, err := a.ListFiles()
@@ -47,8 +53,12 @@ func trustLegacyArchives(c *config.Config, folder string, ids []string, all, yes
 		return err
 	}
 	byID := map[string]retention.Manifest{}
+	bySum := map[string][]string{}
 	for _, m := range list {
 		byID[m.ID] = m
+		if m.SHA256 != "" {
+			bySum[m.SHA256] = append(bySum[m.SHA256], m.ID)
+		}
 	}
 	if all {
 		for _, m := range list {
@@ -87,6 +97,11 @@ func trustLegacyArchives(c *config.Config, folder string, ids []string, all, yes
 		case legacyArchive(file, m):
 			fmt.Fprintf(out, "%s: trusted already.\n", id)
 			continue
+		case len(bySum[m.SHA256]) > 1:
+			// A genuine file is never the same as another archive's: this
+			// one, or the other, is a copy under another index or day.
+			why = "its file is the same as that of " + strings.Join(slices.DeleteFunc(slices.Clone(bySum[m.SHA256]), func(o string) bool { return o == id }), ", ") +
+				", so one of them names another index or day than its file holds; remove the copy, then try again"
 		case m.Encryption == "" && encrypted:
 			why = "it is a plain archive and archives are encrypted here, so a plain one may stand in for an encrypted one; " +
 				"it is not listed (restore it with -allow-unauthenticated if you know it is genuine)"
@@ -110,36 +125,51 @@ func trustLegacyArchives(c *config.Config, folder string, ids []string, all, yes
 		}
 		return nil
 	}
-	fmt.Fprintf(out, "\nThese archives have no MAC on their manifest. Trust them only if you know an earlier version of\nSignalith wrote them and nobody else could have written to %s since:\n\n", folder)
+	fmt.Fprintf(out, "\nThese archives have no MAC on their manifest. Trust them only if you know an earlier version of\nSignalith wrote them and nobody else could have written to %s since.\n"+
+		"The dates written and created come from that folder too; check the index and days against your own records:\n\n", folder)
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tDAYS\tEVENTS\tENCRYPTED\tFILE WRITTEN\tCREATED (MANIFEST)")
+	fmt.Fprintln(tw, "ID\tINDEX\tDAYS\tEVENTS\tENCRYPTED\tLISTED BY 0.4.2\tFILE WRITTEN\tCREATED (MANIFEST)")
 	for _, m := range ok {
 		written := "?"
 		if st, err := os.Stat(filepath.Join(folder, m.File)); err == nil {
 			written = st.ModTime().UTC().Format(time.DateTime)
 		}
-		enc := "no"
+		enc, listed := "no", "-"
 		if m.Encryption != "" {
-			enc = "yes"
+			enc, listed = "yes", "no"
+			if sum, found := l.Manifests[m.ID]; found && sum == m.SHA256 {
+				listed = "yes"
+			}
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\n", m.ID, archiveSpan(m), m.Docs, enc, written, m.Created.UTC().Format(time.DateTime))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", m.ID, m.Index, archiveSpan(m), m.Docs, enc, listed, written, m.Created.UTC().Format(time.DateTime))
 	}
 	tw.Flush()
+	want := trustDigest(ok)
 	if !yes {
-		return errors.New("nothing was trusted: check the archives above, then run the same command again with -yes")
+		fmt.Fprintf(out, "\nDigest of these manifests: %s\n", want)
+		return fmt.Errorf("nothing was trusted: check the archives above, then run the same command again with -yes -digest %s", want)
 	}
-	if l.Manifests == nil {
-		l.Manifests = map[string]string{}
+	if digest != want {
+		return errors.New("nothing was trusted: the archives above are not the ones the -digest was printed for (an archive was added, removed or changed since); check them again and use the digest the command prints now")
+	}
+	if l.Format < 3 {
+		l.Plain = nil
 	}
 	if l.Plain == nil {
 		l.Plain = map[string]string{}
+	}
+	if l.Encrypted == nil {
+		l.Encrypted = map[string]string{}
+	}
+	if l.Dir == "" {
+		l.Dir = folder
 	}
 	var trusted []string
 	for _, m := range ok {
 		if m.Encryption == "" {
 			l.Plain[m.ID] = manifestDigest(m)
 		} else {
-			l.Manifests[m.ID] = m.SHA256
+			l.Encrypted[m.ID] = manifestDigest(m)
 		}
 		trusted = append(trusted, m.ID)
 	}
@@ -157,4 +187,16 @@ func trustLegacyArchives(c *config.Config, folder string, ids []string, all, yes
 		return fmt.Errorf("%d of %d archives cannot be trusted", len(failed), len(ids))
 	}
 	return nil
+}
+
+// trustDigest is the digest of the manifests trust-legacy shows, which
+// its -yes run must be given back.
+func trustDigest(ms []retention.Manifest) string {
+	lines := make([]string, 0, len(ms))
+	for _, m := range ms {
+		lines = append(lines, m.ID+" "+manifestDigest(m)+"\n")
+	}
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "")))
+	return hex.EncodeToString(sum[:16])
 }

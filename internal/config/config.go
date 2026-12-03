@@ -853,7 +853,7 @@ type Retention struct {
 	// AllowUnauthenticatedArchives restores archives whose manifest no
 	// key of this server authenticates: plain ones written before
 	// encryption was turned on, and ones written before manifests were
-	// authenticated that were not listed at the upgrade. Off by default,
+	// authenticated that an admin has not trusted. Off by default,
 	// since a forged archive could otherwise be restored; turn it on only
 	// for as long as such archives are restored.
 	AllowUnauthenticatedArchives bool `yaml:"allow_unauthenticated_archives,omitempty"`
