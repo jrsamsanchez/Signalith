@@ -51,8 +51,11 @@ jobs:
             # The newest such tag that has a published release: a tag
             # whose release run has not finished has no image yet.
             for t in $(git tag --merged HEAD^ --sort=-version:refname 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- -); do
-              if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" --silent 2>/dev/null; then prev=$t; break; fi
-              echo "$t has no published release yet; looking further back."
+              if err=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" --silent 2>&1); then prev=$t; break; fi
+              case "$err" in
+                *"HTTP 404"*) echo "$t has no published release yet; looking further back." ;;
+                *) echo "::error::Could not look up the release for $t: $err"; exit 1 ;;
+              esac
             done
           fi
           if [ -z "$prev" ]; then
