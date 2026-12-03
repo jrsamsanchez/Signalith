@@ -123,7 +123,8 @@ some days of it. Retention treats a month as a day that ends on the month's last
   event arrived meanwhile. Under OpenSearch's flood-stage block, which it cannot add a
   block to, it tries the block again after that check, and checks once more if it took.
   A block a guard run left on the index (the server stopped in between) is lifted by
-  the next run; a block someone set on purpose stays;
+  the next run; a block someone set on purpose stays, and so does one a server cannot
+  tell the setter of;
 - **Keep** deletes a month once its last day is more than `keep_days` days old, so
   with 90 days, October goes at the start of February. A month can stay up to a month
   longer than its days would one by one;
@@ -139,8 +140,14 @@ or sends rarely, shows only those days. The compliance evidence counts a month's
 from its last day too, so events kept by this rule are not reported as overdue.
 
 While most of the data sits in this month's indices, the disk guard can free little
-until the month ends. Close to the guard's limit, the page warns when that is so. Add
-disk space, or turn the setting off so new months are stored by day.
+until the month ends. Close to the guard's limit (within 10 points), or above it with
+too little in its reach, the page warns, and a run moves the rest of the month of the
+biggest such models to daily indices: it creates today's index of each, and every
+server stores that model by day for the rest of the month. The monthly index stops
+growing, and the guard deletes it once its newest event is older than **Min days**;
+nothing newer is ever deleted. Runs do not do this above 90% (OpenSearch's default
+high watermark), where a new index may find no room. Add disk space, or turn the
+setting off so new months are stored by day.
 
 Where days must go exactly on time, set a size cap on the category, or turn the setting
 off (in the OpenSearch card of the Settings page); policies of 30 days or fewer are
