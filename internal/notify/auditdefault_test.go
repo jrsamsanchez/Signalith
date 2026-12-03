@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -311,5 +312,73 @@ func TestAuditTapKeptLocallyWithoutSettings(t *testing.T) {
 	r.d.RunLocal(ctx)
 	if got := r.d.LocalAlerts(); len(got) != 1 {
 		t.Fatalf("kept %+v", got)
+	}
+}
+
+// crowdedTap returns a tap holding 2,000 config.tamper records followed
+// by one audit.tamper record, and that record.
+func crowdedTap() (*AuditTap, audit.Event) {
+	tap := &AuditTap{}
+	for i := range MaxAudit {
+		e := ev("config.tamper: a shared setting was changed in OpenSearch outside Signalith", map[string]string{"n": strconv.Itoa(i)})
+		e.Action = "config.tamper"
+		tap.Add(e)
+	}
+	e := ev("audit.tamper: the audit indices' index template was changed", map[string]string{"detail": "x"})
+	e.Action = audit.ActionTamper
+	e.Time = e.Time.Add(time.Second)
+	tap.Add(e)
+	return tap, e
+}
+
+// Other records the tap keeps, however many, do not crowd out its own
+// records about the audit log: the limit applies after they are picked.
+func TestAuditTapRecordsNotCrowdedOut(t *testing.T) {
+	r, _ := auditRig(t)
+	logs := r.captureLog()
+	tap, e := crowdedTap()
+	r.d.Tap = tap
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.d.RunLocal(ctx)
+	got := r.d.LocalAlerts()
+	if len(got) != 1 || got[0].Message.AuditAction != audit.ActionTamper {
+		t.Fatalf("kept %+v", got)
+	}
+	if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, logs.String())
+	}
+	list, _, err := WithRefusals{Src: failingSource{}, Tap: tap}.AuditRecords(context.Background(), auditMatch(AuditAlerts, time.Time{}), MaxAudit)
+	if err == nil || len(list) != 1 || list[0].Event.Message != e.Message {
+		t.Fatalf("got %d records, %v", len(list), err)
+	}
+}
+
+// A record the tap kept and sent is not sent or shown again once it is
+// read back from OpenSearch under its document ID.
+func TestAuditTapRecordSentOnce(t *testing.T) {
+	r, tap := auditRig(t, AuditRuleInput{ID: "audit_integrity", Enabled: true, Channels: []string{"aaa"}})
+	logs := r.captureLog()
+	e := ev("audit.tamper: the audit indices' index template was changed", map[string]string{"detail": "x"})
+	e.Action = audit.ActionTamper
+	tap.Add(e)
+	r.d.Audit = func() AuditSource { return WithRefusals{Src: staticSource{}, Tap: tap} }
+	r.clock.add(time.Minute)
+	r.pass()
+	stored := e
+	stored.Time = e.Time.Truncate(time.Millisecond)
+	r.d.Audit = func() AuditSource {
+		return WithRefusals{Src: staticSource{{ID: "os-1", Event: stored}}, Tap: &AuditTap{}}
+	}
+	for range 2 {
+		r.clock.add(time.Minute)
+		r.pass()
+	}
+	list, _ := r.store.Recent(context.Background(), 10)
+	if r.sender.count("aaa") != 1 || len(InAppAlerts(list, time.Time{})) != 1 {
+		t.Fatalf("sent %d, deliveries %+v", r.sender.count("aaa"), list)
+	}
+	if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, logs.String())
 	}
 }
