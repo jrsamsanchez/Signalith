@@ -78,12 +78,12 @@ func (s *Server) handleDraftDetection(w http.ResponseWriter, r *http.Request) {
 		got, aerr := ruledraft.AI(ctx, ai, req.Description, dr)
 		sentTo := config.Origin(ai.URL)
 		if aerr != nil {
-			s.Log.Warn("AI detection draft failed", "audit", true, "by", userOf(r), "model", ai.Name(), "sent_to", sentTo, "err", aerr)
+			s.audit(r, "AI detection draft failed", "model", ai.Name(), "sent_to", sentTo, "err", aerr)
 			resp["ai_error"] = aerr.Error()
 		} else {
 			dr = got
 			resp["ai_model"] = ai.Name()
-			s.Log.Info("detection drafted with AI", "audit", true, "by", userOf(r), "model", ai.Name(), "sent_to", sentTo, "chars_sent", len(req.Description))
+			s.audit(r, "detection drafted with AI", "model", ai.Name(), "sent_to", sentTo, "chars_sent", len(req.Description))
 		}
 	}
 	dr.Detection.ID = s.freeDetectionID(dr.Detection.ID, library)
@@ -209,7 +209,7 @@ func (s *Server) handleBacktestDetection(w http.ResponseWriter, r *http.Request)
 		writeSearchError(w, err)
 		return
 	}
-	s.Log.Info("detection backtested", "audit", true, "by", userOf(r), "detection", d.ID, "window", req.Window,
+	s.audit(r, "detection backtested", "detection", d.ID, "window", req.Window,
 		"searches", bt.Searches, "results", bt.Results, "findings", bt.Findings, "partial", bt.Partial)
 	writeJSON(w, http.StatusOK, map[string]any{"backtest": bt})
 }

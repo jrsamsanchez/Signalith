@@ -83,7 +83,7 @@ func TestBusy(t *testing.T) {
 		{floodStage, true},
 		{store.BulkItemError{Status: 403, Type: "cluster_block_exception", Reason: "index [x] blocked by: [FORBIDDEN/12/index read-only / allow delete (api)];"}, true},
 		{indexWriteBlock, false},
-		{store.BulkItemError{Status: 400, Type: "validation_exception", Reason: "this action would add [2] total shards, but this cluster currently has [1000]/[1000] maximum shards open;"}, false},
+		{store.BulkItemError{Status: 400, Type: "validation_exception", Reason: "this action would add [2] total shards, but this cluster currently has [1000]/[1000] maximum shards open;"}, true},
 	} {
 		if got := Busy(c.e); got != c.busy {
 			t.Errorf("Busy(%s %s) = %v", c.e.Type, c.e.Reason, got)

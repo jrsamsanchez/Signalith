@@ -20,7 +20,6 @@ sigma-web-xss-in-access-logs
 sigma-win-application-error-msmpeng-crash
 sigma-win-application-msmpeng-crash-wer
 sigma-win-appxdeployment-server-appx-downloaded-from-file-sharin
-sigma-win-appxdeployment-server-appx-package-in-staging-director
 sigma-win-audit-cve
 sigma-win-bits-client-new-transfer-via-file-sharing-domains
 sigma-win-bits-client-new-transfer-via-ip-address

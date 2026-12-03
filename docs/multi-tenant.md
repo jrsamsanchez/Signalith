@@ -141,6 +141,14 @@ tenant the page was loaded for, so a tab left open after a switch in another tab
 work on the new tenant's data under the old tenant's name. Requests without the header,
 the switch itself and the user's own routes (`/api/me`, signing out) are not checked.
 
+Only a browser session can be in a tenant other than the one it started in, since only a
+session can switch. API tokens and HTTP Basic sign-ins always work in the default tenant
+(and a tenant's users always in their own), so a script that uses them cannot act on the
+wrong tenant. A script that drives a signed-in session's cookie instead should send
+`X-Signalith-Tenant` with every request, as the web app does: without it, the request works
+in whichever tenant the session is in at that moment, which another tab may have changed.
+Requests without the header are still answered, so such scripts keep working.
+
 `POST /api/tenants` with `{"id": "acme", "name": "Acme Corp"}` adds a tenant and starts its
 data. `PATCH /api/tenants/{id}` with `{"name": "..."}` renames it, and with
 `{"disabled": true}` turns it off (`false` on again). Both are for the provider's admins,
