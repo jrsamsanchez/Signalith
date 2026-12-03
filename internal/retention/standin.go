@@ -118,6 +118,26 @@ func (m *Manager) standInBlocked() string {
 	return ""
 }
 
+// StandInHeld says why this server, standing in for the holder of the
+// background jobs, deletes nothing now ("" when it does, or does not
+// stand in), for the full disk warning. It reads only what the watch
+// saw, so it may be called with other locks held.
+func (m *Manager) StandInHeld() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.stand
+	switch {
+	case st.since.IsZero():
+		return ""
+	case len(st.foreign) > 0 && m.now().Sub(st.foreignAt) < StandInWatch:
+		return fmt.Sprintf("%s went away %s ago without it deleting it, so another disk guard seems at work (most likely the holder's own, which only this server cannot reach)",
+			st.foreign[0], m.now().Sub(st.foreignAt).Round(time.Second))
+	case m.now().Sub(st.since) < StandInWatch:
+		return "it first watches for a few minutes whether the holder's own disk guard still deletes days"
+	}
+	return ""
+}
+
 // standInDeleted notes an index this server deleted while standing in.
 func (m *Manager) standInDeleted(index string) {
 	m.mu.Lock()

@@ -53,6 +53,9 @@ func TestStandInStopsWhileAnotherGuardDeletes(t *testing.T) {
 	if !strings.Contains(why, "another disk guard") || !strings.Contains(why, old) {
 		t.Fatalf("not stopped: %q", why)
 	}
+	if held := f.m.StandInHeld(); !strings.Contains(held, old) || !strings.Contains(held, "another disk guard") {
+		t.Errorf("held: %q", held)
+	}
 	if err := f.m.fence(ctx); err == nil || !strings.Contains(err.Error(), "another disk guard") {
 		t.Fatalf("fence: %v", err)
 	}

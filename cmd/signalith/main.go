@@ -2403,7 +2403,8 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			DetReleased: r.detPrints.released,
 			// While OpenSearch refuses writes, whether the job holder still
 			// runs is told by its node URL.
-			Probe: cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
+			Probe:     cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
+			GuardHeld: ret.StandInHeld,
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {

@@ -494,11 +494,16 @@ type guardView struct {
 	Answers, Silent bool
 	// Why says why this server does not stand in for the holder.
 	Why string
+	// Held says why this server, standing in, deletes nothing now.
+	Held string
 }
 
 // guardViewLocked works out the guardView. The caller holds n.mu.
 func (n *Node) guardViewLocked(view LeaseView) guardView {
 	g := guardView{Mine: view.Mine, Rescuing: view.Rescuing, SelfName: n.Name(), Why: view.RescueWhy}
+	if g.Rescuing && n.settings.GuardHeld != nil {
+		g.Held = n.settings.GuardHeld()
+	}
 	if view.Mine || !view.Found || view.Doc.Holder == "" {
 		return g
 	}

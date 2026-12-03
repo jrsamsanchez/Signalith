@@ -433,6 +433,11 @@ func TestFullDiskWarningForAHolderNotHeardFrom(t *testing.T) {
 	if !strings.Contains(text, "has not been heard from for 3 minutes and seems to have stopped, so siem-b runs the retention disk guard in its place") {
 		t.Errorf("rescuing: %q", text)
 	}
+	// Standing in, but holding off: the warning says so and why.
+	text, banner = fullDiskWarning(jobs, guardView{Rescuing: true, Unheard: 6 * time.Minute, SelfName: "siem-b", Held: "x went away 1m0s ago without it deleting it"})
+	if !strings.Contains(text, "siem-b stands in for it, but deletes nothing for now: x went away") || !strings.Contains(banner, "deletes nothing for now") {
+		t.Errorf("held: %q %q", text, banner)
+	}
 }
 
 // TestHTTPProbe: only the server meant, saying so, answers. Only nothing
