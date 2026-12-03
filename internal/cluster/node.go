@@ -206,7 +206,10 @@ type Node struct {
 	// probeNext is when the other servers' node URLs are probed next
 	// while writes are refused, and probing true while a round runs.
 	probeNext time.Duration
-	probing   bool
+	// unattendedLogged is set once the log has the error that nobody
+	// runs the disk guard for a holder gone unheard (UnattendedAlert).
+	unattendedLogged bool
+	probing          bool
 	// lastContact is when OpenSearch last answered a heartbeat or a read,
 	// and lastRead when the other servers were last read, on the
 	// monotonic clock; contacted is false until OpenSearch first answered.
@@ -1705,8 +1708,13 @@ type Status struct {
 	Jobs    JobsStatus     `json:"lease"`
 	// WritesRefused is true while OpenSearch refuses writes, as when its
 	// disk is full; heartbeats then stand still.
-	WritesRefused bool      `json:"writes_refused"`
-	Warnings      []Warning `json:"warnings"`
+	WritesRefused bool `json:"writes_refused"`
+	// GuardUnattended is how long, while OpenSearch refuses writes, the
+	// server that holds the background jobs has not been heard from and
+	// nobody this server knows of runs the disk guard in its place; zero
+	// before UnattendedAlert. Metrics carry it, for an alert.
+	GuardUnattended time.Duration `json:"guard_unattended,omitempty"`
+	Warnings        []Warning     `json:"warnings"`
 }
 
 // ServerStatus is one server.
@@ -1871,6 +1879,20 @@ func (n *Node) Status() Status {
 			acq, ren := d.AcquiredAt, d.RenewedAt
 			st.Jobs.AcquiredAt, st.Jobs.RenewedAt = &acq, &ren
 		}
+	}
+	if n.writesRefused {
+		if g := n.guardViewLocked(view); g.unattended() >= UnattendedAlert {
+			st.GuardUnattended = g.unattended()
+			if !n.unattendedLogged {
+				n.unattendedLogged = true
+				n.log.Error("OpenSearch's disk is full and nothing has deleted old days for a while: the server that holds the background jobs has not been heard from, and no server runs the disk guard in its place; start it again or give OpenSearch more disk",
+					"holder", holderName(view.Doc), "unheard", g.Unheard.Round(time.Second), "why", g.Why)
+			}
+		} else {
+			n.unattendedLogged = false
+		}
+	} else {
+		n.unattendedLogged = false
 	}
 	st.Warnings = n.warningsLocked(st, view, notWhy)
 	return st

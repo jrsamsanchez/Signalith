@@ -185,8 +185,10 @@ type Manager struct {
 	// starting runs every few minutes.
 	guardPaused    time.Time
 	guardPausedWhy string
-	// stand is what this server saw while standing in.
-	stand standIn
+	// stand is what this server saw while standing in, under standMu,
+	// which nothing holds while calling out, so the node may read it.
+	standMu sync.Mutex
+	stand   standIn
 	// liveInterval replaces Interval once SetInterval changed it (in
 	// nanoseconds; 0 is none), and reschedule tells Start.
 	liveInterval atomic.Int64

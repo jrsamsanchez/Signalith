@@ -244,9 +244,10 @@ If the server that runs the jobs stops while the disk is full, nobody can take t
 jobs over until OpenSearch takes writes again. So the other servers check whether it
 still answers at its address for the other servers (`server.node_url`): they ask its
 `/livez` for that server by node id, and only an answer in which it names itself
-counts. Only no answer at all counts as gone: nothing listens, or nothing answers in
-time (a server that is hung while its computer still accepts connections). Any other
-answer proves nothing either way: one from another server behind the same address (a
+counts. Only no answer at all counts as gone: nothing listens (the connection is
+refused), or nothing answers in time (a server that is hung while its computer still
+accepts connections). Any other answer proves nothing either way, a connection
+closed or reset once it was made, a TLS alert or plain HTTP among them: one from another server behind the same address (a
 load balancer), from a server of an earlier version, with a certificate the asking
 server can't check, or from something in front of it (a reverse proxy's `502`, a
 sign-in prompt, a `404`). It does not count as an answer, but a server is never taken
@@ -263,12 +264,18 @@ again; it then takes the jobs over as usual. The alert says when the server that
 the jobs has not been heard from, and which server runs the guard instead, or why
 none does. A server whose address the others don't know (a container without
 `server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
+When the server that runs the jobs has not been heard from for 10 minutes and no server
+runs the disk guard in its place, each server logs an error once and its
+`signalith_disk_guard_unattended_seconds` metric rises above 0, for an
+[alert](metrics.md#alerts-to-start-with).
 A server that stands in cannot keep the other one out: moving the job lease to it
 would be a write, which OpenSearch refuses while its disk is full. So before it deletes
-anything, it watches the indices for four and a half minutes, and it deletes nothing
-while days or months of events that it did not delete go away. That means the server
-that runs the jobs still runs its own disk guard, and only this server can't reach it;
-the log says so. This leaves one accepted gap: if the network splits (or someone on it
+anything, it watches the indices for four and a half minutes, and once a day or month
+of events that it did not delete goes away, it deletes nothing for as long again. That
+most likely means the server that runs the jobs still runs its own disk guard, and only
+this server can't reach it; the log and the full disk warning say so, and after 10
+minutes the metric above rises too. A day an admin deletes by hand holds it off only
+for those minutes. This leaves one accepted gap: if the network splits (or someone on it
 drops the checks) so that the server that runs the jobs still reaches OpenSearch but
 another server can't reach it, and the first one's guard has nothing to delete while
 the other watches, both may run the disk guard later. Both only delete days older than

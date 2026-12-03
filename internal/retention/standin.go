@@ -52,9 +52,9 @@ func (m *Manager) standingIn() bool { return m.StandIn != nil && m.StandIn() }
 // forgets what it saw once it no longer does.
 func (m *Manager) watchStandIn(ctx context.Context) {
 	if !m.standingIn() {
-		m.mu.Lock()
+		m.standMu.Lock()
 		m.stand = standIn{}
-		m.mu.Unlock()
+		m.standMu.Unlock()
 		return
 	}
 	// Only days and months of events, which a guard deletes: OpenSearch's
@@ -70,8 +70,8 @@ func (m *Manager) watchStandIn(ctx context.Context) {
 			now[ix.Name] = true
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.standMu.Lock()
+	defer m.standMu.Unlock()
 	st := &m.stand
 	if st.since.IsZero() {
 		*st = standIn{since: m.now(), seen: now, mine: map[string]bool{}}
@@ -103,8 +103,8 @@ func (m *Manager) standInBlocked() string {
 	if !m.standingIn() {
 		return ""
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.standMu.Lock()
+	defer m.standMu.Unlock()
 	st := m.stand
 	switch {
 	case st.since.IsZero():
@@ -123,8 +123,8 @@ func (m *Manager) standInBlocked() string {
 // stand in), for the full disk warning. It reads only what the watch
 // saw, so it may be called with other locks held.
 func (m *Manager) StandInHeld() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.standMu.Lock()
+	defer m.standMu.Unlock()
 	st := m.stand
 	switch {
 	case st.since.IsZero():
@@ -140,8 +140,8 @@ func (m *Manager) StandInHeld() string {
 
 // standInDeleted notes an index this server deleted while standing in.
 func (m *Manager) standInDeleted(index string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.standMu.Lock()
+	defer m.standMu.Unlock()
 	if m.stand.mine != nil {
 		m.stand.mine[index] = true
 	}
