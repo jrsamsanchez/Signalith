@@ -107,7 +107,7 @@ $FluentBitVersion = "4.0.3"
 $FluentBitUrl = "https://packages.fluentbit.io/windows/fluent-bit-$FluentBitVersion-win64.zip"
 # osquery for Windows, from its publisher. The script checks the MSI's
 # Authenticode signature, or the SHA-256 given with -OsquerySha256.
-$OsqueryVersion = "5.12.1"
+$OsqueryVersion = "5.24.1"
 $OsqueryUrl = "https://pkg.osquery.io/windows/osquery-$OsqueryVersion.msi"
 # Sysmon, from Microsoft's Sysinternals.
 $SysmonUrl = "https://download.sysinternals.com/files/Sysmon.zip"
