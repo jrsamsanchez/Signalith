@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,5 +314,64 @@ func TestTimechartSeriesOverManyDays(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("series %v leave out steady, the user with the most events", res.Columns)
+	}
+}
+
+// A field one sender stores as a number or true/false on some days and as
+// text on others never stops a search: text comparisons run where they
+// can, groups by it group its values as text, and a search that still
+// fails on some indices runs without them and names them. Each says so on
+// the result, so a detection keeps running and shows why.
+func TestMixedTypesKeepSearchesRunning(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	now := time.Now().UTC()
+	day := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339Nano) }
+	putEvents(t, cl, prefix, "authentication", []map[string]any{
+		{"@timestamp": day(3), "flag": "yes", "mixs": "abc", "grp": "a"},
+		{"@timestamp": day(2), "flag": true, "mixs": 10, "grp": 5},
+		{"@timestamp": day(1), "flag": false, "mixs": 20, "grp": 5},
+	})
+	putEvents(t, cl, prefix, "risk", []map[string]any{{"@timestamp": day(1), "risk_score": 10}})
+	base := "index=" + prefix + "-authentication-* earliest=-4d "
+	run := func(q string) *search.Result {
+		t.Helper()
+		res, err := eng.Run(context.Background(), q)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return res
+	}
+	for q, want := range map[string]int{
+		"flag=yes": 1, "flag=true": 1, "(flag=yes OR grp=5)": 3, "NOT flag=yes": 2,
+	} {
+		if got := countIn(t, eng, "UTC", base+q+" | stats count"); got != want {
+			t.Errorf("%s: %d, want %d", q, got, want)
+		}
+	}
+	if res := run(base + "flag=yes | stats count"); fmt.Sprint(res.MixedFields) != "[flag]" {
+		t.Errorf("flag=yes: mixed fields %v", res.MixedFields)
+	}
+	res := run(base + "| stats count by grp | sort grp")
+	if fmt.Sprint(res.Rows) != "[map[count:2 grp:5] map[count:1 grp:a]]" || fmt.Sprint(res.MixedFields) != "[grp]" {
+		t.Errorf("stats by grp: %v, mixed %v", res.Rows, res.MixedFields)
+	}
+	// sum() fails where mixs is text, and runs on the rest.
+	res = run(base + "| stats sum(mixs)")
+	if fmt.Sprint(res.Rows) != "[map[sum(mixs):30]]" || len(res.SkippedIndices) != 1 || !strings.HasSuffix(res.SkippedIndices[0], now.AddDate(0, 0, -3).Format("2006.01.02")) {
+		t.Errorf("sum over mixed days: %v, skipped %v", res.Rows, res.SkippedIndices)
+	}
+	// The note reaches timechart by, which searches again per series.
+	if res := run(base + "| timechart span=1d count by grp"); fmt.Sprint(res.MixedFields) != "[grp]" {
+		t.Errorf("timechart by grp: mixed fields %v", res.MixedFields)
+	}
+	// index= in OR form reads risk events when it names them, and a
+	// pattern outside Signalith's indices is refused as it is alone.
+	if got := countIn(t, eng, "UTC", "earliest=-4d index="+prefix+"-risk-* OR index="+prefix+"-authentication-* | stats count"); got != 4 {
+		t.Errorf("risk OR authentication: %d, want 4", got)
+	}
+	_, err := eng.Run(context.Background(), "earliest=-4d index=other-* OR index="+prefix+"-authentication-* | stats count")
+	var qe *search.QueryError
+	if !errors.As(err, &qe) {
+		t.Errorf("an index outside the prefix in OR form: %v, want a query error", err)
 	}
 }

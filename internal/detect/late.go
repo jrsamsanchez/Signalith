@@ -299,6 +299,9 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		if res.Sampled > 0 {
 			out.Sampled, out.SampledOf = out.Sampled+res.Sampled, out.SampledOf+res.Matched
 		}
+		if out.Partial == "" {
+			out.Partial = partialNote(res)
+		}
 		out.Findings = append(out.Findings, sub.Findings...)
 		out.Risk += sub.Risk
 		out.Throttled += sub.Throttled

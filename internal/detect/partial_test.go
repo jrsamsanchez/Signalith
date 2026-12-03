@@ -1,0 +1,27 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package detect
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jrsamsanchez/signalith/internal/search"
+)
+
+// A run whose search left part of its data out says what, so the rule's
+// health shows it rather than the run looking complete.
+func TestPartialNote(t *testing.T) {
+	if n := partialNote(&search.Result{}); n != "" {
+		t.Errorf("complete run: %q", n)
+	}
+	n := partialNote(&search.Result{MixedFields: []string{"flag"}, SkippedIndices: []string{"signalith-x-2026.11.30"}})
+	if !strings.Contains(n, "flag") || !strings.Contains(n, "signalith-x-2026.11.30") {
+		t.Errorf("note %q", n)
+	}
+	st := runStateOf(DetState{Partial: n})
+	if st.Partial != n {
+		t.Errorf("run state drops the note: %q", st.Partial)
+	}
+}

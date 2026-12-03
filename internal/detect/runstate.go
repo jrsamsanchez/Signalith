@@ -66,6 +66,8 @@ type DetState struct {
 	// Sampled of SampledOf matching events.
 	Sampled   int   `json:"sampled,omitempty"`
 	SampledOf int64 `json:"sampled_of,omitempty"`
+	// Partial says what the last run's search left out.
+	Partial string `json:"partial,omitempty"`
 	// Attempts counts the runs of the slot after LastSlot that timed out.
 	Attempts int       `json:"attempts"`
 	LagMS    int64     `json:"lag_ms"`
@@ -533,7 +535,7 @@ func runStateOf(st DetState) RunState {
 		LastResults: st.LastResults, LastFindings: st.LastFindings, LastRisk: st.LastRisk,
 		LastThrottled: st.LastThrottled, LastDuplicates: st.LastDuplicates, LastSuppressed: st.LastSuppressed,
 		LastError: st.LastError, ErrorKind: st.ErrorKind, TimedOut: st.TimedOut, Capped: st.Capped,
-		Sampled: st.Sampled, SampledOf: st.SampledOf,
+		Sampled: st.Sampled, SampledOf: st.SampledOf, Partial: st.Partial,
 		Lag: st.LagMS, LateRuns: st.LateRuns, LastLate: st.LastLate, LateNode: st.LateNode, Node: st.Node,
 		Since: st.Created, LastLateEvents: st.LastLateEvents, LateEvents: st.LateEvents,
 		LateWaiting: len(st.LateSlots), LateError: st.LateError, LateDropped: st.LateDropped,

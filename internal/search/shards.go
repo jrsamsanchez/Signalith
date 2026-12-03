@@ -9,6 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -31,8 +35,25 @@ var userFailures = map[string]bool{
 }
 
 // shardFailure is one failure OpenSearch reports, its type and reason
-// with the deepest cause.
-type shardFailure struct{ kind, reason string }
+// with the deepest cause, and the index it failed on when it names one.
+type shardFailure struct{ kind, reason, index string }
+
+// user reports whether the search caused the failure by what it asks.
+func (f shardFailure) user() bool {
+	return userFailures[f.kind] || strings.Contains(f.reason, "does not support case insensitive")
+}
+
+// shardFailures reads a list of failed shards.
+func shardFailures(list []any) []shardFailure {
+	var out []shardFailure
+	for _, x := range list {
+		m, _ := x.(map[string]any)
+		f := failureOf(m["reason"])
+		f.index, _ = m["index"].(string)
+		out = append(out, f)
+	}
+	return out
+}
 
 func failureOf(v any) shardFailure {
 	m, _ := v.(map[string]any)
@@ -63,14 +84,7 @@ func failedSearch(resp map[string]any) error {
 	}
 	total, _ := asFloat(fmt.Sprint(sh["total"]))
 	list, _ := sh["failures"].([]any)
-	var f shardFailure
-	for _, x := range list {
-		m, _ := x.(map[string]any)
-		if f = failureOf(m["reason"]); f.reason != "" {
-			break
-		}
-	}
-	return shardError(f, int(failed), int(total))
+	return shardError(shardFailures(list), int(failed), int(total))
 }
 
 // maxReason bounds the OpenSearch reason a search error passes on.
@@ -90,17 +104,41 @@ func cleanReason(r string) string {
 	return r
 }
 
-func shardError(f shardFailure, failed, total int) error {
+// shardError is the error for failed shards: a *QueryError when the
+// search caused every failure, which names the indices that failed, and
+// a plain error, which a detection retries, when any shard failed for
+// another reason (down, a timeout, a circuit breaker).
+func shardError(fs []shardFailure, failed, total int) error {
 	where := "part of the data"
 	if total > 0 {
 		where = fmt.Sprintf("%d of %d shards", failed, total)
+	}
+	user := len(fs) > 0
+	var indices []string
+	for _, x := range fs {
+		user = user && x.user()
+		if x.index != "" && !slices.Contains(indices, x.index) {
+			indices = append(indices, x.index)
+		}
+	}
+	// The reason shown is the first that explains the outcome.
+	var f shardFailure
+	for _, x := range fs {
+		if (user || !x.user()) && x.reason != "" {
+			f = x
+			break
+		}
 	}
 	reason := cleanReason(f.reason)
 	if reason == "" {
 		reason = "no reason given"
 	}
-	if userFailures[f.kind] || strings.Contains(reason, "does not support case insensitive") {
-		return &QueryError{Msg: fmt.Sprintf("the search could not run on %s: %s. A field may hold numbers on some days or in some data models and text in others; compare it the way it is stored, or filter it after a pipe with where", where, reason)}
+	if user {
+		sort.Strings(indices)
+		return &QueryError{
+			Msg:  fmt.Sprintf("the search could not run on %s: %s. A field may hold numbers on some days or in some data models and text in others; compare it the way it is stored, or filter it after a pipe with where", where, reason),
+			data: true, partial: total > failed, indices: indices,
+		}
 	}
 	return fmt.Errorf("the search failed on %s, so its results would be incomplete: %s", where, reason)
 }
@@ -114,30 +152,57 @@ func shardError(f shardFailure, failed, total int) error {
 func (e *Engine) searchStore(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	resp, err := e.searchOnce(ctx, index, body)
 	var qe *QueryError
-	if !errors.As(err, &qe) {
+	if !errors.As(err, &qe) || !qe.data {
 		return resp, err
 	}
-	q, _ := body["query"].(map[string]any)
-	guarded, fields := e.guardTextComparisons(ctx, index, q)
-	if len(fields) == 0 {
-		return resp, err
+	guarded, fields, cerr := e.guardTypes(ctx, index, body)
+	if cerr != nil {
+		// Not the search's fault until the types say so: a detection
+		// retries the slot.
+		slog.Warn("could not read field types after a search failed on some indices", "index", index, "err", cerr)
+		return nil, fmt.Errorf("the search failed on part of the data, and the field types that would say why could not be read: %w", cerr)
 	}
-	// In place, so the later pages of the same search use it too.
-	body["query"] = guarded
-	slog.Info("search compared text with fields some indices store as numbers; those indices were skipped for them", "index", index, "fields", fields)
-	resp, err = e.searchOnce(ctx, index, body)
-	if resp != nil {
-		resp[mixedFieldsKey] = fields
+	if len(fields) > 0 {
+		// In place, so the later pages of the same search use it too.
+		for _, k := range []string{"query", "aggs"} {
+			if v, ok := guarded[k]; ok && v != nil {
+				body[k] = v
+			}
+		}
+		notesFrom(ctx).addMixed(fields)
+		slog.Info("search ran around fields some indices store as numbers or booleans and others as text", "index", index, "fields", fields)
+		resp, err = e.searchOnce(ctx, index, body)
+		if !errors.As(err, &qe) || !qe.data {
+			return resp, err
+		}
 	}
-	return resp, err
+	// It still fails on some indices while others answer: what they
+	// hold, not what it asks, is the cause. It runs without them and
+	// says so, rather than failing for good.
+	if !qe.partial || len(qe.indices) == 0 {
+		return nil, err
+	}
+	// Out of the index list, not by a filter: a shard checks an
+	// aggregation's field before it matches anything.
+	without, werr := e.withoutIndices(ctx, index, qe.indices)
+	if werr != nil {
+		return nil, werr
+	}
+	if without == "" {
+		// Nothing left to search: it fails as it did.
+		return nil, err
+	}
+	notesFrom(ctx).addSkipped(qe.indices)
+	slog.Warn("search left out indices it failed on", "index", index, "skipped", qe.indices, "reason", qe.Msg)
+	return e.searchOnce(ctx, without, body)
 }
 
-// mixedFieldsKey is where searchStore puts, in a response, the fields
-// whose text comparisons it skipped on the indices that store them as
-// numbers. OpenSearch never uses the key.
-const mixedFieldsKey = "signalith_mixed_fields"
-
 func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
+	// An empty list, or one that starts with an exclusion, means every
+	// index the login can read.
+	if index == "" || strings.HasPrefix(index, "-") {
+		return nil, fmt.Errorf("search: no index to search in %q", index)
+	}
 	resp, err := e.Store.Search(ctx, index, body)
 	if err != nil {
 		return nil, storeSearchError(err)
@@ -170,24 +235,98 @@ func storeSearchError(err error) error {
 	if json.Unmarshal([]byte(se.Body), &body) != nil {
 		return err
 	}
-	var f shardFailure
-	for _, s := range body.Error.Failed {
-		if f = failureOf(s["reason"]); f.reason != "" {
-			break
+	if len(body.Error.Failed) > 0 {
+		list := make([]any, len(body.Error.Failed))
+		for i, f := range body.Error.Failed {
+			list[i] = f
 		}
+		fs := shardFailures(list)
+		qerr := shardError(fs, len(fs), len(fs))
+		var qe *QueryError
+		if !errors.As(qerr, &qe) {
+			return err
+		}
+		qe.Err = err
+		return qe
 	}
-	if f.reason == "" && len(body.Error.RootCause) > 0 {
+	var f shardFailure
+	if len(body.Error.RootCause) > 0 {
 		f = failureOf(body.Error.RootCause[0])
 	}
 	if f.reason == "" && body.Error.CausedBy != nil {
 		f = failureOf(body.Error.CausedBy)
 	}
-	if f.reason == "" || !(userFailures[f.kind] || strings.Contains(f.reason, "does not support case insensitive")) {
+	if f.reason == "" || !f.user() {
 		return err
 	}
 	reason := cleanReason(f.reason)
 	if reason == "" {
 		return err
 	}
+	if se.Status >= 500 {
+		// OpenSearch could not merge what the shards gave, as when a
+		// field is a number in one index and text in another.
+		return &QueryError{Msg: fmt.Sprintf("OpenSearch could not combine the search's results: %s", reason), Err: err, data: true}
+	}
 	return &QueryError{Msg: fmt.Sprintf("OpenSearch could not run the search: %s", reason), Err: err}
+}
+
+// withoutIndices is the index list with failed left out. A name in the
+// list without a wildcard is dropped when it is one of failed, or when
+// no index of that name exists: OpenSearch's security plugin refuses a
+// list that names a missing index and excludes one with "-name".
+// failed matched by a wildcard are excluded with ",-name".
+func (e *Engine) withoutIndices(ctx context.Context, index string, failed []string) (string, error) {
+	exists, err := e.concreteIndices(ctx, index)
+	if err != nil {
+		return "", err
+	}
+	drop := map[string]bool{}
+	for _, n := range failed {
+		drop[n] = true
+	}
+	var keep []string
+	wild := false
+	for _, it := range strings.Split(index, ",") {
+		if strings.ContainsAny(it, "*?") || strings.HasPrefix(it, "-") {
+			wild = wild || !strings.HasPrefix(it, "-")
+			keep = append(keep, it)
+			continue
+		}
+		if drop[it] || (exists != nil && !exists[it]) {
+			continue
+		}
+		keep = append(keep, it)
+	}
+	if !wild {
+		// Without a positive wildcard, only names count; a list of
+		// exclusions alone would mean every other index.
+		positive := slices.DeleteFunc(keep, func(it string) bool { return strings.HasPrefix(it, "-") })
+		return strings.Join(positive, ","), nil
+	}
+	for _, n := range failed {
+		keep = append(keep, "-"+n)
+	}
+	return strings.Join(keep, ","), nil
+}
+
+// concreteIndices reads which indices the list matches, or nil when the
+// store cannot tell.
+func (e *Engine) concreteIndices(ctx context.Context, index string) (map[string]bool, error) {
+	raw, isRaw := e.Store.(rawStore)
+	if !isRaw {
+		return nil, nil
+	}
+	var caps struct {
+		Indices []string `json:"indices"`
+	}
+	path := "/" + url.PathEscape(index) + "/_field_caps?ignore_unavailable=true&allow_no_indices=true&fields=_index"
+	if err := raw.Do(ctx, http.MethodGet, path, nil, &caps); err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(caps.Indices))
+	for _, n := range caps.Indices {
+		out[n] = true
+	}
+	return out, nil
 }

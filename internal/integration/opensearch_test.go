@@ -318,7 +318,7 @@ func TestEndToEnd(t *testing.T) {
 		first, _ := res.Rows[0]["index"].(string)
 		for _, q := range []string{
 			`* | where index="` + first + `"`,
-			`(index="` + strings.ToUpper(first) + `" OR index=nothing-here)`,
+			`(index="` + strings.ToUpper(first) + `" OR index=` + prefix + `-nothing-here)`,
 			`(index=` + first[:len(first)-3] + `* NOT index=nothing-*) | where index="` + first + `"`,
 		} {
 			got := run(t, eng, q+` | stats count by index`)
