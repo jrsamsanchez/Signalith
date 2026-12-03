@@ -182,23 +182,56 @@ func archiveList(folder string) error {
 		fmt.Println("No archived days.")
 	} else {
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "DAY\tCATEGORY\tEVENTS\tSIZE\tID")
+		fmt.Fprintln(tw, "DAYS\tCATEGORY\tEVENTS\tSIZE\tID")
 		var total int64
+		days, months := 0, 0
 		for _, m := range list {
 			name := m.Category
 			if c, ok := retention.CategoryByID(m.Category); ok {
 				name = c.Name
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", m.Day, name, m.Docs, humanBytes(m.Bytes), m.ID)
+			fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", archiveSpan(m), name, m.Docs, humanBytes(m.Bytes), m.ID)
 			total += m.Bytes
+			if _, _, _, ok := m.MonthSpan(); ok {
+				months++
+			} else {
+				days++
+			}
 		}
 		tw.Flush()
-		fmt.Printf("\n%d archived days, %s.\n", len(list), humanBytes(total))
+		fmt.Printf("\n%s, %s.\n", archiveCount(days, months), humanBytes(total))
 	}
 	for _, p := range problems {
 		fmt.Println("Problem:", p)
 	}
 	return nil
+}
+
+// archiveSpan is what an archive holds: its day, or for the archive of a
+// monthly index, the month and its first and last days.
+func archiveSpan(m retention.Manifest) string {
+	if month, first, last, ok := m.MonthSpan(); ok {
+		return month + " (" + first + ".." + last + ")"
+	}
+	return m.Day
+}
+
+// archiveCount counts archived days and months, as "3 archived days and
+// 1 archived month".
+func archiveCount(days, months int) string {
+	count := func(n int, what string) string {
+		if n == 1 {
+			return "1 archived " + what
+		}
+		return fmt.Sprintf("%d archived %ss", n, what)
+	}
+	switch {
+	case months == 0:
+		return count(days, "day")
+	case days == 0:
+		return count(months, "month")
+	}
+	return count(days, "day") + " and " + count(months, "month")
 }
 
 // archiveDecrypt writes the archive m as plain gzip to w. A plain archive

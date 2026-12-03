@@ -18,7 +18,7 @@ type BackupStatus interface {
 // backupHealth is the Backups card of the Health page, for admins of the
 // server (api/health has it only for them): the scheduled snapshots, and
 // the last signalith backup of this server's own files. A late or failing
-// snapshot is a red item there.
+// snapshot is a red item there, an overdue one an amber item.
 func (s *Server) backupHealth(ctx context.Context) map[string]any {
 	if s.TenantID != "" {
 		return nil
@@ -29,6 +29,8 @@ func (s *Server) backupHealth(ctx context.Context) map[string]any {
 		out["snapshots"] = st
 		if a := st.Alert(); a != "" {
 			out["alert"] = a
+		} else if w := st.Warning(); w != "" {
+			out["warning"] = w
 		}
 	}
 	if r := snapshots.ReadFilesBackup(s.conf().StateDir()); r != nil {

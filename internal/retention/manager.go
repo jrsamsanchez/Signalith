@@ -1968,10 +1968,16 @@ const (
 	RestoreFailed  = "failed"
 )
 
-// ArchiveView is one archived day.
+// ArchiveView is one archived day, or one archived month: the archive
+// of a monthly index holds the whole month, and its Day is the month's
+// first day.
 type ArchiveView struct {
 	Manifest
 	CategoryName string `json:"category_name"`
+	// Month (YYYY-MM) and LastDay are set for the archive of a month,
+	// which holds the days from Day to LastDay.
+	Month   string `json:"month,omitempty"`
+	LastDay string `json:"last_day,omitempty"`
 	// Searchable is true while the day is in OpenSearch, for example
 	// after a restore; RestoredUntil is how long a restored day stays.
 	Searchable    bool           `json:"searchable"`
@@ -1981,10 +1987,13 @@ type ArchiveView struct {
 
 // ArchiveList is the archive tab's data.
 type ArchiveList struct {
-	Dir             string          `json:"dir"`
-	Archives        []ArchiveView   `json:"archives"`
-	Bytes           int64           `json:"bytes"`
-	Docs            int64           `json:"docs"`
+	Dir      string        `json:"dir"`
+	Archives []ArchiveView `json:"archives"`
+	Bytes    int64         `json:"bytes"`
+	Docs     int64         `json:"docs"`
+	// Days and Months count the archives of days and of months.
+	Days            int             `json:"days"`
+	Months          int             `json:"months"`
 	Problems        []string        `json:"problems"`
 	Restores        []RestoreStatus `json:"restores"`
 	DefaultKeepDays int             `json:"default_keep_days"`
@@ -2020,6 +2029,12 @@ func (m *Manager) Archives(ctx context.Context) (*ArchiveList, error) {
 	}
 	for _, man := range list {
 		v := ArchiveView{Manifest: man}
+		if month, _, last, ok := man.MonthSpan(); ok {
+			v.Month, v.LastDay = month, last
+			out.Months++
+		} else {
+			out.Days++
+		}
 		if c, ok := CategoryByID(man.Category); ok {
 			v.CategoryName = c.Name
 		}
