@@ -147,7 +147,7 @@ When one day stores a field as a number or a boolean and another as text, search
 working: text compared with it matches nothing on the days it cannot, `stats ... by` it groups
 its values as text, and a search that still fails on a day runs without that day. The result
 says so (**Mixed field types** or **Partial** on the search page, and **Partial** on a
-detection's health), and the server logs it. Send a field the same way every day to avoid it.
+detection's health, which the Health page also lists), and the server logs it. Send a field the same way every day to avoid it.
 
 Field names must be valid Signalith field names, and a parser cannot write the fields
 Signalith sets itself (`datamodel`, `@timestamp`, risk fields and the like). A parser that
