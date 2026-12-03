@@ -1515,12 +1515,15 @@ func (s *Server) behindWarnings(now time.Time) []string {
 		return nil
 	}
 	states := s.Scheduler.Status()
-	var late, skipped []string
+	var late, skipped, partial []string
 	runs := 0
 	for _, d := range s.Detections.List() {
 		st := states[d.ID]
 		if detect.Behind(d, st, now) {
 			late = append(late, "‘"+d.BaseTitle()+"’")
+		}
+		if d.Enabled && st.Partial != "" {
+			partial = append(partial, "‘"+d.BaseTitle()+"’")
 		}
 		if sk := st.Skipped; d.Enabled && sk != nil && sk.Count > 0 && now.Sub(sk.At) < 24*time.Hour {
 			skipped = append(skipped, "‘"+d.BaseTitle()+"’")
@@ -1547,6 +1550,11 @@ func (s *Server) behindWarnings(now time.Time) []string {
 		}
 		out = append(out, fmt.Sprintf("Detections were not running for longer than the Make up missed runs limit on the Settings page, so %d missed %s of %s %s skipped "+
 			"and never searched. The Detections page shows the times; search those times by hand if they matter.", runs, noun, joinAnd(short(skipped)), verb))
+	}
+	if len(partial) > 0 {
+		out = append(out, "Some detections ran on part of their data: "+joinAnd(short(partial))+" last ran on days that store a field differently "+
+			"(a number or true/false on some days, text on others), so text compared with it matched nothing on those days, or a day the search failed on was left out. "+
+			"Each detection's health on the Detections page names the fields and days. Send those fields the same way every day.")
 	}
 	return out
 }

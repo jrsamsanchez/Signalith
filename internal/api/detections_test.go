@@ -348,3 +348,22 @@ func TestDetectionSeverities(t *testing.T) {
 		t.Errorf("without a session = %d, want 401", code)
 	}
 }
+
+func TestHealthWarnsOfPartialDetections(t *testing.T) {
+	var srv *Server
+	ts, _ := newTestServerWith(t, func(s *Server) { srv = s })
+	rs := detect.NewMemoryRunStore()
+	srv.Scheduler.Runtime = rs
+	brute, _ := srv.Detections.Get("auth-brute-force")
+	if !brute.Enabled {
+		t.Skip("auth-brute-force is not on by default")
+	}
+	doc := map[string]any{"kind": "detstate", "detection_id": brute.ID, "partial": "Fields stored as different types: user"}
+	if _, err := rs.Create(context.Background(), "signalith_runtime", "detstate:"+brute.ID, doc, true); err != nil {
+		t.Fatal(err)
+	}
+	_, h := do(t, ts, "GET", "/api/health", "", true)
+	if w := fmt.Sprint(h["warnings"]); !strings.Contains(w, "Some detections ran on part of their data: ‘"+brute.BaseTitle()+"’") {
+		t.Errorf("warnings = %v", w)
+	}
+}
