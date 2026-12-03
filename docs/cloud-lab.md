@@ -450,9 +450,14 @@ Useful places:
 - **Terraform's state** (`terraform.tfstate` in `deploy/lab`): what it built, so it can
   delete it. It holds the lab's own SSH key and the machines' setup; keep it on your
   computer, and never commit it (`.gitignore` leaves it out).
-- **The lab's SSH key** is made for each lab and lets signalith-1 reach the other
-  machines. It is gone with the lab. It reaches signalith-1 in its user data, which
-  Hetzner's metadata service hands to anything on the machine that asks, so each machine
-  blocks that service (169.254.169.254) for every account but root during boot, and for
-  root too once its first setup is done. Anyone with your Hetzner token can still read the
-  user data in the Hetzner API, as they can every machine.
+- **The lab's SSH keys** let signalith-1 reach the other machines. Terraform makes a
+  first key for each lab and puts its public half on every machine and its private half
+  in signalith-1's user data, which Hetzner's metadata service hands to anything on the
+  machine that asks, Hetzner's API shows to anyone with your token, and Terraform's
+  state keeps. So the first thing the setup does (its `lab-key` step) is make a key of
+  its own on signalith-1 (`/root/lab/id_lab`, which never leaves it), put its public
+  half on every machine, take the first key off them all and delete it from
+  signalith-1: from then on the key in the user data and the state opens nothing. Until
+  then, each machine blocks the metadata service (169.254.169.254) for every account
+  but root during boot, and for root too once its first setup is done. Both keys are
+  gone with the lab.
