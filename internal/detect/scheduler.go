@@ -266,6 +266,18 @@ func ErrorKind(err error) string {
 	return ErrorTransient
 }
 
+// partialNote says what a run's search left out, or "".
+func partialNote(res *search.Result) string {
+	var parts []string
+	if len(res.MixedFields) > 0 {
+		parts = append(parts, "some days store "+strings.Join(res.MixedFields, ", ")+" as a number or true/false: text compared with them matched nothing there")
+	}
+	if len(res.SkippedIndices) > 0 {
+		parts = append(parts, "the search failed on, and ran without, "+strings.Join(res.SkippedIndices, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
 // Behind reports whether d, with run state st, is falling behind its
 // schedule at now: its next slot ended longer than its schedule interval
 // ago and it is not running, or a run in the last hour started that
@@ -308,7 +320,9 @@ type RunState struct {
 	// only the newest Sampled of SampledOf matching events (SL-01).
 	Sampled   int   `json:"sampled,omitempty"`
 	SampledOf int64 `json:"sampled_of,omitempty"`
-	Running   bool  `json:"running,omitempty"`
+	// Partial says what the last run's search left out (see RunResult).
+	Partial string `json:"partial,omitempty"`
+	Running bool   `json:"running,omitempty"`
 	// Lag is how long after its slot ended the last scheduled run
 	// started. LateRuns counts the runs that started more than one
 	// schedule interval late, LastLate is when the latest one did.
@@ -357,10 +371,14 @@ type RunResult struct {
 	Capped     bool `json:"capped,omitempty"`
 	// Sampled is how many events the commands after the search saw when
 	// more matched (SampledOf): the counts come from the newest ones.
-	Sampled   int       `json:"sampled,omitempty"`
-	SampledOf int64     `json:"sampled_of,omitempty"`
-	Earliest  time.Time `json:"earliest"`
-	Latest    time.Time `json:"latest"`
+	Sampled   int   `json:"sampled,omitempty"`
+	SampledOf int64 `json:"sampled_of,omitempty"`
+	// Partial says what the search left out: fields some days store
+	// differently, which it compared only where it could, and indices
+	// it failed on and ran without.
+	Partial  string    `json:"partial,omitempty"`
+	Earliest time.Time `json:"earliest"`
+	Latest   time.Time `json:"latest"`
 }
 
 // ErrNotAllowed stops a scheduled run on a server that no longer runs the
@@ -799,6 +817,10 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		}
 		st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = res.Throttled, res.Duplicates, res.Suppressed, res.Capped
 		st.Sampled, st.SampledOf = res.Sampled, res.SampledOf
+		st.Partial = res.Partial
+		if res.Partial != "" {
+			s.log().Warn("detection ran on part of its data", "detection", d.ID, "partial", res.Partial)
+		}
 		if res.Sampled > 0 {
 			s.log().Warn("detection counted only the newest events", "detection", d.ID, "counted", res.Sampled, "matched", res.SampledOf)
 		}
@@ -806,7 +828,7 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 	case ErrorQuery, ErrorSetup:
 		advance = true
 		st.LastResults, st.LastFindings, st.LastRisk, st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = 0, 0, 0, 0, 0, 0, false
-		st.Sampled, st.SampledOf = 0, 0
+		st.Sampled, st.SampledOf, st.Partial = 0, 0, ""
 		st.LastError, st.ErrorKind, st.TimedOut, st.Attempts = err.Error(), kind, false, 0
 	case ErrorTimeout:
 		st.Attempts++
@@ -1101,6 +1123,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		// events, so its counts may be low. Say so on the rule.
 		out.Sampled, out.SampledOf = res.Sampled, res.Matched
 	}
+	out.Partial = partialNote(res)
 	if err := s.raise(ctx, d, spec, q, res.Rows, spec.slot, earliest, latest, out); err != nil {
 		return nil, err
 	}
@@ -1119,6 +1142,9 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		out.Results += len(lres.Rows)
 		if lres.Sampled > 0 {
 			out.Sampled, out.SampledOf = out.Sampled+lres.Sampled, out.SampledOf+lres.Matched
+		}
+		if out.Partial == "" {
+			out.Partial = partialNote(lres)
 		}
 		key := sp.to
 		if spec.slot.IsZero() {

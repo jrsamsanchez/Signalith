@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -115,6 +116,12 @@ var ErrBusy = errors.New("Signalith is busy running other searches; try again in
 type QueryError struct {
 	Msg string
 	Err error
+	// data is set when the search failed on what some indices hold
+	// rather than on what it asks: shards failed on it, or OpenSearch
+	// could not merge what the shards gave. partial says some shards
+	// answered, indices names those that failed.
+	data, partial bool
+	indices       []string
 }
 
 func (e *QueryError) Error() string { return e.Msg }
@@ -255,9 +262,15 @@ type Result struct {
 	// Estimated is set when OpenSearch estimated some numbers: a
 	// percentile or median, or a distinct count above 3,000.
 	Estimated bool `json:"estimated,omitempty"`
-	// MixedFields lists fields that some indices store as numbers, so
-	// the search's text comparisons on them skipped those indices.
+	// MixedFields lists fields that some indices store as numbers or
+	// booleans and others as text: text comparisons on them skipped the
+	// indices where they cannot run, and groups by them used their
+	// values as text.
 	MixedFields []string `json:"mixed_fields,omitempty"`
+	// SkippedIndices lists indices the search failed on and so left out,
+	// as a field one sender stores differently can make a search fail
+	// there: the result covers the rest.
+	SkippedIndices []string `json:"skipped_indices,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -337,6 +350,21 @@ func (e *Engine) opts() Options {
 // however the query arrived (search, dashboards, detections, the API).
 func (e *Engine) IndexPattern(q *query.Query) (string, error) {
 	o := e.opts()
+	// index= terms (index=a OR index=b) filter inside the pattern, so
+	// each must name Signalith's indices as a leading index= would.
+	terms := indexTerms(q.Search)
+	for _, v := range terms {
+		v = strings.ToLower(v)
+		if v == "*" {
+			continue
+		}
+		if err := query.CheckIndex(v); err != nil {
+			return "", &QueryError{Msg: err.Error()}
+		}
+		if !strings.HasPrefix(v, o.IndexPrefix+"-") {
+			return "", &QueryError{Msg: fmt.Sprintf("index=%q is outside Signalith's events: index patterns must start with %q, for example %s-* or %s-authentication-*", v, o.IndexPrefix+"-", o.IndexPrefix, o.IndexPrefix)}
+		}
+	}
 	if q.Index != "" && q.Index != "*" {
 		v := strings.ToLower(q.Index)
 		if err := query.CheckIndex(v); err != nil {
@@ -354,8 +382,51 @@ func (e *Engine) IndexPattern(q *query.Query) (string, error) {
 		return o.IndexPrefix + "-" + strings.ToLower(q.Datamodel) + "-*", nil
 	}
 	// All data except risk events, which are derived from other events;
-	// index=* means the same.
+	// index=* means the same. An index= term that names risk events
+	// reads them too.
+	if namesRisk(terms, o.IndexPrefix) {
+		return o.IndexPrefix + "-*", nil
+	}
 	return o.IndexPrefix + "-*,-" + o.IndexPrefix + "-risk-*", nil
+}
+
+// indexTerms returns the values of the index= terms of a search, not
+// those under NOT, which only leave indices out.
+func indexTerms(e query.Expr) []string {
+	var out []string
+	var walk func(query.Expr)
+	walk = func(e query.Expr) {
+		switch e := e.(type) {
+		case *query.And:
+			for _, c := range e.Children {
+				walk(c)
+			}
+		case *query.Or:
+			for _, c := range e.Children {
+				walk(c)
+			}
+		case *query.Compare:
+			if strings.EqualFold(e.Field, IndexField) && !e.Ref && e.Op == "=" {
+				out = append(out, e.Value)
+			}
+		}
+	}
+	walk(e)
+	return out
+}
+
+// namesRisk reports whether an index pattern among terms matches the
+// risk events' indices.
+func namesRisk(terms []string, prefix string) bool {
+	for _, v := range terms {
+		v = strings.ToLower(v)
+		for _, name := range []string{prefix + "-risk-2026.01.01", prefix + "-risk-2026.01"} {
+			if ok, _ := path.Match(v, name); ok && v != "*" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Compile builds the OpenSearch request for a query without running it.
@@ -890,6 +961,7 @@ var ErrInternal = errors.New("the search stopped on an internal error; the detai
 
 func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 	start := time.Now()
+	ctx, notes := withNotes(ctx)
 	// A search a search runs (a subsearch, map) keeps its time zone.
 	if z := zoneFrom(ctx); q.TimeZone == "" && z != time.UTC {
 		withZoneName := *q
@@ -928,6 +1000,7 @@ func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 		}
 	}
 	evaluatorFor(ctx).sub.mark(res)
+	notes.apply(res)
 	res.TookMS = time.Since(start).Milliseconds()
 	if loc := zoneOf(q.TimeZone); loc != time.UTC {
 		res.TimeZone = loc.String()
@@ -1065,7 +1138,6 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries}
-	res.MixedFields, _ = resp[mixedFieldsKey].([]string)
 	summed := p.sum != nil
 	if summed {
 		aggs, _ := resp["aggregations"].(map[string]any)
