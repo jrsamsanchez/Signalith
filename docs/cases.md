@@ -43,7 +43,10 @@ pinned events, searches and history in all (attached files are stored apart and 
 count). From the release after 0.4.2, a change that would take a case past 5 MB by adding to
 its timeline is refused with a message saying so; removing entries always works, and so do
 changes that add nothing to the timeline, such as setting the status, owner or resolution,
-so a full case can always be closed. When OpenSearch is too busy to save a change, the page says
+so a full case can always be closed. Past 6 MB, including a case saved larger before the
+limit existed, a short change (status, owner, severity, a short resolution) still works,
+so the case can always be closed or reopened; the case then keeps its last 1,000 field
+changes in its history (the [audit log](audit.md) keeps them all). When OpenSearch is too busy to save a change, the page says
 so and the change can be tried again a few seconds later.
 
 ## Attaching files

@@ -4,11 +4,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/cases"
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -52,6 +54,31 @@ func TestCaseSizeLimit(t *testing.T) {
 	}
 	if code, out := do(t, ts, "DELETE", "/api/cases/"+id+"/entries/"+first, "", true); code != 200 {
 		t.Errorf("remove at the limit = %d %v", code, out)
+	}
+}
+
+// TestOversizedCaseCanBeClosed: a case stored past the limit and its
+// headroom, as one saved before the limit existed can be, can still be
+// closed and reopened through the API, but takes no new note.
+func TestOversizedCaseCanBeClosed(t *testing.T) {
+	var srv *Server
+	ts, _ := newTestServerWith(t, func(s *Server) { srv = s })
+	now := time.Now().UTC()
+	c := &cases.Case{ID: "case-big", Title: "Old and big", Severity: "high", Status: "in_progress", Created: now, Updated: now}
+	for c.Size() <= cases.MaxBytes+cases.Headroom+(256<<10) {
+		c.Entries = append(c.Entries, cases.Entry{ID: cases.NewEntryID(), Kind: cases.KindNote, Text: strings.Repeat("x", cases.MaxTextLen), Time: now})
+	}
+	if err := srv.Cases.Create(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := do(t, ts, "PATCH", "/api/cases/case-big", `{"status":"closed","resolution":"Old case, closed.","expect":{"status":"in_progress","resolution":""}}`, true); code != 200 {
+		t.Fatalf("close an oversized case = %d %v", code, out)
+	}
+	if code, out := do(t, ts, "PATCH", "/api/cases/case-big", `{"status":"in_progress","expect":{"status":"closed"}}`, true); code != 200 {
+		t.Errorf("reopen an oversized case = %d %v", code, out)
+	}
+	if code, out := do(t, ts, "PATCH", "/api/cases/case-big", `{"comment":"one more"}`, true); code != 413 {
+		t.Errorf("note on an oversized case = %d %v", code, out)
 	}
 }
 
