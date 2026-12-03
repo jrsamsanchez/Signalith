@@ -56,6 +56,39 @@ type agentView struct {
 	// needs nothing done now (needsOld).
 	NeedsConfig []string `json:"needs_config"`
 	Notes       []string `json:"notes"`
+	// NameHeld is an agent of this computer's name refused a key lately
+	// because the computer's key holds the name: most often the
+	// computer was installed again and lost its key, so its row stops
+	// moving until an admin releases the name (POST
+	// /api/agent-hosts/{host}/release). Nil when there was none.
+	NameHeld *nameHeldView `json:"name_held,omitempty"`
+}
+
+// nameHeldView is a refused enrollment with the address the held key
+// enrolled from, so an admin can tell a reinstall (same address) from
+// another computer of the line passing for this one before releasing.
+type nameHeldView struct {
+	agenttokens.HostRefusal
+	KeyFrom string `json:"key_from"`
+}
+
+// nameHeldFor is how long a refused enrollment shows on the computer's
+// row. A refused agent asks again every hour, so a new install that
+// still waits keeps showing; one that stopped asking drops off.
+const nameHeldFor = 24 * time.Hour
+
+// nameHeld returns the enrollment refused lately for the computer called
+// name, if any.
+func (s *Server) nameHeld(name string, now time.Time) *nameHeldView {
+	n := agentinv.CleanName(name)
+	if n == "" {
+		return nil
+	}
+	k, ok := s.tokens().Host(n)
+	if !ok || k.Refused == nil || now.Sub(k.Refused.At) > nameHeldFor {
+		return nil
+	}
+	return &nameHeldView{HostRefusal: *k.Refused, KeyFrom: k.EnrolledFrom}
 }
 
 // agents returns the agent inventory; nil when there is none (tests),
@@ -144,6 +177,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 			a.Sensor = &c
 		}
 		v := s.agentFlags(a, current, next, known, now)
+		v.NameHeld = s.nameHeld(a.Name, now)
 		if v.Silent {
 			silent++
 		}

@@ -530,6 +530,19 @@ sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 
 Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
+Removing the agent deletes the computer's key, but Signalith keeps the computer's name
+held by it, so nothing else can report as that computer. If you install the agent on the
+same computer again (or rebuild it), its new install is refused a key, and its row on the
+**Endpoints** page shows **Reinstalled? Name held**: an admin opens the row and clicks
+**Release name** (or runs `signalith tokens hosts release <name>` on a server), and the
+agent gets a new key within the hour, or at once when the agent restarts
+(`sudo systemctl restart signalith-agent` on Linux, `Restart-Service SignalithAgent` on
+Windows). Until then its events still arrive, but its row
+shows no status and it gets no updates. See
+[Computer keys](agent-tokens.md#computer-keys). Moving a computer to another line by
+running that line's install line over the agent, without removing it, keeps its key and
+needs nothing released.
+
 ## When something goes wrong
 
 The install line says what stopped it and how to fix it. The common ones:
@@ -542,6 +555,7 @@ The install line says what stopped it and how to fix it. The common ones:
 | Update failed | The agent went back to the version before. `sudo journalctl -u signalith-agent-update -n 50` (Linux), `C:\ProgramData\Signalith Agent\updater.log` (Windows) or `sudo tail /var/lib/signalith-agent/updater.log` (macOS) shows why. |
 | Fluent Bit is not running | `sudo journalctl -u signalith-agent -n 50` (Linux) or `agent.log` (Windows) shows Fluent Bit's last lines. |
 | osquery is not running yet | `sudo journalctl -u signalith-osquery -n 50` (Linux) or `agent.log` (Windows and macOS) shows osquery's last lines. |
+| The agent's log says Signalith answered 409: a computer called … already has its own key | The computer was installed again and lost its key. An admin releases the name: **Release name** on its row on the **Endpoints** page. |
 | No process starts from a Mac | Give osquery Full Disk Access (see [On a Mac](#on-a-mac)). |
 | The agent runs on macOS 12 or later | Update macOS, or set osquery up by hand from **Add data > osquery**. |
 | The osquery MSI has no valid signature | Check the MSI's SHA-256 against the one on osquery's download page and add `-OsquerySha256 <hex>`, or run the line without `-Osquery`. |

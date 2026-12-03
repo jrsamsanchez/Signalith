@@ -125,6 +125,17 @@ The **Log agent** column says one of:
     not the cluster's (in use, next, previous or retired), nor one a server uses or hands
     out. It also shows for a `ca.pem` with more than 8. Someone may have put it there:
     check the computer, then give it a new configuration.
+- **Reinstalled? Name held**: a [Signalith Agent](signalith-agent.md) with this
+  computer's name asked for a [key of its own](agent-tokens.md#computer-keys) in the last
+  24 hours and was refused, because the key the computer got before still holds the name.
+  This is what a computer installed again, or rebuilt, looks like: the new install has no
+  key, so its row gets no status, updates or certificate changes until the name is
+  released. Opening the row says when, from which address and with which line it asked.
+  If the computer was installed again, an admin clicks **Release name** (the same as
+  `signalith tokens hosts release <name>`, and written to the audit log the same way): the
+  old key stops working, and the agent gets a new key within the hour, or at once when
+  it restarts. If it was not, another computer is using this name: leave it held and
+  check that computer. Signalith never releases a name by itself.
 
 Use the **All / Silent / Needs a new configuration** buttons to narrow the list. Opening
 an agent shows its addresses, the servers it sends to, HTTPS or plain HTTP, its agent
