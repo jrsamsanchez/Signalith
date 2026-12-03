@@ -747,11 +747,12 @@ function rtPreviewLine(tone, name, title, sub) {
 function rtPreviewView(p, guard) {
   const s = p.summary;
   const out = [];
-  const removes = p.steps.filter((d) => d.action === 'archive' || d.action === 'delete');
+  const removes = p.steps.filter((d) => (d.action === 'archive' || d.action === 'delete') && !d.archive_only);
+  const keeps = p.steps.filter((d) => d.archive_only);
   const compacts = p.steps.filter((d) => d.action === 'compact');
   const colds = p.steps.filter((d) => d.action === 'cold');
   const dueSteps = p.due_steps || [];
-  const dueRemoves = dueSteps.filter((d) => d.action === 'archive' || d.action === 'delete');
+  const dueRemoves = dueSteps.filter((d) => (d.action === 'archive' || d.action === 'delete') && !d.archive_only);
   const dueCompacts = dueSteps.filter((d) => d.action === 'compact');
   const dueRecords = p.due_records || [];
   if (removes.length) {
@@ -765,6 +766,12 @@ function rtPreviewView(p, guard) {
     let sub = rtRange(removes.map((d) => d.day));
     if (guardSteps) sub += ` · ${guardSteps.toLocaleString()} by the disk guard`;
     out.push(rtPreviewLine('warning', s.archive_days === s.delete_days ? 'archive' : 'trash-2', t, sub));
+  }
+  if (keeps.length) {
+    // Months of audit records: archived and kept. OpenSearch's audit
+    // retention policy deletes them, never Signalith (docs/audit.md).
+    out.push(rtPreviewLine('', 'archive', `Saving archives ${plural(keeps.length, 'month')} of audit records.`,
+      `${rtRange(keeps.map((d) => d.day))} · kept in OpenSearch until its audit retention policy deletes them.`));
   }
   if (compacts.length) {
     out.push(rtPreviewLine('', 'layers', `Saving compacts ${rtDays(s.compact_days)} (${rtBytes(s.compact_bytes)}).`,

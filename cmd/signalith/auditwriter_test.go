@@ -65,14 +65,14 @@ func TestAuditWriter(t *testing.T) {
 	if w.client() != cl {
 		t.Error("a new client for the same certificate")
 	}
-	if got, _, _ := auditLogin(c, time.Now()); got != cert {
-		t.Fatalf("audit login %q", got)
+	if got, _ := auditLogin(c, time.Now()); got.cert != cert || got.how != "managed" {
+		t.Fatalf("audit login %+v", got)
 	}
 	if imp("signalith_audit-2026.10") != cl || imp("signalith-events-2026.10.01") != main {
 		t.Error("restores go through the wrong client")
 	}
 	// Expired: written with the main client again.
-	if _, _, ok := auditLogin(c, time.Now().Add(91*24*time.Hour)); ok {
+	if _, ok := auditLogin(c, time.Now().Add(91*24*time.Hour)); ok {
 		t.Error("an expired audit certificate is used")
 	}
 	// A key that is not the certificate's.
@@ -92,10 +92,72 @@ func TestAuditWriter(t *testing.T) {
 	ownKey := filepath.Join(filepath.Dir(own), "own-key.pem")
 	writeAuditPair(t, own, ownKey, p)
 	c.OpenSearch.AuditCertFile, c.OpenSearch.AuditKeyFile = own, ownKey
-	if got, _, ok := auditLogin(c, time.Now()); !ok || got != own {
-		t.Fatalf("audit login %q", got)
+	if got, ok := auditLogin(c, time.Now()); !ok || got.cert != own || got.how != "own" {
+		t.Fatalf("audit login %+v", got)
 	}
 	if w.client() == nil {
 		t.Fatal("no client for opensearch.audit_cert_file")
+	}
+}
+
+// Signalith's own installs keep CN=signalith-audit next to the client
+// certificate; a password install names an audit user. Each signs in
+// alone: the audit certificate without the server's password or
+// certificate, the audit user without any certificate.
+func TestAuditWriterInstallAndPassword(t *testing.T) {
+	old := ospki.KeyBits
+	ospki.KeyBits = 2048
+	defer func() { ospki.KeyBits = old }()
+	t.Setenv("SIGNALITH_STATE_DIR", t.TempDir())
+	set, err := ospki.New(ospki.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, b := range set.SignalithFiles() {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := config.Default()
+	c.OpenSearch.URL = "https://127.0.0.1:9200"
+	c.OpenSearch.CertFile, c.OpenSearch.KeyFile = filepath.Join(dir, ospki.ClientCertFile), filepath.Join(dir, ospki.ClientKeyFile)
+	a, ok := auditLogin(c, time.Now())
+	if !ok || a.cert != filepath.Join(dir, ospki.AuditCertFile) || a.how != "install" {
+		t.Fatalf("audit login %+v", a)
+	}
+	conn := auditConnection(c, a)
+	if conn.CertFile != a.cert || conn.ManagedCertFile != "" || conn.Username != "" || conn.Password.Reveal() != "" {
+		t.Errorf("audit connection %+v", conn)
+	}
+	// Removed (an install from before), or not the key's: none, and the
+	// records wait in the spool.
+	if err := os.Remove(filepath.Join(dir, ospki.AuditKeyFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := auditLogin(c, time.Now()); ok {
+		t.Error("an audit certificate without its key is used")
+	}
+
+	// By password: the audit user, and no client certificate at all.
+	c.OpenSearch.CertFile, c.OpenSearch.KeyFile = "", ""
+	c.OpenSearch.Username, c.OpenSearch.Password = "signalith", "main-password"
+	c.OpenSearch.AuditUsername, c.OpenSearch.AuditPassword = "signalith-audit", "audit-password"
+	a, ok = auditLogin(c, time.Now())
+	if !ok || a.user != "signalith-audit" || a.how != "own" {
+		t.Fatalf("audit login %+v", a)
+	}
+	conn = auditConnection(c, a)
+	if conn.Username != "signalith-audit" || conn.Password.Reveal() != "audit-password" || conn.CertFile != "" || conn.ManagedCertFile != "" {
+		t.Errorf("audit connection %+v", conn)
+	}
+	w := newAuditWriter(c)
+	cl := w.client()
+	if cl == nil {
+		t.Fatal("no audit client for the audit user")
+	}
+	c.OpenSearch.AuditUsername = "another-audit"
+	if w.client() == cl {
+		t.Error("the same client after the audit user changed")
 	}
 }

@@ -318,6 +318,12 @@ type OSIdentityStatus struct {
 	AuditNotAfter *time.Time `json:"audit_not_after,omitempty"`
 	AuditManaged  bool       `json:"audit_managed,omitempty"`
 	AuditProblem  string     `json:"audit_problem,omitempty"`
+	// AuditUser is set, and AuditCN is the user name, when the audit
+	// records are written by password (opensearch.audit_username);
+	// AuditInstall when with the audit certificate Signalith's own
+	// install keeps next to its client certificate (CN=signalith-audit).
+	AuditUser    bool `json:"audit_user,omitempty"`
+	AuditInstall bool `json:"audit_install,omitempty"`
 }
 
 // CRLStatus is the revocation list a server keeps for OpenSearch.

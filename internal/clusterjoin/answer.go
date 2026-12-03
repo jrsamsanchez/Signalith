@@ -14,11 +14,13 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/config"
+	"github.com/jrsamsanchez/signalith/internal/ospki"
 	"github.com/jrsamsanchez/signalith/internal/shared"
 )
 
@@ -71,6 +73,10 @@ type OSCredential struct {
 	// own CSR. Shared: the new server uses the issuer's credential.
 	Managed bool
 	Shared  bool
+	// The issuer's audit login, for a Shared credential: by password, or
+	// its audit certificate and key.
+	AuditUsername, AuditPassword string
+	AuditCertPEM, AuditKeyPEM    string
 }
 
 // CredentialFunc gives the new server name, with node id nodeID, its
@@ -86,7 +92,8 @@ type CredentialFunc func(ctx context.Context, name, nodeID string, csrPEM []byte
 func DefaultCredential(view func() View) CredentialFunc {
 	return func(context.Context, string, string, []byte) (OSCredential, error) {
 		o := view().OpenSearch
-		cr := OSCredential{Username: o.Username, Password: o.Password, Shared: true}
+		cr := OSCredential{Username: o.Username, Password: o.Password, Shared: true,
+			AuditUsername: o.AuditUsername, AuditPassword: o.AuditPassword}
 		read := func(what, path string) (string, error) {
 			if path == "" {
 				return "", nil
@@ -106,6 +113,24 @@ func DefaultCredential(view func() View) CredentialFunc {
 				return cr, err
 			}
 			if cr.ClientKeyPEM, err = read("client key", o.KeyFile); err != nil {
+				return cr, err
+			}
+		}
+		// The audit certificate: opensearch.audit_cert_file, or the one
+		// Signalith's own installs keep next to the client certificate.
+		auditCert, auditKey := o.AuditCertFile, o.AuditKeyFile
+		if auditCert == "" && o.CertFile != "" && o.AuditUsername == "" {
+			dir := filepath.Dir(o.CertFile)
+			auditCert, auditKey = filepath.Join(dir, ospki.AuditCertFile), filepath.Join(dir, ospki.AuditKeyFile)
+			if _, err := os.Stat(auditCert); err != nil {
+				auditCert, auditKey = "", ""
+			}
+		}
+		if auditCert != "" && auditKey != "" {
+			if cr.AuditCertPEM, err = read("audit certificate", auditCert); err != nil {
+				return cr, err
+			}
+			if cr.AuditKeyPEM, err = read("audit key", auditKey); err != nil {
 				return cr, err
 			}
 		}
@@ -490,7 +515,8 @@ func (d *Deps) bundle(ctx context.Context, req *Request, p Parsed, cb *shared.Cl
 	}
 	b := &Bundle{ClusterID: cb.ClusterID, ClusterName: cb.Name, IndexPrefix: cmp.Or(cb.IndexPrefix, view.OpenSearch.IndexPrefix),
 		OpenSearch: OpenSearch{URL: view.URL, URLs: view.URLs, CAPEM: cr.CAPEM, Username: cr.Username, Password: cr.Password,
-			ClientCertPEM: cr.ClientCertPEM, ClientKeyPEM: cr.ClientKeyPEM, Managed: cr.Managed, Shared: cr.Shared},
+			ClientCertPEM: cr.ClientCertPEM, ClientKeyPEM: cr.ClientKeyPEM, Managed: cr.Managed, Shared: cr.Shared,
+			AuditUsername: cr.AuditUsername, AuditPassword: cr.AuditPassword, AuditCertPEM: cr.AuditCertPEM, AuditKeyPEM: cr.AuditKeyPEM},
 		KID: k.ID(), ClusterKey: raw, PublicURL: view.PublicURL, NodeName: req.Name, Listen: view.Listen, AgentListen: view.AgentListen,
 		IssuerVersion: d.Version, Level: cb.Level, Role: c.Body.Role}
 	if req.CopySyslog {

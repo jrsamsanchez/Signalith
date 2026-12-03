@@ -40,6 +40,11 @@ const renewWithin = 30 * 24 * time.Hour
 // files it loaded last.
 const loadedFingerprint = "loaded-files.sha256"
 
+// noAuditCertNote is printed while there is no audit certificate and no
+// CA key to issue one with.
+const noAuditCertNote = "There is no audit certificate (CN=signalith-audit), and no OpenSearch CA key to make one: Signalith keeps its audit records " +
+	"in its spool until it has one. Run bootstrap-docker -new-ca to make one (docs/opensearch-security.md, Replacing the CA)."
+
 // legacyCANote is printed while the OpenSearch CA has no kept key.
 const legacyCANote = "This OpenSearch CA's key was not kept by older versions. To add servers later, run bootstrap-docker -new-ca " +
 	"(docs/opensearch-security.md, Replacing the CA)."
@@ -201,8 +206,14 @@ func bootstrapDocker(out io.Writer, o bootstrapOptions) error {
 	if err := set(o.OSDir, o.OSUID, 0o700); err != nil {
 		return err
 	}
-	// Signalith runs as uid 65532 and only ever reads its secrets.
+	// Signalith runs as uid 65532 and only ever reads its secrets. The
+	// audit certificate is missing where the CA's key was not kept.
 	sigFiles := []string{ospki.ClientCAFile, ospki.ClientCertFile, ospki.ClientKeyFile, initialPasswordFile, ingestTokenFile}
+	for _, name := range []string{ospki.AuditCertFile, ospki.AuditKeyFile} {
+		if anyExist(o.SigDir, []string{name}) {
+			sigFiles = append(sigFiles, name)
+		}
+	}
 	for _, name := range sigFiles {
 		if err := set(filepath.Join(o.SigDir, name), o.SigUID, 0o400); err != nil {
 			return err
@@ -256,6 +267,10 @@ func bootstrapCertsWithoutCA(out io.Writer, o bootstrapOptions) error {
 	err := ospki.Check(o.OSDir, o.SigDir, "", o.Now, renewWithin)
 	if err == nil {
 		fmt.Fprintln(out, "OpenSearch certificates: kept.")
+		if !anyExist(o.SigDir, []string{ospki.AuditCertFile}) {
+			// Without the CA's key there is nothing to issue it with.
+			fmt.Fprintln(out, noAuditCertNote)
+		}
 		return nil
 	}
 	existed := anyExist(o.OSDir, osFiles) || anyExist(o.SigDir, sigFiles)
@@ -356,11 +371,15 @@ func bootstrapCerts(out io.Writer, o bootstrapOptions) error {
 	}
 	leaves = append(leaves,
 		leaf{o.OSDir, ospki.AdminCertFile, ospki.AdminKeyFile, ospki.AdminName, false},
-		leaf{o.SigDir, ospki.ClientCertFile, ospki.ClientKeyFile, ospki.ClientName, false})
+		leaf{o.SigDir, ospki.ClientCertFile, ospki.ClientKeyFile, ospki.ClientName, false},
+		// The audit records' own login (roles_mapping.yml), made on an
+		// upgrade too: an install from before has none.
+		leaf{o.SigDir, ospki.AuditCertFile, ospki.AuditKeyFile, ospki.AuditName, false})
 
 	fresh := !anyExist(o.OSDir, []string{ospki.RootCAFile, ospki.NodeCertFile, ospki.AdminCertFile}) &&
 		!anyExist(o.SigDir, []string{ospki.ClientCAFile, ospki.ClientCertFile})
 	var notes []string
+	noAudit := false
 	writes := map[string]map[string][]byte{}
 	put := func(dir, name string, b []byte) {
 		if writes[dir] == nil {
@@ -397,6 +416,12 @@ func bootstrapCerts(out io.Writer, o bootstrapOptions) error {
 		if err == nil {
 			continue
 		}
+		if legacy && l.cn == ospki.AuditName {
+			// Not one OpenSearch or Signalith needs to start: the audit
+			// records wait in the spool until there is one.
+			noAudit = true
+			continue
+		}
 		if legacy {
 			return fmt.Errorf("OpenSearch certificate %s needs renewing (%v), but %s", l.cert, err, strings.TrimSuffix(legacyCANote, "."))
 		}
@@ -430,6 +455,9 @@ func bootstrapCerts(out io.Writer, o bootstrapOptions) error {
 		}
 		fmt.Fprintln(out, "If OpenSearch and Signalith are running, restart them to use the new certificates, from the Signalith folder: "+
 			"docker compose -f deploy/docker/docker-compose.yml restart opensearch signalith")
+	}
+	if noAudit {
+		fmt.Fprintln(out, noAuditCertNote)
 	}
 	if legacy {
 		fmt.Fprintln(out, legacyCANote)
@@ -826,8 +854,12 @@ func writeOpenSearchCerts(w io.Writer, o osCertsOptions) error {
 		if err != nil {
 			return err
 		}
+		audit, err := ospki.IssueClient(ca, ospki.AuditName, o.Now, ospki.Validity)
+		if err != nil {
+			return err
+		}
 		osFiles = map[string][]byte{ospki.RootCAFile: ca.CertPEM(), ospki.NodeCertFile: node.CertPEM(), ospki.NodeKeyFile: node.KeyPEM()}
-		sigFiles = map[string][]byte{ospki.ClientCAFile: ca.CertPEM(), ospki.ClientCertFile: client.CertPEM(), ospki.ClientKeyFile: client.KeyPEM()}
+		sigFiles = (&ospki.Set{CA: ca, Client: client, Audit: audit}).SignalithFiles()
 	} else {
 		set, err := ospki.New(ospki.Options{Node: o.Node, Names: o.Names, Now: o.Now})
 		if err != nil {
@@ -880,7 +912,9 @@ func writeOpenSearchCerts(w io.Writer, o osCertsOptions) error {
 		host = o.Node
 	}
 	sigSettings := "# Set these under opensearch: in signalith.yaml, in place of username and\n" +
-		"# password, and copy the three files in this folder next to signalith.yaml.\n" +
+		"# password, and copy the five files in this folder next to signalith.yaml.\n" +
+		"# Signalith writes its audit records with " + ospki.AuditCertFile + ", which it finds\n" +
+		"# next to cert_file (the signalith_audit_writer role, CN=" + ospki.AuditName + ").\n" +
 		"# The url's host must be one OpenSearch's certificate covers: " + strings.Join(covered, ", ") + ".\n" +
 		"# See docs/opensearch-security.md in Signalith.\n" +
 		"opensearch:\n" +
@@ -893,7 +927,7 @@ func writeOpenSearchCerts(w io.Writer, o osCertsOptions) error {
 	}
 	fmt.Fprintf(w, "Wrote OpenSearch certificates and security settings to %s:\n\n", o.Out)
 	fmt.Fprintf(w, "  %s  for OpenSearch: certs/, opensearch-security/ and add-to-opensearch.yml\n", osDir)
-	fmt.Fprintf(w, "  %s  for Signalith: its CA file, client certificate and key, and add-to-signalith.yaml\n", sigDir)
+	fmt.Fprintf(w, "  %s  for Signalith: its CA file, client and audit certificates and keys, and add-to-signalith.yaml\n", sigDir)
 	if caFiles != nil {
 		fmt.Fprintf(w, "  %s  the CA's certificate and key: never copy this folder to OpenSearch\n", caDir)
 	}

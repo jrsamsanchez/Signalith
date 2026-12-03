@@ -58,6 +58,10 @@ type Decision struct {
 	// Snapshot is the cold storage snapshot the step mounts or deletes
 	// (after the index, when the index is mounted from it).
 	Snapshot string `json:"snapshot,omitempty"`
+	// ArchiveOnly is set on an archive of a month of audit records: it is
+	// archived and kept, and OpenSearch's audit retention policy deletes
+	// it (AuditRetention). Signalith never deletes one.
+	ArchiveOnly bool `json:"archive_only,omitempty"`
 
 	age int
 	// cold means the index is mounted from cold storage; snapshotOnly
@@ -93,6 +97,9 @@ type Decision struct {
 	// events: the run deletes it only if a fresh read shows its newest
 	// event dated before that day.
 	guardBefore time.Time
+	// pastKeep is a month of audit records older than keep_days, which
+	// OpenSearch's audit retention policy deletes.
+	pastKeep bool
 }
 
 // Changes reports whether the decision does something to the index.
@@ -195,11 +202,14 @@ type Summary struct {
 	CompactBytes int64 `json:"compact_bytes"`
 	// ColdDays move to cold storage, freeing ColdBytes of disk; MountDays
 	// finish a move that stopped.
-	ColdDays      int      `json:"cold_days"`
-	ColdBytes     int64    `json:"cold_bytes"`
-	MountDays     int      `json:"mount_days"`
-	DeleteRecords int64    `json:"delete_records"`
-	Categories    []string `json:"categories"`
+	ColdDays      int   `json:"cold_days"`
+	ColdBytes     int64 `json:"cold_bytes"`
+	MountDays     int   `json:"mount_days"`
+	DeleteRecords int64 `json:"delete_records"`
+	// ArchiveOnlyDays are months of audit records archived and kept, for
+	// OpenSearch's audit retention policy to delete.
+	ArchiveOnlyDays int      `json:"archive_only_days"`
+	Categories      []string `json:"categories"`
 }
 
 // DeletesData reports whether the summary deletes anything.
@@ -215,6 +225,8 @@ func Summarize(steps []Decision, records []RecordStep) Summary {
 	}
 	for _, d := range steps {
 		switch {
+		case d.ArchiveOnly:
+			s.ArchiveOnlyDays++
 		case d.Removes():
 			s.DeleteDays++
 			s.DeleteBytes += d.Bytes
@@ -266,6 +278,35 @@ type Snapshot struct {
 	// Ranges are when the events of monthly event indices happened, for
 	// those it could be read of (see EventRanger).
 	Ranges map[string]EventRange
+	// AuditISM is OpenSearch's audit retention policy, which deletes old
+	// months of audit records; nil when it could not be read.
+	AuditISM *AuditISM
+}
+
+// AuditISM is the Index State Management policy that deletes old months
+// of audit records (internal/audit, ISMPolicy). Neither of Signalith's
+// logins may delete an audit index, so this policy, which the security
+// settings loader writes with OpenSearch's admin certificate, is what
+// removes them; Signalith archives a month before it goes.
+type AuditISM struct {
+	// Found is false when OpenSearch has no such policy.
+	Found bool
+	// Ours is false for a policy of that name made otherwise, whose
+	// KeepDays is then unknown.
+	Ours bool
+	// KeepDays is the policy's keep_days, 0 for forever.
+	KeepDays int
+}
+
+// auditKeep returns the keep_days a month of audit records is archived
+// after: the policy's own, or the policy OpenSearch deletes them by when
+// that one is shorter, so a month is archived before it goes.
+func auditKeep(pol Policy, ism *AuditISM) int {
+	keep := pol.KeepDays
+	if ism != nil && ism.Found && ism.Ours && ism.KeepDays > 0 && (keep == 0 || ism.KeepDays < keep) {
+		keep = ism.KeepDays
+	}
+	return keep
 }
 
 // archivedCopy returns how many documents of this very index the archive
@@ -295,6 +336,20 @@ func archivedCopy(ix IndexInfo, mans []Manifest) int64 {
 		return -1 // events were added after the restore
 	}
 	return n
+}
+
+// auditISMReason says who deletes a month of audit records past
+// keep_days.
+func auditISMReason(ism *AuditISM) string {
+	switch {
+	case ism == nil:
+		return "OpenSearch's audit retention policy deletes it, if there is one (Signalith never deletes audit records)"
+	case !ism.Found:
+		return "kept, since OpenSearch has no audit retention policy to delete it (Signalith never deletes audit records)"
+	case ism.Ours && ism.KeepDays == 0:
+		return "kept, since OpenSearch's audit retention policy keeps audit records forever"
+	}
+	return "OpenSearch's audit retention policy deletes it (Signalith never deletes audit records)"
 }
 
 // isMonthly reports whether a category keeps monthly indices.
@@ -357,6 +412,9 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 			continue
 		}
 		pol, src := s.For(cat)
+		if isMonthly(cat) {
+			pol.KeepDays = auditKeep(pol, snap.AuditISM)
+		}
 		e.Category, e.Day, e.Source = cat, day.Format(time.DateOnly), src
 		e.age = int(today.Sub(day).Hours() / 24)
 		e.compacted = ix.Compacted()
@@ -402,6 +460,12 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 		case ix.RestoredUntil != "" && ix.RestoredUntil >= todayKey:
 			e.restored = true
 			e.Reason = "Restored from the archive; kept until " + ix.RestoredUntil
+		case pol.KeepDays > 0 && e.age > pol.KeepDays && records:
+			// Signalith deletes no audit records: OpenSearch's audit
+			// retention policy does. Archiving it, if the policy says so,
+			// comes below.
+			e.pastKeep = true
+			e.Reason = fmt.Sprintf("Older than %s; %s", days(pol.KeepDays), auditISMReason(snap.AuditISM))
 		case pol.KeepDays > 0 && e.age > pol.KeepDays:
 			e.Action, e.Rule = ActionDelete, RuleKeepDays
 			e.Reason = fmt.Sprintf("Older than %s", days(pol.KeepDays))
@@ -697,6 +761,14 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 			coldWaits = append(coldWaits, e.Category)
 		}
 		switch {
+		case e.pastKeep:
+			// A month of audit records past keep_days: archived, and
+			// kept for OpenSearch's audit retention policy to delete.
+			if pol.Archive && e.Docs > 0 && archivedCopy(e.info, snap.Archives[e.Index]) < 0 {
+				e.Action, e.Rule, e.ArchiveOnly = ActionArchive, RuleKeepDays, true
+			} else if pol.Archive {
+				e.Reason += " (already archived)"
+			}
 		case e.snapshotOnly:
 			// Nothing to archive from; a day due to be archived is
 			// mounted first (above) only while it is within keep_days.
@@ -730,11 +802,41 @@ func PlanIndices(snap Snapshot, s Settings) *Plan {
 		plan.Notes = append(plan.Notes, fmt.Sprintf("Days of %s are due to move to cold storage, but %s, so they stay on the nodes' disks.",
 			strings.Join(names, ", "), snap.Cold.Missing(snap.Prefix)))
 	}
+	if slices.ContainsFunc(ents, func(e *entry) bool { return isMonthly(e.Category) }) {
+		if n := auditISMNote(s, snap.AuditISM); n != "" {
+			plan.Notes = append(plan.Notes, n)
+		}
+	}
 	plan.Decisions = make([]Decision, len(ents))
 	for i, e := range ents {
 		plan.Decisions[i] = e.Decision
 	}
 	return plan
+}
+
+// auditISMNote says when OpenSearch's audit retention policy and the
+// audit records' policy here disagree, or there is no such policy.
+func auditISMNote(s Settings, ism *AuditISM) string {
+	pol, _ := s.For(Audit)
+	switch {
+	case ism == nil:
+		return ""
+	case !ism.Found && pol.KeepDays > 0:
+		return fmt.Sprintf("Audit records are kept for %s here, but OpenSearch has no audit retention policy, so no month of them is ever deleted: "+
+			"Signalith's logins may not delete audit records. Load OpenSearch's security settings again, or add the policy (docs/audit.md, Keeping audit records).", days(pol.KeepDays))
+	case ism.Found && !ism.Ours:
+		return "OpenSearch's audit retention policy was changed outside Signalith, so when it deletes audit records is not known here (docs/audit.md, Keeping audit records)."
+	case ism.Found && ism.KeepDays != pol.KeepDays:
+		forever := func(n int) string {
+			if n == 0 {
+				return "forever"
+			}
+			return "for " + days(n)
+		}
+		return fmt.Sprintf("OpenSearch's audit retention policy keeps audit records %s, and the Audit records policy here %s: set them the same "+
+			"(docs/audit.md, Keeping audit records). Months are archived by the shorter of the two.", forever(ism.KeepDays), forever(pol.KeepDays))
+	}
+	return ""
 }
 
 // oldestDays says "the oldest day" or "the oldest 3 days".

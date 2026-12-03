@@ -125,7 +125,7 @@
     }
     if (up.length && own.length === up.length) {
       alerts.push(alertBox('info', 'Every server has its own OpenSearch certificate',
-        el('p', {}, 'The shared certificate, signalith, opens nothing Signalith needs any more. To make removing a server end its access for good, delete the line - "signalith" under signalith_server and under signalith_audit_writer in roles_mapping.yml (deploy/docker/opensearch/security/roles_mapping.yml in Docker), then load the security settings again:'),
+        el('p', {}, 'The shared certificate, signalith, opens nothing Signalith needs any more. To make removing a server end its access for good, delete the line - "signalith" under signalith_server in roles_mapping.yml (deploy/docker/opensearch/security/roles_mapping.yml in Docker), then load the security settings again:'),
         cmd(COMPOSE + ' run --rm setup bootstrap-docker -apply-security\n' + COMPOSE + ' up -d'),
         el('p', {}, 'Without Docker, run OpenSearch’s securityadmin.sh (or .bat) instead.')));
     }

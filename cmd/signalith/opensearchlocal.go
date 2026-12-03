@@ -16,12 +16,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/config"
 	"github.com/jrsamsanchez/signalith/internal/oslocal"
 	"github.com/jrsamsanchez/signalith/internal/ospki"
+	"github.com/jrsamsanchez/signalith/internal/retention"
 	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"github.com/jrsamsanchez/signalith/internal/snapshots"
 )
@@ -33,6 +35,7 @@ const opensearchUsage = `usage:
   signalith opensearch status                show what is installed
   signalith opensearch adopt -c CONFIG       on an upgrade: install it when CONFIG's OpenSearch was never set up
   signalith opensearch snapshot-role on|off  give Signalith the role scheduled snapshots need, or take it away
+  signalith opensearch audit-retention DAYS  keep the audit records DAYS days (0: forever), then OpenSearch deletes them
 
 The Windows installer runs these; on Linux, run them as root after
 installing Signalith's package (docs/install-packages.md). install
@@ -48,6 +51,10 @@ computer, port 9200, no sign-in) and nothing answers there. On Linux,
 install also sets Signalith to use it. snapshot-role on gives Signalith's
 certificates the signalith_snapshots role, which lets it take and delete
 snapshots, for scheduled snapshots (docs/backup.md); off takes it away.
+Install and upgrade also store this version's roles (roles.yml and
+roles_mapping.yml) and make the audit retention policy, 400 days, if
+there is none: neither of Signalith's logins may delete audit records,
+so OpenSearch does (docs/audit.md). audit-retention changes it.
 `
 
 // localOpenSearch is what installing OpenSearch needs from the system.
@@ -99,6 +106,7 @@ func cmdOpenSearch(args []string) error {
 	if err != nil {
 		return err
 	}
+	installPrefix = prefixIn(*path)
 	switch cmd {
 	case "install":
 		if err := installOpenSearch(context.Background(), os.Stdout, sys, l, *zip, client, heap); err != nil {
@@ -130,6 +138,23 @@ func cmdOpenSearch(args []string) error {
 			return err
 		}
 		return setSnapshotRole(os.Stdout, admin, st.URL(), fs.Arg(0) == "on")
+	case "audit-retention":
+		days, err := strconv.Atoi(fs.Arg(0))
+		if fs.NArg() != 1 || err != nil || days < 0 || days > retention.MaxKeepDays {
+			return errors.New("usage: signalith opensearch audit-retention DAYS (0 keeps the audit records forever)")
+		}
+		st, err := oslocal.LoadState(l)
+		if err != nil {
+			return err
+		}
+		if st == nil {
+			return errors.New("Signalith has not installed OpenSearch on this computer; on another OpenSearch, change the audit retention policy with its admin login (docs/audit.md)")
+		}
+		admin := localAdmin(l, st.Port)
+		defer admin.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		return setAuditRetention(ctx, os.Stdout, admin, installPrefix, days)
 	case "status":
 		st, err := oslocal.LoadState(l)
 		if err != nil {
@@ -153,6 +178,32 @@ func cmdOpenSearch(args []string) error {
 	}
 	fmt.Fprint(os.Stderr, opensearchUsage)
 	return fmt.Errorf("unknown opensearch command %q", cmd)
+}
+
+// installPrefix is opensearch.index_prefix of the config install and
+// adopt run for, which names the audit retention policy.
+var installPrefix = "signalith"
+
+// prefixIn returns opensearch.index_prefix of the config file at path,
+// or "signalith" when it cannot be read.
+func prefixIn(path string) string {
+	if c, err := config.LoadFileOnly(path); err == nil && c.OpenSearch.IndexPrefix != "" {
+		return c.OpenSearch.IndexPrefix
+	}
+	return "signalith"
+}
+
+// securityAfterInstall stores this version's roles and the audit
+// retention policy. OpenSearch runs on without them, with the roles it
+// had, so a failure is said, not fatal: the next install or upgrade tries
+// again.
+func securityAfterInstall(ctx context.Context, out io.Writer, l oslocal.Layout, port int) {
+	sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := applyLocalSecurity(sctx, out, l, port, installPrefix); err != nil {
+		fmt.Fprintf(out, "Warning: could not store this version's OpenSearch roles and audit retention policy (%v). "+
+			"Run signalith opensearch install again to retry.\n", err)
+	}
 }
 
 // setSnapshotRole maps the signalith_snapshots role to Signalith's
@@ -286,13 +337,22 @@ func installOpenSearchFrom(ctx context.Context, out io.Writer, sys localOpenSear
 	if !fresh && st.Version == version && chosen == kept && sys.exists() {
 		if _, err := os.Stat(filepath.Join(home, "bin")); err == nil {
 			fmt.Fprintf(out, "OpenSearch %s is installed; checking it runs.\n", version)
+			// An upgrade of Signalith alone may bring certificates it
+			// lacks, such as the audit certificate.
+			if err := oslocal.MakeCerts(l, time.Now()); err != nil {
+				return fmt.Errorf("making OpenSearch's certificates: %w", err)
+			}
 			if err := sys.prepare(l, home); err != nil {
 				return err
 			}
 			if err := sys.start(); err != nil {
 				return err
 			}
-			return waitOpenSearch(ctx, out, sys, l, home, st.Port)
+			if err := waitOpenSearch(ctx, out, sys, l, home, st.Port); err != nil {
+				return err
+			}
+			securityAfterInstall(ctx, out, l, st.Port)
+			return nil
 		}
 	}
 	if _, err := os.Stat(filepath.Join(home, "bin")); fresh || err != nil {
@@ -354,6 +414,7 @@ func installOpenSearchFrom(ctx context.Context, out io.Writer, sys localOpenSear
 	if err := waitOpenSearch(ctx, out, sys, l, home, port); err != nil {
 		return err
 	}
+	securityAfterInstall(ctx, out, l, port)
 	// Older versions' programs.
 	if entries, err := os.ReadDir(l.Home); err == nil {
 		for _, e := range entries {

@@ -373,6 +373,14 @@ var Registry = []Setting{
 	{Key: "opensearch.audit_key_file", Scope: ScopeBootstrap, File: true, Section: "opensearch", Label: "Audit key file", Type: TypeText, Restart: true,
 		Help:        "Full path of the audit certificate's PEM private key.",
 		Placeholder: "/etc/signalith/opensearch-audit-key.pem"},
+	{Key: "opensearch.audit_username", Scope: ScopeBootstrap, Section: "opensearch", Label: "Audit username", Type: TypeText, Restart: true,
+		Help:       "For an OpenSearch that signs in with passwords: a second user, with only the signalith_audit_writer role, that writes the audit records. It may add them but not change or delete them, so the Username above needs no right to.",
+		EmptyMeans: "the audit certificate, or Signalith's own sign-in", Env: "SIGNALITH_OPENSEARCH_AUDIT_USERNAME"},
+	{Key: "opensearch.audit_password", Scope: ScopeBootstrap, Section: "opensearch", Label: "Audit password", Type: TypeSecret, Restart: true,
+		Help: "The audit user's password. Only sent to the address it was entered for.", Env: "SIGNALITH_OPENSEARCH_AUDIT_PASSWORD",
+		SentWith: []string{"opensearch.url", "opensearch.urls"}, sentTo: func(c *Config) string {
+			return strings.Join(append([]string{c.OpenSearch.URL}, c.OpenSearch.URLs...), ",")
+		}},
 	{Key: "opensearch.crl_file", Scope: ScopeBootstrap, File: true, Section: "opensearch", Label: "Revocation list file", Type: TypeText, Restart: true,
 		Help:        "Full path of the revocation list OpenSearch checks client certificates against (plugins.security.ssl.http.crl.file_path). Signalith keeps it, so a removed server's certificate stops working at once.",
 		Placeholder: "/etc/opensearch/crl.pem", EmptyMeans: "none: a removed server's certificate works until it expires", Env: "SIGNALITH_OPENSEARCH_CRL_FILE"},

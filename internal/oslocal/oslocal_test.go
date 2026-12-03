@@ -431,3 +431,52 @@ func TestMakeCertsRemakesClient(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// An install from before the audit records had a login of their own gets
+// its audit certificate, CN=signalith-audit, from the kept CA on the
+// upgrade, next to the client certificate; without the CA's key it gets
+// none, and the upgrade goes on.
+func TestMakeCertsAddsAuditCertificate(t *testing.T) {
+	bits := ospki.KeyBits
+	ospki.KeyBits = 2048
+	t.Cleanup(func() { ospki.KeyBits = bits })
+	d := t.TempDir()
+	l := Layout{Data: filepath.Join(d, "data"), Client: filepath.Join(d, "signalith", "opensearch")}
+	if err := MakeCerts(l, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cert, key := l.AuditFiles()
+	if !haveAll(cert, key) {
+		t.Fatal("a new install has no audit certificate")
+	}
+	_, clientFile, _ := l.ClientFiles()
+	client, _ := os.ReadFile(clientFile)
+	os.Remove(cert)
+	os.Remove(key)
+	if err := MakeCerts(l, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := ospki.LoadCA(l.CA())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ospki.ReadPair(l.Client, ospki.AuditCertFile, ospki.AuditKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Cert.Subject.CommonName != ospki.AuditName || p.Cert.CheckSignatureFrom(ca.Cert) != nil {
+		t.Fatalf("audit certificate %v", p.Cert.Subject)
+	}
+	if again, _ := os.ReadFile(clientFile); !bytes.Equal(again, client) {
+		t.Error("the client certificate was made again")
+	}
+	os.Remove(cert)
+	os.Remove(key)
+	os.Remove(filepath.Join(l.CA(), ospki.RootCAKeyFile))
+	if err := MakeCerts(l, time.Now()); err != nil {
+		t.Fatalf("without the CA's key: %v", err)
+	}
+	if haveAll(cert) {
+		t.Error("an audit certificate without the CA's key")
+	}
+}

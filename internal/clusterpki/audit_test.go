@@ -230,3 +230,38 @@ func TestIdentityNoAuditCertificateWithoutItsOwn(t *testing.T) {
 		t.Fatalf("status %+v, asked %v", st, ae.asked)
 	}
 }
+
+// An audit login by password, or the install's own audit certificate
+// (CN=signalith-audit next to the client certificate): the heartbeat says
+// which, and the cluster issues none next to the password.
+func TestIdentityAuditUserAndInstallCertificate(t *testing.T) {
+	e := newEnv(t)
+	ae := &auditEnv{identityEnv: newIdentityEnv(t), auditRoles: []string{AuditRole}}
+	o := e.server("siem-a", true)
+	ctx := context.Background()
+	pw := func() store.Config {
+		return store.Config{URL: "https://os:9200", Username: "signalith", ManagedCertFile: ae.managedCert, ManagedKeyFile: ae.managedKey}
+	}
+	auditCert, auditKey := ae.files()
+	id := NewIdentity(Options{OSCA: o, Name: "siem-a", NodeID: "n1", Conn: pw, AuthInfo: ae.authInfo,
+		AuditCertFile: auditCert, AuditKeyFile: auditKey, AuditUser: "signalith-audit"})
+	id.Sync(ctx)
+	if st := id.Status(); st.AuditCN != "signalith-audit" || !st.AuditUser || st.AuditManaged || st.AuditInstall || len(ae.asked) != 0 {
+		t.Fatalf("status %+v, asked %v", st, ae.asked)
+	}
+
+	inst, err := ospki.IssueClient(ae.ca, ospki.AuditName, time.Now(), ospki.Validity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instFile := filepath.Join(ae.dir, ospki.AuditCertFile)
+	if err := os.WriteFile(instFile, inst.CertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id = NewIdentity(Options{OSCA: o, Name: "siem-a", NodeID: "n1", Conn: pw, AuthInfo: ae.authInfo,
+		AuditCertFile: auditCert, AuditKeyFile: auditKey, InstallAuditCert: instFile})
+	id.Sync(ctx)
+	if st := id.Status(); st.AuditCN != ospki.AuditName || !st.AuditInstall || st.AuditUser || st.AuditManaged {
+		t.Fatalf("status %+v", st)
+	}
+}

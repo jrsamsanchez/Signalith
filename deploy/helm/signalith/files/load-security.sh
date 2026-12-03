@@ -198,11 +198,106 @@ give_up() {
 	exit 1
 }
 
+# 5. Audit retention. Neither of Signalith's logins may delete its audit
+# records (roles.yml), so OpenSearch does: an Index State Management
+# policy, <prefix>_audit-retention, written here with the admin
+# certificate, which OpenSearch then runs it as. It deletes a month of
+# audit records SIGNALITH_AUDIT_KEEP_DAYS days (400 by default; 0 keeps
+# them forever) plus 45 after the month began: at least 14 days after
+# keep_days counted from the month's last day, so Signalith can archive
+# it first, and never the current month. To change it, set
+# SIGNALITH_AUDIT_KEEP_DAYS (the Helm chart's opensearch.auditKeepDays)
+# and run this again (docs/audit.md). A failure here is said, not fatal:
+# the records are then kept longer, never deleted sooner.
+#
+# ism_policy prints the policy for index prefix $1 and keep days $2. It
+# must stay the same as ISMPolicy in internal/audit/ism.go.
+ism_policy() {
+	if [ "$2" -gt 0 ]; then
+		after=$(($2 + 45))
+		printf '{"policy":{"description":"Signalith audit records (%s_audit-*): keep_days %s, deleted %s days after the month began","default_state":"keep","states":[{"name":"keep","actions":[],"transitions":[{"state_name":"delete","conditions":{"min_index_age":"%sd"}}]},{"name":"delete","actions":[{"delete":{}}],"transitions":[]}],"ism_template":[{"index_patterns":["%s_audit-*"],"priority":100}]}}\n' \
+			"$1" "$2" "$after" "$after" "$1"
+	else
+		printf '{"policy":{"description":"Signalith audit records (%s_audit-*): kept forever","default_state":"keep","states":[{"name":"keep","actions":[],"transitions":[]}],"ism_template":[{"index_patterns":["%s_audit-*"],"priority":100}]}}\n' \
+			"$1" "$1"
+	fi
+}
+# admin_send sends method $1 to path $2 with the JSON in file $3, with
+# the admin certificate, and sets answer and asked as admin_ask does.
+admin_send() {
+	answer=$(curl -s --max-time 20 -w '\n%{http_code}' -X "$1" -H 'Content-Type: application/json' --data-binary "@$3" \
+		--cacert "$certs/root-ca.pem" --cert "$certs/admin.pem" --key "$certs/admin-key.pem" "https://$host:9200$2")
+	asked=$(printf '%s\n' "$answer" | tail -n 1)
+	answer=$(printf '%s\n' "$answer" | sed '$d')
+	case $asked in
+	[1-5][0-9][0-9]) ;;
+	*) asked=000 ;;
+	esac
+}
+audit_retention() {
+	prefix=${SIGNALITH_INDEX_PREFIX:-signalith}
+	keep=${SIGNALITH_AUDIT_KEEP_DAYS:-400}
+	case $keep in
+	'' | *[!0-9]*)
+		say "SIGNALITH_AUDIT_KEEP_DAYS is \"$keep\", not a number of days; the audit retention policy was left as it is."
+		return 0
+		;;
+	esac
+	case $prefix in
+	'' | *[!a-z0-9_.-]*)
+		say "SIGNALITH_INDEX_PREFIX is \"$prefix\", not an index prefix; the audit retention policy was left as it is."
+		return 0
+		;;
+	esac
+	id="${prefix}_audit-retention"
+	ism_policy "$prefix" "$keep" > /tmp/audit-policy.json
+	printf '{"policy_id":"%s"}\n' "$id" > /tmp/audit-policy-id.json
+	admin_ask "/_plugins/_ism/policies/$id"
+	path="/_plugins/_ism/policies/$id"
+	case $asked in
+	200)
+		if [ "$keep" -gt 0 ]; then want_age="\"min_index_age\":\"$((keep + 45))d\""; else want_age=""; fi
+		if printf '%s' "$answer" | grep -q "keep_days $keep," || { [ "$keep" = 0 ] && printf '%s' "$answer" | grep -q 'kept forever' && ! printf '%s' "$answer" | grep -q min_index_age; }; then
+			if [ -z "$want_age" ] || printf '%s' "$answer" | tr -d ' ' | grep -q "$want_age"; then
+				admin_send POST "/_plugins/_ism/add/${prefix}_audit-*" /tmp/audit-policy-id.json
+				return 0
+			fi
+		fi
+		seq=$(printf '%s' "$answer" | sed -n 's/.*"_seq_no" *: *\([0-9][0-9]*\).*/\1/p')
+		term=$(printf '%s' "$answer" | sed -n 's/.*"_primary_term" *: *\([0-9][0-9]*\).*/\1/p')
+		path="$path?if_seq_no=$seq&if_primary_term=$term"
+		;;
+	404) ;;
+	*)
+		say "Could not read the audit retention policy (OpenSearch answered HTTP $asked); it was left as it is."
+		return 0
+		;;
+	esac
+	admin_send PUT "$path" /tmp/audit-policy.json
+	case $asked in
+	200 | 201) ;;
+	*)
+		say "Could not write the audit retention policy $id (OpenSearch answered HTTP $asked): $(printf '%s' "$answer" | cut -c1-200)"
+		return 0
+		;;
+	esac
+	# Indices managed by the policy as it was move to the new one, and
+	# those made before there was one are put under it.
+	admin_send POST "/_plugins/_ism/change_policy/${prefix}_audit-*" /tmp/audit-policy-id.json
+	admin_send POST "/_plugins/_ism/add/${prefix}_audit-*" /tmp/audit-policy-id.json
+	if [ "$keep" -gt 0 ]; then
+		say "OpenSearch deletes a month of audit records $((keep + 45)) days after it began (keep_days $keep): the audit retention policy $id."
+	else
+		say "OpenSearch keeps the audit records forever: the audit retention policy $id."
+	fi
+}
+
 finish() {
 	if ! { say "$want" > "$state.new" && mv "$state.new" "$state"; } 2> /dev/null; then
 		say "(Could not note which files were loaded, in $state, so the next start loads them again.)"
 	fi
 	say "Done: OpenSearch's security settings are loaded."
+	audit_retention
 	exit 0
 }
 
@@ -362,6 +457,7 @@ fi
 want=$(fingerprint)
 if [ "$code" = 200 ] && { [ "$want" = "$had" ] || [ "$role" = same ]; }; then
 	say "Nothing to do: OpenSearch has its security settings loaded, from these same files."
+	audit_retention
 	exit 0
 fi
 case $code in
