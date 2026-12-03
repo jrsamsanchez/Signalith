@@ -205,6 +205,9 @@ func (d *Dispatcher) Pass(ctx context.Context) {
 	} else {
 		d.problem("", nil)
 	}
+	// What a failed read still returned is shown too.
+	d.showInApp(ctx, perAudit[InAppChannel], now)
+	delete(perAudit, InAppChannel)
 	d.sendAll(ctx, s, perChannel, now, false, func(list []claimed) Message { return summaryMessage(len(list), d.link(), d.now()) })
 	d.sendAll(ctx, s, perAudit, now, true, func(list []claimed) Message {
 		names := make([]string, len(list))
@@ -263,7 +266,7 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 	var rules []on
 	for _, a := range AuditAlerts {
 		r := s.AuditRule(a.ID)
-		if src != nil && r.Enabled && len(r.Channels) > 0 {
+		if src != nil && r.Enabled && (len(r.Channels) > 0 || a.InApp) {
 			rules = append(rules, on{a, r})
 		} else {
 			d.auditRead(a, now, now, time.Time{}, false, false)
@@ -282,9 +285,13 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 			if rec.Event.Time.Before(o.rule.Since) || !o.alert.Matches(rec.Event) {
 				continue
 			}
-			for _, cid := range o.rule.Channels {
+			cids := o.rule.Channels
+			if o.alert.InApp {
+				cids = append(slices.Clip(cids), InAppChannel)
+			}
+			for _, cid := range cids {
 				id := AuditDeliveryID(rec.ID, cid)
-				if _, ok := s.Channel(cid); !ok || seen[id] {
+				if _, ok := s.Channel(cid); (!ok && cid != InAppChannel) || seen[id] {
 					continue
 				}
 				seen[id] = true
@@ -363,6 +370,22 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 		}
 	}
 	return failed
+}
+
+// showInApp records the InApp audit alerts of items as delivered to
+// InAppChannel, where the Health page of every server reads them (see
+// InAppAlerts). Nothing is sent, so nothing can fail.
+func (d *Dispatcher) showInApp(ctx context.Context, items []item, now time.Time) {
+	for _, it := range items {
+		del := Delivery{
+			ID: AuditDeliveryID(it.msg.AuditID, InAppChannel), Kind: KindAudit, Channel: InAppChannel, ChannelName: "Health page",
+			ChannelType: InAppChannel, Rule: it.rule.ID, RuleName: it.rule.Name, Status: StatusSent, Attempts: 1,
+			Message: it.msg, Server: d.Server, Created: now, Updated: now, Claimed: now,
+		}
+		if _, err := d.Deliveries.Claim(ctx, &del); err != nil && !errors.Is(err, store.ErrExists) {
+			d.log().Warn("could not show an audit alert on the Health page", "alert", it.rule.Name, "err", err)
+		}
+	}
 }
 
 // auditRead records how a pass's reading for an audit alert went: its

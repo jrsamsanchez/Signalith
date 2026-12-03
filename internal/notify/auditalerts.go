@@ -23,7 +23,10 @@ import (
 // tenants, tokens and settings, deletions, and audit records that were
 // lost or settings changed outside Signalith. They are built in: each is
 // off until an admin turns it on and picks the channels it goes to, on
-// the Notifications page (Settings.AuditAlerts).
+// the Notifications page (Settings.AuditAlerts), except the audit
+// integrity alert, which is on unless an admin turned it off and also
+// shows in Signalith itself, on the Health page (InApp), so it reaches
+// someone with no channel set up.
 //
 // They never become findings, so the audit records they are about stay
 // out of the Findings page, of search and of everyone but admins. Only
@@ -40,6 +43,10 @@ type AuditAlert struct {
 	// Noisy is set on an alert that can send many messages on a server
 	// reachable from the internet, so the page can say so.
 	Noisy bool `json:"noisy,omitempty"`
+	// InApp is set on an alert that is on until an admin turns it off,
+	// and that also shows on the Health page (InAppChannel), so it needs
+	// no channel to reach someone.
+	InApp bool `json:"in_app,omitempty"`
 
 	// The records it is about: a message that is one of messages or
 	// starts with one of prefixes, or an action that is one of actions or
@@ -95,9 +102,9 @@ const addressPaused = "sign-ins from this address are paused"
 // the first of them.
 var AuditAlerts = []AuditAlert{
 	{
-		ID: "audit_integrity", Name: "Audit records lost or settings tampered with", Urgency: "critical",
-		Description: "Audit records could not be kept, OpenSearch refused them, the hourly check found some changed or removed, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith.",
-		actions:     []string{audit.ActionLost, audit.ActionRefused, audit.ActionTamper, "config.tamper", "session.tamper"},
+		ID: "audit_integrity", Name: "Audit records lost or settings tampered with", Urgency: "critical", InApp: true,
+		Description: "Audit records could not be kept, OpenSearch refused them, the hourly check found some changed or removed or could not run, or shared settings, the cluster document or a sign-in session were changed in OpenSearch outside Signalith.",
+		actions:     []string{audit.ActionLost, audit.ActionRefused, audit.ActionTamper, audit.ActionCheckFailed, "config.tamper", "session.tamper"},
 		messages: []string{
 			"a response action was not run: its audit record could not be written",
 			"a response action ran but its result could not be written to the audit log",
@@ -212,14 +219,38 @@ type AuditRule struct {
 	Since time.Time `yaml:"since" json:"since"`
 }
 
-// AuditRule returns the rule of an audit alert, off when there is none.
+// AuditRule returns the rule of an audit alert. When there is none, an
+// InApp alert is on, with no channels (it shows on the Health page), and
+// the others are off. An InApp alert an admin turned off is kept as a
+// rule that is off, so that choice holds.
 func (s Settings) AuditRule(id string) AuditRule {
 	for _, r := range s.AuditAlerts {
 		if r.ID == id {
 			return r
 		}
 	}
-	return AuditRule{ID: id, Channels: []string{}}
+	a, _ := FindAuditAlert(id)
+	return AuditRule{ID: id, Enabled: a.InApp, Channels: []string{}}
+}
+
+// InAppChannel is the channel ID of the deliveries of InApp audit alerts
+// to Signalith itself: the Health page lists those of the last day. It
+// is no channel of the settings and sends nothing.
+const InAppChannel = "signalith-health"
+
+// InAppWindow is how long the Health page shows an InApp audit alert.
+const InAppWindow = 24 * time.Hour
+
+// InAppAlerts returns the deliveries to InAppChannel in list created
+// since since, newest first as list is.
+func InAppAlerts(list []Delivery, since time.Time) []Delivery {
+	var out []Delivery
+	for _, d := range list {
+		if d.Channel == InAppChannel && d.Kind == KindAudit && !d.Created.Before(since) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // auditMatch is what a source reads for the alerts in rules: every
@@ -276,13 +307,18 @@ func (a AuditIndex) AuditRecords(ctx context.Context, m audit.Match, limit int) 
 	return out, truncated, nil
 }
 
-// WithRefusals reads the audit records from src, and also the
-// audit.refused and audit.tamper records this server's tap kept: OpenSearch may refuse
-// those as well, and an alert about them must not depend on it (SH-03).
+// WithRefusals reads the audit records from src, and also the records
+// about the audit log itself that this server's tap kept (audit.refused,
+// audit.tamper, audit.lost and audit.check_failed): OpenSearch may refuse
+// or lose those as well, and an alert about them must not depend on it
+// (SH-03). A tap record that src returned too is sent once.
 type WithRefusals struct {
 	Src AuditSource
 	Tap *AuditTap
 }
+
+// fromTap are the actions of the tap's records WithRefusals adds.
+var fromTap = []string{audit.ActionRefused, audit.ActionTamper, audit.ActionLost, audit.ActionCheckFailed}
 
 // AuditRecords implements AuditSource.
 func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int) ([]AuditRecord, bool, error) {
@@ -293,8 +329,12 @@ func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int
 	// The tap's records are returned with the error too: the alerts
 	// about them must go out while OpenSearch cannot be read.
 	mine, _, _ := w.Tap.AuditRecords(ctx, m, limit)
+	have := map[string]bool{}
+	for _, r := range list {
+		have[sameRecord(r.Event)] = true
+	}
 	for _, r := range mine {
-		if r.Event.Action == audit.ActionRefused || r.Event.Action == audit.ActionTamper {
+		if slices.Contains(fromTap, r.Event.Action) && !have[sameRecord(r.Event)] {
 			list = append(list, r)
 		}
 	}
@@ -303,6 +343,26 @@ func (w WithRefusals) AuditRecords(ctx context.Context, m audit.Match, limit int
 		list, truncated = list[:limit], true
 	}
 	return list, truncated, err
+}
+
+// sameRecord is what tells a record the tap kept from the same record
+// read back from OpenSearch: what it says, and its time to the second.
+func sameRecord(ev audit.Event) string {
+	keys := make([]string, 0, len(ev.Fields))
+	for k := range ev.Fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, v := range []string{ev.Action, ev.Message, ev.NodeID, ev.Time.UTC().Truncate(time.Second).Format(time.RFC3339)} {
+		b.WriteString(v)
+		b.WriteByte(0)
+	}
+	for _, k := range keys {
+		b.WriteString(k + "=" + ev.Fields[k])
+		b.WriteByte(0)
+	}
+	return b.String()
 }
 
 // AuditTap keeps, in memory, the audit records this server logs that an

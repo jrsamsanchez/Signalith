@@ -487,3 +487,26 @@ func checkAuditWriter(f *Facts) *Check {
 	c.Fix = &Fix{Steps: steps, Setting: "opensearch.audit_cert_file", LockedBy: f.SettingEnv["opensearch.audit_cert_file"], Docs: doc(docOSAuditLogin)}
 	return c
 }
+
+// checkAuditAlerts: accounts.audit_alerts. The audit integrity alert
+// (records lost, refused or changed, the hourly check unable to run) is
+// on by default and shows on the Health page; without a channel nobody
+// hears of it while no one looks, which is what someone covering their
+// tracks counts on.
+func checkAuditAlerts(f *Facts) *Check {
+	rt := f.Runtime
+	if rt == nil || rt.AuditAlerts == "" {
+		return nil
+	}
+	fix := &Fix{Steps: []string{"On the Notifications page, add a channel your security team watches and pick it for Audit records lost or settings tampered with, under Audit alerts."},
+		Page: &PageLink{ID: "notify", Label: "Open Notifications"}, Docs: doc(docNotifyAudit)}
+	switch rt.AuditAlerts {
+	case AuditAlertsOff:
+		return &Check{State: Risk, Line: "The Audit records lost or settings tampered with alert is turned off, so nobody is told when audit records are lost, refused by OpenSearch or changed, or when the hourly audit check cannot run.",
+			Fix: fix}
+	case AuditAlertsInApp:
+		return &Check{State: Attention, Line: "The Audit records lost or settings tampered with alert only shows on the Health page: it goes to no channel, so nobody is told while no one is looking.",
+			Fix: fix}
+	}
+	return &Check{State: Good, Line: "The Audit records lost or settings tampered with alert goes to " + joinAnd(rt.AuditAlertChannels) + ", and shows on the Health page."}
+}

@@ -60,7 +60,10 @@
 
   const box = () => $('nt-page');
   const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many || one + 's'}`;
-  const typeOf = (t) => TYPES[t] || { label: t, icon: 'send' };
+  // The Health page is where the audit integrity alert shows in Signalith
+  // itself (in Recent deliveries); it is no channel to pick.
+  const IN_APP = { 'signalith-health': { label: 'Health page', icon: 'activity' } };
+  const typeOf = (t) => TYPES[t] || IN_APP[t] || { label: t, icon: 'send' };
   // label names a channel with its type, as the server's summaries do.
   const label = (c) => (c.name.toLowerCase().includes(typeOf(c.type).label.toLowerCase()) ? c.name : `${typeOf(c.type).label} ${c.name}`);
   const channelByID = (id) => ((NT.data && NT.data.channels) || []).find((c) => c.id === id);
@@ -113,7 +116,7 @@
     $('nt-add-channel').classList.toggle('hidden', !manage() || !hasChannels);
     $('nt-add-rule').classList.toggle('hidden', !manage() || !hasChannels);
     const chat = d.chat && manage() && d.channels.some((c) => c.interactive);
-    fill(box(), notes(), channelsCard(), hasChannels ? rulesCard() : null, hasChannels && d.audit_alerts ? auditCard() : null,
+    fill(box(), notes(), channelsCard(), hasChannels ? rulesCard() : null, d.audit_alerts && (hasChannels || d.audit_alerts.some((a) => a.in_app)) ? auditCard() : null,
       chat ? linksCard() : null, hasChannels || (NT.deliveries || []).length ? deliveriesCard() : null);
     if (focusKey) {
       const again = box().querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
@@ -398,8 +401,10 @@
 
   // ---------- audit alerts ----------
   // Built in: each is off until an admin turns it on and picks where it
-  // goes. They are about Signalith's own audit records and never become
-  // findings.
+  // goes, except those marked in_app (audit integrity), which are on
+  // until turned off and also show on the Health page, so they need no
+  // channel. They are about Signalith's own audit records and never
+  // become findings.
   const AUDIT_SEV = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', informational: 'Info' };
   const auditInput = (list) => list.map((a) => ({ id: a.id, enabled: a.enabled, channels: [...a.channels] }));
 
@@ -419,8 +424,13 @@
 
   function auditWhere(a) {
     const names = a.channels.map((id) => channelByID(id)).filter(Boolean).map(label);
+    const list = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    if (a.in_app) {
+      if (!names.length) return 'Shows on the Health page only. Pick a channel so it also reaches someone who isn’t looking.';
+      return 'Goes to ' + list + ', and shows on the Health page.';
+    }
     if (!names.length) return 'Goes nowhere yet: pick a channel.';
-    return 'Goes to ' + (names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]) + '.';
+    return 'Goes to ' + list + '.';
   }
 
   function auditRow(a) {
@@ -428,7 +438,7 @@
     sw.checked = a.enabled;
     sw.disabled = !manage();
     sw.addEventListener('change', async () => {
-      if (sw.checked && !a.channels.some((id) => channelByID(id))) {
+      if (sw.checked && !a.in_app && !a.channels.some((id) => channelByID(id))) {
         sw.checked = false;
         openAudit(a, true);
         return;
@@ -486,7 +496,7 @@
       ev.preventDefault();
       clearErrors(form);
       fill(msg);
-      if (enable && !st.channels.length) { markError(form, 'channels', 'Pick at least one channel to send to.'); return; }
+      if (enable && !st.channels.length && !a.in_app) { markError(form, 'channels', 'Pick at least one channel to send to.'); return; }
       saveBtn.disabled = true;
       const res = await saveAudit(a.id, { enabled: enable, channels: st.channels }, null);
       saveBtn.disabled = false;
