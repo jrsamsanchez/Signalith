@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -436,8 +437,37 @@ func (r *runner) auditCheckpointJob(c *config.Config, cl *store.Client) cluster.
 				sink.Add(audit.CheckpointEvent(heads))
 			}
 			checkAuditRecords(ctx, c, cl, keys, rt, log, st, time.Now())
+			checkAuditNames(ctx, cl, prefix, log, time.Now())
 		}
 	}}
+}
+
+// checkAuditNames logs an audit.tamper record, at each hourly run while
+// it lasts, for an audit index name of this month or the next that is an
+// alias of another index, and for index templates that would change
+// where or how audit records are stored. Each server's audit sink
+// deletes such templates and keeps the records meant for an alias in its
+// spool; this says so from the job's server too, even when its sink
+// cannot run.
+func checkAuditNames(ctx context.Context, cl audit.Doer, prefix string, log *slog.Logger, now time.Time) {
+	tctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	lines, err := audit.AliasTampered(tctx, cl, prefix, now)
+	if err != nil && ctx.Err() == nil {
+		log.Warn("could not check the audit index names for aliases", "err", err)
+	}
+	stray, err := audit.StrayTemplates(tctx, cl, prefix)
+	if err != nil && ctx.Err() == nil {
+		log.Warn("could not check the index templates that match audit indices", "err", err)
+	}
+	for _, t := range stray {
+		lines = append(lines, "the index template "+t.String()+" would change where or how audit records are stored")
+	}
+	if len(lines) == 0 {
+		return
+	}
+	log.Warn("audit.tamper: the hourly audit check found audit index names or index templates that would put audit records elsewhere",
+		"audit", true, "by", "signalith", "index", audit.Pattern(prefix), "detail", strings.Join(lines, "; "))
 }
 
 // auditCheckRange is how far back the hourly audit check reads, and
@@ -456,11 +486,6 @@ const (
 // variable for tests.
 var auditConfirmAfter = 10 * time.Minute
 
-// auditCheckFailedAfter is how long the audit check may fail to run
-// before an audit.check_failed record says so, if it has not failed
-// twice in a row by then.
-const auditCheckFailedAfter = 2 * time.Hour
-
 // auditCheckState is what the audit check reported, by problem, with
 // when the problem is, so a run over a shorter range keeps what it did not
 // read; when it last read the last 35 days; and the runs in a row that
@@ -475,7 +500,8 @@ type auditCheckState struct {
 
 // checkFailed notes a run of the audit check that could not check, and
 // logs an audit.check_failed record, which the audit integrity alert is
-// about, once it has failed twice in a row or for auditCheckFailedAfter:
+// about, once it has failed twice in a row (the job runs hourly, so that
+// is within two hours):
 // whoever can keep it from reading the audit records (a read block on
 // the audit indices, say) would otherwise hide what it would find. Once
 // for each run of failures; a check that runs ends it.
@@ -488,7 +514,7 @@ func (st *auditCheckState) checkFailed(ctx context.Context, log *slog.Logger, er
 	if st.failedSince.IsZero() {
 		st.failedSince = now
 	}
-	if st.failTold || (st.failed < 2 && now.Sub(st.failedSince) < auditCheckFailedAfter) {
+	if st.failTold || st.failed < 2 {
 		return
 	}
 	st.failTold = true

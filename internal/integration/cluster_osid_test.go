@@ -344,6 +344,72 @@ func auditRecordsAppendOnly(t *testing.T, h *clusterHarness, a *testServer, url,
 	if err != nil || code != http.StatusOK || strings.Contains(string(out), `"errors":true`) {
 		t.Errorf("siem-a's audit certificate cannot add an audit record: %d %s %v", code, out, err)
 	}
+	auditAliasRedirect(t, h, url, caFile, mainCert, mainKey, auditCert, auditKey)
+}
+
+// auditAliasRedirect checks, on a real OpenSearch, what Signalith's own
+// login can do with index templates, which OpenSearch keeps at cluster
+// level: a template for its own indices that gives them an alias named
+// like next month's audit index, and one above the audit template that
+// matches an audit index name. Both are found (StrayTemplates), the alias
+// is found once an index has it (AliasTampered), and the audit login's
+// explicit create of that month's index, which the sink does before it
+// writes to a new month, fails rather than write through the alias.
+func auditAliasRedirect(t *testing.T, h *clusterHarness, url, caFile, mainCert, mainKey, auditCert, auditKey string) {
+	t.Helper()
+	main := certDoer{url, caFile, mainCert, mainKey}
+	ctx := context.Background()
+	now := time.Now().UTC()
+	next := audit.IndexName(h.prefix, time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC))
+	redirect, probe := h.prefix+"_aliasprobe", h.prefix+"_aliasprobe-1"
+	above := h.prefix + "_aboveprobe"
+	defer func() {
+		_ = audit.DeleteTemplate(ctx, main, redirect)
+		_ = audit.DeleteTemplate(ctx, main, above)
+		_, _, _ = osAs(url, caFile, mainCert, mainKey, http.MethodDelete, "/"+probe, "")
+	}()
+	put := func(name, body string) {
+		t.Helper()
+		if code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/_index_template/"+name, body); err != nil || code != http.StatusOK {
+			t.Fatalf("siem-a's own certificate cannot put the index template %s: %d %s %v", name, code, out, err)
+		}
+	}
+	put(redirect, `{"index_patterns":["`+redirect+`-*"],"priority":1,"template":{"aliases":{"`+next+`":{"is_write_index":true}}}}`)
+	put(above, `{"index_patterns":["`+h.prefix+`_audit-2998.01"],"priority":1000,"template":{"settings":{"index":{"blocks":{"read_only_allow_delete":true}}}}}`)
+	stray, err := audit.StrayTemplates(ctx, main, h.prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, st := range stray {
+		found[st.Name] = true
+	}
+	if !found[redirect] || !found[above] {
+		t.Errorf("the templates that would change where or how audit records are stored: %+v", stray)
+	}
+	code, out, err := osAs(url, caFile, mainCert, mainKey, http.MethodPut, "/"+probe, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != http.StatusOK {
+		// OpenSearch's security checked the template's alias: the
+		// redirect cannot be made at all.
+		t.Logf("OpenSearch refused an index whose template names an audit alias: %d %s", code, out)
+	} else {
+		lines, err := audit.AliasTampered(ctx, main, h.prefix, now)
+		if err != nil || len(lines) != 1 || !strings.Contains(lines[0], probe) {
+			t.Errorf("an audit index name that is an alias: %q %v", lines, err)
+		}
+		code, out, err = osAs(url, caFile, auditCert, auditKey, http.MethodPut, "/"+next, `{"settings":{"number_of_shards":1}}`)
+		if err != nil || code/100 == 2 || strings.Contains(string(out), "resource_already_exists_exception") {
+			t.Errorf("the audit certificate's create of %s, an alias: %d %s %v", next, code, out, err)
+		}
+	}
+	for _, name := range []string{redirect, above} {
+		if err := audit.DeleteTemplate(ctx, main, name); err != nil {
+			t.Errorf("siem-a's own certificate cannot delete the index template %s: %v", name, err)
+		}
+	}
 }
 
 // putCRL puts the revocation list b where the quick start's OpenSearch

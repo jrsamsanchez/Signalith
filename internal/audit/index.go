@@ -31,6 +31,9 @@ func Pattern(prefix string) string { return prefix + "_audit-*" }
 // TemplateName returns the name of the audit indices' index template.
 func TemplateName(prefix string) string { return prefix + "_audit" }
 
+// TemplatePriority is the audit template's priority.
+const TemplatePriority = 500
+
 // Template returns the index template for the audit indices. replicas,
 // when set, is their auto_expand_replicas; otherwise it is "0-1".
 func Template(prefix, replicas string) map[string]any {
@@ -42,7 +45,7 @@ func Template(prefix, replicas string) map[string]any {
 	return map[string]any{
 		"index_patterns": []string{Pattern(prefix)},
 		// Above any catch-all template someone may have.
-		"priority": 500,
+		"priority": TemplatePriority,
 		"template": map[string]any{
 			"settings": map[string]any{"number_of_shards": 1, "auto_expand_replicas": replicas},
 			"mappings": map[string]any{

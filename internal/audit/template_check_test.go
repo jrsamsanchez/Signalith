@@ -67,6 +67,7 @@ func simulated(t *testing.T, prefix, replicas string, edit func(m map[string]any
 func TestTemplateTampered(t *testing.T) {
 	now := time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
 	path := "POST /_index_template/_simulate_index/signalith_audit-2027.01"
+	current := "POST /_index_template/_simulate_index/signalith_audit-2026.12"
 	settings := func(m map[string]any) map[string]any {
 		return m["template"].(map[string]any)["settings"].(map[string]any)["index"].(map[string]any)
 	}
@@ -89,8 +90,8 @@ func TestTemplateTampered(t *testing.T) {
 		{name: "flat final pipeline", edit: func(m map[string]any) {
 			m["template"].(map[string]any)["settings"] = map[string]any{"index.number_of_shards": "1", "index.auto_expand_replicas": "0-1", "index.final_pipeline": "x"}
 		}, want: []string{"index.final_pipeline: x"}},
-		{name: "replicas changed", edit: func(m map[string]any) { settings(m)["auto_expand_replicas"] = "false" },
-			want: []string{"index.auto_expand_replicas false instead of 0-1"}},
+		// Servers may be set up with other replicas: not tampering.
+		{name: "replicas changed", edit: func(m map[string]any) { settings(m)["auto_expand_replicas"] = "false" }},
 		{name: "shards missing", edit: func(m map[string]any) { delete(settings(m), "number_of_shards") },
 			want: []string{"would not get index.number_of_shards 1"}},
 		{name: "dynamic strict", edit: func(m map[string]any) { mappings(m)["dynamic"] = "strict" },
@@ -107,7 +108,7 @@ func TestTemplateTampered(t *testing.T) {
 		}, want: []string{"aliases elsewhere"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &osDoer{answers: map[string]string{path: simulated(t, "signalith", tc.replicas, tc.edit)}}
+			d := &osDoer{answers: map[string]string{path: simulated(t, "signalith", tc.replicas, tc.edit), current: simulated(t, "signalith", tc.replicas, nil)}}
 			got, err := TemplateTampered(context.Background(), d, "signalith", tc.replicas, now)
 			if err != nil {
 				t.Fatal(err)
@@ -125,6 +126,25 @@ func TestTemplateTampered(t *testing.T) {
 				t.Errorf("asked %s", d.sent[0])
 			}
 		})
+	}
+}
+
+// A template that matches only this month's audit index (which a delete
+// would make again) is found too.
+func TestTemplateTamperedThisMonth(t *testing.T) {
+	now := time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
+	d := &osDoer{answers: map[string]string{
+		"POST /_index_template/_simulate_index/signalith_audit-2027.01": simulated(t, "signalith", "", nil),
+		"POST /_index_template/_simulate_index/signalith_audit-2026.12": simulated(t, "signalith", "", func(m map[string]any) {
+			m["template"].(map[string]any)["settings"].(map[string]any)["index"].(map[string]any)["creation_date"] = "1"
+		}),
+	}}
+	got, err := TemplateTampered(context.Background(), d, "signalith", "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "index.creation_date: 1") {
+		t.Fatalf("got %q", got)
 	}
 }
 

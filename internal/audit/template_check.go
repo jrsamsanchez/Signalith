@@ -28,32 +28,49 @@ import (
 // templates give them, and says how they differ from Template.
 
 // TemplateTampered reports how the index template OpenSearch would apply
-// to the next audit index (next month's, from now) differs from Template:
-// one line for each difference, none when it is as Signalith makes it.
-// replicas is the auto_expand_replicas EnsureTemplate was given. It needs
-// indices:admin/index_template/simulate_index, which signalith_server
-// has. The hourly audit check calls it, and on a difference puts the
-// template again with EnsureTemplate and raises audit.tamper.
+// to an audit index (next month's and this month's, from now) differs
+// from Template: one line for each difference, none when it is as
+// Signalith makes it. This month's is simulated too: an index of this
+// month made again (after a delete) would get it. The replicas are not
+// compared: servers may be configured with other replicas, and each
+// saves its own (replicas is kept for the caller's EnsureTemplate). It
+// needs indices:admin/index_template/simulate_index, which
+// signalith_server has. The sink calls it with each heal, and on a
+// difference puts the template again with EnsureTemplate and raises
+// audit.tamper.
 func TemplateTampered(ctx context.Context, c Doer, prefix, replicas string, now time.Time) ([]string, error) {
 	now = now.UTC()
-	next := time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC)
-	index := IndexName(prefix, next)
-	var out struct {
-		Template struct {
-			Settings map[string]any `json:"settings"`
-			Mappings map[string]any `json:"mappings"`
-			Aliases  map[string]any `json:"aliases"`
-		} `json:"template"`
-		Overlapping []struct {
-			Name string `json:"name"`
-		} `json:"overlapping"`
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	var diffs []string
+	seen := map[string]bool{}
+	for _, m := range []time.Time{month.AddDate(0, 1, 0), month} {
+		index := IndexName(prefix, m)
+		var out struct {
+			Template struct {
+				Settings map[string]any `json:"settings"`
+				Mappings map[string]any `json:"mappings"`
+				Aliases  map[string]any `json:"aliases"`
+			} `json:"template"`
+			Overlapping []struct {
+				Name string `json:"name"`
+			} `json:"overlapping"`
+		}
+		if err := c.Do(ctx, http.MethodPost, "/_index_template/_simulate_index/"+url.PathEscape(index), nil, &out); err != nil {
+			return nil, fmt.Errorf("could not ask OpenSearch which template %s would get: %w", index, err)
+		}
+		want := Template(prefix, replicas)["template"].(map[string]any)
+		for _, d := range templateDiff(want, out.Template.Settings, out.Template.Mappings, out.Template.Aliases, overlapping(out.Overlapping, prefix)) {
+			if !seen[d] {
+				seen[d] = true
+				diffs = append(diffs, d)
+			}
+		}
 	}
-	if err := c.Do(ctx, http.MethodPost, "/_index_template/_simulate_index/"+url.PathEscape(index), nil, &out); err != nil {
-		return nil, fmt.Errorf("could not ask OpenSearch which template %s would get: %w", index, err)
-	}
-	want := Template(prefix, replicas)["template"].(map[string]any)
-	return templateDiff(want, out.Template.Settings, out.Template.Mappings, out.Template.Aliases, overlapping(out.Overlapping, prefix)), nil
+	return diffs, nil
 }
+
+// replicaSettings are left out of the comparison (see TemplateTampered).
+var replicaSettings = map[string]bool{"index.auto_expand_replicas": true, "index.number_of_replicas": true}
 
 func overlapping(o []struct {
 	Name string `json:"name"`
@@ -79,6 +96,9 @@ func templateDiff(want, settings, mappings, aliases map[string]any, others []str
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
+		if replicaSettings[k] {
+			continue
+		}
 		if w, ok := wantSet[k]; !ok {
 			diffs = append(diffs, fmt.Sprintf("new audit indices would get the setting %s: %s", k, gotSet[k]))
 		} else if w != gotSet[k] {
@@ -86,7 +106,7 @@ func templateDiff(want, settings, mappings, aliases map[string]any, others []str
 		}
 	}
 	for k, w := range wantSet {
-		if _, ok := gotSet[k]; !ok {
+		if _, ok := gotSet[k]; !ok && !replicaSettings[k] {
 			diffs = append(diffs, fmt.Sprintf("new audit indices would not get %s %s", k, w))
 		}
 	}
@@ -185,4 +205,185 @@ func scalarText(v any) string {
 		return "[" + strings.Join(parts, ",") + "]"
 	}
 	return fmt.Sprint(v)
+}
+
+// Templates that would put audit records elsewhere (B2, B3). Composable
+// index templates do not merge: an index gets the one of the highest
+// priority that matches its name. Signalith's login may add templates
+// (OpenSearch keeps that permission at cluster level), so one of a
+// priority above the audit template's, matching an audit index's name,
+// would give the next audit index its own settings: a block, an old
+// creation date that the retention policy deletes at once, or no
+// retention policy. One of any priority, for any indices, may also give
+// the indices it makes an alias named like an audit index, which
+// OpenSearch's security does not check: the audit login's writes would
+// then go to an index Signalith's login may change or delete.
+
+// StrayTemplate is an index template that could change where or how
+// audit records are stored.
+type StrayTemplate struct {
+	Name     string
+	Priority int64
+	// Patterns are its index patterns that match audit index names, and
+	// Aliases its aliases named like audit indices.
+	Patterns []string
+	Aliases  []string
+	// Own is set for a name Signalith gives one of its other templates:
+	// those are never deleted, only reported.
+	Own bool
+}
+
+// String describes t for an audit.tamper record.
+func (t StrayTemplate) String() string {
+	var parts []string
+	if len(t.Patterns) > 0 {
+		parts = append(parts, fmt.Sprintf("matches %s at priority %d", strings.Join(t.Patterns, ","), t.Priority))
+	}
+	if len(t.Aliases) > 0 {
+		parts = append(parts, "gives the alias "+strings.Join(t.Aliases, ","))
+	}
+	return t.Name + " (" + strings.Join(parts, "; ") + ")"
+}
+
+// ownTemplates are the names of Signalith's other index templates for
+// prefix: the event indices' (ingest), the config, sessions and runtime
+// indices' (shared, cluster). None matches an audit index name.
+func ownTemplates(prefix string) map[string]bool {
+	return map[string]bool{prefix: true, prefix + "_config": true, prefix + "_sessions": true, prefix + "_runtime": true}
+}
+
+// StrayTemplates lists the index templates other than the audit one that
+// match audit index names at the audit template's priority or above, or
+// that give an alias named like an audit index. It needs
+// indices:admin/index_template/get, which signalith_server has.
+func StrayTemplates(ctx context.Context, c Doer, prefix string) ([]StrayTemplate, error) {
+	var out struct {
+		IndexTemplates []struct {
+			Name          string `json:"name"`
+			IndexTemplate struct {
+				IndexPatterns []string `json:"index_patterns"`
+				Priority      int64    `json:"priority"`
+				Template      struct {
+					Aliases map[string]any `json:"aliases"`
+				} `json:"template"`
+			} `json:"index_template"`
+		} `json:"index_templates"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/_index_template", nil, &out); err != nil {
+		return nil, fmt.Errorf("could not list the index templates: %w", err)
+	}
+	pattern, own := Pattern(prefix), ownTemplates(prefix)
+	var stray []StrayTemplate
+	for _, it := range out.IndexTemplates {
+		if it.Name == TemplateName(prefix) {
+			continue
+		}
+		t := StrayTemplate{Name: it.Name, Priority: it.IndexTemplate.Priority, Own: own[it.Name]}
+		if t.Priority >= TemplatePriority {
+			for _, p := range it.IndexTemplate.IndexPatterns {
+				if globsOverlap(p, pattern) {
+					t.Patterns = append(t.Patterns, p)
+				}
+			}
+		}
+		for a := range it.IndexTemplate.Template.Aliases {
+			if globsOverlap(a, pattern) {
+				t.Aliases = append(t.Aliases, a)
+			}
+		}
+		if len(t.Patterns) > 0 || len(t.Aliases) > 0 {
+			slices.Sort(t.Aliases)
+			stray = append(stray, t)
+		}
+	}
+	slices.SortFunc(stray, func(a, b StrayTemplate) int { return strings.Compare(a.Name, b.Name) })
+	return stray, nil
+}
+
+// DeleteTemplate deletes the index template name; one already gone is
+// not an error.
+func DeleteTemplate(ctx context.Context, c Doer, name string) error {
+	err := c.Do(ctx, http.MethodDelete, "/_index_template/"+url.PathEscape(name), nil, nil)
+	if notFound(err) {
+		return nil
+	}
+	return err
+}
+
+// AliasTampered reports the audit index names, this month's and next
+// month's from now, that OpenSearch resolves to another index: an alias.
+// Records written to that name would land in that index, which
+// Signalith's login may change or delete. It reads GET <name>/_settings,
+// which answers by concrete index, so it needs only the read access
+// signalith_server has on audit names.
+func AliasTampered(ctx context.Context, c Doer, prefix string, now time.Time) ([]string, error) {
+	now = now.UTC()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	var lines []string
+	for _, m := range []time.Time{month, month.AddDate(0, 1, 0)} {
+		name := IndexName(prefix, m)
+		targets, err := resolveName(ctx, c, name)
+		if err != nil {
+			return lines, err
+		}
+		if len(targets) > 0 {
+			lines = append(lines, aliasLine(name, targets))
+		}
+	}
+	return lines, nil
+}
+
+// resolveName returns the indices other than name that name resolves to:
+// none for an index, or a name that does not exist.
+func resolveName(ctx context.Context, c Doer, name string) ([]string, error) {
+	var out map[string]json.RawMessage
+	err := c.Do(ctx, http.MethodGet, "/"+url.PathEscape(name)+"/_settings", nil, &out)
+	if notFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("could not read the settings of %s: %w", name, err)
+	}
+	var others []string
+	for k := range out {
+		if k != name {
+			others = append(others, k)
+		}
+	}
+	slices.Sort(others)
+	return others, nil
+}
+
+func aliasLine(name string, targets []string) string {
+	return "the audit index name " + name + " is an alias of " + strings.Join(targets, ", ") +
+		": audit records written there would land in an index Signalith's login may change or delete"
+}
+
+// globsOverlap reports whether some name matches both index patterns a
+// and b, whose only wildcard is *.
+func globsOverlap(a, b string) bool {
+	memo := map[[2]int]bool{}
+	done := map[[2]int]bool{}
+	var f func(i, j int) bool
+	f = func(i, j int) bool {
+		k := [2]int{i, j}
+		if done[k] {
+			return memo[k]
+		}
+		var r bool
+		switch {
+		case i == len(a) && j == len(b):
+			r = true
+		case i < len(a) && a[i] == '*':
+			// The star matches nothing, or one more character of b's.
+			r = f(i+1, j) || (j < len(b) && f(i, j+1))
+		case j < len(b) && b[j] == '*':
+			r = f(i, j+1) || (i < len(a) && f(i+1, j))
+		case i < len(a) && j < len(b):
+			r = a[i] == b[j] && f(i+1, j+1)
+		}
+		done[k], memo[k] = true, r
+		return r
+	}
+	return f(0, 0)
 }

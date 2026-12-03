@@ -173,6 +173,13 @@ type Sink struct {
 	// there (see noteTamper), told once.
 	healed   time.Time
 	tampered map[string]bool
+	// tamperedAt is when tampering that is raised again while it lasts
+	// was last raised (see noteTamperRepeat), checks the checks that
+	// fail (see noteCheck), and made the audit indices this process made
+	// or found made before writing to them (see makeIndices).
+	tamperedAt map[string]time.Time
+	checks     map[string]*checkFailures
+	made       map[string]bool
 }
 
 // segment is one closed spool file, with its first and last chained
@@ -894,6 +901,9 @@ func (s *Sink) flushSegment(ctx context.Context, seg segment) error {
 		}
 		docs = append(docs, store.IndexedDoc{Index: IndexName(prefix, ev.Time), ID: ev.ID(), Doc: ev.doc()})
 		evs = append(evs, ev)
+	}
+	if err := s.makeIndices(ctx, client, docs); err != nil {
+		return err
 	}
 	for len(docs) > 0 {
 		batch := docs[:min(bulkSize, len(docs))]

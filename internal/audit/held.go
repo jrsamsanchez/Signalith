@@ -73,7 +73,10 @@ var HealEvery = 5 * time.Minute
 // healNow checks the current month's audit index for an ingest pipeline
 // and a write block every HealEvery, and at once when force is set (the
 // first flush that fails). It runs whether the flushes succeed or not:
-// a write block is what makes them fail.
+// a write block is what makes them fail. With the template check on
+// (CheckTemplate), it also looks for audit index names that are aliases,
+// deletes other index templates that would change where or how audit
+// records are stored, and puts the audit template back.
 func (s *Sink) healNow(ctx context.Context, force bool) {
 	s.mu.Lock()
 	client, prefix := s.client, s.prefix
@@ -90,24 +93,144 @@ func (s *Sink) healNow(ctx context.Context, force bool) {
 	s.mu.Lock()
 	replicas, check := s.templateReplicas, s.templateCheck
 	s.mu.Unlock()
-	if check {
-		// The audit indices' template, changed so that the next month's
-		// index starts with a pipeline or a block, or other mappings:
-		// raised once while it stays so, and saved again.
-		lines, err := TemplateTampered(ctx, d, prefix, replicas, s.now())
-		if err == nil {
-			bad := len(lines) > 0
-			s.noteTamper("template:"+prefix, bad, func() Event {
-				return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
-					Message: "audit.tamper: the audit indices' index template was changed from the one Signalith saves",
-					Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(strings.Join(lines, "; "), 500)}}
-			})
-			if bad {
-				if err := EnsureTemplate(ctx, d, prefix, replicas); err != nil {
-					s.log.Debug("audit: cannot save the audit indices' template again", "err", err)
-				}
-			}
+	if !check {
+		return
+	}
+	lines, err := AliasTampered(ctx, d, prefix, s.now())
+	s.noteCheck("aliases", "the check of the audit index names for aliases", err)
+	if err == nil {
+		s.noteTamperRepeat("alias:"+prefix, len(lines) > 0, func() Event {
+			return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+				Message: "audit.tamper: an audit index name is an alias of another index; the audit login does not write there, and an OpenSearch admin must remove the alias",
+				Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(strings.Join(lines, "; "), 500)}}
+		})
+	}
+	s.removeStrayTemplates(ctx, d, prefix)
+	// The audit indices' template, changed so that a new month's index
+	// starts with a pipeline or a block, or other mappings: raised while
+	// it stays so (again each TamperRepeat), and saved again.
+	lines, err = TemplateTampered(ctx, d, prefix, replicas, s.now())
+	s.noteCheck("template", "the check of the audit indices' index template", err)
+	if err != nil {
+		return
+	}
+	bad := len(lines) > 0
+	s.noteTamperRepeat("template:"+prefix, bad, func() Event {
+		return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+			Message: "audit.tamper: the audit indices' index template was changed from the one Signalith saves",
+			Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(strings.Join(lines, "; "), 500)}}
+	})
+	if bad {
+		if err := EnsureTemplate(ctx, d, prefix, replicas); err != nil {
+			s.log.Warn("audit: cannot save the audit indices' template again", "err", err)
 		}
+	}
+}
+
+// removeStrayTemplates deletes the index templates StrayTemplates finds,
+// raising an audit.tamper record for each one deleted. One that cannot
+// be deleted, or that has the name of another of Signalith's templates
+// (never deleted), is raised while it is there, again each TamperRepeat.
+func (s *Sink) removeStrayTemplates(ctx context.Context, d settingsDoer, prefix string) {
+	stray, err := StrayTemplates(ctx, d, prefix)
+	s.noteCheck("templates", "the check of the index templates that match audit indices", err)
+	if err != nil {
+		return
+	}
+	present := map[string]bool{}
+	for _, t := range stray {
+		key := "stray:" + prefix + ":" + t.Name
+		why := "it has the name of another of Signalith's templates, so it is not deleted; an OpenSearch admin must put it right"
+		if !t.Own {
+			err := DeleteTemplate(ctx, d, t.Name)
+			if err == nil {
+				s.log.Warn("audit: deleted an index template that would change where or how audit records are stored", "template", t.String())
+				s.noteTamperRepeat(key, false, nil)
+				// Raised each time it is deleted: adding it again is
+				// tampering again.
+				s.raiseTamper(Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+					Message: "audit.tamper: an index template would have changed where or how audit records are stored; it was deleted",
+					Fields:  map[string]string{"index": Pattern(prefix), "template": cut(t.String(), 500), "removed": "true"}})
+				continue
+			}
+			why = "it could not be deleted: " + err.Error()
+		}
+		present[key] = true
+		s.noteTamperRepeat(key, true, func() Event {
+			return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+				Message: "audit.tamper: an index template would change where or how audit records are stored; " + cut(why, 300),
+				Fields:  map[string]string{"index": Pattern(prefix), "template": cut(t.String(), 500), "removed": "false"}}
+		})
+	}
+	s.mu.Lock()
+	for k := range s.tamperedAt {
+		if strings.HasPrefix(k, "stray:"+prefix+":") && !present[k] {
+			delete(s.tamperedAt, k)
+		}
+	}
+	s.mu.Unlock()
+}
+
+// TamperRepeat is how often tampering that lasts is raised again; a
+// variable for tests.
+var TamperRepeat = time.Hour
+
+// CheckFailedAfter is how many checks of one kind in a row may fail
+// before an audit.check_failed record says so (a check runs every
+// HealEvery); a variable for tests.
+var CheckFailedAfter = 3
+
+// checkFailures counts the failures in a row of one of the heal's
+// checks.
+type checkFailures struct {
+	n      int
+	logged time.Time
+	told   bool
+}
+
+// noteCheck notes whether the heal's check name (what it checks) ran. A
+// check that keeps failing, such as one OpenSearch refuses for good,
+// would leave what it looks for unnoticed: the failure is logged (at
+// most once each TamperRepeat), and after CheckFailedAfter in a row an
+// audit.check_failed record says so, once until it runs again.
+func (s *Sink) noteCheck(name, what string, err error) {
+	s.mu.Lock()
+	f := s.checks[name]
+	if err == nil {
+		delete(s.checks, name)
+		s.mu.Unlock()
+		return
+	}
+	if errors.Is(err, context.Canceled) {
+		s.mu.Unlock()
+		return
+	}
+	if f == nil {
+		if s.checks == nil {
+			s.checks = map[string]*checkFailures{}
+		}
+		f = &checkFailures{}
+		s.checks[name] = f
+	}
+	f.n++
+	now := s.now()
+	logIt := f.logged.IsZero() || now.Sub(f.logged) >= TamperRepeat
+	if logIt {
+		f.logged = now
+	}
+	raise := !f.told && f.n >= CheckFailedAfter
+	if raise {
+		f.told = true
+	}
+	n := f.n
+	s.mu.Unlock()
+	if logIt {
+		s.log.Warn("audit: "+what+" could not run", "failures", n, "err", err)
+	}
+	if raise {
+		s.raiseTamper(Event{Action: ActionCheckFailed, Level: slog.LevelWarn.String(),
+			Message: "audit.check_failed: " + what + " could not run " + strconv.Itoa(n) + " times in a row, so tampering it looks for would go unnoticed",
+			Fields:  map[string]string{"check": name, "failures": strconv.Itoa(n), "reason": cut(err.Error(), 500)}})
 	}
 }
 
@@ -243,6 +366,10 @@ func (s *Sink) retryHeld(ctx context.Context) {
 	// Fixed with the client, written with the writer.
 	client = s.bulker(client)
 	var keep []Event
+	if err := s.makeIndices(ctx, client, docs); err != nil {
+		s.log.Debug("audit: the records OpenSearch refused stay kept", "err", err)
+		keep, docs = evs, nil
+	}
 	for len(docs) > 0 {
 		batch, batchEvs := docs[:min(bulkSize, len(docs))], evs[:min(bulkSize, len(docs))]
 		docs, evs = docs[len(batch):], evs[len(batch):]
@@ -283,15 +410,19 @@ func (s *Sink) retryHeld(ctx context.Context) {
 	}
 }
 
-// healIndex takes any ingest pipeline and any write block set through
-// the API (index.blocks.write, index.blocks.read_only) off an audit
-// index: Signalith sets none there, and either makes OpenSearch refuse
-// every record. Each is a sign of tampering, raised as an audit.tamper
-// record (handed to the tap at once): when it is taken off, and once
-// while it cannot be, such as when Signalith's login may not change the
-// index's settings. The read_only_allow_delete block OpenSearch sets
-// itself when its disk is full is left alone: it lifts it once there is
-// room, and the audit.refused record of the flushes that fail says so.
+// healIndex takes any ingest pipeline and any block set through the API
+// (index.blocks.write, read_only, read) off an audit index: Signalith
+// sets none there, and either makes OpenSearch refuse every record. Each
+// is a sign of tampering, raised as an audit.tamper record (handed to the
+// tap at once): when it is taken off, and once while it cannot be, such
+// as when Signalith's login may not change the index's settings. The
+// read_only_allow_delete block OpenSearch sets itself when its disk is
+// full is left alone, unless no disk of the cluster is anywhere near
+// full (diskHigh): OpenSearch lifts it once there is room, and the
+// audit.refused record of the flushes that fail says so. It also raises,
+// while they last, settings that would have the retention policy delete
+// the index early or not at all (checkRetention). A name that is an alias
+// of another index is left alone here (see AliasTampered).
 func (s *Sink) healIndex(ctx context.Context, d settingsDoer, index string) {
 	var out map[string]struct {
 		Settings struct {
@@ -301,28 +432,160 @@ func (s *Sink) healIndex(ctx context.Context, d settingsDoer, index string) {
 	if err := d.Do(ctx, "GET", "/"+index+"/_settings", nil, &out); err != nil {
 		return
 	}
-	for _, v := range out {
-		set := v.Settings.Index
-		pipes := map[string]any{}
-		for _, k := range []string{"default_pipeline", "final_pipeline"} {
-			if p, ok := set[k].(string); ok && p != "" && p != "_none" {
-				pipes[k] = "_none"
-			}
-		}
-		pipeFields := map[string]string{"index": index, "default_pipeline": fmt.Sprint(set["default_pipeline"]),
-			"final_pipeline": fmt.Sprint(set["final_pipeline"])}
-		s.fixIndex(ctx, d, index, "pipeline", pipes, pipeFields, "an ingest pipeline was set on the audit index, making OpenSearch refuse audit records")
-		blocks := map[string]any{}
-		var names []string
-		for _, k := range []string{"write", "read_only"} {
-			if on(indexSetting(set, "blocks", k)) {
-				blocks["blocks."+k] = false
-				names = append(names, "index.blocks."+k)
-			}
-		}
-		s.fixIndex(ctx, d, index, "block", blocks, map[string]string{"index": index, "blocks": strings.Join(names, ",")},
-			"a write block ("+strings.Join(names, ", ")+") was set on the audit index, making OpenSearch refuse audit records")
+	v, ok := out[index]
+	if !ok {
+		return
 	}
+	set := v.Settings.Index
+	pipes := map[string]any{}
+	for _, k := range []string{"default_pipeline", "final_pipeline"} {
+		if p, ok := set[k].(string); ok && p != "" && p != "_none" {
+			pipes[k] = "_none"
+		}
+	}
+	pipeFields := map[string]string{"index": index, "default_pipeline": fmt.Sprint(set["default_pipeline"]),
+		"final_pipeline": fmt.Sprint(set["final_pipeline"])}
+	s.fixIndex(ctx, d, index, "pipeline", pipes, pipeFields, "an ingest pipeline was set on the audit index, making OpenSearch refuse audit records")
+	blocks := map[string]any{}
+	var names []string
+	for _, k := range []string{"write", "read_only", "read", "read_only_allow_delete"} {
+		if !on(indexSetting(set, "blocks", k)) {
+			continue
+		}
+		if k == "read_only_allow_delete" && diskHigh(ctx, d) {
+			continue
+		}
+		blocks["blocks."+k] = false
+		names = append(names, "index.blocks."+k)
+	}
+	s.fixIndex(ctx, d, index, "block", blocks, map[string]string{"index": index, "blocks": strings.Join(names, ",")},
+		"a block ("+strings.Join(names, ", ")+") was set on the audit index, making OpenSearch refuse audit records")
+	s.checkRetention(ctx, d, index, set)
+}
+
+// checkRetention raises, while they last, settings of an audit index that
+// would have the audit retention policy delete it early (a creation date
+// before its month, from which the policy counts its age) or not at all
+// (ISM's auto_manage off, or another ISM policy managing it). Signalith's
+// login cannot change them: an OpenSearch admin must.
+func (s *Sink) checkRetention(ctx context.Context, d settingsDoer, index string, set map[string]any) {
+	s.mu.Lock()
+	prefix := s.prefix
+	s.mu.Unlock()
+	var lines []string
+	if ms, err := strconv.ParseInt(fmt.Sprint(set["creation_date"]), 10, 64); err == nil {
+		created := time.UnixMilli(ms).UTC()
+		if start, ok := indexMonth(prefix, index); ok && created.Before(start.Add(-48*time.Hour)) {
+			lines = append(lines, "its creation date, "+created.Format(time.RFC3339)+", is before its month, so the retention policy would delete it early")
+		}
+		if created.After(s.now().Add(48 * time.Hour)) {
+			lines = append(lines, "its creation date, "+created.Format(time.RFC3339)+", is in the future")
+		}
+	}
+	if v := nestedSetting(set, "plugins", "index_state_management", "auto_manage"); v != nil && !on(v) {
+		lines = append(lines, "index.plugins.index_state_management.auto_manage is "+fmt.Sprint(v)+", so the retention policy does not manage it")
+	}
+	if p := ismPolicyOf(ctx, d, index); p != "" && p != ISMPolicyID(prefix) {
+		lines = append(lines, "it is managed by the ISM policy "+p+", not "+ISMPolicyID(prefix))
+	}
+	s.noteTamperRepeat(index+"|retention", len(lines) > 0, func() Event {
+		return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+			Message: "audit.tamper: the audit index has settings that change when it is deleted; an OpenSearch admin must put them right",
+			Fields:  map[string]string{"index": index, "detail": cut(strings.Join(lines, "; "), 500)}}
+	})
+}
+
+// indexMonth returns the first instant of an audit index's month.
+func indexMonth(prefix, index string) (time.Time, bool) {
+	m, ok := strings.CutPrefix(index, prefix+"_audit-")
+	if !ok {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("2006.01", m)
+	return t, err == nil
+}
+
+// ismPolicyOf returns the ISM policy that manages index, "" when none
+// does or Signalith's login may not ask (cluster:admin/opendistro/ism/
+// managedindex/explain is not in signalith_server).
+func ismPolicyOf(ctx context.Context, d settingsDoer, index string) string {
+	var out map[string]json.RawMessage
+	if err := d.Do(ctx, "GET", "/_plugins/_ism/explain/"+index, nil, &out); err != nil {
+		return ""
+	}
+	var e map[string]any
+	if json.Unmarshal(out[index], &e) != nil {
+		return ""
+	}
+	for _, k := range []string{"index.plugins.index_state_management.policy_id", "index.opendistro.index_state_management.policy_id", "policy_id"} {
+		if p, ok := e[k].(string); ok && p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// diskHigh reports whether a data disk of the cluster may be past the
+// high watermark (5 points of room left for what it rounds), as when
+// OpenSearch sets read_only_allow_delete itself; true whenever that
+// cannot be told, such as with a watermark in bytes.
+func diskHigh(ctx context.Context, d settingsDoer) bool {
+	var settings struct {
+		Persistent map[string]any `json:"persistent"`
+		Transient  map[string]any `json:"transient"`
+		Defaults   map[string]any `json:"defaults"`
+	}
+	if err := d.Do(ctx, "GET", "/_cluster/settings?include_defaults=true&flat_settings=true", nil, &settings); err != nil {
+		return true
+	}
+	get := func(k string) string {
+		for _, m := range []map[string]any{settings.Transient, settings.Persistent, settings.Defaults} {
+			if v, ok := m[k]; ok {
+				return fmt.Sprint(v)
+			}
+		}
+		return ""
+	}
+	if get("cluster.routing.allocation.disk.threshold_enabled") == "false" {
+		return true
+	}
+	high, ok := watermarkPercent(get("cluster.routing.allocation.disk.watermark.high"))
+	if !ok {
+		return true
+	}
+	var nodes []struct {
+		Percent any `json:"disk.percent"`
+	}
+	if err := d.Do(ctx, "GET", "/_cat/allocation?format=json", nil, &nodes); err != nil || len(nodes) == 0 {
+		return true
+	}
+	seen := false
+	for _, n := range nodes {
+		if n.Percent == nil {
+			// Unassigned shards.
+			continue
+		}
+		p, err := strconv.ParseFloat(fmt.Sprint(n.Percent), 64)
+		if err != nil || p >= high-5 {
+			return true
+		}
+		seen = true
+	}
+	return !seen
+}
+
+// watermarkPercent reads a disk watermark given as a percentage ("90%")
+// or a ratio ("0.9") as a percentage.
+func watermarkPercent(v string) (float64, bool) {
+	if p, ok := strings.CutSuffix(v, "%"); ok {
+		f, err := strconv.ParseFloat(p, 64)
+		return f, err == nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f <= 0 || f > 1 {
+		return 0, false
+	}
+	return f * 100, true
 }
 
 // fixIndex puts the settings fix on an audit index, where something
@@ -378,6 +641,27 @@ func (s *Sink) noteTamper(key string, present bool, ev func() Event) {
 	}
 }
 
+// noteTamperRepeat is noteTamper for tampering raised again each
+// TamperRepeat while it lasts.
+func (s *Sink) noteTamperRepeat(key string, present bool, ev func() Event) {
+	s.mu.Lock()
+	at, told := s.tamperedAt[key]
+	due := present && (!told || s.now().Sub(at) >= TamperRepeat)
+	switch {
+	case !present:
+		delete(s.tamperedAt, key)
+	case due:
+		if s.tamperedAt == nil {
+			s.tamperedAt = map[string]time.Time{}
+		}
+		s.tamperedAt[key] = s.now()
+	}
+	s.mu.Unlock()
+	if due && ev != nil {
+		s.raiseTamper(ev())
+	}
+}
+
 // raiseTamper logs an audit.tamper record the sink made, and hands it to
 // the tap at once, as OpenSearch may refuse it.
 func (s *Sink) raiseTamper(ev Event) {
@@ -398,6 +682,29 @@ func indexSetting(set map[string]any, group, name string) any {
 	}
 	if g, ok := set[group].(map[string]any); ok {
 		return g[name]
+	}
+	return nil
+}
+
+// nestedSetting returns an index setting from GET _settings by its
+// path, nested or flat at any level.
+func nestedSetting(set map[string]any, path ...string) any {
+	if len(path) == 0 {
+		return nil
+	}
+	for i := len(path); i >= 1; i-- {
+		v, ok := set[strings.Join(path[:i], ".")]
+		if !ok {
+			continue
+		}
+		if i == len(path) {
+			return v
+		}
+		if m, ok := v.(map[string]any); ok {
+			if r := nestedSetting(m, path[i:]...); r != nil {
+				return r
+			}
+		}
 	}
 	return nil
 }
@@ -429,6 +736,65 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return os.WriteFile(path, data, 0o600)
+	}
+	return nil
+}
+
+// indexCreator creates an index, as store.Client.CreateIndex does.
+type indexCreator interface {
+	CreateIndex(ctx context.Context, name string, body any) error
+}
+
+// makeIndices creates, with the writer w, each audit index docs go to
+// that this process has not made or found made yet, rather than leave
+// OpenSearch to create it on the first write. A name that is an alias of
+// another index (one a template gave an index Signalith's login made)
+// cannot be created: the records are then not written there, but stay in
+// the spool, and an audit.tamper record says so (B3). A writer that
+// cannot create indices writes as before.
+func (s *Sink) makeIndices(ctx context.Context, w Bulker, docs []store.IndexedDoc) error {
+	c, ok := w.(indexCreator)
+	if !ok {
+		return nil
+	}
+	for _, d := range docs {
+		s.mu.Lock()
+		done := s.made[d.Index]
+		prefix, replicas, reader := s.prefix, s.templateReplicas, s.client
+		s.mu.Unlock()
+		if done {
+			continue
+		}
+		tpl := Template(prefix, replicas)["template"].(map[string]any)
+		err := c.CreateIndex(ctx, d.Index, map[string]any{"settings": tpl["settings"], "mappings": tpl["mappings"]})
+		var se *store.Error
+		if err == nil || errors.As(err, &se) && se.Status == http.StatusBadRequest && strings.Contains(se.Body, "resource_already_exists_exception") {
+			s.mu.Lock()
+			if s.made == nil {
+				s.made = map[string]bool{}
+			}
+			s.made[d.Index] = true
+			s.mu.Unlock()
+			continue
+		}
+		var targets []string
+		if r, ok := reader.(settingsDoer); ok {
+			targets, _ = resolveName(ctx, r, d.Index)
+		}
+		alias := len(targets) > 0 || se != nil && strings.Contains(se.Body, "already exists as alias")
+		if !alias {
+			return fmt.Errorf("could not create the audit index %s before writing to it: %w", d.Index, err)
+		}
+		detail := "the audit index name " + d.Index + " is an alias"
+		if len(targets) > 0 {
+			detail = aliasLine(d.Index, targets)
+		}
+		s.noteTamperRepeat("alias-write:"+d.Index, true, func() Event {
+			return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+				Message: "audit.tamper: an audit index name is an alias of another index, so the audit records for it stay in the spool; an OpenSearch admin must remove the alias",
+				Fields:  map[string]string{"index": d.Index, "detail": cut(detail, 500), "error": cut(err.Error(), 300)}}
+		})
+		return fmt.Errorf("%s, so audit records are not written there: %w", detail, err)
 	}
 	return nil
 }

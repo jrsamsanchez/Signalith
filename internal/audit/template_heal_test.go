@@ -33,6 +33,8 @@ func TestHealPutsTheTemplateBack(t *testing.T) {
 	s.CheckTemplate("")
 	sim := http.MethodPost + " /_index_template/_simulate_index/" + url.PathEscape(IndexName(testPrefix, time.Date(s.now().UTC().Year(), s.now().UTC().Month()+1, 1, 0, 0, 0, 0, time.UTC)))
 	d.answers[sim] = simulated(t, testPrefix, "", nil)
+	cur := http.MethodPost + " /_index_template/_simulate_index/" + url.PathEscape(IndexName(testPrefix, s.now()))
+	d.answers[cur] = simulated(t, testPrefix, "", nil)
 	s.healNow(context.Background(), true)
 	if n := tamperCount(tapped, ActionTamper); n != 0 {
 		t.Fatalf("%d tamper records for an unchanged template", n)

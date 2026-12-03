@@ -159,19 +159,17 @@ func TestHourlyAuditCheckThatCannotRunIsRaised(t *testing.T) {
 	if n := failed(); n != 1 {
 		t.Fatalf("raised after one new failure: %d", n)
 	}
-	// Failing for more than two hours raises it too, and a stop is not a
-	// failure.
-	st2 := &auditCheckState{failed: 1, failedSince: now.Add(-3 * time.Hour)}
+	// A stop is not a failure: the next failure is the second in a row.
+	st2 := &auditCheckState{failed: 1, failedSince: now.Add(-time.Hour)}
 	stopped, cancel := context.WithCancel(context.Background())
 	cancel()
 	st2.checkFailed(stopped, log, errors.New("context canceled"), now)
 	if st2.failed != 1 || failed() != 1 {
 		t.Fatalf("a stop counted as a failure: %+v", st2)
 	}
-	st2.failed = 0
 	st2.checkFailed(context.Background(), log, errors.New("timed out"), now)
 	if n := failed(); n != 2 {
-		t.Fatalf("not raised after failing for three hours: %d", n)
+		t.Fatalf("not raised after the second failure in a row: %d", n)
 	}
 }
 
@@ -206,5 +204,42 @@ func TestHourlyAuditCheckSweepsDaily(t *testing.T) {
 	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, next)
 	if !st.swept.Equal(next) {
 		t.Fatalf("no sweep a day after the last: %v", st.swept)
+	}
+}
+
+// namesDoer answers the hourly check of audit names: a template that
+// gives an alias named like an audit index, and next month's name taken
+// by that alias.
+type namesDoer struct{ next string }
+
+func (d namesDoer) Do(_ context.Context, method, path string, _, out any) error {
+	switch method + " " + path {
+	case "GET /_index_template":
+		return json.Unmarshal([]byte(`{"index_templates":[{"name":"redirect","index_template":{"index_patterns":["signalith_x-*"],"priority":1,`+
+			`"template":{"aliases":{"`+d.next+`":{"is_write_index":true}}}}}]}`), out)
+	case "GET /" + d.next + "/_settings":
+		return json.Unmarshal([]byte(`{"signalith_x-1":{"settings":{"index":{}}}}`), out)
+	}
+	return &store.Error{Status: 404, Body: `{}`}
+}
+
+// The hourly check raises an audit name that is an alias, and a template
+// that would make one, at each run.
+func TestHourlyAuditCheckFindsAliases(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	d := namesDoer{next: "signalith_audit-2027.01"}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	for range 2 {
+		checkAuditNames(context.Background(), d, "signalith", log, now)
+	}
+	out := buf.String()
+	if strings.Count(out, "audit.tamper") != 2 || !strings.Contains(out, "is an alias of signalith_x-1") || !strings.Contains(out, "redirect") {
+		t.Fatalf("logged:\n%s", out)
+	}
+	buf.Reset()
+	checkAuditNames(context.Background(), namesDoer{next: "x"}, "signalith", log, now)
+	if strings.Contains(buf.String(), "audit.tamper") {
+		t.Fatalf("raised with nothing found:\n%s", buf.String())
 	}
 }
