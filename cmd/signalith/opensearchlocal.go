@@ -646,9 +646,6 @@ func openSearchClient(caFile, certFile, keyFile string) (*http.Client, error) {
 	return &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg, Proxy: nil}}, nil
 }
 
-// removeOpenSearch removes the service and the program, keeping the
-// config, data and certificates in Data, so installing Signalith again
-// carries on with them.
 // homeRemoveWait is how long removeHome tries again while a file in the
 // program folder is still open (homeInUse).
 var homeRemoveWait = time.Minute
@@ -664,6 +661,9 @@ func removeHome(dir string) error {
 	return err
 }
 
+// removeOpenSearch removes the service and the program, keeping the
+// config, data and certificates in Data, so installing Signalith again
+// carries on with them.
 func removeOpenSearch(out io.Writer, sys localOpenSearch, l oslocal.Layout) error {
 	st, err := oslocal.LoadState(l)
 	if err != nil {
