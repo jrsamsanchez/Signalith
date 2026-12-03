@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/cluster"
+	"github.com/jrsamsanchez/signalith/internal/users"
 )
 
 // sessionCookie is the session cookie's name over HTTPS.
@@ -478,5 +479,54 @@ func TestClusterSharedUsersWaitForOldServer(t *testing.T) {
 	}
 	if v, _ := a.users(); v.Pending != nil {
 		t.Errorf("still pending: %+v", v.Pending)
+	}
+}
+
+// sessionCall makes a request to the server with the session cookie c and
+// returns the status and the JSON answer.
+func (s *testServer) sessionCall(c *http.Cookie, method, path string, body any) (int, map[string]any) {
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest(method, fmt.Sprintf("https://127.0.0.1:%d%s", s.port, path), bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(c)
+	resp, err := s.api.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+// Behind a load balancer with no sticky sessions, two-step sign-in set up
+// on one server is confirmed on the other at once, before that server's
+// copy of the user caught up: for the built-in admin and for a local user.
+func TestClusterMFASetUpConfirmedOnTheOtherServer(t *testing.T) {
+	t.Parallel()
+	h := newClusterHarness(t)
+	a := h.startLeader("siem-a", serverOptions{})
+	b := h.start("siem-b", serverOptions{})
+	waitShared(t, a, b)
+	a.addUser("mfa-jlee", "analyst", "the-analyst-pass-1")
+	waitUntil(t, 10*time.Second, "siem-b reads mfa-jlee", func() bool { return b.hasUser("mfa-jlee") })
+	for _, u := range []struct{ name, password string }{{"admin", clusterPassword}, {"mfa-jlee", "the-analyst-pass-1"}} {
+		c, code := a.signIn(u.name, u.password)
+		if c == nil {
+			t.Fatalf("%s signs in on siem-a: %d", u.name, code)
+		}
+		code, out := a.sessionCall(c, http.MethodPost, "/api/me/mfa/setup", map[string]any{})
+		if code != http.StatusOK {
+			t.Fatalf("%s set-up on siem-a: %d %v", u.name, code, out)
+		}
+		secret, _ := out["secret"].(string)
+		otp, err := users.TOTP(strings.ReplaceAll(secret, " ", ""), time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out = b.sessionCall(c, http.MethodPost, "/api/me/mfa/confirm", map[string]any{"code": otp})
+		if code != http.StatusOK {
+			t.Errorf("%s confirms on siem-b at once: %d %v", u.name, code, out)
+		}
 	}
 }

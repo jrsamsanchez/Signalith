@@ -359,3 +359,48 @@ func TestCollectionMutateUnderContention(t *testing.T) {
 		t.Errorf("Mutate of a deleted item: %v", err)
 	}
 }
+
+// A change refused on this server's copy is worked out again on the
+// latest one when another server changed the item a moment ago, before
+// the watcher brought it here: behind a load balancer, the next request
+// of the same person often lands on the other server.
+func TestCollectionMutateChecksTheLatestBeforeRefusing(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.hub("siem-a")
+	b, _ := e.hub("siem-b")
+	ca := NewCollection[testBody](a, "user", "users", 1)
+	cb := NewCollection[testBody](b, "user", "users", 1)
+	if _, err := ca.Create(ctx, "sam", "jlee", &testBody{Name: "J. Lee"}); err != nil {
+		t.Fatal(err)
+	}
+	cycle(t, b)
+	if _, err := ca.Mutate(ctx, "sam", "jlee", func(v *testBody) error {
+		v.Name = "set-up under way"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// b has not polled since.
+	if v, _, _ := cb.Get("jlee"); v.Name != "J. Lee" {
+		t.Fatalf("b already has the change: %q", v.Name)
+	}
+	errNotStarted := errors.New("no set-up under way")
+	finish := func(v *testBody) error {
+		if v.Name != "set-up under way" {
+			return errNotStarted
+		}
+		v.Name = "done"
+		return nil
+	}
+	if _, err := cb.Mutate(ctx, "sam", "jlee", finish); err != nil {
+		t.Fatalf("b refused a change the latest copy allows: %v", err)
+	}
+	if v, _, _ := cb.Get("jlee"); v.Name != "done" {
+		t.Errorf("b: %q", v.Name)
+	}
+	// A refusal that holds for the latest copy too is given.
+	if _, err := cb.Mutate(ctx, "sam", "jlee", finish); !errors.Is(err, errNotStarted) {
+		t.Errorf("refusal on the latest copy: %v", err)
+	}
+}
