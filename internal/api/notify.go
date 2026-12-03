@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +39,11 @@ type Notify struct {
 	// late, or "" (notify.Dispatcher.AuditWarning), for this page and the
 	// Health page.
 	AuditWarning func() string
+	// LocalAlerts, when set, gives the audit integrity alerts this server
+	// raised in the last day, newest first (notify.Dispatcher.
+	// LocalAlerts): shown with those in OpenSearch, so that removing or
+	// forging those does not hide them.
+	LocalAlerts func() []notify.Delivery
 
 	testMu sync.Mutex // one test at a time
 
@@ -497,11 +503,18 @@ func (s *Server) notifyWarnings(ctx context.Context) []string {
 	}
 	n.healthAt, n.healthWarn = now, nil
 	list, listErr := n.Deliveries.Recent(ctx, 300)
-	if listErr == nil && s.TenantID == "" {
+	if s.TenantID == "" {
 		// The audit integrity alerts of the last day, whichever server
-		// raised them: the Health page is where they reach someone with
-		// no channel set up.
-		n.healthWarn = append(n.healthWarn, inAppWarnings(notify.InAppAlerts(list, now.Add(-notify.InAppWindow)))...)
+		// raised them, and those this server raised itself: the Health
+		// page is where they reach someone with no channel set up.
+		var alerts []notify.Delivery
+		if listErr == nil {
+			alerts = notify.InAppAlerts(list, now.Add(-notify.InAppWindow))
+		}
+		if n.LocalAlerts != nil {
+			alerts = mergeAlerts(alerts, n.LocalAlerts())
+		}
+		n.healthWarn = append(n.healthWarn, inAppWarnings(alerts)...)
 	}
 	if w := s.auditAlertWarning(); w != "" {
 		n.healthWarn = append(n.healthWarn, w)
@@ -552,6 +565,23 @@ func (s *Server) auditAlertRoute() (string, []string) {
 		return security.AuditAlertsInApp, nil
 	}
 	return security.AuditAlertsChannels, names
+}
+
+// mergeAlerts adds to the alerts read from OpenSearch those this server
+// kept itself that are not among them (by ID), newest first.
+func mergeAlerts(stored, local []notify.Delivery) []notify.Delivery {
+	ids := map[string]bool{}
+	for _, d := range stored {
+		ids[d.ID] = true
+	}
+	out := slices.Clone(stored)
+	for _, d := range local {
+		if !ids[d.ID] {
+			out = append(out, d)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b notify.Delivery) int { return b.Created.Compare(a.Created) })
+	return out
 }
 
 // inAppMax is how many audit alerts the Health page names one by one.

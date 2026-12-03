@@ -143,11 +143,24 @@ Whoever can write to OpenSearch could change or delete audit lines there. With t
 
 - The audit login can overwrite a line by its id: OpenSearch has no permission that only
   creates, and none that limits writes to some documents.
-- Signalith's own login can change the template next month's audit index is made from
-  (template permissions are cluster-wide), for example to add a write block or an ingest
-  pipeline. Every five minutes each server compares what that index would get with
-  Signalith's template, and on a difference puts the template back and writes an
-  `audit.tamper` line.
+- Signalith's own login can change the templates audit indices are made from (template
+  permissions are cluster-wide), for example to add a write block, an ingest pipeline, an
+  old creation date (which the retention policy counts from) or no retention policy, or
+  give one of its own indices an alias named like next month's audit index. Every five
+  minutes each server compares what this month's and next month's audit index would get
+  with Signalith's template and puts the template back on a difference; deletes any other
+  index template that matches audit index names at the audit template's priority (500) or
+  above, or gives an alias named like an audit index (it never deletes Signalith's other
+  templates, only reports them); checks that this month's and next month's audit index
+  names are not aliases; and checks the live audit index for blocks (OpenSearch's own
+  `read_only_allow_delete` only while no disk is near its high watermark), a creation date
+  before its month, and ISM settings that keep the retention policy off it. Each is an
+  `audit.tamper` line, raised again every hour while it lasts, and each template deleted is
+  one. The audit login creates each month's index itself before it writes there, so a name
+  an alias holds fails, and the lines stay in the spool rather than go to that index. If
+  you keep templates of your own that match every index (`*`), give them a priority below
+  500, or Signalith deletes them. A check of these that keeps failing is logged and, after
+  three failures in a row, written as an `audit.check_failed` line.
 - An OpenSearch admin, or whoever controls the OpenSearch hosts, can do anything.
 
 So each server also chains the lines it writes and signs each one, and a check shows a line
@@ -179,6 +192,13 @@ changed or removed since:
 - The **Audit records lost or settings tampered with** alert goes out for `audit.refused`,
   `audit.tamper`, `audit.lost` and `audit.check_failed` lines even while OpenSearch cannot be
   read or refuses them: the server that wrote them hands them to the alerts directly.
+- Its Health page copy is a delivery that Signalith's own login stores in OpenSearch, so that
+  login could delete it, or store one of its ID first so it is never shown: detected, not
+  prevented. The server that sends the alerts therefore also logs each one, a `WARN` line
+  starting `signalith audit alert:`, to its own log (the journal for the packages), which
+  does not depend on OpenSearch, and its Health page shows those it raised in the last day
+  even when their deliveries are gone. Send the alert to a channel too, and keep the
+  service's log where Signalith's login can't reach it.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells
   that gap from a removal.
@@ -197,8 +217,8 @@ day after that). When it finds lines changed or removed, it checks again ten
 minutes later (a gap seen once may be lines still on their way), and reports those still so
 once, in an `audit.tamper` line, which the **Audit records lost or settings tampered with**
 alert is about. A server that restarts, or takes the jobs over, may report a problem that is
-still there once more. When the check cannot run twice in a row, or for more than two hours
-(the lines cannot be read, or the check times out), it writes an `audit.check_failed` line
+still there once more. When the check cannot run twice in a row (the lines cannot be read, or the
+check times out), it writes an `audit.check_failed` line
 (`failures`, `since`, `reason`), which the same alert is about, once until a check runs again.
 
 That alert is on unless an admin turns it off, and shows on the **Health** page even with no

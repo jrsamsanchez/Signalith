@@ -5,7 +5,9 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,5 +174,34 @@ func TestWithRefusalsPassesLostAndCheckFailed(t *testing.T) {
 	got, _, err = WithRefusals{Src: staticSource{{ID: "os-1", Event: stored}}, Tap: tap}.AuditRecords(context.Background(), m, 100)
 	if err != nil || len(got) != 2 || got[0].ID != "os-1" && got[1].ID != "os-1" {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+// An audit integrity alert is still read, logged and kept here when the
+// deliveries in OpenSearch cannot be read, or its delivery cannot be
+// stored (one of its ID made first, or the index refusing it): what
+// Signalith's own login can do to the deliveries index does not hide it.
+func TestAuditIntegrityKeptLocally(t *testing.T) {
+	r, tap := auditRig(t)
+	logs := r.captureLog()
+	fl := &flakyDeliveries{Memory: r.store, due: errors.New("deliveries index unavailable"), claim: errors.New("refused")}
+	r.d.Deliveries = fl
+	e := ev("audit.tamper: the audit indices' index template was changed", map[string]string{"detail": "x"})
+	e.Action = audit.ActionTamper
+	tap.Add(e)
+	r.clock.add(time.Minute)
+	r.pass()
+	r.clock.add(time.Minute)
+	r.pass()
+	got := r.d.LocalAlerts()
+	if len(got) != 1 || got[0].Message.AuditAction != audit.ActionTamper || got[0].Channel != InAppChannel {
+		t.Fatalf("kept %+v", got)
+	}
+	if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
+		t.Fatalf("logged %d times:\n%s", n, logs.String())
+	}
+	r.clock.add(InAppWindow + time.Minute)
+	if got := r.d.LocalAlerts(); len(got) != 0 {
+		t.Fatalf("kept past the window: %+v", got)
 	}
 }

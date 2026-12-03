@@ -109,6 +109,10 @@ type Dispatcher struct {
 	lastPurge      time.Time
 	lastLate       time.Time
 	lastErr        string // the last pass's problem, logged once
+	// The InApp audit alerts this server raised, newest last, for
+	// LocalAlerts, and the records they are about.
+	local     []Delivery
+	localSeen map[string]time.Time
 }
 
 func (d *Dispatcher) now() time.Time {
@@ -172,10 +176,12 @@ func (d *Dispatcher) Pass(ctx context.Context) {
 	}
 	now := d.now()
 	d.purge(ctx, now)
-	retry, stuck, err := d.Deliveries.Due(ctx, now, now.Add(-StuckAfter))
-	if err != nil {
-		d.problem("could not read the notifications to send again", err)
-		return
+	retry, stuck, dueErr := d.Deliveries.Due(ctx, now, now.Add(-StuckAfter))
+	if dueErr != nil {
+		// The new audit records are still read and their alerts shown
+		// (and logged here): whoever can make this read fail must not
+		// silence the audit alerts.
+		retry, stuck = nil, nil
 	}
 	for _, st := range stuck {
 		d.giveUp(ctx, st, now)
@@ -202,6 +208,8 @@ func (d *Dispatcher) Pass(ctx context.Context) {
 		d.problem("could not read late findings to send", err)
 	} else if err := d.collectAudit(ctx, s, now, perAudit); err != nil {
 		d.problem("could not read the audit records to send", err)
+	} else if dueErr != nil {
+		d.problem("could not read the notifications to send again", dueErr)
 	} else {
 		d.problem("", nil)
 	}
@@ -382,6 +390,7 @@ func (d *Dispatcher) showInApp(ctx context.Context, items []item, now time.Time)
 			ChannelType: InAppChannel, Rule: it.rule.ID, RuleName: it.rule.Name, Status: StatusSent, Attempts: 1,
 			Message: it.msg, Server: d.Server, Created: now, Updated: now, Claimed: now,
 		}
+		d.keepLocal(del, now)
 		if _, err := d.Deliveries.Claim(ctx, &del); err != nil && !errors.Is(err, store.ErrExists) {
 			d.log().Warn("could not show an audit alert on the Health page", "alert", it.rule.Name, "err", err)
 		}
@@ -922,4 +931,56 @@ func SendTest(ctx context.Context, sender Sender, deliveries Deliveries, c Chann
 		cancel()
 	}
 	return del, err
+}
+
+// LocalAlertPrefix starts the log line of each InApp audit alert this
+// server raises, so it can be found in the service's log (or journal)
+// whatever happens to its delivery in OpenSearch.
+const LocalAlertPrefix = "signalith audit alert:"
+
+// maxLocal bounds the InApp audit alerts LocalAlerts keeps.
+const maxLocal = 50
+
+// keepLocal logs an InApp audit alert once and keeps it for
+// LocalAlerts. Its delivery is stored in OpenSearch with Signalith's own
+// login, which could also delete it, or make one of its ID first: the
+// log line and this list do not depend on OpenSearch.
+func (d *Dispatcher) keepLocal(del Delivery, now time.Time) {
+	d.mu.Lock()
+	if d.localSeen == nil {
+		d.localSeen = map[string]time.Time{}
+	}
+	for id, at := range d.localSeen {
+		if now.Sub(at) > InAppWindow+CatchUp {
+			delete(d.localSeen, id)
+		}
+	}
+	if _, ok := d.localSeen[del.ID]; ok {
+		d.mu.Unlock()
+		return
+	}
+	d.localSeen[del.ID] = now
+	d.local = append(d.local, del)
+	if len(d.local) > maxLocal {
+		d.local = slices.Clone(d.local[len(d.local)-maxLocal:])
+	}
+	d.mu.Unlock()
+	m := del.Message
+	d.log().Warn(LocalAlertPrefix+" "+m.Title, "urgency", m.Urgency, "alert", del.RuleName, "server", m.AuditServer,
+		"reason", m.AuditReason, "record", m.AuditID, "at", m.Created.UTC().Format(time.RFC3339))
+}
+
+// LocalAlerts returns the InApp audit alerts this server raised in the
+// last InAppWindow, newest first, for the Health page.
+func (d *Dispatcher) LocalAlerts() []Delivery {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	since := d.now().Add(-InAppWindow)
+	var out []Delivery
+	for i := len(d.local) - 1; i >= 0; i-- {
+		if !d.local[i].Created.Before(since) {
+			out = append(out, d.local[i])
+		}
+	}
+	return out
 }

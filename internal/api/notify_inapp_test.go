@@ -62,3 +62,24 @@ func TestInAppWarningsAreCapped(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// The audit integrity alerts this server kept itself show on the Health
+// page with those in OpenSearch, once each, newest first, even when the
+// delivery in OpenSearch was removed.
+func TestLocalAuditAlertsOnTheHealthPage(t *testing.T) {
+	now := time.Now()
+	mk := func(id string, at time.Time) notify.Delivery {
+		return notify.Delivery{ID: id, Created: at, Message: notify.Message{Title: "alert " + id, Urgency: "critical", Created: at}}
+	}
+	got := mergeAlerts([]notify.Delivery{mk("a", now.Add(-2*time.Hour))}, []notify.Delivery{mk("b", now.Add(-time.Hour)), mk("a", now.Add(-2*time.Hour))})
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
+		t.Fatalf("merged %+v", got)
+	}
+	ts, n := newNotifyServer(t, nil)
+	n.AuditFrom = func() string { return "server" }
+	n.LocalAlerts = func() []notify.Delivery { return []notify.Delivery{mk("only-here", now)} }
+	code, body := doAs(t, ts, "admin", "s3cret-pass", "GET", "/api/health", "")
+	if code != 200 || !strings.Contains(fmt.Sprint(body["warnings"]), "alert only-here") {
+		t.Fatalf("health: %d %v", code, body["warnings"])
+	}
+}
