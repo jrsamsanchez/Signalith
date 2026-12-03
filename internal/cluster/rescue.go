@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -239,8 +240,9 @@ func probeUnsure(err error) bool {
 // whether that server runs, for Settings.Probe. It returns nil only when
 // the server meant answers and says so (ProbeNodeHeader names its node
 // id). Another server at the address (ProbeOtherNode), a Signalith that
-// does not say which server it is, or a certificate this server cannot
-// verify, and any other HTTP answer (a reverse proxy's 502, a front that
+// does not say which server it is, a certificate this server cannot
+// verify, a TLS alert or a plain HTTP reply to the TLS hello, and any
+// other HTTP answer (a reverse proxy's 502, a front that
 // asks to sign in or does not route /livez) return an error that wraps
 // ErrProbeOtherNode or ErrProbeUnsure: they show neither that it runs nor
 // that it is gone, since something in front may answer so while the
@@ -276,7 +278,7 @@ func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, no
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			if cert := (*tls.CertificateVerificationError)(nil); errors.As(err, &cert) {
+			if cert := (*tls.CertificateVerificationError)(nil); errors.As(err, &cert) || answeredTLS(err) {
 				return fmt.Errorf("%w: %v", ErrProbeUnsure, err)
 			}
 			return err
@@ -304,6 +306,23 @@ func HTTPProbe(roots func() *x509.CertPool) func(ctx context.Context, nodeID, no
 // it reaches only so.
 func PlainNodeURL(u string) bool {
 	return len(u) >= 7 && strings.EqualFold(u[:7], "http://")
+}
+
+// answeredTLS reports whether a probe error shows that something at the
+// address answered, though not with a reply: plain HTTP on the HTTPS port,
+// or a TLS alert (a version it refuses, a client certificate it asks
+// for). Something that answers so is alive, so it proves nothing about
+// the server meant (STO3-03).
+func answeredTLS(err error) bool {
+	if rec := (tls.RecordHeaderError{}); errors.As(err, &rec) {
+		return true
+	}
+	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "remote error" {
+		return true
+	}
+	// net/http words a plain HTTP reply to a TLS hello this way, without
+	// the record header error.
+	return strings.Contains(err.Error(), "server gave HTTP response to HTTPS client")
 }
 
 // probeEvery is how often, while OpenSearch refuses writes, a server
@@ -458,7 +477,8 @@ func (n *Node) mayRescue(doc LeaseDoc) (bool, string) {
 			return false, fmt.Sprintf("other servers answer at %s's address for the other servers (server.node_url) %s, so it cannot tell whether %s still runs; set server.node_url on each server to its own address, not a load balancer's", name, m.hb.NodeURL, name)
 		}
 		if m.unsure {
-			return false, fmt.Sprintf("what answers at %s does not show it is %s, so it cannot tell whether %s still runs", m.hb.NodeURL, name, name)
+			return false, fmt.Sprintf("what answers at %s does not show it is %s, so it cannot tell whether %s still runs; "+
+				"if a reverse proxy or load balancer answers there for it, set server.node_url on %s to its own address", m.hb.NodeURL, name, name, name)
 		}
 		return false, fmt.Sprintf("%s has not been unreachable at %s for long enough", name, m.hb.NodeURL)
 	}
@@ -492,13 +512,33 @@ type guardView struct {
 	// takeover time.
 	Unheard         time.Duration
 	Answers, Silent bool
-	// Why says why this server does not stand in for the holder.
-	Why string
+	// Why says why this server does not stand in for the holder, and
+	// otherStandsIn is true when that is because another server does.
+	Why           string
+	otherStandsIn bool
+}
+
+// UnattendedAlert is how long, while OpenSearch refuses writes, the
+// holder of the background jobs may go unheard with nobody standing in
+// for it before Status says so (GuardUnattended) and the log has an
+// error: long enough for a holder that only paused to come back.
+const UnattendedAlert = 10 * time.Minute
+
+// unattended is how long the holder has gone unheard with nobody standing
+// in for it as far as this server knows: not this one, and not another
+// it would leave the rescue to. Zero when the holder answers, or this
+// server holds the lease or stands in.
+func (g guardView) unattended() time.Duration {
+	if g.Mine || g.Rescuing || g.Answers || g.Unheard == 0 || g.otherStandsIn {
+		return 0
+	}
+	return g.Unheard
 }
 
 // guardViewLocked works out the guardView. The caller holds n.mu.
 func (n *Node) guardViewLocked(view LeaseView) guardView {
-	g := guardView{Mine: view.Mine, Rescuing: view.Rescuing, SelfName: n.Name(), Why: view.RescueWhy}
+	g := guardView{Mine: view.Mine, Rescuing: view.Rescuing, SelfName: n.Name(), Why: view.RescueWhy,
+		otherStandsIn: strings.HasSuffix(view.RescueWhy, " stands in for "+holderName(view.Doc))}
 	if view.Mine || !view.Found || view.Doc.Holder == "" {
 		return g
 	}

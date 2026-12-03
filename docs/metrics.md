@@ -113,6 +113,7 @@ Counters count from the server's start.
 | `signalith_syslog_spool_events`, `signalith_syslog_spool_bytes`, `signalith_syslog_spool_max_bytes` | gauge | What the spool holds now, and its cap. |
 | `signalith_opensearch_status{status}` | gauge | 1 for OpenSearch's cluster health as this server sees it: `green`, `yellow`, `red`, `unreachable`, `unknown`. |
 | `signalith_opensearch_write_blocked` | gauge | 1 while OpenSearch refuses writes because of a block, as when its disk is full. |
+| `signalith_disk_guard_unattended_seconds` | gauge | While OpenSearch refuses writes, how long the server that holds the background jobs has not been heard from while no server runs the [disk guard](servers.md#when-opensearchs-disk-is-full) in its place, from 10 minutes on; otherwise 0. Nothing frees space by itself then. |
 | `signalith_opensearch_shards`, `signalith_opensearch_shards_limit` | gauge | Shards the cluster holds, and the most it allows (`cluster.max_shards_per_node` times the data nodes). |
 | `signalith_opensearch_disk_used_percent` | gauge | How full the fullest OpenSearch data disk is. |
 | `signalith_retention_running` | gauge | 1 while a retention run or restore is in progress on this server. |
@@ -137,6 +138,8 @@ groups:
         for: 15m
       - alert: SignalithWritesBlocked
         expr: signalith_opensearch_write_blocked == 1
+      - alert: SignalithDiskGuardUnattended
+        expr: max(signalith_disk_guard_unattended_seconds) > 0
       - alert: SignalithNearShardLimit
         expr: signalith_opensearch_shards / signalith_opensearch_shards_limit > 0.8
       - alert: SignalithSyslogDropping

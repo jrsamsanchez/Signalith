@@ -205,6 +205,10 @@ func (s *Server) writeMetrics(ctx context.Context, w *metrics.Writer) {
 		w.Gauge("signalith_start_time_seconds", "When this server started, in Unix seconds.", metrics.L(unixSeconds(s.Started)))
 	}
 	w.Gauge("signalith_jobs_holder", "1 when this server runs the background jobs (detections, retention, feeds), else 0.", metrics.L(boolValue(s.runsJobs())))
+	if s.Cluster != nil {
+		w.Gauge("signalith_disk_guard_unattended_seconds", "While OpenSearch refuses writes: how long the server that holds the background jobs has not been heard from with no server running the disk guard in its place, from 10 minutes on; else 0.",
+			metrics.L(s.Cluster.Status().GuardUnattended.Seconds()))
+	}
 
 	// Ingest: every pipeline of this server, every tenant's included.
 	m := ingest.Metrics()
