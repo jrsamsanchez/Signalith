@@ -249,8 +249,9 @@ func (b *UsersBackend) Create(ctx context.Context, by string, r users.Record) (u
 	return record(v, etag, keys), nil
 }
 
-// errNoWrite stops a change that changes nothing.
-var errNoWrite = errors.New("nothing to write")
+// errNoWrite stops a change that changes nothing, such as a sign-in,
+// without the read of the latest copy a refusal gets.
+var errNoWrite = shared.ErrNoWrite
 
 // Change changes the user name with fn: on the latest copy, again on a
 // newer one when another server changed it meanwhile (Collection.Mutate),

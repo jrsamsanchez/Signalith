@@ -481,13 +481,16 @@ func (c *Collection[T]) MutateIf(ctx context.Context, by, name, etag string, fn 
 // Mutate changes the item name with fn, which checks what must hold and
 // may return an error to change nothing. fn gets a copy of the latest
 // body and runs again on the newer copy when another server changed it in
-// between, up to store.ModifyTries times. A missing or deleted item gives
-// store.ErrNotFound.
+// between, up to store.ModifyTries times. An error from fn is given only
+// once fn also returned it for the copy in OpenSearch (ErrNoWrite at
+// once), since this server's copy can lag a change made through another
+// server. A missing or deleted item gives store.ErrNotFound.
 func (c *Collection[T]) Mutate(ctx context.Context, by, name string, fn func(*T) error) (int64, error) {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 	id := c.ItemID(name)
 	var last error
+	checked := false
 	for try := range store.ModifyTries {
 		if try > 0 {
 			if err := retryWait(ctx, try); err != nil {
@@ -514,7 +517,20 @@ func (c *Collection[T]) Mutate(ctx context.Context, by, name string, fn func(*T)
 		if err != nil {
 			return 0, err
 		}
-		if err := fn(v); err != nil {
+		err = fn(v)
+		if err != nil && !checked && !errors.Is(err, ErrNoWrite) {
+			// fn refused this server's copy, which may be behind: check
+			// the latest once before giving the refusal.
+			checked = true
+			if nb := c.newer(ctx, id, base); nb != nil && !nb.env.Deleted {
+				base = nb
+				if v, err = decodeBody[T](base.env.Body); err != nil {
+					return 0, err
+				}
+				err = fn(v)
+			}
+		}
+		if err != nil {
 			return 0, err
 		}
 		e, err := c.envelope(id, base, by, v)
@@ -531,6 +547,28 @@ func (c *Collection[T]) Mutate(ctx context.Context, by, name string, fn func(*T)
 		}
 	}
 	return 0, last
+}
+
+// ErrNoWrite, returned by the function Mutate runs, leaves the item as it
+// is: Mutate gives it back as it does any refusal, but without first
+// reading the latest copy, for a change that is often nothing (a sign-in
+// that only keeps a time elsewhere).
+var ErrNoWrite = errors.New("nothing to write")
+
+// newer reads the item id from OpenSearch again and returns it when it
+// changed since base, else nil. The watcher brings this server's copies
+// up to date only every poll, so a change made through another server a
+// moment ago (behind a load balancer, the next request of the same
+// person) may not be in base yet. A failed read is nil: base stands.
+func (c *Collection[T]) newer(ctx context.Context, id string, base *entry) *entry {
+	if err := c.readOne(ctx, id); err != nil {
+		return nil
+	}
+	nb, err := c.usable(id)
+	if err != nil || nb == nil || (base != nil && nb.etag() == base.etag()) {
+		return nil
+	}
+	return nb
 }
 
 // replace writes over the item name, read at etag, the body change
