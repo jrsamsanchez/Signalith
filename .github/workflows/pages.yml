@@ -17,9 +17,10 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
-  # Weekly, so the apt repository's Valid-Until (30 days) never lapses.
+  # Twice a week, so the apt repository's Valid-Until (14 days,
+  # deploy/repos/build.sh) survives two missed runs in a row.
   schedule:
-    - cron: '41 5 * * 1'
+    - cron: '41 5 * * 1,4'
   workflow_dispatch:
 
 permissions:
