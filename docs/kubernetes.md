@@ -199,7 +199,9 @@ OpenSearch about half its memory limit as heap ([Performance and sizing](perform
 
 Keep `opensearch.replicas` in your values file, because an upgrade that leaves it out uses
 the default of 1. An upgrade can't lower it: the chart stops with an error instead,
-because the nodes it removed would stop at once and take their data with them.
+because the nodes it removed would stop at once and take their data with them. The chart
+checks this only when Helm itself upgrades, not under `helm template` or tools that render
+the chart that way, such as Argo CD: there, keeping the value is up to you.
 
 **An OpenSearch you already run**, which must use HTTPS and a sign-in:
 
@@ -218,7 +220,10 @@ Its user needs the rights in
 
 **Amazon OpenSearch Service** works this way. Put the domain in the cluster's VPC with
 fine-grained access control, allow HTTPS (443) to it from the cluster's security group
-only, and make an internal user with a role holding the rights above. Its `ca.crt` is
+only, and make an internal user for Signalith with a role holding the rights above; never
+give Signalith the master user. A domain access policy that allows `es:ESHttp*` to everyone
+is safe only together with the VPC and fine-grained access control, which then decides
+what each user may do. Its `ca.crt` is
 Amazon's root certificates (Amazon Root CA 1 to 4, from
 [Amazon Trust Services](https://www.amazontrust.com/repository/)). Making the first domain
 in an account needs the service-linked role:

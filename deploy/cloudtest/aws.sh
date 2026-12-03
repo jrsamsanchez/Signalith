@@ -270,7 +270,11 @@ api() {
   P=$pw python3 -c 'import os;print("user = \"signalithadmin:%s\"" % os.environ["P"].replace("\\","\\\\").replace("\"","\\\""))' >"$DIR/curl-admin"
   chmod 600 "$DIR/curl-admin"
   if [ $# -ge 3 ]; then
-    curl -sk -K "$DIR/curl-admin" -H "Origin: https://localhost:29000" -H 'Content-Type: application/json' -X "${4:-POST}" --data-binary "$3" "https://localhost:29000$2"
+    # The body goes through stdin, never argv: it can hold a password.
+    # api NS PATH BODY [METHOD [curl options...]]
+    path=$2 body=$3 m=${4:-POST}; shift $(( $# >= 4 ? 4 : 3 ))
+    printf '%s' "$body" | curl -sk -K "$DIR/curl-admin" -H "Origin: https://localhost:29000" -H 'Content-Type: application/json' -X "$m" "$@" --data-binary @- "https://localhost:29000$path"
+    unset body
   else
     curl -sk -K "$DIR/curl-admin" "https://localhost:29000$2"
   fi
@@ -289,7 +293,10 @@ test_aos() {
     new=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
     body=$(CUR=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.initial-admin-password}' | base64 -d) NEW=$new \
       python3 -c 'import json,os;print(json.dumps({"current_password":os.environ["CUR"],"new_password":os.environ["NEW"]}))')
-    api sig-aos /api/me/password "$body" >/dev/null && printf '%s' "$new" >"$DIR/admin-pw-sig-aos"
+    # Kept only once the server took it, so a refused change can't leave a
+    # wrong password behind for the next run.
+    if [ "$(api sig-aos /api/me/password "$body" POST -w '%{http_code}' -o /dev/null)" = 200 ]; then printf '%s' "$new" >"$DIR/admin-pw-sig-aos"
+    else bad "the first admin password could not be changed"; fi
     unset body new
   fi
   token=$(kubectl -n sig-aos get secret aos-signalith-secrets -o jsonpath='{.data.ingest-token}' | base64 -d)
