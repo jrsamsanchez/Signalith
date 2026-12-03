@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -156,6 +157,31 @@ func TestStoreDirectoryUsers(t *testing.T) {
 	s.Create(context.Background(), newUser("carol", Viewer))
 	if _, err := s.SeeDirectoryUser(context.Background(), DirectoryUser{Username: "carol", Role: Admin}); !errors.Is(err, ErrExists) {
 		t.Errorf("takeover of a local name: %v", err)
+	}
+}
+
+// Generated passwords are 16 characters from the alphabet in groups of
+// four, and every character of the alphabet comes up.
+func TestGeneratePasswordFormat(t *testing.T) {
+	const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+	format := regexp.MustCompile(`^[` + alphabet + `]{4}(-[` + alphabet + `]{4}){3}$`)
+	seen := map[rune]int{}
+	for i := 0; i < 2000; i++ {
+		p := GeneratePassword()
+		if !format.MatchString(p) {
+			t.Fatalf("generated %q", p)
+		}
+		for _, r := range strings.ReplaceAll(p, "-", "") {
+			seen[r]++
+		}
+	}
+	for _, r := range alphabet {
+		if seen[r] == 0 {
+			t.Errorf("%q never came up in 2000 passwords", r)
+		}
+	}
+	if len(seen) != len(alphabet) {
+		t.Errorf("%d characters came up, want %d", len(seen), len(alphabet))
 	}
 }
 

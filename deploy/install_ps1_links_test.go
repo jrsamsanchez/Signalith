@@ -42,4 +42,9 @@ func TestInstallPS1RemovesConfigLinksFirst(t *testing.T) {
 	if strings.Contains(fn, "-Recurse") || !strings.Contains(fn, `@("Junction", "SymbolicLink") -contains $item.LinkType`) {
 		t.Error("Remove-FolderLinks must look into folders itself, never through a reparse point, and remove only junctions and symbolic links")
 	}
+	// A file's access list is the same under all its names, so a hard
+	// link to a file elsewhere loses its name in the folder too.
+	if !strings.Contains(fn, "FindFirstFileNameW") || !strings.Contains(fn, "[SignalithFileNames]::Of($item.FullName)") {
+		t.Error("Remove-FolderLinks must remove the names in the folder of files that have other names (hard links) outside it")
+	}
 }

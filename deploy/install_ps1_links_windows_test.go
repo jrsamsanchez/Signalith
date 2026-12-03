@@ -35,7 +35,8 @@ type linkSetup struct {
 // Modify as an earlier install left it, with a file in a subfolder that
 // has an entry of its own, and target, owned by this account (not
 // Administrators) with an entry of its own for markerSID and a file. kind
-// is "junction" (mklink /J) or "symlink" (a symbolic link to a folder).
+// is "junction" (mklink /J), "symlink" (a symbolic link to a folder) or
+// "hardlink" (another name of target's file).
 func newLinkSetup(t *testing.T, kind string) *linkSetup {
 	t.Helper()
 	root := t.TempDir()
@@ -73,6 +74,10 @@ func newLinkSetup(t *testing.T, kind string) *linkSetup {
 	case "symlink":
 		if err := os.Symlink(s.target, s.link); err != nil {
 			needOnCI(t, "symbolic link: %v", err)
+		}
+	case "hardlink":
+		if err := os.Link(filepath.Join(s.target, "secret.txt"), s.link); err != nil {
+			needOnCI(t, "hard link: %v", err)
 		}
 	}
 	s.before = s.snapshot(t)
@@ -165,10 +170,11 @@ Grant-ServiceAccess $ConfigDir "Modify"
 `
 
 // A junction or symbolic link the service put in the config folder, to
-// a folder of an administrator's, is removed by install.ps1 before its
-// icacls lines run, and neither they nor the service's inherited Modify
-// reach that folder: its owner and access list stay as they were, while
-// what really is in the config folder is still reset. (SH-07)
+// a folder of an administrator's, or a hard link to a file of one, is
+// removed by install.ps1 before its icacls lines run, and neither they nor
+// the service's inherited Modify reach that folder or file: its owner and
+// access list stay as they were, while what really is in the config
+// folder is still reset. (SH-07)
 func TestInstallPS1LeavesWhatConfigLinksLeadTo(t *testing.T) {
 	requireAdmin(t)
 	ps, err := exec.LookPath("powershell.exe")
@@ -184,7 +190,7 @@ func TestInstallPS1LeavesWhatConfigLinksLeadTo(t *testing.T) {
 	if err := os.WriteFile(harness, []byte(installPS1Harness), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"junction", "symlink"} {
+	for _, kind := range []string{"junction", "symlink", "hardlink"} {
 		t.Run(kind, func(t *testing.T) {
 			s := newLinkSetup(t, kind)
 			out, err := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", harness,
@@ -227,12 +233,13 @@ func TestInstallPS1LeavesWhatConfigLinksLeadTo(t *testing.T) {
 // in deploy/windows/install.ps1 up to 0.4.2: /setowner /T on the config
 // folder, /inheritance:r /grant:r, and /reset /T on what is in it) follow
 // a junction or symbolic link in the config folder and change the owner
-// and access list of the folder it leads to. This shows the SH-07 open
-// question is real, and why Remove-FolderLinks runs first: if Windows
-// ever stops following, this test says so and can be dropped.
+// and access list of the folder it leads to, and change a file elsewhere
+// that has a name (hard link) in the config folder. This shows the SH-07
+// open question is real, and why Remove-FolderLinks runs first: if
+// Windows ever stops following links, this test says so.
 func TestOldIcaclsFollowConfigLinks(t *testing.T) {
 	requireAdmin(t)
-	for _, kind := range []string{"junction", "symlink"} {
+	for _, kind := range []string{"junction", "symlink", "hardlink"} {
 		t.Run(kind, func(t *testing.T) {
 			s := newLinkSetup(t, kind)
 			for _, args := range [][]string{
@@ -252,3 +259,24 @@ func TestOldIcaclsFollowConfigLinks(t *testing.T) {
 		})
 	}
 }
+
+// installPS1RecursiveIcacls runs, exactly as install.ps1 has them, the
+// icacls lines of Protect-ConfigFolder that go through what is in the
+// config folder (/T), and only those: Remove-FolderLinks is not run.
+const installPS1RecursiveIcacls = `param([string]$Script, [string]$ConfigDir)
+$ErrorActionPreference = "Stop"
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($Script, [ref]$tokens, [ref]$errors)
+if ($errors) { $errors | Format-List; exit 1 }
+$fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq "Protect-ConfigFolder" }, $true)
+if (-not $fn) { throw "install.ps1 has no Protect-ConfigFolder" }
+$admins = "S-1-5-32-544"
+$lines = @($fn.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq "icacls" -and $n.Extent.Text -match ' /T( |$)' }, $true))
+if ($lines.Count -eq 0) { throw "Protect-ConfigFolder has no recursive icacls line" }
+foreach ($line in $lines) {
+  if ($line.Extent.Text -notmatch ' /L( |$)') { throw "without /L: $($line.Extent.Text)" }
+  Write-Output "RUN $($line.Extent.Text)"
+  & ([scriptblock]::Create($line.Extent.Text))
+  Write-Output "EXIT $LASTEXITCODE"
+}
+`

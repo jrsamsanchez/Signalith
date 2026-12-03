@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -347,8 +348,8 @@ func installService(m *mgr.Mgr, path string) error {
 }
 
 // outsideAccessRevoked is a value in the service's registry key, set
-// once revokeOutsideAccess has run: access an administrator gives by
-// hand afterwards, as the warnings say, is kept.
+// once revokeOutsideAccess has dealt with every path: access an
+// administrator gives by hand afterwards, as the warnings say, is kept.
 const outsideAccessRevoked = "SignalithOutsideAccessRevoked"
 
 // revokeOutsideAccess takes back the access earlier versions gave
@@ -358,7 +359,9 @@ const outsideAccessRevoked = "SignalithOutsideAccessRevoked"
 // install, upgrade or repair with this version; the service's registry
 // key, which only administrators can change, remembers that it did.
 // Nothing in the allowed places is touched, entries that deny access are
-// kept, and a failure is a warning, never a failed install. The program's
+// kept, and a failure is a warning, never a failed install. The key is
+// set only when every path was dealt with, so a path that could not be
+// checked is tried again at the next upgrade or repair. The program's
 // folder keeps "Read & execute", which install.ps1 gives it.
 func revokeOutsideAccess(sid string, outside []string, limits grantLimits) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+serviceName, registry.QUERY_VALUE|registry.SET_VALUE)
@@ -370,14 +373,16 @@ func revokeOutsideAccess(sid string, outside []string, limits grantLimits) {
 	if done, _, err := k.GetIntegerValue(outsideAccessRevoked); err == nil && done == 1 {
 		return
 	}
-	for _, p := range outside {
+	all := revokeEach(outside, func(p string) error {
 		removed, err := revokeServiceAccess(p, sid, limits.refusal)
 		if err != nil {
-			fmt.Printf("Warning: could not check %s for access an earlier version gave %s (%v). To take it back: icacls \"%s\" /remove:g \"*%s\"\n", p, serviceAccount, err, p, sid)
-			continue
+			if !errors.Is(err, fs.ErrNotExist) {
+				fmt.Printf("Warning: could not check %s for access an earlier version gave %s (%v). The next upgrade or repair tries again. To take it back now: icacls \"%s\" /remove:g \"*%s\"\n", p, serviceAccount, err, p, sid)
+			}
+			return err
 		}
 		if !removed {
-			continue
+			return nil
 		}
 		fmt.Printf("Removed the access an earlier version gave %s to %s, which is outside Signalith's folders. If the service needs it, set the folder in the service's environment (such as SIGNALITH_ARCHIVE_DIR) or give it again with the command above.\n", serviceAccount, p)
 		if winEqual(realPath(p), limits.program) {
@@ -385,6 +390,10 @@ func revokeOutsideAccess(sid string, outside []string, limits grantLimits) {
 				fmt.Printf("Warning: could not give %s Read & execute on %s again (%v). Run: icacls \"%s\" /grant \"*%s:(OI)(CI)RX\"\n", serviceAccount, p, err, p, sid)
 			}
 		}
+		return nil
+	})
+	if !all {
+		return
 	}
 	if err := k.SetDWordValue(outsideAccessRevoked, 1); err != nil {
 		fmt.Printf("Warning: could not note in the registry that access given outside Signalith's folders was checked (%v); the next upgrade checks again.\n", err)

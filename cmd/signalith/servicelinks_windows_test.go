@@ -6,6 +6,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -208,6 +210,11 @@ func TestRevokeServiceAccess(t *testing.T) {
 	if removed, err := revokeServiceAccess(outside, sid, l.refusal); err != nil || removed {
 		t.Errorf("again: removed %v, %v; want nothing to remove", removed, err)
 	}
+	// A path that is gone reads as "does not exist", which revokeEach
+	// counts as dealt with, so it does not hold back the registry note.
+	if _, err := revokeServiceAccess(filepath.Join(outside, "gone"), sid, l.refusal); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a path that is gone: %v; want one that does not exist", err)
+	}
 	// A file outside: its Read & execute goes, an entry that denies stays.
 	f := filepath.Join(outside, "cert.pem")
 	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
@@ -227,5 +234,59 @@ func TestRevokeServiceAccess(t *testing.T) {
 	}
 	if deny := deniedTo(t, f, sid); deny&configChangeRights != configChangeRights {
 		t.Errorf("the entry that denies was removed too: %#x", deny)
+	}
+}
+
+// A file in the folder with another name (hard link) outside it, which
+// may be a file of anyone's, loses its name in the folder before the
+// grant, so the entry passed down never reaches it; a file whose names
+// are all in the folder is kept. (SH-07)
+func TestGrantRemovesHardLinksOut(t *testing.T) {
+	sid := "S-1-5-80-1111111111-2222222222-3333333333-4044444444-1555555555"
+	root := t.TempDir()
+	config, target := filepath.Join(root, "config"), filepath.Join(root, "target")
+	sub := filepath.Join(config, "data")
+	for _, d := range []string{config, sub, target} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret, linked := filepath.Join(target, "secret.txt"), filepath.Join(sub, "linked.txt")
+	a, b := filepath.Join(sub, "a.txt"), filepath.Join(config, "b.txt")
+	for _, f := range []string{secret, a} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(secret, linked); err != nil {
+		needOnCI(t, "hard link: %v", err)
+	}
+	if err := os.Link(a, b); err != nil {
+		needOnCI(t, "hard link: %v", err)
+	}
+	if names, err := fileNames(secret); err != nil || len(names) != 2 {
+		t.Fatalf("names of %s: %q, %v; want 2", secret, names, err)
+	}
+	before := securityOf(t, secret)
+	l := windowsGrantLimits(filepath.Join(`C:\Program Files\Signalith`, "signalith.exe"), config, nil)
+	if err := grantServiceAccess(config, sid, modifyAccess, true, l.refusal); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(linked); !os.IsNotExist(err) {
+		t.Errorf("the hard link to a file outside is still in the folder: %v", err)
+	}
+	if _, err := os.Stat(secret); err != nil {
+		t.Errorf("the file outside was removed: %v", err)
+	}
+	if after := securityOf(t, secret); after != before {
+		t.Errorf("the grant changed the file outside through its hard link:\n%s\n->\n%s", before, after)
+	}
+	for _, f := range []string{a, b} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("%s, whose names are all in the folder, was removed: %v", f, err)
+		}
+	}
+	if !strings.Contains(securityOf(t, a), sid) {
+		t.Errorf("the entry was not passed down to %s", a)
 	}
 }
