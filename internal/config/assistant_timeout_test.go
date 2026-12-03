@@ -4,6 +4,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,5 +54,33 @@ func TestAssistantTimeouts(t *testing.T) {
 	c.Assistant.Provider, c.Assistant.Model, c.Assistant.RequestTimeout = "openai", "llama3.1", "15m"
 	if cl := c.AssistantClient(); cl == nil || cl.HTTP.Timeout != 15*time.Minute {
 		t.Errorf("client timeout: got %+v, want 15m", cl)
+	}
+}
+
+// assistant.mask_fields unset masks user names and email addresses, set
+// it is kept as it is, and "none" masks only what is always masked
+// (SH-29).
+func TestAssistantMaskFields(t *testing.T) {
+	for _, tc := range []struct {
+		set  []string
+		want []string
+	}{
+		{nil, DefaultMaskFields},
+		{[]string{" ", ""}, DefaultMaskFields},
+		{[]string{"src", "_raw"}, []string{"src", "_raw"}},
+		{[]string{"none"}, nil},
+		{[]string{"None", "_raw"}, []string{"_raw"}},
+	} {
+		c := &Config{}
+		c.Assistant.MaskFields = tc.set
+		if got := c.AssistantMaskFields(); !slices.Equal(got, tc.want) {
+			t.Errorf("mask_fields %q: %q, want %q", tc.set, got, tc.want)
+		}
+	}
+	// The default is a copy: changing what was returned changes nothing.
+	c := &Config{}
+	c.AssistantMaskFields()[0] = "x"
+	if DefaultMaskFields[0] != "user" {
+		t.Errorf("the default was changed: %q", DefaultMaskFields)
 	}
 }

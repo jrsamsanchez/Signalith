@@ -357,8 +357,15 @@ without a MAC that was not in the folder at the upgrade (copied back in from a b
 later, say, or with the folder not mounted when the server first started) needs the
 setting below to restore.
 
+With encryption off, plain archives need a MAC as well, since otherwise anyone who
+can write to the archive folder could add a day of their own. Plain archives
+without a MAC are listed the same way, the first time a version with this check
+starts (by their whole manifest, so a listed one can't be changed to name another
+day), and keep reading while encryption stays off. A plain archive without a MAC
+that wasn't listed then needs the setting below.
+
 Plain archives written before encryption was turned on, or by a version before
-manifests had MACs, are therefore refused while encryption is on, and so are the
+manifests had MACs, are refused while encryption is on, and so are the
 encrypted ones above that were not listed at the upgrade. If you know where such an
 archive came from, let this server read them for as long as you restore them:
 
@@ -525,7 +532,7 @@ retention:
 | `retention.interval` | `1h` | How often policies are enforced (5m to 24h) |
 | `retention.archive_dir` | `archive` next to `lookups.dir` | Archive folder; relative paths are relative to signalith.yaml. `SIGNALITH_ARCHIVE_DIR` overrides it |
 | `retention.encrypt_archives` | `true` | Encrypt archive files ([Encryption](#encryption)); only signalith.yaml can turn it off |
-| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and encrypted ones without a MAC not listed at the upgrade ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
+| `retention.allow_unauthenticated_archives` | `false` | Read plain archives whose manifest no key authenticates while archives are encrypted, and archives without a MAC not listed at the upgrade ([Authenticated manifests](#authenticated-manifests)); only signalith.yaml can set it |
 | `retention.default` | none | Default event policy: `keep_days`, `max_size_gb`, `compact_after_days`, `cold_after_days`, `archive` |
 | `retention.policies.<id>` | none | Policy for one category (IDs above). Findings and cases accept only `keep_days` |
 | `retention.guard.enabled` | `true` | Disk guard on or off |

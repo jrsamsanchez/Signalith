@@ -49,6 +49,29 @@ const (
 // a variable for tests.
 var HeldRetry = time.Minute
 
+// HealEvery is how often the sink checks the current audit index for an
+// ingest pipeline even when nothing is refused: a pipeline that drops
+// records makes OpenSearch answer that it stored them. A variable for
+// tests.
+var HealEvery = 5 * time.Minute
+
+// healNow checks the current month's audit index for an ingest pipeline
+// every HealEvery.
+func (s *Sink) healNow(ctx context.Context) {
+	s.mu.Lock()
+	client, prefix := s.client, s.prefix
+	due := s.now().Sub(s.healed) >= HealEvery
+	if due {
+		s.healed = s.now()
+	}
+	s.mu.Unlock()
+	d, ok := client.(settingsDoer)
+	if !due || !ok {
+		return
+	}
+	s.healIndex(ctx, d, IndexName(prefix, s.now()))
+}
+
 // settingsDoer is the part of store.Client the sink uses to look at and
 // fix the audit index's settings.
 type settingsDoer interface {

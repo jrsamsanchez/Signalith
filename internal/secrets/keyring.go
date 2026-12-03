@@ -260,6 +260,16 @@ func (k *Keyring) Seal(field, plain string) (string, error) {
 	if plain == "" || IsSealed(plain) {
 		return plain, nil
 	}
+	cur, err := k.ensureOrCreate()
+	if err != nil {
+		return "", fmt.Errorf("could not encrypt %s: %w", field, err)
+	}
+	return cur.seal(field, plain)
+}
+
+// ensureOrCreate returns the master key in use, making one if there is
+// none yet.
+func (k *Keyring) ensureOrCreate() (*masterKey, error) {
 	k.mu.Lock()
 	err := k.ensure()
 	var made *Source
@@ -277,12 +287,12 @@ func (k *Keyring) Seal(field, plain string) (string, error) {
 	}
 	k.mu.Unlock()
 	if err != nil {
-		return "", fmt.Errorf("could not encrypt %s: %w", field, err)
+		return nil, err
 	}
 	if made != nil && k.OnCreate != nil {
 		k.OnCreate(*made)
 	}
-	return cur.seal(field, plain)
+	return cur, nil
 }
 
 // Open decrypts a value stored for the setting field. Plain text is

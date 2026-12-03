@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jrsamsanchez/signalith/internal/query"
+	"github.com/jrsamsanchez/signalith/internal/redact"
 )
 
 // AlwaysMasked are field name patterns whose values are never sent,
@@ -132,17 +133,43 @@ func (m *Masker) Value(field string, v any) any {
 }
 
 // Row returns a copy of a row with masked fields replaced and, when
-// _raw is masked, the event text left out. Free text in other fields is
-// masked later, by Text, once every masked value is known.
+// _raw is masked, the event text left out. Text in the other fields that
+// looks like a credential (password=..., a Bearer token, an access key)
+// becomes [masked], whatever the field is called. Free text in other
+// fields is masked later, by Text, once every masked value is known.
 func (m *Masker) Row(row map[string]any) map[string]any {
 	out := make(map[string]any, len(row))
 	for k, v := range row {
 		if k == "_raw" && m.dropRaw {
 			continue
 		}
-		out[k] = m.Value(k, v)
+		out[k] = secretsIn(m.Value(k, v))
 	}
 	return out
+}
+
+// secretsIn masks credentials in the text of a field's value (see
+// redact.Secrets). Each value is masked on its own, so a field named like
+// a credential word, such as signature, keeps its value: only text inside
+// the value is looked at.
+func secretsIn(v any) any {
+	switch x := v.(type) {
+	case string:
+		return redact.Secrets(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = secretsIn(e)
+		}
+		return out
+	case []string:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = redact.Secrets(e)
+		}
+		return out
+	}
+	return v
 }
 
 // Text replaces every masked value seen so far wherever it appears in s,

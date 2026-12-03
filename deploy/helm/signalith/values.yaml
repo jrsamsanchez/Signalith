@@ -138,11 +138,14 @@ ingress:
   #         pathType: Prefix
   hosts: []
   # The certificates the controller serves, as kubernetes.io/tls Secrets
-  # (from cert-manager, for example). Without one the controller may serve
-  # the web page over plain HTTP. For example:
+  # (from cert-manager, for example). An enabled Ingress needs one, so
+  # passwords never cross the network in plain HTTP. For example:
   #   - secretName: siem-example-com-tls
   #     hosts: [siem.example.com]
   tls: []
+  # Render the Ingress without tls. Only when something in front of the
+  # controller (a cloud load balancer, say) already serves HTTPS.
+  allowPlainHTTP: false
 
 # Vulnerability scanners: servers that only scan the networks picked for
 # them on the Vulnerabilities page, from inside the cluster, and never run

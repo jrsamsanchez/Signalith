@@ -128,9 +128,10 @@ since:
   (up to 10 MB), already chained and signed, writes an `audit.refused` line and tries the kept
   lines again every minute. Before each try it takes any ingest pipeline off the audit index:
   Signalith never sets one there, and one that fails makes OpenSearch refuse every line; taking
-  one off is logged as an `audit.tamper` line. The
-  **Audit records lost or settings tampered with** alert goes out for `audit.refused` even
-  while OpenSearch refuses everything.
+  one off is logged as an `audit.tamper` line. A pipeline can also drop lines while OpenSearch
+  answers that it stored them, so the server checks the current audit index for one every five
+  minutes as well. The **Audit records lost or settings tampered with** alert goes out for
+  `audit.refused` and `audit.tamper` even while OpenSearch cannot be read.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells
   that gap from a removal.
@@ -144,10 +145,12 @@ since:
   lines, still names them.
 
 The server that runs the background jobs also runs the check every hour after the
-checkpoint, over the last 25 hours (the last 35 days in the first hour of each day, UTC). Lines
-it finds changed or removed in two checks in a row (a gap seen once may be lines still on their
-way) are reported once in an `audit.tamper` line, which the **Audit records lost or settings
-tampered with** alert is about.
+checkpoint, over the last 25 hours (the last 35 days when it starts running the jobs and in the
+first hour of each day, UTC). When it finds lines changed or removed, it checks again ten
+minutes later (a gap seen once may be lines still on their way), and reports those still so
+once, in an `audit.tamper` line, which the **Audit records lost or settings tampered with**
+alert is about. A server that restarts, or takes the jobs over, may report a problem that is
+still there once more.
 
 Check with **Check integrity** on this page, `GET /api/audit/verify`, or from the shell:
 

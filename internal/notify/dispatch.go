@@ -322,6 +322,9 @@ func (d *Dispatcher) collectAudit(ctx context.Context, s Settings, now time.Time
 		d.mu.Unlock()
 		list, truncated, err := src.AuditRecords(ctx, auditMatch(one, since), MaxAudit)
 		if err != nil {
+			// What a source returns with its error (WithRefusals: this
+			// server's own records) is still sent; nothing counts as read.
+			gather(o, list)
 			failed = err
 			break
 		}

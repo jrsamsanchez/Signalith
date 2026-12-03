@@ -314,11 +314,22 @@ func TestClusterExportToFiles(t *testing.T) {
 	}
 	t.Setenv("SIGNALITH_STATE_DIR", stateA)
 
+	// Events stored by month, which the previous version will not delete
+	// (SH-25), next to a day's.
+	at := time.Now().UTC()
+	month := "cx-endpoint-" + at.Format("2006.01")
+	day := "cx-endpoint-" + at.Format("2006.01.02")
+	fake.Put(month, "m1", map[string]any{"user": "alice"})
+	fake.Put(day, "d1", map[string]any{"user": "bob"})
+
 	before := len(fakeDocs(t, fake, shared.ConfigIndex("cx")))
 	out2 := filepath.Join(t.TempDir(), "retire")
 	out, err = run("export", "-retire", "--to-files", out2, "-yes")
 	if err != nil {
 		t.Fatalf("-retire: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "warning: OpenSearch holds 1 index of events stored by month: "+month+".") || strings.Contains(out, day) {
+		t.Errorf("-retire does not warn about the monthly index alone:\n%s", out)
 	}
 	indices := fake.Indices()
 	if slices.Contains(indices, shared.ConfigIndex("cx")) {

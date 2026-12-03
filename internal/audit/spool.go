@@ -152,6 +152,8 @@ type Sink struct {
 	heldBytes   int64
 	heldTried   time.Time
 	lastRefusal string
+	// healed is when the audit index was last checked for a pipeline.
+	healed time.Time
 }
 
 // segment is one closed spool file, with its first and last chained
@@ -191,6 +193,7 @@ func NewSink(opts SinkOptions) *Sink {
 	s.load()
 	s.loadHead()
 	s.loadHeld()
+	s.healed = s.now()
 	return s
 }
 
@@ -767,6 +770,7 @@ func (s *Sink) Flush(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 	}
+	s.healNow(ctx)
 	s.retryHeld(ctx)
 	s.mu.Lock()
 	if s.failing {

@@ -12,7 +12,55 @@ packages:
   - git
   - jq
   - python3-yaml
+  - nftables
 write_files:
+  # The cloud's metadata service hands out this machine's user data, which
+  # on signalith-1 holds the lab's SSH key. Only root (cloud-init) may reach
+  # it during boot, nothing at all once cloud-init has finished, and never a
+  # container.
+  - path: /etc/lab-metadata.nft
+    content: |
+      table inet lab_metadata
+      delete table inet lab_metadata
+      table inet lab_metadata {
+        chain output {
+          type filter hook output priority 0; policy accept;
+          ip daddr 169.254.169.254 meta skuid != 0 drop
+        }
+        chain forward {
+          type filter hook forward priority 0; policy accept;
+          ip daddr 169.254.169.254 drop
+        }
+      }
+  - path: /etc/systemd/system/lab-metadata.service
+    content: |
+      [Unit]
+      Description=Block the cloud metadata service for all but root
+      DefaultDependencies=no
+      Before=network-pre.target
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/lab-metadata.nft
+
+      [Install]
+      WantedBy=sysinit.target
+  - path: /etc/systemd/system/lab-metadata-closed.service
+    content: |
+      [Unit]
+      Description=Block the cloud metadata service for root too
+      Requires=lab-metadata.service
+      After=lab-metadata.service cloud-final.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft add rule inet lab_metadata output ip daddr 169.254.169.254 drop
+
+      [Install]
+      WantedBy=multi-user.target
   - path: /etc/hosts
     append: true
     encoding: b64
@@ -62,7 +110,10 @@ write_files:
 %{ endif ~}
 runcmd:
   - netplan apply
-%{ if conductor ~}
   - systemctl daemon-reload
+  - systemctl enable --now lab-metadata.service
+  - systemctl enable lab-metadata-closed.service
+  - systemctl start --no-block lab-metadata-closed.service
+%{ if conductor ~}
   - systemctl start --no-block lab-setup.service
 %{ endif ~}

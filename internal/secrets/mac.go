@@ -92,6 +92,16 @@ func (k *Keyring) MAC(field string, msg []byte) (string, error) {
 	return cur.makeMAC(field, msg), nil
 }
 
+// MACOrCreate is MAC, making a master key if there is none yet, as Seal
+// does.
+func (k *Keyring) MACOrCreate(field string, msg []byte) (string, error) {
+	cur, err := k.ensureOrCreate()
+	if err != nil {
+		return "", err
+	}
+	return cur.makeMAC(field, msg), nil
+}
+
 // CheckMAC is Key.CheckMAC with the master key in use or the previous
 // one.
 func (k *Keyring) CheckMAC(field string, msg []byte, tag string) error {
