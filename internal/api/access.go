@@ -239,7 +239,7 @@ func (s *Server) allow(rt route, next http.Handler) http.Handler {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": p.lostTenant, "code": "tenant_unavailable"})
 			return
 		}
-		if !rt.Anytime && !rt.SwitchesTenant && s.tenantChanged(w, r, p) {
+		if !rt.Anytime && !rt.SwitchesTenant && s.tenantChanged(w, r, p, rt) {
 			return
 		}
 		if !rt.Platform && !rt.Anytime && !rt.Shared && !s.servesTenant(p.Active) {

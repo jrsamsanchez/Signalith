@@ -73,4 +73,27 @@ func TestStaleTabIsRefusedAfterASwitch(t *testing.T) {
 	if code, body := callTenant(t, ts, "GET", "/api/cases", "", "acme", cookie); body["code"] == "tenant_changed" {
 		t.Errorf("fresh tab = %d %v", code, body)
 	}
+
+	// A request without the header, as from a script holding the cookie,
+	// still reads, but changes nothing in acme: it is refused with 428
+	// naming the header and the tenant. With the header, it goes through
+	// (to the 503 this test server, which runs no tenants, answers).
+	if code, body := callTenant(t, ts, "GET", "/api/cases", "", "", cookie); code == http.StatusPreconditionRequired || body["code"] == "tenant_changed" {
+		t.Errorf("read without the header = %d %v", code, body)
+	}
+	code, body := callTenant(t, ts, "POST", "/api/cases", `{"title":"Which customer?"}`, "", cookie)
+	if msg, _ := body["error"].(string); code != http.StatusPreconditionRequired || body["code"] != "tenant_header_required" ||
+		body["active"] != "acme" || !strings.Contains(msg, tenantHeader) || !strings.Contains(msg, `"acme"`) {
+		t.Errorf("write without the header = %d %v", code, body)
+	}
+	if code, body := callTenant(t, ts, "POST", "/api/cases", `{"title":"Acme: CFO mailbox"}`, "acme", cookie); code == http.StatusPreconditionRequired || body["code"] == "tenant_changed" {
+		t.Errorf("write with the header = %d %v", code, body)
+	}
+	// Back in the default tenant, no header is needed.
+	if code, body := callTenant(t, ts, "POST", "/api/tenants/switch", `{"tenant":"default"}`, "acme", cookie); code != 200 {
+		t.Fatalf("switch back = %d %v", code, body)
+	}
+	if code, body := callTenant(t, ts, "POST", "/api/cases", `{"title":"Ours"}`, "", cookie); code != http.StatusCreated {
+		t.Errorf("write in the default tenant without the header = %d %v", code, body)
+	}
 }
