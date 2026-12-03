@@ -31,11 +31,11 @@ You do not need to memorize the syntax:
   it runs (see [How queries run](#how-queries-run)).
 - **Starter hunts** on the empty search page cover brute force, new accounts, encoded
   PowerShell and more.
-- **Saved and recent searches.** *Saved* in the query bar keeps a search with its
+- **Saved and recent searches** (from the release after 0.4.2). *Saved* in the query bar keeps a search with its
   time range under a name, and lists your last searches. Saved searches are your own
   and follow you to any browser (`GET`, `PUT /api/me/search-views`); recent ones stay
   in this browser until you sign out.
-- **Custom time range.** *Custom range…* at the end of the time picker takes a start
+- **Custom time range** (from the release after 0.4.2). *Custom range…* at the end of the time picker takes a start
   and an end, and writes them into the query as `earliest=` and `latest=`. A click on
   a bar of the events-over-time chart narrows the search to that bar's time.
 

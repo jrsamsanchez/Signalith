@@ -361,7 +361,7 @@ without a MAC that was not in the folder at the upgrade (copied back in from a b
 later, say, or with the folder not mounted when the server first started) needs the
 setting below to restore.
 
-With encryption off, plain archives need a MAC as well, since otherwise anyone who
+From the release after 0.4.2, with encryption off, plain archives need a MAC as well, since otherwise anyone who
 can write to the archive folder could add a day of their own. Plain archives
 without a MAC are listed the same way, the first time a version with this check
 starts (by their whole manifest, so a listed one can't be changed to name another

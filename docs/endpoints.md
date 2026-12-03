@@ -125,7 +125,7 @@ The **Log agent** column says one of:
     not the cluster's (in use, next, previous or retired), nor one a server uses or hands
     out. It also shows for a `ca.pem` with more than 8. Someone may have put it there:
     check the computer, then give it a new configuration.
-- **Reinstalled? Name held**: a [Signalith Agent](signalith-agent.md) with this
+- **Reinstalled? Name held** (from the release after 0.4.2): a [Signalith Agent](signalith-agent.md) with this
   computer's name asked for a [key of its own](agent-tokens.md#computer-keys) in the last
   24 hours and was refused, because the key the computer got before still holds the name.
   This is what a computer installed again, or rebuilt, looks like: the new install has no

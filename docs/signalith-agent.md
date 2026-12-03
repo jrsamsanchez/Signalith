@@ -477,6 +477,9 @@ To see what the server hands out, run `signalith agent-programs status` on it.
 
 ## Computers without internet access
 
+!!! note "Arriving with the next release"
+    Installing from package files is on `main` and comes with the release after 0.4.2.
+
 On Linux, download Fluent Bit's package for the computer's system and processor (a `.deb`
 on Ubuntu and Debian, a `.rpm` on the others) from
 [Fluent Bit's site](https://docs.fluentbit.io/manual/installation/downloads/linux) or
@@ -530,7 +533,7 @@ sudo sh /opt/signalith-agent/lib/install-macos.sh --uninstall
 
 Then revoke the line's token in **Add data > Agent tokens** if no other computer uses it.
 
-Removing the agent deletes the computer's key, but Signalith keeps the computer's name
+Removing the agent deletes the computer's key, but (from the release after 0.4.2) Signalith keeps the computer's name
 held by it, so nothing else can report as that computer. If you install the agent on the
 same computer again (or rebuild it), its new install is refused a key, and its row on the
 **Endpoints** page shows **Reinstalled? Name held**: an admin opens the row and clicks
