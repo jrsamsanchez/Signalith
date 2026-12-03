@@ -404,7 +404,7 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		s := &detect.Scheduler{
 			Library: lib, Engine: eng, Findings: fstore, Log: log,
 			Risk: &risk.Store{Client: cl, Prefix: prefix}, Assets: lists,
-			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle,
+			MaxFindingsPerRun: c.Detections.MaxFindingsPerRun, Settle: detect.DefaultSettle, LateLimiter: serverLateRuns,
 			Runtime: cl, RuntimeIndex: runtimeIndex,
 		}
 		s.SetCatchUp(c.DetectionsCatchUp())
@@ -696,3 +696,7 @@ func runWhileLeader(ctx context.Context, leader func() bool, jobs []cluster.Job)
 		}
 	}
 }
+
+// serverLateRuns bounds the earlier slots every tenant's detections on
+// this server run again for late events, together (detect.LateLimiter).
+var serverLateRuns = detect.NewLateLimiter(detect.DefaultLateRunsPerMinute)

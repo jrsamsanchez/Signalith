@@ -91,28 +91,26 @@ type DetState struct {
 	// LateFrom where to ask for written events from when the last
 	// question failed, LateError why it or a run of a slot failed, and
 	// LateDropped how many slots waiting were dropped (see late.go).
-	LateSlots   []time.Time `json:"late_slots,omitempty"`
-	LateFrom    time.Time   `json:"late_from,omitzero"`
-	LateError   string      `json:"late_error,omitempty"`
-	LateDropped int64       `json:"late_dropped,omitempty"`
-	// LateDue is, for each of LateSlots, when it may run again (zero:
-	// now); LateRecent the slots that ran again lately, and when.
+	LateSlots   []lateSlot `json:"late_queue,omitempty"`
+	LateFrom    time.Time  `json:"late_from,omitzero"`
+	LateError   string     `json:"late_error,omitempty"`
+	LateDropped int64      `json:"late_dropped,omitempty"`
+	// LateRecent are the slots that ran again lately, and when.
 	// LateHour and LateHourRuns are the rule's hour of lateRunsPerHour.
 	// LateExpired counts the slots given up, waiting longer than
 	// LateHorizon; LateMissedAt is when slots were last dropped or given
 	// up, LateHeldAt when the bounds last held slots back, LateSenders
 	// who sent most of those late events (asked at LateSendersAt), and
 	// LateNoted when the rule last wrote LateAuditMessage.
-	LateDue       []time.Time `json:"late_due,omitempty"`
-	LateRecent    []lateRan   `json:"late_recent,omitempty"`
-	LateHour      time.Time   `json:"late_hour,omitzero"`
-	LateHourRuns  int         `json:"late_hour_runs,omitempty"`
-	LateExpired   int64       `json:"late_expired,omitempty"`
-	LateMissedAt  time.Time   `json:"late_missed_at,omitzero"`
-	LateHeldAt    time.Time   `json:"late_held_at,omitzero"`
-	LateSenders   string      `json:"late_senders,omitempty"`
-	LateSendersAt time.Time   `json:"late_senders_at,omitzero"`
-	LateNoted     time.Time   `json:"late_noted,omitzero"`
+	LateRecent    []lateRan `json:"late_recent,omitempty"`
+	LateHour      time.Time `json:"late_hour,omitzero"`
+	LateHourRuns  int       `json:"late_hour_runs,omitempty"`
+	LateExpired   int64     `json:"late_expired,omitempty"`
+	LateMissedAt  time.Time `json:"late_missed_at,omitzero"`
+	LateHeldAt    time.Time `json:"late_held_at,omitzero"`
+	LateSenders   string    `json:"late_senders,omitempty"`
+	LateSendersAt time.Time `json:"late_senders_at,omitzero"`
+	LateNoted     time.Time `json:"late_noted,omitzero"`
 	// Schedule and Enabled are what the rule said when this server last
 	// saw it: a change of either resets the watermark.
 	Schedule  string    `json:"schedule"`
@@ -131,31 +129,13 @@ type DetState struct {
 
 // lateWork is the late work a run of the rule carries over.
 func (st DetState) lateWork() lateWork {
-	w := lateWork{from: st.LateFrom, recent: st.LateRecent, hour: st.LateHour, hourRuns: st.LateHourRuns,
+	return lateWork{slots: st.LateSlots, from: st.LateFrom, recent: st.LateRecent, hour: st.LateHour, hourRuns: st.LateHourRuns,
 		senders: st.LateSenders, sendersAt: st.LateSendersAt}
-	for i, e := range st.LateSlots {
-		ls := lateSlot{End: e}
-		// A version before LateDue wrote the slots alone: they are due.
-		if len(st.LateDue) == len(st.LateSlots) {
-			ls.Due = st.LateDue[i]
-		}
-		w.slots = append(w.slots, ls)
-	}
-	return w
 }
 
 // setLateWork keeps w for the rule's next run.
 func (st *DetState) setLateWork(w lateWork) {
-	st.LateSlots, st.LateDue = nil, nil
-	anyDue := false
-	for _, ls := range w.slots {
-		st.LateSlots = append(st.LateSlots, ls.End)
-		st.LateDue = append(st.LateDue, ls.Due)
-		anyDue = anyDue || !ls.Due.IsZero()
-	}
-	if !anyDue {
-		st.LateDue = nil
-	}
+	st.LateSlots = w.slots
 	st.LateFrom, st.LateRecent, st.LateHour, st.LateHourRuns = w.from, w.recent, w.hour, w.hourRuns
 	st.LateSenders, st.LateSendersAt = w.senders, w.sendersAt
 }

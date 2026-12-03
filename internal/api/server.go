@@ -1570,8 +1570,9 @@ func (s *Server) behindWarnings(now time.Time) []string {
 			"Backtest shows what they would have raised.")
 	}
 	if len(lateHeld) > 0 {
-		out = append(out, "Events dated in the past are arriving faster than "+joinAnd(short(lateHeld))+" may run again for them, so earlier time slots wait. "+
-			"Each detection's health on the Detections page names who sent most of them; if that sender is not yours, revoke its token.")
+		out = append(out, "Earlier time slots wait to run again for late events: "+joinAnd(short(lateHeld))+" had more than their bounds let them run in the last hour. "+
+			"After an outage they catch up by themselves; if events dated in the past keep coming, each detection's health on the Detections page names who sent most of them, "+
+			"and if that sender is not yours, revoke its token.")
 	}
 	if len(lateFailed) > 0 {
 		out = append(out, "Some detections could not look for events that arrived late: "+joinAnd(short(lateFailed))+". Their own windows still ran, and "+

@@ -110,6 +110,22 @@ func (s *Scheduler) claim(ctx context.Context, d *Detection, key string, slot, n
 			// This slot claimed it before: a run of it again.
 			return true, nil
 		}
+		if at, err := time.Parse(time.RFC3339, cur.Slot); err == nil && !slot.IsZero() && slot.Before(at) {
+			// A slot run again for late events, before the slot that
+			// claimed the group last: held only when within the window
+			// of it. One further back proceeds, and leaves the newer
+			// claim as it is.
+			if at.Before(slot.Add(w)) {
+				return false, nil
+			}
+			if fenceOf(cur.Epoch, cur.DetEpoch) > ep {
+				if s.Owned != nil {
+					s.loseBucket(d.ID)
+				}
+				return false, errStaleEpoch
+			}
+			return true, nil
+		}
 		if cur.Until.After(end) {
 			return false, nil
 		}

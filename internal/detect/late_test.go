@@ -6,6 +6,7 @@ package detect
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -487,7 +488,7 @@ func TestFailingSlotDoesNotHoldBackOthers(t *testing.T) {
 		}
 	}
 	st := mustState(t, s, d.ID)
-	if ok < 2 || !slices.ContainsFunc(st.LateSlots, bad.Equal) || st.LateError == "" {
+	if ok < 2 || !slices.ContainsFunc(st.LateSlots, func(w lateSlot) bool { return w.End.Equal(bad) }) || st.LateError == "" {
 		t.Errorf("ran %d others; state %+v", ok, st)
 	}
 }
@@ -502,14 +503,156 @@ func TestSkippedSlotKeepsAsking(t *testing.T) {
 	if want := at.Add(-5*time.Minute - lateOverlap); !st.LateFrom.Equal(want) {
 		t.Errorf("asks from %v, want %v", st.LateFrom, want)
 	}
-	w := lateWork{slots: []lateSlot{{End: at, Due: at.Add(time.Minute)}, {End: at.Add(time.Minute)}}}
+	w := lateWork{slots: []lateSlot{{End: at, Due: at.Add(time.Minute), Events: 3, Found: at}, {End: at.Add(time.Minute)}}}
 	st.setLateWork(w)
-	if got := st.lateWork(); len(got.slots) != 2 || !got.slots[0].Due.Equal(at.Add(time.Minute)) || !got.slots[1].Due.IsZero() {
+	b, _ := json.Marshal(st)
+	var back DetState
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if got := back.lateWork(); len(got.slots) != 2 || got.slots[0] != w.slots[0] || got.slots[1] != w.slots[1] {
 		t.Errorf("round trip %+v", got)
 	}
-	// What an older version wrote: slots alone, all due.
-	old := DetState{LateSlots: []time.Time{at}}
-	if got := old.lateWork(); len(got.slots) != 1 || !got.slots[0].Due.IsZero() {
-		t.Errorf("older state %+v", got)
+}
+
+// The risk of a slot run again after UTC midnight is dated by the slot,
+// so the risk store files it on the slot's day, where its first run
+// wrote it, not on a second day (round 3 re-check, 1).
+func TestLateRiskIsDatedBySlot(t *testing.T) {
+	S := 5 * time.Minute
+	d := &Detection{ID: "rule-r", Title: "R $host$", Query: "user=r | stats count by host", Enabled: true, Schedule: "5m", Lookback: "5m",
+		Risk: &Risk{Score: 10, Objects: []RiskObject{{Field: "host", Type: "system"}}}}
+	run := &lateRunner{}
+	s, _, slot := lateSetup(t, d, run)
+	mr := &memRisk{}
+	s.Risk, s.Assets = mr, testAssets(t)
+	// Late events of the evening before.
+	b := slot.Add(-10 * time.Hour).Truncate(time.Minute)
+	run.buckets = []time.Time{b}
+	s.RunDue(context.Background())
+	if b.YearDay() == slot.YearDay() {
+		t.Fatal("the test needs the late events on the day before")
+	}
+	late := 0
+	for _, e := range mr.events {
+		if e.Time.Equal(slot) {
+			continue
+		}
+		late++
+		end := SlotAt(d.ID, S, e.Time)
+		if !end.Equal(e.Time) || e.Time.YearDay() != b.YearDay() || e.ID != RiskEventID(d.ID, e.GroupKey, end, e.ObjectType, e.Object) {
+			t.Errorf("late risk %+v not dated by its slot on %s", e, b.Format("2006-01-02"))
+		}
+	}
+	if late == 0 {
+		t.Error("no risk for the late slots")
+	}
+}
+
+// Late events of one sender dated just before now cannot keep another's,
+// further back, from ever running again: slots that did not run again
+// lately go first (round 3 re-check, 2).
+func TestLateBudgetIsFair(t *testing.T) {
+	S := time.Minute
+	d := &Detection{ID: "rule-fair", Title: "F $host$", Query: "user=fair | stats count by host", Enabled: true, Schedule: "1m", Lookback: "1m"}
+	run := &lateRunner{}
+	s, clock, slot := lateSetup(t, d, run)
+	var junk, real []time.Time
+	for i := 3; i < 150; i++ {
+		junk = append(junk, slot.Add(-time.Duration(i)*S).Truncate(S))
+	}
+	realSlots := map[time.Time]bool{}
+	for i := 180; i < 240; i++ {
+		b := slot.Add(-time.Duration(i) * S).Truncate(S)
+		real = append(real, b)
+		realSlots[NextSlot(d.ID, S, SlotAt(d.ID, S, b))] = true
+	}
+	run.buckets = append(slices.Clone(junk), real...)
+	for i := range 6 * 60 {
+		if i == 1 {
+			run.buckets = junk // the real backlog was written once
+		}
+		clock.t = slot.Add(time.Duration(i)*S + DefaultSettle)
+		s.RunDue(context.Background())
+		// The junk keeps coming, dated just before each run.
+		for j := range junk {
+			junk[j] = junk[j].Add(S)
+		}
+	}
+	_, other := run.searches()
+	ran := map[time.Time]bool{}
+	for _, c := range other {
+		if realSlots[c.to] {
+			ran[c.to] = true
+		}
+	}
+	if len(ran) != len(realSlots) {
+		t.Errorf("%d of %d slots of the real late events ran again in 6 hours", len(ran), len(realSlots))
+	}
+}
+
+// A slot run again further back than the throttle window of the group's
+// last finding is raised, and leaves the newer claim in place (round 3
+// re-check, 4).
+func TestLateSlotBeyondTheThrottleIsRaised(t *testing.T) {
+	S := 5 * time.Minute
+	d := &Detection{ID: "rule-th", Title: "T $host$", Query: "user=th | stats count by host", Enabled: true, Schedule: "5m", Lookback: "5m",
+		Throttle: Throttle{Fields: []string{"host"}, Window: "1h"}}
+	run := &lateRunner{}
+	s, clock, slot := lateSetup(t, d, run)
+	s.RunDue(context.Background()) // the slot itself raises for laptop
+	b := slot.Add(-3 * time.Hour).Truncate(time.Minute)
+	run.buckets = []time.Time{b}
+	clock.t = slot.Add(S + DefaultSettle)
+	s.RunDue(context.Background())
+	list, _, _ := s.Findings.Search(context.Background(), findings.Filter{DetectionID: d.ID, Limit: 100})
+	var got []string
+	oldRaised := false
+	for _, f := range list {
+		got = append(got, f.ID)
+		for e := SlotAt(d.ID, S, b); e.Before(b.Add(3 * S)); e = e.Add(S) {
+			oldRaised = oldRaised || f.ID == SlotFindingID(d.ID, f.GroupKey, e)
+		}
+	}
+	// The slot's own finding, and one three hours back (the late
+	// events fall in two slots, one holds the other); the next slot,
+	// within the hour, is held.
+	if !oldRaised || len(list) != 2 {
+		t.Errorf("findings %v, want the slot's and the one 3 hours back", got)
+	}
+}
+
+// A rule that runs weekly asks back over its whole previous window.
+func TestWeeklyRuleAsksBackItsWindow(t *testing.T) {
+	d := &Detection{ID: "rule-w", Title: "W", Query: "user=w | stats count by host", Enabled: true, Schedule: "7d", Lookback: "7d"}
+	run := &lateRunner{}
+	s, clock, slot := lateSetup(t, d, run)
+	clock.t = slot.Add(7*24*time.Hour + DefaultSettle)
+	s.RunDue(context.Background())
+	q, _ := run.searches()
+	if len(q) == 0 {
+		t.Fatal("no question")
+	}
+	last := q[len(q)-1]
+	if !last.from.Equal(last.to.Add(-7 * 24 * time.Hour)) {
+		t.Errorf("asks back from %v to %v", last.from, last.to)
+	}
+}
+
+// One LateLimiter bounds every Scheduler given it together.
+func TestLateLimiterIsShared(t *testing.T) {
+	l := NewLateLimiter(5)
+	a, b := &Scheduler{LateLimiter: l}, &Scheduler{LateLimiter: l}
+	n := 0
+	for range 10 {
+		if a.lateLimiter().Take() {
+			n++
+		}
+		if b.lateLimiter().Take() {
+			n++
+		}
+	}
+	if n != 5 {
+		t.Errorf("took %d, want 5", n)
 	}
 }

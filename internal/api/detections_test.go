@@ -397,7 +397,7 @@ func TestHealthWarnsOfMissedLateEvents(t *testing.T) {
 	_, h := do(t, ts, "GET", "/api/health", "", true)
 	w := fmt.Sprint(h["warnings"])
 	if !strings.Contains(w, "Some detections missed events that arrived late: ‘"+on[0].BaseTitle()+"’") ||
-		!strings.Contains(w, "faster than ‘"+on[1].BaseTitle()+"’ may run again") {
+		!strings.Contains(w, "run again for late events: ‘"+on[1].BaseTitle()+"’ had more") {
 		t.Errorf("warnings = %v", w)
 	}
 }

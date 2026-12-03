@@ -211,8 +211,9 @@ type Pipeline struct {
 	// stamps are the time ranges, by index, of events a slow write
 	// stored without StoredField, still to stamp (see stampSlow).
 	stampMu   sync.Mutex
-	stamps    map[string][2]time.Time
+	stamps    map[string]*stampSet
 	stampBusy bool
+	stampHeld time.Time
 	// ownLimits are the pipeline's own Limits, when Limits is nil.
 	ownLimitsOnce sync.Once
 	ownLimits     *Limits

@@ -200,7 +200,7 @@ var AuditAlerts = []AuditAlert{
 		},
 	},
 	{
-		ID: "detections_late", Name: "Detections miss late events", Urgency: "medium",
+		ID: "detections_late", Name: "Detections miss late events", Urgency: "medium", InApp: true,
 		Description: "A detection gives up on earlier time slots that events arriving late fall in (they waited too long, or too many waited), " +
 			"or events dated in the past arrive faster than it may run again for them. Each detection writes it at most once an hour.",
 		messages: []string{detect.LateAuditMessage},

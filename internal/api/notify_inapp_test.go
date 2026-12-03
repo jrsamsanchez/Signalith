@@ -46,7 +46,7 @@ func TestInAppAuditAlertsOnTheHealthPage(t *testing.T) {
 	}
 	for _, a := range body["audit_alerts"].([]any) {
 		a := a.(map[string]any)
-		inApp := a["id"] == "audit_integrity" || a["id"] == "detection_data"
+		inApp := a["id"] == "audit_integrity" || a["id"] == "detection_data" || a["id"] == "detections_late"
 		if inApp != (a["enabled"] == true && a["in_app"] == true) {
 			t.Errorf("audit alert %v", a)
 		}

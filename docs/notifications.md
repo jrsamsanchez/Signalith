@@ -307,7 +307,7 @@ sign-ins and lockouts, changes to users, tenants, tokens and settings, deletions
 records that were lost. They come from Signalith's [audit records](audit.md), not from
 detections. Each one is built in and **off** until you turn it on and pick its channels, in
 the **Audit alerts** card on the Notifications page, except **Audit records lost or settings
-tampered with** and **Detections miss data**: they are **on** unless you turn them off, also on
+tampered with**, **Detections miss data** and **Detections miss late events**: they are **on** unless you turn them off, also on
 an upgraded server, and always show on the **Health** page for a day, with no channel needed (it is listed in **Recent
 deliveries** as sent to the Health page). Pick a channel for it too, so someone hears of it
 while no one is looking at Signalith; the Security page's
@@ -327,7 +327,7 @@ none. Turning it off is kept as your choice.
 | Settings change | Medium | Settings, notifications, retention, ticketing, agent collection, endpoint or vulnerability scan settings are saved, or the cluster's key or certificate authority is changed |
 | Deletions | Medium | A detection, lookup table, threat intel feed or indicator, custom parser, content update, endpoint, server, notebook or case file is deleted, sample data is removed, or a retention run is started by hand |
 | An admin signs in | Medium | Someone with the admin role signs in (other than the built-in admin) |
-| Detections miss late events | Medium | A detection gives up earlier time slots that late events fall in, or events dated in the past arrive faster than it may run again for them (at most once an hour per detection) |
+| Detections miss late events | Medium | A detection gives up earlier time slots that late events fall in, does not ask for some late events in time, or events dated in the past keep arriving faster than it may run again for them (at most once an hour per detection) |
 | Failed sign-ins and refused tokens | Low | Every wrong password or code, failed single sign-on, and refused API, SCIM or agent token |
 
 A good start is the first six, sent to the channel your security team watches. **Failed

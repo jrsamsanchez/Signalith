@@ -4,12 +4,14 @@
 package detect
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/findings"
@@ -74,6 +76,9 @@ const (
 	// lateRepeat is how long after a slot ran again for late events it
 	// may run again for more of them.
 	lateRepeat = 10 * time.Minute
+	// lateRemember is how long a slot that ran again goes after those
+	// that did not.
+	lateRemember = time.Hour
 	// maxLateFails is how many runs of slots again may fail in one run
 	// before it stops trying the others.
 	maxLateFails = 2
@@ -104,6 +109,10 @@ const LateAuditMessage = "a detection missed or held back late events"
 type lateSlot struct {
 	End time.Time `json:"slot"`
 	Due time.Time `json:"due,omitzero"`
+	// Events is how many late events were found in its window, Found
+	// when it was first found waiting.
+	Events int64     `json:"events,omitempty"`
+	Found  time.Time `json:"found,omitzero"`
 }
 
 // lateRan is a slot that ran again for late events, and when.
@@ -135,9 +144,10 @@ type lateOutcome struct {
 	work    lateWork
 	dropped int64 // slots dropped beyond maxLateSlots
 	expired int64 // slots given up, waiting longer than LateHorizon
-	// held says the rule's hourly bound (lateRunsPerHour) kept slots
-	// due to run waiting.
-	held bool
+	// held says a bound kept slots due to run waiting; pressed that it
+	// was the rule's hourly bound (lateRunsPerHour), which more late
+	// events than the rule may take keep reaching.
+	held, pressed bool
 	// unasked says events written from unasked on were not asked for
 	// before they were older than LateHorizon.
 	unasked time.Time
@@ -199,7 +209,7 @@ func writtenIn(from, to time.Time) query.Expr {
 // lookback after it, before this one and no more than LateHorizon before
 // it, on the rule's late grid (lateGrid). sample is the sample-data scope
 // (ScopeSample) a question about every event keeps.
-func (s *Scheduler) lateSlots(ctx context.Context, d *Detection, q *query.Query, sample query.Expr, from, slot time.Time) ([]time.Time, int64, error) {
+func (s *Scheduler) lateSlots(ctx context.Context, d *Detection, q *query.Query, sample query.Expr, from, slot time.Time) (map[time.Time]int64, int64, error) {
 	sched, err := ParseDuration(d.Schedule)
 	if err != nil || sched <= 0 {
 		return nil, 0, err
@@ -212,7 +222,7 @@ func (s *Scheduler) lateSlots(ctx context.Context, d *Detection, q *query.Query,
 	// The slots run again end at most LateHorizon back; the events in
 	// their windows go back their lookback before that, so a rule with a
 	// lookback of a day or more takes late events too.
-	oldest, newest := earliest.Add(-LateHorizon), lateHorizon(slot, sched)
+	oldest, newest := earliest.Add(-askBack(sched)), lateHorizon(slot, sched)
 	// Buckets no longer than the schedule or a minute, so the slots
 	// found are those the events fall in, give or take one.
 	span := min(sched, time.Minute)
@@ -232,7 +242,7 @@ func (s *Scheduler) lateSlots(ctx context.Context, d *Detection, q *query.Query,
 	step := time.Duration(secs) * time.Second
 	grid := lateGrid(sched, lookback)
 	var n int64
-	set := map[time.Time]bool{}
+	set := map[time.Time]int64{}
 	for _, row := range res.Rows {
 		c, _ := number(row["count"])
 		b, ok := timeOf(row["_time"])
@@ -255,22 +265,25 @@ func (s *Scheduler) lateSlots(ctx context.Context, d *Detection, q *query.Query,
 		for e := lo; e.Before(hi); e = NextSlot(d.ID, sched, e) {
 			last = e
 			if onGrid(e, sched, grid) {
-				set[e.UTC()], hit = true, true
+				set[e.UTC()] += int64(c)
+				hit = true
 				// The next one on the grid.
 				e = e.Add(time.Duration(grid-1) * sched)
 			}
 		}
 		if !hit && !last.IsZero() {
 			// Too near the horizon for a slot on the grid: the newest.
-			set[last.UTC()] = true
+			set[last.UTC()] += int64(c)
 		}
 	}
-	out := make([]time.Time, 0, len(set))
-	for e := range set {
-		out = append(out, e)
-	}
-	slices.SortFunc(out, time.Time.Compare)
-	return out, n, nil
+	return set, n, nil
+}
+
+// askBack is how far before its window a run asks for late events: the
+// slots run again go back LateHorizon, or one slot when that is longer,
+// and the events in their windows their lookback before that.
+func askBack(sched time.Duration) time.Duration {
+	return max(LateHorizon, sched)
 }
 
 // lateHorizon is the oldest end, not included, of a slot that runs again
@@ -303,7 +316,7 @@ func lateScope(q *query.Query, sample query.Expr, from, to time.Time) (query.Exp
 
 // lateCount counts the events of q written in [from, to) before its
 // window, as lateSlots asks about them.
-func (s *Scheduler) lateCount(ctx context.Context, q *query.Query, sample query.Expr, from, slot time.Time) (int64, error) {
+func (s *Scheduler) lateCount(ctx context.Context, q *query.Query, sched time.Duration, sample query.Expr, from, slot time.Time) (int64, error) {
 	earliest, err := windowStart(q)
 	if err != nil {
 		return 0, err
@@ -314,7 +327,7 @@ func (s *Scheduler) lateCount(ctx context.Context, q *query.Query, sample query.
 	}
 	c.EventsOnly, c.TimeZone = true, q.TimeZone
 	c.Search, c.Datamodel, c.Index = lateScope(q, sample, from, slot)
-	c.Earliest, c.Latest = earliest.Add(-LateHorizon).UTC().Format(time.RFC3339), earliest.UTC().Format(time.RFC3339)
+	c.Earliest, c.Latest = earliest.Add(-askBack(sched)).UTC().Format(time.RFC3339), earliest.UTC().Format(time.RFC3339)
 	res, err := s.Engine.Execute(ctx, c)
 	if err != nil || len(res.Rows) == 0 {
 		return 0, err
@@ -362,74 +375,92 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 	if fresh := spec.slot.Add(-spec.arrived); n > 0 && from.Before(fresh) {
 		// The question overlapped the last one's: count only the events
 		// written since it, so each is counted once.
-		if c, err := s.lateCount(ctx, q, sample, fresh, spec.slot); err == nil {
+		if c, err := s.lateCount(ctx, q, spec.arrived, sample, fresh, spec.slot); err == nil {
 			lo.events = c
 		}
 	}
 	// What waits, and when each may run: a slot that ran again lately
-	// waits lateRepeat from then.
+	// waits lateRepeat from then. Slots that ran again in the last
+	// lateRemember go after those that did not.
 	ran := map[time.Time]time.Time{}
 	var recent []lateRan
 	for _, r := range spec.late.recent {
-		if r.At.After(now.Add(-lateRepeat)) && r.End.After(oldest) {
+		if r.At.After(now.Add(-lateRemember)) && r.End.After(oldest) {
 			recent = append(recent, r)
-			ran[r.End.UTC()] = r.At
+			if t, ok := ran[r.End.UTC()]; !ok || r.At.After(t) {
+				ran[r.End.UTC()] = r.At
+			}
 		}
 	}
-	due := map[time.Time]time.Time{}
+	waiting := map[time.Time]lateSlot{}
 	for _, w := range spec.late.slots {
 		switch {
 		case !w.End.After(oldest):
 			lo.expired++
 		case w.End.Before(spec.slot):
-			if t, ok := due[w.End.UTC()]; !ok || w.Due.Before(t) {
-				due[w.End.UTC()] = w.Due
+			e := w.End.UTC()
+			if c, ok := waiting[e]; ok {
+				w.Events += c.Events
+				if c.Due.Before(w.Due) {
+					w.Due = c.Due
+				}
+				if !c.Found.IsZero() && (w.Found.IsZero() || c.Found.Before(w.Found)) {
+					w.Found = c.Found
+				}
 			}
+			w.End = e
+			waiting[e] = w
 		}
 	}
-	for _, e := range found {
+	for e, c := range found {
 		e = e.UTC()
-		if _, ok := due[e]; ok {
-			continue
+		w, ok := waiting[e]
+		if !ok {
+			w = lateSlot{End: e, Found: now}
+			if at, ok := ran[e]; ok && at.Add(lateRepeat).After(now) {
+				w.Due = at.Add(lateRepeat)
+			}
 		}
-		var t time.Time
-		if at, ok := ran[e]; ok {
-			t = at.Add(lateRepeat)
-		}
-		due[e] = t
+		w.Events += c
+		waiting[e] = w
 	}
 	if lo.expired > 0 {
 		s.log().Warn("detection gave up on earlier slots that waited longer than the late horizon to run again for late events",
 			"detection", d.ID, "slots", lo.expired, "horizon", LateHorizon)
 	}
-	todo := make([]time.Time, 0, len(due))
-	for e := range due {
-		todo = append(todo, e)
+	todo := make([]lateSlot, 0, len(waiting))
+	for _, w := range waiting {
+		todo = append(todo, w)
 	}
-	// Newest first: old events, which anyone sending events can make up,
-	// do not hold back new ones.
-	slices.SortFunc(todo, func(a, b time.Time) int { return b.Compare(a) })
+	// Which go first, so that late events of one sender cannot crowd out
+	// another's (anyone sending events can date them in the past): slots
+	// that did not run again in the last hour, then those found waiting
+	// first, then those with more late events, then the newest.
+	slices.SortFunc(todo, func(a, b lateSlot) int { return lateOrder(a, b, ran) })
 	if now.Sub(lo.work.hour) >= time.Hour || now.Before(lo.work.hour) {
 		lo.work.hour, lo.work.hourRuns = now, 0
 	}
 	own := q.Earliest
 	defer func() { q.Earliest = own }()
+	spec.lateRaised = map[string][]time.Time{}
 	var wait []lateSlot
 	fails, stop := 0, false
-	for _, e := range todo {
-		if t := due[e]; stop || t.After(now) {
-			wait = append(wait, lateSlot{End: e, Due: t})
+	for _, w := range todo {
+		e := w.End
+		if stop || w.Due.After(now) {
+			wait = append(wait, w)
 			continue
 		}
 		if lo.work.hourRuns >= lateRunsPerHour {
 			// More late events come than the rule may run for: they
 			// wait, and the rule says so (see noteLate).
-			lo.held = true
-			wait = append(wait, lateSlot{End: e})
+			lo.held, lo.pressed = true, true
+			wait = append(wait, w)
 			continue
 		}
-		if lo.runs >= maxLateRuns || (lo.runs > 0 && time.Since(start) > budget) || ctx.Err() != nil || !s.takeLateRun() {
-			wait = append(wait, lateSlot{End: e})
+		if lo.runs >= maxLateRuns || (lo.runs > 0 && time.Since(start) > budget) || ctx.Err() != nil || !s.lateLimiter().Take() {
+			lo.held = true
+			wait = append(wait, w)
 			continue
 		}
 		earliest, latest, err := Window(d, e)
@@ -443,7 +474,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		if err != nil {
 			lo.err = fmt.Sprintf("running the slot ending %s again for late events: %v", e.Format(time.RFC3339), err)
 			s.log().Warn("detection could not run an earlier slot again for late events; the next run tries again", "detection", d.ID, "slot", e.Format(time.RFC3339), "err", err)
-			wait = append(wait, lateSlot{End: e})
+			wait = append(wait, w)
 			// One slot that fails does not hold back the others; many
 			// failing say the store is failing, and the rest wait.
 			fails++
@@ -457,7 +488,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 			// Stopped (the lease was lost) or a write failed: this slot
 			// and the rest wait for the next run.
 			lo.err = err.Error()
-			wait = append(wait, lateSlot{End: e})
+			wait = append(wait, w)
 			stop = true
 			continue
 		}
@@ -478,18 +509,29 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		out.Suppressed += sub.Suppressed
 		out.Capped = out.Capped || sub.Capped
 	}
-	slices.SortFunc(wait, func(a, b lateSlot) int { return a.End.Compare(b.End) })
 	if extra := len(wait) - maxLateSlots; extra > 0 {
-		lo.dropped = int64(extra)
-		wait = wait[extra:]
-		s.log().Warn("detection dropped the oldest earlier slots waiting to run again for late events", "detection", d.ID, "dropped", extra)
+		// The last in line go: wait is in todo's order. Only slots that
+		// were waiting already count as dropped; one found this run and
+		// dropped at once is found again by the next.
+		was := map[time.Time]bool{}
+		for _, w := range spec.late.slots {
+			was[w.End.UTC()] = true
+		}
+		for _, w := range wait[maxLateSlots:] {
+			if was[w.End] {
+				lo.dropped++
+			}
+		}
+		wait = wait[:maxLateSlots]
+		s.log().Warn("detection dropped earlier slots waiting to run again for late events, past the most that may wait", "detection", d.ID, "dropped", extra)
 	}
+	slices.SortFunc(wait, func(a, b lateSlot) int { return a.End.Compare(b.End) })
 	if len(recent) > maxLateSlots {
 		recent = recent[len(recent)-maxLateSlots:]
 	}
 	lo.work.slots, lo.work.recent = slices.Clip(wait), slices.Clip(recent)
-	if lo.held && now.Sub(lo.work.sendersAt) >= lateSendersEvery {
-		lo.work.senders, lo.work.sendersAt = s.lateSenders(ctx, q, sample, from, spec.slot), now
+	if lo.pressed && now.Sub(lo.work.sendersAt) >= lateSendersEvery {
+		lo.work.senders, lo.work.sendersAt = s.lateSenders(ctx, q, spec.arrived, sample, from, spec.slot), now
 		s.log().Warn("detection holds back earlier slots to run again for late events: more come than it may run",
 			"detection", d.ID, "waiting", len(wait), "senders", lo.work.senders)
 	}
@@ -498,7 +540,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 
 // lateSenders names who sent most of the late events of q written in
 // [from, to): their agent token, or address, or how they came.
-func (s *Scheduler) lateSenders(ctx context.Context, q *query.Query, sample query.Expr, from, to time.Time) string {
+func (s *Scheduler) lateSenders(ctx context.Context, q *query.Query, sched time.Duration, sample query.Expr, from, to time.Time) string {
 	earliest, err := windowStart(q)
 	if err != nil {
 		return ""
@@ -510,7 +552,7 @@ func (s *Scheduler) lateSenders(ctx context.Context, q *query.Query, sample quer
 	}
 	c.EventsOnly, c.TimeZone = true, q.TimeZone
 	c.Search, c.Datamodel, c.Index = lateScope(q, sample, from, to)
-	c.Earliest, c.Latest = earliest.Add(-LateHorizon).UTC().Format(time.RFC3339), earliest.UTC().Format(time.RFC3339)
+	c.Earliest, c.Latest = earliest.Add(-askBack(sched)).UTC().Format(time.RFC3339), earliest.UTC().Format(time.RFC3339)
 	res, err := s.Engine.Execute(ctx, c)
 	if err != nil {
 		return ""
@@ -530,7 +572,7 @@ func (s *Scheduler) lateSenders(ctx context.Context, q *query.Query, sample quer
 // slots, dropped them, did not ask for some in time, or held slots back.
 // The sample data's backfill writes none.
 func (s *Scheduler) noteLate(d *Detection, st *DetState, res *RunResult, at time.Time) {
-	if s.SampleMark != "" || (res.LateDropped == 0 && res.LateExpired == 0 && res.LateUnasked.IsZero() && !res.LateHeld) {
+	if s.SampleMark != "" || (res.LateDropped == 0 && res.LateExpired == 0 && res.LateUnasked.IsZero() && !res.latePressed) {
 		return
 	}
 	if !st.LateNoted.IsZero() && at.Sub(st.LateNoted) < lateNoteEvery && !at.Before(st.LateNoted) {
@@ -542,34 +584,84 @@ func (s *Scheduler) noteLate(d *Detection, st *DetState, res *RunResult, at time
 	if !res.LateUnasked.IsZero() {
 		what = append(what, "not_asked_from", res.LateUnasked.UTC().Format(time.RFC3339))
 	}
-	if res.LateHeld {
+	if res.latePressed {
 		what = append(what, "held_back", true, "senders", st.LateSenders)
 	}
 	s.log().Warn(LateAuditMessage, what...)
 }
 
-// takeLateRun takes one of the server's runs of slots again for late
-// events, LateRunsPerMinute a minute for every rule together, and says
-// whether there was one.
-func (s *Scheduler) takeLateRun() bool {
-	s.lateMu.Lock()
-	defer s.lateMu.Unlock()
-	rate := float64(s.LateRunsPerMinute)
+// LateLimiter bounds how many earlier slots the rules it is given to
+// run again for late events, PerMinute a minute together. The server
+// gives one to every tenant's Scheduler, so the bound is the server's.
+type LateLimiter struct {
+	PerMinute int
+	// Now is the clock; nil is time.Now.
+	Now    func() time.Time
+	mu     sync.Mutex
+	tokens float64
+	at     time.Time
+}
+
+// NewLateLimiter returns a LateLimiter of perMinute a minute.
+func NewLateLimiter(perMinute int) *LateLimiter { return &LateLimiter{PerMinute: perMinute} }
+
+// Take takes one run, and says whether there was one.
+func (l *LateLimiter) Take() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	rate := float64(l.PerMinute)
 	if rate <= 0 {
 		rate = DefaultLateRunsPerMinute
 	}
 	now := time.Now()
-	if s.lateAt.IsZero() {
-		s.lateTokens = rate
-	} else {
-		s.lateTokens = min(rate, s.lateTokens+now.Sub(s.lateAt).Minutes()*rate)
+	if l.Now != nil {
+		now = l.Now()
 	}
-	s.lateAt = now
-	if s.lateTokens < 1 {
+	if l.at.IsZero() || now.Before(l.at) {
+		l.tokens = rate
+	} else {
+		l.tokens = min(rate, l.tokens+now.Sub(l.at).Minutes()*rate)
+	}
+	l.at = now
+	if l.tokens < 1 {
 		return false
 	}
-	s.lateTokens--
+	l.tokens--
 	return true
+}
+
+// lateLimiter is s.LateLimiter, or one of its own.
+func (s *Scheduler) lateLimiter() *LateLimiter {
+	s.lateMu.Lock()
+	defer s.lateMu.Unlock()
+	if s.LateLimiter != nil {
+		return s.LateLimiter
+	}
+	if s.ownLate == nil {
+		s.ownLate = &LateLimiter{PerMinute: DefaultLateRunsPerMinute, Now: s.now}
+	}
+	return s.ownLate
+}
+
+// lateOrder orders the slots to run again: those that did not run again
+// lately (in ran) first, then those found waiting first, so a slot waits
+// at most behind those found before it, then those with more late
+// events, then the newest. A slot an older version kept has no Found and
+// goes first.
+func lateOrder(a, b lateSlot, ran map[time.Time]time.Time) int {
+	_, ra := ran[a.End]
+	_, rb := ran[b.End]
+	switch {
+	case ra != rb && !ra:
+		return -1
+	case ra != rb:
+		return 1
+	case !a.Found.Equal(b.Found):
+		return a.Found.Compare(b.Found)
+	case a.Events != b.Events:
+		return cmp.Compare(b.Events, a.Events)
+	}
+	return b.End.Compare(a.End)
 }
 
 // sampleScope is the filter ScopeSample adds for mark.

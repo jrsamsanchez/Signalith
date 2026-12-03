@@ -157,13 +157,12 @@ type Scheduler struct {
 	workers chan struct{}
 	spare   chan struct{}
 
-	// LateRunsPerMinute is how many earlier slots every rule on this
-	// server together runs again for late events in a minute (zero:
-	// DefaultLateRunsPerMinute); see takeLateRun.
-	LateRunsPerMinute int
-	lateMu            sync.Mutex
-	lateTokens        float64
-	lateAt            time.Time
+	// LateLimiter bounds how many earlier slots the rules run again for
+	// late events in a minute; the server gives every tenant's Scheduler
+	// the same one. nil: one of its own, of DefaultLateRunsPerMinute.
+	LateLimiter *LateLimiter
+	lateMu      sync.Mutex
+	ownLate     *LateLimiter
 }
 
 type runFlags struct{ running, queued bool }
@@ -416,6 +415,7 @@ type RunResult struct {
 	LateExpired int64     `json:"late_expired,omitempty"`
 	LateHeld    bool      `json:"late_held,omitempty"`
 	LateUnasked time.Time `json:"late_unasked,omitzero"`
+	latePressed bool
 	late        lateWork
 	// Suppressed counts the results an exception matched.
 	Suppressed int  `json:"suppressed,omitempty"`
@@ -1169,6 +1169,11 @@ type runSpec struct {
 	// late.go), and late what the run before left it.
 	arrived time.Duration
 	late    lateWork
+	// lateRaised are, by group key, the earlier slots this run raised a
+	// finding or risk for when it ran them again: one of them holds
+	// another within the throttle window, as the throttle document
+	// keeps only the newest slot.
+	lateRaised map[string][]time.Time
 }
 
 func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunResult, error) {
@@ -1207,7 +1212,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 			return nil, ErrNotAllowed
 		}
 		out.LateEvents, out.LateRuns, out.LateDropped, out.LateError = lo.events, lo.runs, lo.dropped, lo.err
-		out.LateExpired, out.LateHeld, out.LateUnasked = lo.expired, lo.held, lo.unasked
+		out.LateExpired, out.LateHeld, out.LateUnasked, out.latePressed = lo.expired, lo.held, lo.unasked, lo.pressed
 		out.late = lo.work
 	}
 	return out, nil
@@ -1260,6 +1265,10 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 				fid = SlotFindingID(d.ID, key, slot)
 			}
 		}
+		if window > 0 && slotted && slot.Before(spec.slot) && heldByLate(spec.lateRaised[key], slot, window) {
+			out.Throttled++
+			continue
+		}
 		if window > 0 {
 			exists := func() (bool, error) {
 				since := spec.at.Add(-window)
@@ -1290,12 +1299,23 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 				out.Throttled++
 				continue
 			}
+			if slotted && slot.Before(spec.slot) && spec.lateRaised != nil {
+				spec.lateRaised[key] = append(spec.lateRaised[key], slot)
+			}
 		}
 		if !s.allowed(ctx) {
 			return ErrNotAllowed
 		}
 		if d.Risk != nil && s.Risk != nil {
-			evs := RiskEvents(d, row, key, lists, spec.at)
+			// A slot's risk is timed by the slot, also when it runs again
+			// later for late events: the risk store files an event by its
+			// day, and its ID is the slot's, so a run again after UTC
+			// midnight lands on the same document, not a second one.
+			at := spec.at
+			if slotted {
+				at = slot
+			}
+			evs := RiskEvents(d, row, key, lists, at)
 			for i := range evs {
 				if s.SampleMark != "" {
 					evs[i].Sample = s.SampleMark
@@ -1353,6 +1373,17 @@ func throttleWindow(d *Detection) time.Duration {
 	}
 	w, _ := ParseDuration(d.Throttle.Window)
 	return w
+}
+
+// heldByLate says whether a slot run again is held back by one of the
+// earlier slots the same run raised its group for: within window of it.
+func heldByLate(raised []time.Time, slot time.Time, window time.Duration) bool {
+	for _, t := range raised {
+		if d := t.Sub(slot); d < window && d > -window {
+			return true
+		}
+	}
+	return false
 }
 
 // SlotFindingID is the ID of the finding a slot raises for a group key:
