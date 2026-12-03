@@ -37,7 +37,7 @@ const secretsUsage = `Usage:
   signalith secrets decrypt        [-c file]   write every stored password and key as plain text again,
                                                before going back to a version older than this one
 
-Settings for "set": opensearch.password, assistant.api_key, auth.ldap.bind_password,
+Settings for "set": opensearch.password, opensearch.audit_password, assistant.api_key, auth.ldap.bind_password,
 auth.oidc.client_secret and ingest.tokens (adds a shared agent token; leave it empty to
 have one made).
 New agents get a token of their own instead: signalith tokens create, or the
@@ -51,16 +51,17 @@ See docs/encryption.md.
 // secretEnv are the environment variables that replace a setting "set"
 // stores. Their values are used as they are and never written to a file.
 var secretEnv = map[string]string{
-	"opensearch.password":     "SIGNALITH_OPENSEARCH_PASSWORD",
-	"assistant.api_key":       "SIGNALITH_ASSISTANT_API_KEY",
-	"vulns.nvd_api_key":       "SIGNALITH_NVD_API_KEY",
-	"vulns.openvas_password":  "SIGNALITH_OPENVAS_PASSWORD",
-	"auth.ldap.bind_password": "SIGNALITH_LDAP_BIND_PASSWORD",
-	"m365.client_secret":      "SIGNALITH_M365_CLIENT_SECRET",
-	"okta.private_key":        "SIGNALITH_OKTA_PRIVATE_KEY",
-	"okta.api_token":          "SIGNALITH_OKTA_API_TOKEN",
-	"auth.oidc.client_secret": "SIGNALITH_OIDC_CLIENT_SECRET",
-	"ingest.tokens":           "SIGNALITH_INGEST_TOKEN",
+	"opensearch.password":       "SIGNALITH_OPENSEARCH_PASSWORD",
+	"opensearch.audit_password": "SIGNALITH_OPENSEARCH_AUDIT_PASSWORD",
+	"assistant.api_key":         "SIGNALITH_ASSISTANT_API_KEY",
+	"vulns.nvd_api_key":         "SIGNALITH_NVD_API_KEY",
+	"vulns.openvas_password":    "SIGNALITH_OPENVAS_PASSWORD",
+	"auth.ldap.bind_password":   "SIGNALITH_LDAP_BIND_PASSWORD",
+	"m365.client_secret":        "SIGNALITH_M365_CLIENT_SECRET",
+	"okta.private_key":          "SIGNALITH_OKTA_PRIVATE_KEY",
+	"okta.api_token":            "SIGNALITH_OKTA_API_TOKEN",
+	"auth.oidc.client_secret":   "SIGNALITH_OIDC_CLIENT_SECRET",
+	"ingest.tokens":             "SIGNALITH_INGEST_TOKEN",
 }
 
 func cmdSecrets(args []string) error {
@@ -304,7 +305,7 @@ func secretsStatus(c *config.Config, out io.Writer) error {
 		}
 	}
 	var env []string
-	for _, name := range []string{"SIGNALITH_OPENSEARCH_PASSWORD", "SIGNALITH_ADMIN_PASSWORD", "SIGNALITH_INGEST_TOKEN", "SIGNALITH_ASSISTANT_API_KEY", "SIGNALITH_NVD_API_KEY", "SIGNALITH_OPENVAS_PASSWORD", "SIGNALITH_LDAP_BIND_PASSWORD"} {
+	for _, name := range []string{"SIGNALITH_OPENSEARCH_PASSWORD", "SIGNALITH_OPENSEARCH_AUDIT_PASSWORD", "SIGNALITH_ADMIN_PASSWORD", "SIGNALITH_INGEST_TOKEN", "SIGNALITH_ASSISTANT_API_KEY", "SIGNALITH_NVD_API_KEY", "SIGNALITH_OPENVAS_PASSWORD", "SIGNALITH_LDAP_BIND_PASSWORD"} {
 		if os.Getenv(name) != "" {
 			env = append(env, name)
 		}

@@ -728,27 +728,33 @@ openssl crl -in crl.pem -CAfile root-ca.pem -noout -nextupdate
 
 Shown when the cluster keeps its [audit records](audit.md) in OpenSearch: which
 OpenSearch login this server adds them with. With the roles in `roles.yml`, Signalith's
-own login (`signalith_server`) may read the audit indices, change their settings and
-delete a whole month for retention, but not write, change or delete a single record;
-records are added by a login of their own with the `signalith_audit_writer` role (see
+own login (`signalith_server`) may read the audit indices, but not write, change or delete a
+record, nor delete or change an audit index; records are added by a login of their own with
+the `signalith_audit_writer` role (see
 [A login of their own for the audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)).
 
 **Looks at:** what this server's heartbeat says of its OpenSearch sign-in: whether its
-audit records go through an audit certificate, the one the cluster issued it
-(`CN=signalith-audit-<name>`) or `opensearch.audit_cert_file`, and why it has none yet.
+audit records go through an audit login (`opensearch.audit_cert_file`,
+`opensearch.audit_username`, the certificate the cluster issued it,
+`CN=signalith-audit-<name>`, or the one the setup made, `CN=signalith-audit`), and why it has
+none yet.
 
 - Good: they do. That login may add records but not change or delete them.
-- Needs attention: they go through Signalith's own login, as before this version, so they
-  are not append-only: whoever holds that login, or a bug that sends requests with it, can
-  overwrite them (and delete them where its role is older than `roles.yml`). The
+- Needs attention: it has none, so it writes them with Signalith's own login. With this
+  version's `roles_mapping.yml`, OpenSearch refuses that and the records wait in the server's
+  spool until it has one; with older roles, they are not append-only: whoever holds that
+  login, or a bug that sends requests with it, can overwrite them. The
   [integrity check](audit.md#tamper-evidence) shows such changes, but doesn't prevent them.
 
-**To fix:** hand OpenSearch's CA to the cluster (`bootstrap-docker -export-ca-key` in
-Docker, `signalith cluster opensearch-ca import` otherwise), and each server gets an audit
-certificate within a minute; if the reason shown says OpenSearch doesn't give it the role
-yet, load the security settings again. Without Signalith's certificates, give Signalith a
-certificate whose user has only `signalith_audit_writer`, in `opensearch.audit_cert_file`
-and `opensearch.audit_key_file`.
+**To fix:** run the setup again, which makes `CN=signalith-audit` next to Signalith's own
+certificate (`docker compose ... up -d`, a Helm upgrade, or `signalith opensearch install`
+as an administrator), or hand OpenSearch's CA to the cluster (`signalith cluster
+opensearch-ca import`), and each server gets an audit certificate within a minute; if the
+reason shown says OpenSearch doesn't give it the role yet, load the security settings again.
+Without Signalith's certificates, make an OpenSearch user with only `signalith_audit_writer`
+and give it to Signalith: a certificate in `opensearch.audit_cert_file` and
+`opensearch.audit_key_file`, or a user name and password in `opensearch.audit_username` and
+`opensearch.audit_password`.
 
 **How to check by hand:** who the audit certificate signs in as, and with which roles
 (only `signalith_audit_writer`):

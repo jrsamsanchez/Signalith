@@ -1701,9 +1701,29 @@ func TestAuditWriter(t *testing.T) {
 			line: "This server adds its audit records to OpenSearch as signalith-audit-siem-a, an audit certificate the cluster issued it, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
 		{name: "own certificate", set: shared("siem-audit", "", true), state: Good,
 			line: "This server adds its audit records to OpenSearch as siem-audit, the certificate in opensearch.audit_cert_file, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "audit user", set: func(f *Facts) {
+			shared("signalith-audit", "", false)(f)
+			f.Runtime.AuditUser = true
+		}, state: Good,
+			line: "This server adds its audit records to OpenSearch as signalith-audit, the user in opensearch.audit_username, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "install's audit certificate", set: func(f *Facts) {
+			shared("signalith-audit", "", false)(f)
+			f.Runtime.AuditInstall = true
+		}, state: Good,
+			line: "This server adds its audit records to OpenSearch as signalith-audit, the audit certificate this install made next to Signalith's client certificate, which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."},
+		{name: "kubernetes", set: func(f *Facts) {
+			shared("", "", false)(f)
+			f.Kubernetes = true
+		}, state: Attention,
+			fix: func(t *testing.T, c *Check) {
+				if len(c.Fix.Steps) != 2 || !strings.Contains(c.Fix.Steps[0], "auditUsername") {
+					t.Errorf("%+v", c.Fix)
+				}
+			}},
 		{name: "own login", set: shared("", "", false), state: Attention,
 			fix: func(t *testing.T, c *Check) {
-				if !strings.HasPrefix(c.Line, "This server writes its audit records to OpenSearch with Signalith's own login, so they are not append-only") ||
+				if !strings.HasPrefix(c.Line, "This server has no audit login, so it writes its audit records to OpenSearch with Signalith's own login.") ||
+					!strings.Contains(c.Line, "wait in this server's spool") || !strings.Contains(c.Fix.Steps[1], "opensearch.audit_username") ||
 					c.Fix.Setting != "opensearch.audit_cert_file" || c.Fix.Docs.File != "opensearch-security.md" || len(c.Fix.Steps) != 2 ||
 					!strings.Contains(c.Fix.Steps[0], "opensearch-ca import") || len(c.Details) != 0 {
 					t.Errorf("%+v %+v", c, c.Fix)
@@ -1715,7 +1735,7 @@ func TestAuditWriter(t *testing.T) {
 		}, state: Attention,
 			fix: func(t *testing.T, c *Check) {
 				if len(c.Details) != 1 || !strings.Contains(c.Details[0], "signalith_audit_writer role yet") || len(c.Fix.Steps) != 3 ||
-					!strings.Contains(c.Fix.Steps[0], "roles_mapping.yml") || !strings.Contains(c.Fix.Steps[1], "-export-ca-key") {
+					!strings.Contains(c.Fix.Steps[0], "roles_mapping.yml") || !strings.Contains(c.Fix.Steps[1], "up -d") || !strings.Contains(c.Fix.Steps[1], "-new-ca") {
 					t.Errorf("%+v %+v", c, c.Fix)
 				}
 			}},

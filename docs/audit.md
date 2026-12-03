@@ -107,31 +107,47 @@ an API key, and a feed's password and headers are only said to have changed, nev
   computer's user name) and when (`ran_at`).
 - A line written twice (after a restart, or a retry) is stored once.
 - Lines are added with an OpenSearch login of their own that may add them and nothing else
-  (the `signalith_audit_writer` role): each server's audit certificate,
-  `CN=signalith-audit-<name>`, once the cluster keeps OpenSearch's CA, or
-  `opensearch.audit_cert_file`. Signalith's own login (`signalith_server`) may read them,
-  change the audit indices' settings and delete a whole month for retention, but not write,
-  change or delete a line (see [A login of their own for the audit
-  records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)). A server
-  without an audit login writes them with its own, as before, and the Security page's
-  [Who can change audit records](security.md#who-can-change-audit-records) check says so.
+  (the `signalith_audit_writer` role): `CN=signalith-audit`, which the setup makes next to
+  Signalith's own certificate, each server's `CN=signalith-audit-<name>` once the cluster
+  keeps OpenSearch's CA, or one you give it (`opensearch.audit_cert_file`, or
+  `opensearch.audit_username` and `opensearch.audit_password`). Signalith's own login
+  (`signalith_server`) may read them, but not write, change or delete a line, nor delete,
+  close, block or change the settings of an audit index (see [A login of their own for the
+  audit records](opensearch-security.md#a-login-of-their-own-for-the-audit-records)). A
+  server without an audit login cannot write them: they wait in its spool, and the Security
+  page's [Who can change audit records](security.md#who-can-change-audit-records) check says
+  so.
 - When OpenSearch refuses the login a server writes with (401 or 403, such as a server of an
   earlier version after the security settings that take that right from its own login were
   loaded), the lines stay in the spool, in order, and are written once it may; they are not
   dropped or counted as lost. When the refusals go on for 15 minutes, the server writes an
   `audit.refused` line saying so, and the **Audit records lost or settings tampered with**
   alert goes out, before the spool fills and drops the oldest lines.
-- They are kept 400 days by default. Change that, or archive them before they are
-  deleted, with the **Audit records** policy on the [Data retention](retention.md)
-  page. The current month is never deleted.
+- They are kept 400 days by default. Signalith never deletes them: OpenSearch does, with
+  its audit retention policy, a month's index 445 days after the month began (`keep_days`
+  plus 45, so at least 14 days after its last day is `keep_days` old). The current month is
+  never deleted. Change the days where the policy is made (see [Keeping audit
+  records](opensearch-security.md#keeping-audit-records)), and set the **Audit records**
+  keep days on the [Data retention](retention.md) page to the same, so each month is archived
+  before it goes. Retention archives audit months by the shorter of the two, and never
+  deletes them.
 
 ## Tamper evidence
 
 Whoever can write to OpenSearch could change or delete audit lines there. With the roles in
-`roles.yml`, Signalith's own login can't, and the audit login can only add lines (and, as
-OpenSearch has no permission that only creates, overwrite one by its id); an OpenSearch admin
-still can. So each server also chains the lines it writes and signs each one, and a check
-shows a line changed or removed since:
+`roles.yml`, Signalith's own login can't. What OpenSearch cannot prevent:
+
+- The audit login can overwrite a line by its id: OpenSearch has no permission that only
+  creates, and none that limits writes to some documents.
+- Signalith's own login can change the template next month's audit index is made from
+  (template permissions are cluster-wide), for example to add a write block or an ingest
+  pipeline. Every hour the server that runs the background jobs compares what that index
+  would get with Signalith's template, and on a difference puts the template back and writes
+  an `audit.tamper` line.
+- An OpenSearch admin, or whoever controls the OpenSearch hosts, can do anything.
+
+So each server also chains the lines it writes and signs each one, and a check shows a line
+changed or removed since:
 
 - Each line has a sequence number in its server's **chain** (`chain`, `seq`), the hash of the
   line before it (`prev`), and an HMAC-SHA256 of all its fields (`mac`) made with a key

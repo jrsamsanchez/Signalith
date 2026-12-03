@@ -52,7 +52,8 @@ func TestAWSTestRolesMatchRolesYML(t *testing.T) {
 		if !reflect.DeepEqual(got, wantJSON) {
 			t.Errorf("%s in aws.sh differs from roles.yml:\n got %s\nwant %s", name, m[1], w)
 		}
-		if !regexp.MustCompile(`rolesmapping/` + name + ` '\{"users":\["signalith"\]\}'`).Match(script) {
+		user := map[string]string{"signalith_server": "signalith", "signalith_audit_writer": "signalith-audit"}[name]
+		if !regexp.MustCompile(`rolesmapping/` + name + ` '\{"users":\["` + regexp.QuoteMeta(user) + `"\]\}'`).Match(script) {
 			t.Errorf("aws.sh does not map %s to its user", name)
 		}
 	}

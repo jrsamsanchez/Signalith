@@ -60,6 +60,13 @@ type Options struct {
 	// OwnAuditCert is opensearch.audit_cert_file, an audit certificate the
 	// admin gave this server: while it is set, the cluster issues none.
 	OwnAuditCert string
+	// AuditUser is opensearch.audit_username, an audit login by password:
+	// while it is set, the cluster issues no audit certificate either.
+	AuditUser string
+	// InstallAuditCert is the audit certificate Signalith's own install
+	// keeps next to its client certificate (CN=signalith-audit), which
+	// this server writes its records with while it has none of the above.
+	InstallAuditCert string
 	// CRLFile is opensearch.crl_file, the revocation list OpenSearch
 	// checks client certificates against, which this server keeps
 	// (syncCRL); "" when it is not set.
@@ -452,9 +459,14 @@ func (i *Identity) describe() *cluster.OSIdentityStatus {
 			t := c.NotAfter.UTC()
 			st.AuditCN, st.AuditNotAfter = c.Subject.CommonName, &t
 		}
+	} else if i.o.AuditUser != "" {
+		st.AuditCN, st.AuditUser = i.o.AuditUser, true
 	} else if c := readCert(i.o.AuditCertFile); c != nil && now.Before(c.NotAfter) {
 		t := c.NotAfter.UTC()
 		st.AuditCN, st.AuditNotAfter, st.AuditManaged = c.Subject.CommonName, &t, true
+	} else if c := readCert(i.o.InstallAuditCert); c != nil && now.Before(c.NotAfter) {
+		t := c.NotAfter.UTC()
+		st.AuditCN, st.AuditNotAfter, st.AuditInstall = c.Subject.CommonName, &t, true
 	}
 	st.AuditProblem = i.auditProblem
 	return st

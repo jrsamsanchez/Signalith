@@ -33,6 +33,7 @@ import (
 //
 //	opensearch.password (and a password written into opensearch.url,
 //	which "signalith secrets encrypt" moves there)
+//	opensearch.audit_password
 //	assistant.api_key
 //	vulns.nvd_api_key
 //	m365.client_secret
@@ -139,6 +140,7 @@ func (c *Config) secretRefs() []secretRef {
 		out = append(out, r)
 	}
 	str(secretRef{field: "opensearch.password", label: "opensearch.password"}, &c.OpenSearch.Password)
+	str(secretRef{field: "opensearch.audit_password", label: "opensearch.audit_password"}, &c.OpenSearch.AuditPassword)
 	str(secretRef{field: "assistant.api_key", label: "assistant.api_key"}, &c.Assistant.APIKey)
 	str(secretRef{field: "vulns.nvd_api_key", label: "vulns.nvd_api_key"}, &c.Vulns.NVDAPIKey)
 	str(secretRef{field: "vulns.openvas_password", label: "vulns.openvas_password"}, &c.Vulns.OpenVASPassword)
@@ -309,7 +311,7 @@ func (c *Config) FeedProblem(name string) string {
 // fixHint says how to enter a secret again.
 func fixHint(r secretRef, err error) string {
 	switch r.field {
-	case "opensearch.password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.ldap.bind_password", "auth.oidc.client_secret", "m365.client_secret", "okta.api_token":
+	case "opensearch.password", "opensearch.audit_password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.ldap.bind_password", "auth.oidc.client_secret", "m365.client_secret", "okta.api_token":
 		return "Enter it again with: signalith secrets set " + r.field
 	case "okta.private_key":
 		return "Enter it again on the Settings page, or with: signalith secrets set okta.private_key < key.pem"
@@ -601,6 +603,7 @@ func secretNodes(doc *yaml.Node) []secretNode {
 		}
 	}
 	add("opensearch.password", "opensearch.password", false, mapValue(mapValue(root, "opensearch"), "password"))
+	add("opensearch.audit_password", "opensearch.audit_password", false, mapValue(mapValue(root, "opensearch"), "audit_password"))
 	add("assistant.api_key", "assistant.api_key", false, mapValue(mapValue(root, "assistant"), "api_key"))
 	add("vulns.nvd_api_key", "vulns.nvd_api_key", false, mapValue(mapValue(root, "vulns"), "nvd_api_key"))
 	add("vulns.openvas_password", "vulns.openvas_password", false, mapValue(mapValue(root, "vulns"), "openvas_password"))
@@ -726,13 +729,13 @@ func secretsAre(data []byte, want []string) bool {
 }
 
 // SettableSecrets are the settings "signalith secrets set" stores.
-var SettableSecrets = []string{"opensearch.password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.ldap.bind_password", "auth.oidc.client_secret", "m365.client_secret", "okta.private_key", "okta.api_token", "ingest.tokens"}
+var SettableSecrets = []string{"opensearch.password", "opensearch.audit_password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.ldap.bind_password", "auth.oidc.client_secret", "m365.client_secret", "okta.private_key", "okta.api_token", "ingest.tokens"}
 
 // CheckSecret checks a value "signalith secrets set" is to store as the
 // setting field.
 func CheckSecret(field, value string) error {
 	switch field {
-	case "opensearch.password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.ldap.bind_password", "auth.oidc.client_secret", "m365.client_secret", "okta.api_token":
+	case "opensearch.password", "opensearch.audit_password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.ldap.bind_password", "auth.oidc.client_secret", "m365.client_secret", "okta.api_token":
 	case "okta.private_key":
 		if strings.TrimSpace(value) == "" {
 			return errors.New("the private key is empty")
@@ -768,7 +771,7 @@ func ReadForEdit(path string) ([]byte, error) {
 // ingest.tokens), and nothing else changed.
 func SetSecretText(data []byte, field, stored string) ([]byte, error) {
 	switch field {
-	case "opensearch.password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.oidc.client_secret", "m365.client_secret", "okta.private_key", "okta.api_token":
+	case "opensearch.password", "opensearch.audit_password", "assistant.api_key", "vulns.nvd_api_key", "vulns.openvas_password", "auth.oidc.client_secret", "m365.client_secret", "okta.private_key", "okta.api_token":
 		return setScalar(data, strings.Split(field, "."), stored)
 	case "auth.ldap.bind_password":
 		var doc yaml.Node

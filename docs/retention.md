@@ -46,7 +46,7 @@ the run in progress already skips anything the new settings keep. The same setti
 | Risk events | `risk` | `<prefix>-risk-YYYY.MM.DD` | Event policy |
 | Findings | `findings` | `<prefix>_findings` | Delete closed findings after N days |
 | Investigations | `cases` | `<prefix>_cases` (files: `<prefix>_case_files`) | Delete closed cases, and their files, after N days |
-| Audit records | `audit` | `<prefix>_audit-YYYY.MM` | Kept by month, 400 days by default; listed once it has data or a policy |
+| Audit records | `audit` | `<prefix>_audit-YYYY.MM` | Kept by month, 400 days by default, deleted by OpenSearch; listed once it has data or a policy |
 | Threat intel | `intel` | `<prefix>_intel` | Managed by feeds: indicators expire through each feed's `max_age` |
 
 Days are UTC days, the same days the index names use.
@@ -54,10 +54,16 @@ Days are UTC days, the same days the index names use.
 **Audit records** are the server's audit log lines (who signed in, who changed a
 user, a setting, a feed or a retention policy), kept in OpenSearch once servers
 share one as a cluster (see [Audit](audit.md)). They are stored by month, not by
-day. Their policy has **Keep** and **Archive before deleting** only: a month is
-deleted, or archived and then deleted, once its last day is more than `keep_days`
-days old, and the current month is never deleted. Size caps, compaction and the
-disk guard leave audit records alone.
+day. Their policy has **Keep** and **Archive before deleting** only. Signalith never
+deletes audit records: its OpenSearch login may not. OpenSearch's audit retention policy
+does, a month's index `keep_days + 45` days after the month began (see [Keeping audit
+records](opensearch-security.md#keeping-audit-records)). Retention archives a month, with
+**Archive before deleting**, once its last day is more than `keep_days` days old, or the
+policy's days if those are fewer, and leaves it in place; the plan says when the two
+differ or OpenSearch has no such policy. Set both to the same days. The current month is
+never archived or deleted. Size caps, compaction and the disk guard leave audit records
+alone. A restored audit month is made again through the audit login and is deleted by the
+same policy, `keep_days + 45` days after it is restored.
 
 ## Event policies
 

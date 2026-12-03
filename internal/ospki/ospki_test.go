@@ -72,7 +72,7 @@ func TestNewSet(t *testing.T) {
 	for _, p := range []struct {
 		pair *Pair
 		dn   string
-	}{{s.Admin, "CN=signalith-admin,O=Signalith"}, {s.Client, "CN=signalith,O=Signalith"}} {
+	}{{s.Admin, "CN=signalith-admin,O=Signalith"}, {s.Client, "CN=signalith,O=Signalith"}, {s.Audit, "CN=signalith-audit,O=Signalith"}} {
 		c := p.pair.Cert
 		if c.Subject.String() != p.dn {
 			t.Errorf("subject %q, want %q", c.Subject, p.dn)
@@ -107,6 +107,14 @@ func TestNewSet(t *testing.T) {
 	}
 	if !bytes.Equal(s.SignalithFiles()[ClientCAFile], s.OpenSearchFiles()[RootCAFile]) {
 		t.Error("Signalith's CA file is not OpenSearch's CA")
+	}
+	// The audit certificate goes next to the client certificate, and
+	// only with a set that has one.
+	if !bytes.Equal(s.SignalithFiles()[AuditCertFile], s.Audit.CertPEM()) || !bytes.Equal(s.SignalithFiles()[AuditKeyFile], s.Audit.KeyPEM()) {
+		t.Error("Signalith's files lack the audit certificate")
+	}
+	if _, ok := (&Set{CA: s.CA, Client: s.Client}).SignalithFiles()[AuditCertFile]; ok {
+		t.Error("a set without an audit certificate wrote one")
 	}
 	osDir, sigDir := writeSet(t, s)
 	if err := Check(osDir, sigDir, "", now, 30*24*time.Hour); err != nil {
@@ -235,7 +243,7 @@ func TestSecurityFiles(t *testing.T) {
 	if users := dig(docs["roles_mapping.yml"], "signalith_server", "users").([]any); len(users) != 2 || users[0] != ClientName || users[1] != ServerClientPrefix+"*" {
 		t.Errorf("role mapping: %v", users)
 	}
-	if users := dig(docs["roles_mapping.yml"], "signalith_audit_writer", "users").([]any); len(users) != 2 || users[0] != ClientName || users[1] != AuditClientPrefix+"*" {
+	if users := dig(docs["roles_mapping.yml"], "signalith_audit_writer", "users").([]any); len(users) != 2 || users[0] != AuditName || users[1] != AuditClientPrefix+"*" {
 		t.Errorf("audit writer mapping: %v", users)
 	}
 	role := docs["roles.yml"]["signalith_server"].(map[string]any)
@@ -250,16 +258,24 @@ func TestSecurityFiles(t *testing.T) {
 	if acts := ip["allowed_actions"].([]any); len(acts) != 3 || acts[0] != "crud" || acts[2] != "manage" {
 		t.Errorf("index actions %v", acts)
 	}
-	if cl := role["cluster_permissions"].([]any); !slices.Contains(cl, any("cluster_monitor")) || !slices.Contains(cl, any("indices:admin/index_template/*")) {
+	if cl := role["cluster_permissions"].([]any); !slices.Contains(cl, any("cluster_monitor")) || !slices.Contains(cl, any("indices:admin/index_template/*")) ||
+		!slices.Contains(cl, any("cluster:admin/opendistro/ism/policy/get")) {
 		t.Errorf("cluster permissions %v", cl)
+	}
+	// It may read the audit retention policy, never write or remove one.
+	for _, p := range role["cluster_permissions"].([]any) {
+		if s := p.(string); strings.Contains(s, "ism") && s != "cluster:admin/opendistro/ism/policy/get" {
+			t.Errorf("signalith_server may %s", s)
+		}
 	}
 	// A Java regular expression, which OpenSearch matches whole index
 	// names against: signalith, then anything without _audit-. Only an
 	// OpenSearch can check it (the integration tests do); Go's regexp has
 	// no lookahead.
-	// The audit indices: signalith_server reads them, changes their
-	// settings and deletes whole months, but writes, changes and deletes
-	// no record.
+	// The audit indices: signalith_server reads them, but writes,
+	// changes and deletes no record, and can't stop new ones or remove
+	// an index: no settings (a write block), no close, no delete, and no
+	// making an index (a month made early with a block or a pipeline).
 	audit := ips[1].(map[string]any)
 	if pats := audit["index_patterns"].([]any); len(pats) != 1 || pats[0] != "signalith*_audit-*" {
 		t.Errorf("audit index patterns %v", pats)
@@ -278,14 +294,20 @@ func TestSecurityFiles(t *testing.T) {
 	}
 	acts := audit["allowed_actions"].([]any)
 	noRecordWrites("signalith_server", acts)
-	for _, need := range []string{"read", "indices:admin/delete", "indices:admin/settings/update", "indices:monitor/*"} {
+	for _, need := range []string{"read", "indices:monitor/*", "indices:admin/mappings/get"} {
 		if !slices.Contains(acts, any(need)) {
 			t.Errorf("signalith_server lacks %s on the audit indices", need)
 		}
 	}
 	for _, a := range acts {
-		if strings.HasPrefix(a.(string), "indices:data/write") {
-			t.Errorf("signalith_server may %s on the audit indices", a)
+		switch s := a.(string); {
+		case strings.HasPrefix(s, "indices:data/write"), strings.HasPrefix(s, "indices:admin/delete"),
+			strings.HasPrefix(s, "indices:admin/settings"), strings.HasPrefix(s, "indices:admin/close"),
+			strings.HasPrefix(s, "indices:admin/block"), strings.HasPrefix(s, "indices:admin/create"),
+			strings.HasPrefix(s, "indices:admin/mapping/put"), strings.HasPrefix(s, "indices:admin/open"),
+			strings.HasPrefix(s, "indices:admin/aliases"), strings.HasPrefix(s, "indices:admin/rollover"),
+			strings.HasPrefix(s, "indices:admin/resize"), s == "indices:admin/*", s == "create_index", s == "manage_aliases":
+			t.Errorf("signalith_server may %s on the audit indices", s)
 		}
 	}
 	w := docs["roles.yml"]["signalith_audit_writer"].(map[string]any)

@@ -114,6 +114,9 @@ services:
     entrypoint: ["sh", "-c", "tr -d '\\r' < /usr/share/opensearch/load-security.sh > /tmp/load-security.sh && exec sh /tmp/load-security.sh"]
     environment:
       - JAVA_OPTS=-Xms32m -Xmx256m
+      # How many days OpenSearch keeps the audit records (0: forever;
+      # docs/audit.md, Keeping audit records).
+      - SIGNALITH_AUDIT_KEEP_DAYS=${SIGNALITH_AUDIT_KEEP_DAYS:-400}
     volumes:
       - opensearch-certs:/usr/share/opensearch/config/certs:ro
       - ./opensearch/load-security.sh:/usr/share/opensearch/load-security.sh:ro

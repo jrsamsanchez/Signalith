@@ -35,7 +35,8 @@ environment variable wins over the page, which wins over `signalith.yaml`. See
 | `opensearch.username`, `opensearch.password` | none | OpenSearch credentials. Sent only over https, or plain http to this machine, unless `allow_insecure_http` is on |
 | `opensearch.ca_file` | none | PEM file with the CA that signed OpenSearch's certificate (for a private CA); system CAs are trusted too. Relative to the config file |
 | `opensearch.cert_file`, `opensearch.key_file` | none | Client certificate and key for certificate sign-in to OpenSearch; reloaded when they change |
-| `opensearch.audit_cert_file`, `opensearch.audit_key_file` | none | Client certificate and key whose OpenSearch user has only the `signalith_audit_writer` role: the audit records are written with them, so Signalith's own login needs no right to change or delete one. Unset, a server whose cluster keeps OpenSearch's CA uses the audit certificate the cluster issues it, and others their own login ([docs/opensearch-security.md](opensearch-security.md#a-login-of-their-own-for-the-audit-records)) |
+| `opensearch.audit_cert_file`, `opensearch.audit_key_file` | none | Client certificate and key whose OpenSearch user has only the `signalith_audit_writer` role: the audit records are written with them, so Signalith's own login needs no right to change or delete one. Unset, a server uses `opensearch.audit_username`, then the audit certificate the cluster issued it, then `opensearch-audit.pem` and `opensearch-audit-key.pem` next to `opensearch.cert_file`; with none, its audit records wait in its spool ([docs/opensearch-security.md](opensearch-security.md#a-login-of-their-own-for-the-audit-records)) |
+| `opensearch.audit_username`, `opensearch.audit_password` | none | An OpenSearch internal user with only the `signalith_audit_writer` role, for the audit records, when there is no audit certificate. Not the same user as `opensearch.username`; sent only over https, as `opensearch.password` |
 | `opensearch.crl_file` | none | The revocation list OpenSearch checks client certificates against. When the cluster keeps OpenSearch's certificate authority, Signalith writes it, so a removed server's certificate stops working at once ([docs/servers.md](servers.md#ending-a-servers-opensearch-access-at-once)); or `SIGNALITH_OPENSEARCH_CRL_FILE` |
 | `opensearch.tls_skip_verify` | `false` | Skip OpenSearch certificate checks. Lab use only: anyone on the path can read and change traffic; Signalith warns while it is on |
 | `opensearch.proxy` | none | Proxy for OpenSearch traffic (`http://`, `https://` or `socks5://`; or `SIGNALITH_OPENSEARCH_PROXY`). `HTTP_PROXY` and `HTTPS_PROXY` are never used for OpenSearch; when one is set and OpenSearch cannot be reached, the error says so |
@@ -111,6 +112,7 @@ Secrets can come from the environment instead of the file:
 | Variable | Setting |
 | --- | --- |
 | `SIGNALITH_OPENSEARCH_PASSWORD` | `opensearch.password` |
+| `SIGNALITH_OPENSEARCH_AUDIT_PASSWORD` | `opensearch.audit_password` |
 | `SIGNALITH_ADMIN_PASSWORD` | The built-in admin's password |
 | `SIGNALITH_INGEST_TOKEN` | A shared agent token (`ingest.tokens`) |
 | `SIGNALITH_LDAP_BIND_PASSWORD` | The bind password of `auth.ldap` in `signalith.yaml` only. Directory sign-in set up on the Users page keeps its own |
@@ -124,6 +126,7 @@ So can these settings:
 | `SIGNALITH_OPENSEARCH_URL` | `opensearch.url` |
 | `SIGNALITH_OPENSEARCH_URLS` | `opensearch.urls`, comma-separated |
 | `SIGNALITH_OPENSEARCH_USERNAME` | `opensearch.username` |
+| `SIGNALITH_OPENSEARCH_AUDIT_USERNAME` | `opensearch.audit_username` |
 | `SIGNALITH_OPENSEARCH_PROXY` | `opensearch.proxy` |
 | `SIGNALITH_OPENSEARCH_CRL_FILE` | `opensearch.crl_file` |
 | `SIGNALITH_LISTEN` | `server.listen` |
@@ -145,7 +148,7 @@ So can these settings:
 | `SIGNALITH_DEMO`, `SIGNALITH_DEMO_ADMIN_NETWORKS` | `demo.enabled`, `demo.admin_networks` |
 
 Secrets can also be read from a file, as Docker and Kubernetes secrets are. Set
-`SIGNALITH_OPENSEARCH_PASSWORD_FILE`, `SIGNALITH_ADMIN_PASSWORD_FILE`,
+`SIGNALITH_OPENSEARCH_PASSWORD_FILE`, `SIGNALITH_OPENSEARCH_AUDIT_PASSWORD_FILE`, `SIGNALITH_ADMIN_PASSWORD_FILE`,
 `SIGNALITH_INGEST_TOKEN_FILE`, `SIGNALITH_LDAP_BIND_PASSWORD_FILE`,
 `SIGNALITH_OIDC_CLIENT_SECRET_FILE` or `SIGNALITH_ASSISTANT_API_KEY_FILE` to the
 file's path. Setting both forms of one is an error, except for the ingest token: both

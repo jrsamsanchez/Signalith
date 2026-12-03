@@ -255,6 +255,10 @@ type RuntimeFacts struct {
 	// has no audit certificate from the cluster.
 	AuditShared, AuditReported, AuditOwn bool
 	AuditCN, AuditProblem                string
+	// AuditUser is true when AuditCN is opensearch.audit_username, and
+	// AuditInstall when it is the audit certificate Signalith's own
+	// install made next to its client certificate.
+	AuditUser, AuditInstall bool
 }
 
 // KeyFacts is about the master key.

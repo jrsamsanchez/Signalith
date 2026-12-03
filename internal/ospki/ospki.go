@@ -46,6 +46,11 @@ const (
 	// ClientName is Signalith's user name in OpenSearch: its client
 	// certificate's common name (roles_mapping.yml).
 	ClientName = "signalith"
+	// AuditName is the common name of Signalith's audit certificate,
+	// which roles_mapping.yml gives signalith_audit_writer alone: the
+	// audit records are written with it, so CN=signalith may read them
+	// but not add, change or delete one.
+	AuditName = "signalith-audit"
 )
 
 // KeyBits is the RSA key size. Tests lower it to save time.
@@ -65,6 +70,11 @@ const (
 	ClientCAFile   = "opensearch-ca.pem"
 	ClientCertFile = "opensearch-client.pem"
 	ClientKeyFile  = "opensearch-client-key.pem"
+	// AuditCertFile and AuditKeyFile are the audit certificate and key,
+	// next to ClientCertFile: Signalith finds them there without a
+	// setting (config.Config.SiblingOpenSearchAuditFiles).
+	AuditCertFile = "opensearch-audit.pem"
+	AuditKeyFile  = "opensearch-audit-key.pem"
 )
 
 // DN returns the distinguished name OpenSearch's settings use for the
@@ -97,6 +107,9 @@ func (p *Pair) KeyPEM() []byte {
 // Set is a CA and the certificates it issued.
 type Set struct {
 	CA, Node, Admin, Client *Pair
+	// Audit is the audit certificate (AuditName); nil in a Set made
+	// from parts that have none.
+	Audit *Pair
 }
 
 // Options shape a Set.
@@ -110,8 +123,8 @@ type Options struct {
 	Now time.Time
 }
 
-// New makes a CA and, from it, the node, admin and Signalith client
-// certificates.
+// New makes a CA and, from it, the node, admin, Signalith client and
+// audit certificates.
 func New(o Options) (*Set, error) {
 	if o.Node == "" {
 		o.Node = NodeName
@@ -137,6 +150,9 @@ func New(o Options) (*Set, error) {
 	if s.Client, err = IssueClient(ca, ClientName, o.Now, Validity); err != nil {
 		return nil, err
 	}
+	if s.Audit, err = IssueClient(ca, AuditName, o.Now, Validity); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -153,13 +169,18 @@ func (s *Set) OpenSearchFiles() map[string][]byte {
 }
 
 // SignalithFiles returns the files Signalith connects to OpenSearch with,
-// by name: opensearch.ca_file, cert_file and key_file.
+// by name: opensearch.ca_file, cert_file and key_file, and the audit
+// certificate and key next to them when the set has one.
 func (s *Set) SignalithFiles() map[string][]byte {
-	return map[string][]byte{
+	files := map[string][]byte{
 		ClientCAFile:   s.CA.CertPEM(),
 		ClientCertFile: s.Client.CertPEM(),
 		ClientKeyFile:  s.Client.KeyPEM(),
 	}
+	if s.Audit != nil {
+		files[AuditCertFile], files[AuditKeyFile] = s.Audit.CertPEM(), s.Audit.KeyPEM()
+	}
+	return files
 }
 
 // Check reads a set back from OpenSearch's folder and Signalith's and

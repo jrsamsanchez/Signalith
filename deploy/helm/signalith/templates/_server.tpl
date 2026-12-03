@@ -154,6 +154,11 @@ spec:
               valueFrom: { secretKeyRef: { name: {{ $v.opensearch.external.existingSecret }}, key: username } }
             - name: SIGNALITH_OPENSEARCH_PASSWORD_FILE
               value: /run/signalith/opensearch/password
+            # The audit records' own login, when the Secret has one.
+            - name: SIGNALITH_OPENSEARCH_AUDIT_USERNAME
+              valueFrom: { secretKeyRef: { name: {{ $v.opensearch.external.existingSecret }}, key: auditUsername, optional: true } }
+            - name: SIGNALITH_OPENSEARCH_AUDIT_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $v.opensearch.external.existingSecret }}, key: auditPassword, optional: true } }
             {{- end }}
             {{- with $p.extraEnv }}
             {{- toYaml . | nindent 12 }}

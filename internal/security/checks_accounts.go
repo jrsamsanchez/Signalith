@@ -463,24 +463,34 @@ func checkAuditWriter(f *Facts) *Check {
 	}
 	if rt.AuditCN != "" {
 		how := "an audit certificate the cluster issued it"
-		if rt.AuditOwn {
+		switch {
+		case rt.AuditOwn:
 			how = "the certificate in opensearch.audit_cert_file"
+		case rt.AuditUser:
+			how = "the user in opensearch.audit_username"
+		case rt.AuditInstall:
+			how = "the audit certificate this install made next to Signalith's client certificate"
 		}
 		return &Check{State: Good, Line: "This server adds its audit records to OpenSearch as " + rt.AuditCN + ", " + how +
 			", which may add records but not change or delete them; with the roles in roles.yml, Signalith's own login may read them but not change or delete them."}
 	}
 	c := &Check{State: Attention,
-		Line: "This server writes its audit records to OpenSearch with Signalith's own login, so they are not append-only: whoever holds that login, or a bug that sends requests with it, can overwrite them, and delete them where its role predates roles.yml's signalith_server. Changes show in the audit integrity check, but are not prevented."}
+		Line: "This server has no audit login, so it writes its audit records to OpenSearch with Signalith's own login. With this version's roles_mapping.yml OpenSearch refuses that, and the records wait in this server's spool until it has one; with older roles, they are not append-only: whoever holds that login can overwrite them. Changes show in the audit integrity check, but are not prevented."}
 	if rt.AuditProblem != "" {
 		c.Details = []string{"No audit certificate from the cluster yet: " + rt.AuditProblem}
 	}
 	var steps []string
-	if f.Docker {
-		steps = append(steps, "Hand OpenSearch's certificate authority to the cluster: docker compose -f deploy/docker/docker-compose.yml run --rm setup bootstrap-docker -export-ca-key. Each server then gets an audit certificate, CN=signalith-audit-<name>, within a minute.")
-	} else if !f.Kubernetes {
-		steps = append(steps, "If Signalith made OpenSearch's certificates, hand their certificate authority to the cluster: signalith cluster opensearch-ca import <root-ca-key.pem>. Each server then gets an audit certificate, CN=signalith-audit-<name>, within a minute.")
+	switch {
+	case f.Docker:
+		steps = append(steps, "Run the setup again, which makes the audit certificate CN=signalith-audit next to Signalith's own: docker compose -f deploy/docker/docker-compose.yml up -d. "+
+			"If it says the CA's key was not kept, run bootstrap-docker -new-ca (docs/opensearch-security.md, Replacing the CA).")
+	case f.Kubernetes:
+		steps = append(steps, "Upgrade the Helm release: its setup job makes the audit certificate CN=signalith-audit. With an external OpenSearch, add auditUsername and auditPassword (or opensearch-audit.pem and opensearch-audit-key.pem) to the Secret in opensearch.external.existingSecret, for a user with only the signalith_audit_writer role.")
+	default:
+		steps = append(steps, "If Signalith made OpenSearch's certificates (signalith opensearch install, the Windows installer and the Linux packages), run signalith opensearch install again as an administrator: it makes the audit certificate CN=signalith-audit. "+
+			"Or hand their certificate authority to the cluster: signalith cluster opensearch-ca import <root-ca-key.pem>. Each server then gets an audit certificate, CN=signalith-audit-<name>, within a minute.")
 	}
-	steps = append(steps, "Otherwise, give Signalith a client certificate whose OpenSearch user has only the signalith_audit_writer role, in opensearch.audit_cert_file and opensearch.audit_key_file.")
+	steps = append(steps, "Otherwise, make an OpenSearch user with only the signalith_audit_writer role and give it to Signalith: a certificate in opensearch.audit_cert_file and opensearch.audit_key_file, or a user name and password in opensearch.audit_username and opensearch.audit_password.")
 	if rt.AuditProblem != "" {
 		steps = append([]string{"Load OpenSearch's security settings again if the reason above says so (roles.yml and roles_mapping.yml)."}, steps...)
 	}
