@@ -209,7 +209,10 @@ type Node struct {
 	// unattendedLogged is set once the log has the error that nobody
 	// runs the disk guard for a holder gone unheard (UnattendedAlert).
 	unattendedLogged bool
-	probing          bool
+	// refusedSince is when OpenSearch began refusing writes, on the
+	// monotonic clock, while writesRefused.
+	refusedSince time.Duration
+	probing      bool
 	// lastContact is when OpenSearch last answered a heartbeat or a read,
 	// and lastRead when the other servers were last read, on the
 	// monotonic clock; contacted is false until OpenSearch first answered.
@@ -678,6 +681,12 @@ func (n *Node) tick(ctx context.Context) time.Duration {
 		n.maybeYield()
 	}
 	n.maybeProbe(ctx)
+	// The error that nobody frees space is logged from here, not only
+	// when someone reads the status.
+	view := n.lease.View()
+	n.mu.Lock()
+	n.noteUnattendedLocked(view)
+	n.mu.Unlock()
 	// Give the lease up when this server may no longer hold it, or should
 	// leave it to a server whose clock is right.
 	if n.lease.Holding() {
@@ -801,6 +810,7 @@ func (n *Node) firstHeartbeat(ctx context.Context, c *store.Client, prefix strin
 			// OpenSearch's disk is full: nobody can write, so nobody else
 			// can be using this identity's heartbeat either.
 			n.mu.Lock()
+			n.markRefusedLocked()
 			n.writesRefused, n.contacted, n.lastContact, n.lastRead = true, true, n.clock.Mono(), n.clock.Mono()
 			n.hb = heartbeatState{checked: true, ver: ver, next: n.clock.Mono() + n.timing.Heartbeat}
 			n.firstTarget, n.lastErr, n.lastErrRaw = false, "", nil
@@ -1029,6 +1039,7 @@ func (n *Node) writeHeartbeat(ctx context.Context, state string) {
 		n.errLogged = ""
 	case store.IsClusterBlock(err):
 		// OpenSearch answers, but its disk is full.
+		n.markRefusedLocked()
 		n.contacted, n.lastContact, n.writesRefused, n.lastErr, n.lastErrRaw = true, n.clock.Mono(), true, "", nil
 	case errors.Is(err, errConflicted):
 	default:
@@ -1880,22 +1891,50 @@ func (n *Node) Status() Status {
 			st.Jobs.AcquiredAt, st.Jobs.RenewedAt = &acq, &ren
 		}
 	}
-	if n.writesRefused {
-		if g := n.guardViewLocked(view); g.unattended() >= UnattendedAlert {
-			st.GuardUnattended = g.unattended()
-			if !n.unattendedLogged {
-				n.unattendedLogged = true
-				n.log.Error("OpenSearch's disk is full and nothing has deleted old days for a while: the server that holds the background jobs has not been heard from, and no server runs the disk guard in its place; start it again or give OpenSearch more disk",
-					"holder", holderName(view.Doc), "unheard", g.Unheard.Round(time.Second), "why", g.Why)
-			}
-		} else {
-			n.unattendedLogged = false
-		}
-	} else {
-		n.unattendedLogged = false
-	}
+	st.GuardUnattended = n.noteUnattendedLocked(view)
 	st.Warnings = n.warningsLocked(st, view, notWhy)
 	return st
+}
+
+// markRefusedLocked notes when OpenSearch began refusing writes, before
+// writesRefused is set. The caller holds n.mu.
+func (n *Node) markRefusedLocked() {
+	if !n.writesRefused {
+		n.refusedSince = n.clock.Mono()
+	}
+}
+
+// noteUnattendedLocked returns how long, while OpenSearch refuses writes,
+// nobody has run the disk guard as far as this server knows, from
+// UnattendedAlert on (else zero), and logs an error once when that
+// starts. The node loop calls it, so the error does not wait for someone
+// to read the status. The caller holds n.mu.
+func (n *Node) noteUnattendedLocked(view LeaseView) time.Duration {
+	if !n.writesRefused {
+		n.unattendedLogged = false
+		return 0
+	}
+	g := n.guardViewLocked(view)
+	d := g.unattended()
+	if d < UnattendedAlert {
+		n.unattendedLogged = false
+		return 0
+	}
+	if !n.unattendedLogged {
+		n.unattendedLogged = true
+		switch {
+		case g.NoHolder:
+			n.log.Error("OpenSearch's disk is full and nothing has deleted old days for a while: no server holds the background jobs, so none runs the disk guard; give OpenSearch more disk",
+				"refused_for", d.Round(time.Second))
+		case g.Rescuing:
+			n.log.Error("OpenSearch's disk is full and nothing has deleted old days for a while: the server that holds the background jobs has not been heard from, and this server stands in for it but holds off; start it again, check the network between them, or give OpenSearch more disk",
+				"holder", holderName(view.Doc), "unheard", g.Unheard.Round(time.Second), "why", g.Held)
+		default:
+			n.log.Error("OpenSearch's disk is full and nothing has deleted old days for a while: the server that holds the background jobs has not been heard from, and no server runs the disk guard in its place; start it again or give OpenSearch more disk",
+				"holder", holderName(view.Doc), "unheard", g.Unheard.Round(time.Second), "why", g.Why)
+		}
+	}
+	return d
 }
 
 // warningsLocked lists what an admin should know, each as a short first

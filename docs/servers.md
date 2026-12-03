@@ -245,8 +245,10 @@ jobs over until OpenSearch takes writes again. So the other servers check whethe
 still answers at its address for the other servers (`server.node_url`): they ask its
 `/livez` for that server by node id, and only an answer in which it names itself
 counts. Only no answer at all counts as gone: nothing listens (the connection is
-refused), or nothing answers in time (a server that is hung while its computer still
-accepts connections). Any other answer proves nothing either way, a connection
+refused), its name does not resolve, or nothing answers in time (a server that is hung
+while its computer still accepts connections). A name that stops resolving during a
+DNS outage can so make a server stand in next to one that runs; the watch below keeps
+it from deleting while the other one's guard is at work. Any other answer proves nothing either way, a connection
 closed or reset once it was made, a TLS alert or plain HTTP among them: one from another server behind the same address (a
 load balancer), from a server of an earlier version, with a certificate the asking
 server can't check, or from something in front of it (a reverse proxy's `502`, a
@@ -265,9 +267,10 @@ the jobs has not been heard from, and which server runs the guard instead, or wh
 none does. A server whose address the others don't know (a container without
 `server.node_url`) cannot be checked, so start it again, or give OpenSearch more disk.
 When the server that runs the jobs has not been heard from for 10 minutes and no server
-runs the disk guard in its place, each server logs an error once and its
-`signalith_disk_guard_unattended_seconds` metric rises above 0, for an
-[alert](metrics.md#alerts-to-start-with).
+runs the disk guard in its place, or no server holds the jobs at all while the disk
+has been full for 10 minutes, each server logs an error once (whether or not anyone
+looks at a page) and its `signalith_disk_guard_unattended_seconds` metric rises above
+0, for an [alert](metrics.md#alerts-to-start-with).
 A server that stands in cannot keep the other one out: moving the job lease to it
 would be a write, which OpenSearch refuses while its disk is full. So before it deletes
 anything, it watches the indices for four and a half minutes, and once a day or month

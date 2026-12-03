@@ -527,6 +527,11 @@ type guardView struct {
 	otherStandsIn bool
 	// Held says why this server, standing in, deletes nothing now.
 	Held string
+	// NoHolder is true when nobody holds the lease (none was found, or
+	// it names nobody), and Refused is how long OpenSearch has refused
+	// writes then: nobody can take the lease, so nobody runs the guard.
+	NoHolder bool
+	Refused  time.Duration
 }
 
 // UnattendedAlert is how long, while OpenSearch refuses writes, the
@@ -538,9 +543,13 @@ const UnattendedAlert = 10 * time.Minute
 // unattended is how long the holder has gone unheard with nobody standing
 // in for it as far as this server knows: not this one, and not another
 // it would leave the rescue to, and not this one while it holds off
-// (Held). Zero when the holder answers, or this server holds the lease or
+// (Held). With no holder at all, it is how long OpenSearch has refused
+// writes. Zero when the holder answers, or this server holds the lease or
 // stands in and deletes.
 func (g guardView) unattended() time.Duration {
+	if g.NoHolder {
+		return g.Refused
+	}
 	if g.Mine || (g.Rescuing && g.Held == "") || g.Answers || g.Unheard == 0 || g.otherStandsIn {
 		return 0
 	}
@@ -554,7 +563,14 @@ func (n *Node) guardViewLocked(view LeaseView) guardView {
 	if g.Rescuing && n.settings.GuardHeld != nil {
 		g.Held = n.settings.GuardHeld()
 	}
-	if view.Mine || !view.Found || view.Doc.Holder == "" {
+	if !view.Mine && (!view.Found || view.Doc.Holder == "") {
+		g.NoHolder = true
+		if n.writesRefused {
+			g.Refused = n.clock.Mono() - n.refusedSince
+		}
+		return g
+	}
+	if view.Mine {
 		return g
 	}
 	if view.Unheard >= n.timing.Takeover {

@@ -707,10 +707,11 @@ func (m *Manager) run(ctx context.Context, trigger, by string) (*Run, error) {
 				continue
 			}
 			attempted[d.Index] = true
-			if d.Removes() {
+			if d.Removes() || d.Action == ActionCold {
 				// Before the delete, so one that half works, or that a
 				// stand-in's watch sees go first, still counts as this
-				// server's.
+				// server's. A move to cold storage deletes the index and
+				// mounts it again under its name.
 				m.standInDeleted(d.Index)
 			}
 			act := m.apply(ctx, d, today)
