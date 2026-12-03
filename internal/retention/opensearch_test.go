@@ -438,6 +438,27 @@ func TestOpenSearchImport(t *testing.T) {
 	}
 }
 
+// An archived audit month is restored as creates of its records' IDs: a
+// record already stored is left as it is, never written over.
+func TestOpenSearchImportAuditCreates(t *testing.T) {
+	ctx := context.Background()
+	s := newScripted(map[string][]answer{"POST /_bulk": {ok(`{"errors":true,"items":[
+		{"create":{"_id":"a"}},
+		{"create":{"_id":"b","error":{"type":"version_conflict_engine_exception","reason":"exists"}}}]}`)}})
+	o := NewOpenSearch(s)
+	docs := []Doc{{ID: "a", Source: json.RawMessage(`{"m":1}`)}, {ID: "b", Source: json.RawMessage(`{"m":2}`)}}
+	if err := o.Import(ctx, "p_audit-2026.11", docs); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"create":{"_id":"a","_index":"p_audit-2026.11"}}` + "\n" + `{"m":1}` + "\n" + `{"create":{"_id":"b","_index":"p_audit-2026.11"}}` + "\n" + `{"m":2}` + "\n"
+	if got := s.body("POST /_bulk"); got != want {
+		t.Errorf("bulk body:\n%q\nwant\n%q", got, want)
+	}
+	if err := o.Import(ctx, "p_audit-2026.11", []Doc{{Source: json.RawMessage(`{}`)}}); err == nil {
+		t.Error("an audit record with no ID was restored")
+	}
+}
+
 func TestOpenSearchClosedRecords(t *testing.T) {
 	ctx := context.Background()
 	before := time.Now().UTC().Add(-time.Hour)

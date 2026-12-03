@@ -1760,6 +1760,10 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	// lookups folder, and its threat intel in memory: follow a load or
 	// removal made on another server.
 	in.jobs.Go(func() { sampleLoader.WatchLists(ctx, time.Minute) })
+	// Every server logs, and shows on its Health page, the alerts about
+	// its own audit-log records, whether or not it sends alerts or can
+	// reach OpenSearch.
+	in.jobs.Go(func() { dispatcher.RunLocal(ctx) })
 	// Response actions: analysts run them by hand from a finding or a
 	// case, on whichever server they use, so every server can; each run
 	// is recorded in the <prefix>_actions index.

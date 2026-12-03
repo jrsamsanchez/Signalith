@@ -253,9 +253,10 @@ func TestAuditAlertsSurviveFailedReads(t *testing.T) {
 	}
 }
 
-// A server that does not send alerts still logs, and shows on its own
-// Health page, what its tap holds about the audit log itself: those
-// records may never reach the audit indices the sending server reads.
+// Every server logs, and shows on its own Health page, what its tap holds
+// about the audit log itself, from a loop it always runs: not only the
+// server that holds the lease that sends alerts, which may be frozen by a
+// full disk or missing. Those records may never reach the audit indices.
 func TestAuditTapKeptLocallyWhenNotSending(t *testing.T) {
 	r, tap := auditRig(t)
 	logs := r.captureLog()
@@ -266,8 +267,16 @@ func TestAuditTapKeptLocallyWhenNotSending(t *testing.T) {
 	tap.Add(e)
 	tap.Add(ev("user created", nil)) // not about the audit log itself
 	r.clock.add(time.Minute)
+	// The lease job does nothing here.
 	r.pass()
-	r.pass()
+	if got := r.d.LocalAlerts(); len(got) != 0 {
+		t.Fatalf("the lease job kept %+v", got)
+	}
+	// The loop every server runs, with OpenSearch refusing everything.
+	r.d.Deliveries = &flakyDeliveries{Memory: r.store, due: errors.New("down"), existing: errors.New("down"), claim: errors.New("down")}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	r.d.RunLocal(ctx)
 	got := r.d.LocalAlerts()
 	if len(got) != 1 || got[0].Message.AuditAction != audit.ActionRefused {
 		t.Fatalf("kept %+v", got)
@@ -278,10 +287,29 @@ func TestAuditTapKeptLocallyWhenNotSending(t *testing.T) {
 	if len(r.sender.sent) != 0 {
 		t.Fatalf("a server that does not send sent %+v", r.sender.sent)
 	}
-	// Once this server sends, the same record is not logged again.
+	// Once this server sends, the same record, read back from the audit
+	// indices under another ID, is not logged again.
+	r.d.Deliveries = r.store
 	r.d.Allowed = nil
 	r.pass()
 	if n := strings.Count(logs.String(), LocalAlertPrefix); n != 1 {
 		t.Fatalf("logged %d times after taking over:\n%s", n, logs.String())
+	}
+}
+
+// Notification settings that cannot be read leave the audit integrity
+// alert on for the local loop.
+func TestAuditTapKeptLocallyWithoutSettings(t *testing.T) {
+	r, tap := auditRig(t)
+	r.d.Tap = tap
+	r.d.Settings = nil
+	e := ev("audit.lost: records were dropped from the spool", map[string]string{"lost": "3"})
+	e.Action = audit.ActionLost
+	tap.Add(e)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.d.RunLocal(ctx)
+	if got := r.d.LocalAlerts(); len(got) != 1 {
+		t.Fatalf("kept %+v", got)
 	}
 }

@@ -36,12 +36,23 @@ func TestMainLoginCannotRestoreAuditIndices(t *testing.T) {
 		}
 	}
 	idx, renamed, snap := prefix+"_audit-2999.01", prefix+"_audit-2999.02", prefix+"-auditrestore"
+	own, ownCopy := prefix+"-restoreprobe", prefix+"-restoreprobe-copy"
 	t.Cleanup(func() {
 		_, _, _ = osAs(url, ca, adminCert, adminKey, http.MethodDelete, "/_snapshot/"+repo+"/"+snap, "")
-		_, _, _ = osAs(url, ca, adminCert, adminKey, http.MethodDelete, "/"+idx+","+renamed+"?ignore_unavailable=true", "")
+		_, _, _ = osAs(url, ca, adminCert, adminKey, http.MethodDelete, "/"+idx+","+renamed+","+own+","+ownCopy+"?ignore_unavailable=true", "")
 	})
 	admin(http.MethodPut, "/"+idx+"/_doc/probe?refresh=true", `{"message":"probe"}`)
-	admin(http.MethodPut, "/_snapshot/"+repo+"/"+snap+"?wait_for_completion=true", `{"indices":"`+idx+`","include_global_state":false}`)
+	admin(http.MethodPut, "/"+own+"/_doc/probe?refresh=true", `{"message":"probe"}`)
+	admin(http.MethodPut, "/_snapshot/"+repo+"/"+snap+"?wait_for_completion=true", `{"indices":"`+idx+`,`+own+`","include_global_state":false}`)
+
+	// The control: the same login restores one of its own indices, so the
+	// refusals below are about the audit indices, not a restore right it
+	// lacks.
+	code, out, err := osAs(url, ca, mainCert, mainKey, http.MethodPost, "/_snapshot/"+repo+"/"+snap+"/_restore?wait_for_completion=true",
+		`{"indices":"`+own+`","include_global_state":false,"rename_pattern":"(.+)","rename_replacement":"`+ownCopy+`"}`)
+	if err != nil || code != http.StatusOK {
+		t.Fatalf("Signalith's own certificate cannot restore one of its own indices, so this test shows nothing: %d %s %v", code, out, err)
+	}
 
 	refused := func(what, body string) {
 		t.Helper()
