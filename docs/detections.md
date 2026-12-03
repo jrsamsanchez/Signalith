@@ -140,7 +140,16 @@ Rules of thumb:
 - **Failed runs.** A run that failed because OpenSearch did not answer, or was too
   busy, is tried again: the detection waits until it works. A run whose query has an
   error is not tried again; fix the query and the next run uses it. A run that times
-  out is tried up to three times, then the next one goes on.
+  out, or whose search failed on what the data holds (**Data problem**, such as a field
+  stored as another type that day), is tried up to three times, then the next one goes
+  on. A time slot moved past without a search of its data is never silent: the
+  detection's details show **Slots not searched**, the Health page lists it for a day,
+  and the **Detections miss data** [audit alert](notifications.md#audit-alerts) goes out.
+- **Partial runs.** A run that could search only part of its data, because some days
+  store a field as another type (see [Any other log](custom-logs.md#limits-and-checks)),
+  goes on and says so: the detection shows **Partial**, findings it raised carry a note
+  that their search left data out, the Health page lists it for a day, and the
+  **Detections miss data** audit alert goes out.
 - **New, turned on again, or rescheduled.** A new detection, one turned back on, and
   one whose `schedule` changed start at their next scheduled time; they do not make up
   the time before it. Changing only the query or `lookback` keeps the place in the

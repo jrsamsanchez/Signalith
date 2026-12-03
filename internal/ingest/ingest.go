@@ -701,7 +701,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	for _, c := range p.names.takeClashes() {
 		if p.Log != nil {
 			p.Log.Warn("a field's value could not be indexed: the first value of that name sent today gave it another type (a number, say), so values of other kinds are kept in the event but are not searchable by the field",
-				"index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
+				"audit", true, "action", "ingest.type_clash", "index", c.Index, "field", c.Field, "typed_by", c.First, "sender", c.Sender)
 		}
 	}
 	if len(reserved) > 0 {

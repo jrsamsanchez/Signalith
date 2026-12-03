@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -327,7 +326,7 @@ func TestMixedTypesKeepSearchesRunning(t *testing.T) {
 	now := time.Now().UTC()
 	day := func(d int) string { return now.AddDate(0, 0, -d).Format(time.RFC3339Nano) }
 	putEvents(t, cl, prefix, "authentication", []map[string]any{
-		{"@timestamp": day(3), "flag": "yes", "mixs": "abc", "grp": "a"},
+		{"@timestamp": day(3), "flag": "yes", "mixs": "7", "grp": "a"},
 		{"@timestamp": day(2), "flag": true, "mixs": 10, "grp": 5},
 		{"@timestamp": day(1), "flag": false, "mixs": 20, "grp": 5},
 	})
@@ -355,10 +354,17 @@ func TestMixedTypesKeepSearchesRunning(t *testing.T) {
 	if fmt.Sprint(res.Rows) != "[map[count:2 grp:5] map[count:1 grp:a]]" || fmt.Sprint(res.MixedFields) != "[grp]" {
 		t.Errorf("stats by grp: %v, mixed %v", res.Rows, res.MixedFields)
 	}
-	// sum() fails where mixs is text, and runs on the rest.
-	res = run(base + "| stats sum(mixs)")
-	if fmt.Sprint(res.Rows) != "[map[sum(mixs):30]]" || len(res.SkippedIndices) != 1 || !strings.HasSuffix(res.SkippedIndices[0], now.AddDate(0, 0, -3).Format("2006.01.02")) {
-		t.Errorf("sum over mixed days: %v, skipped %v", res.Rows, res.SkippedIndices)
+	// sum() reads mixs as a number where it is stored as text, so no day
+	// is left out, and a text comparison was not needed.
+	res = run(base + "| stats sum(mixs) avg(mixs) max(mixs)")
+	if fmt.Sprint(res.Rows) != "[map[avg(mixs):12.333333333333334 max(mixs):20 sum(mixs):37]]" || len(res.SkippedIndices) != 0 ||
+		fmt.Sprint(res.MixedFields) != "[mixs]" || len(res.MixedCompared) != 0 {
+		t.Errorf("sum over mixed days: %v, skipped %v, mixed %v %v", res.Rows, res.SkippedIndices, res.MixedFields, res.MixedCompared)
+	}
+	// The same on one day only, where every shard stores it as text.
+	one := "index=" + prefix + "-authentication-" + now.AddDate(0, 0, -3).Format("2006.01.02") + "* earliest=-4d "
+	if res := run(one + "| stats sum(mixs) by grp"); fmt.Sprint(res.Rows) != "[map[grp:a sum(mixs):7]]" || len(res.SkippedIndices) != 0 {
+		t.Errorf("sum over one text day: %v, skipped %v", res.Rows, res.SkippedIndices)
 	}
 	// The note reaches timechart by, which searches again per series.
 	if res := run(base + "| timechart span=1d count by grp"); fmt.Sprint(res.MixedFields) != "[grp]" {

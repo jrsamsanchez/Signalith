@@ -145,9 +145,20 @@ not as that field. JSON `true` and `false` are stored as a boolean.
 
 When one day stores a field as a number or a boolean and another as text, searches keep
 working: text compared with it matches nothing on the days it cannot, `stats ... by` it groups
-its values as text, and a search that still fails on a day runs without that day. The result
-says so (**Mixed field types** or **Partial** on the search page, and **Partial** on a
-detection's health, which the Health page also lists), and the server logs it. Send a field the same way every day to avoid it.
+its values as text, `sum`, `avg`, `min`, `max`, percentiles and the like read numbers written
+as text (`"404"`) on the days that store it as text, and a search that still fails on a day
+runs without that day. The result says so (**Mixed field types** or **Partial** on the search
+page, and **Partial** on a detection's health, which the Health page also lists), and the
+**Detections miss data** audit alert names the detection. Send a field the same way every day
+to avoid it.
+
+To keep a sender from retyping a field for a whole day by writing first, Signalith makes
+each data model's index for the next day three hours before midnight (UTC) with the types
+of today's: a field senders added that today's and yesterday's indices both store as a
+number, or both as true or false, keeps that type, up to 100 fields. A value of another kind
+is then kept in the event but not as the field, and the **Detections miss data** alert names
+the sender. A field already stored differently on those days is typed by its first value, as
+before.
 
 Field names must be valid Signalith field names, and a parser cannot write the fields
 Signalith sets itself (`datamodel`, `@timestamp`, risk fields and the like). A parser that

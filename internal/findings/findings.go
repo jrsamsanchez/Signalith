@@ -65,6 +65,9 @@ type Finding struct {
 	// Sample marks a finding the sample-data feature raised, holding the
 	// load's ID, so Remove can delete exactly those; empty for real ones.
 	Sample string `json:"sample,omitempty"`
+	// Partial says what the search that raised the finding left out of
+	// its data, so the result may miss events; empty when it read all.
+	Partial string `json:"partial,omitempty"`
 	// Slot is the end of the scheduled slot that raised the finding,
 	// which is also its Created time; RaisedAt is when it was actually
 	// raised, later when the slot was run late. Both are empty for

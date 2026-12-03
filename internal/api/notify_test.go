@@ -214,11 +214,11 @@ func TestNotifyAuditAlerts(t *testing.T) {
 	if code != 200 || len(alerts) != len(notify.AuditAlerts) || body["audit_from"] != "server" || body["audit_link"] != "https://siem.example.com/#audit" {
 		t.Fatalf("audit alerts: %d %v", code, body)
 	}
-	// The audit integrity alert alone is on until turned off: it shows on
-	// the Health page with no channel.
+	// The audit integrity and detection data alerts alone are on until
+	// turned off: they show on the Health page with no channel.
 	for _, a := range alerts {
 		a := a.(map[string]any)
-		if want := a["id"] == "audit_integrity"; a["enabled"] != want {
+		if want := a["id"] == "audit_integrity" || a["id"] == "detection_data"; a["enabled"] != want {
 			t.Errorf("audit alert on is %v, want %v: %v", a["enabled"], want, a)
 		}
 	}

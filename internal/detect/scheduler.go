@@ -225,6 +225,11 @@ const (
 	// does not have yet, such as a GeoIP database for iplocation: like
 	// ErrorQuery the slot is not run again, but the rule is not wrong.
 	ErrorSetup = "setup"
+	// ErrorData is a search that failed on what its indices hold (a
+	// field stored as another type there, say) rather than on what it
+	// asks: like a timeout the slot is tried again, up to three times,
+	// and then the next one goes on, with a GaveUp record.
+	ErrorData = "data"
 )
 
 // RuleError is a detection that cannot run as written: its query or its
@@ -266,6 +271,8 @@ func ErrorKind(err error) string {
 		return ErrorTransient
 	case errors.Is(err, geoip.ErrNoDatabase):
 		return ErrorSetup
+	case errors.As(err, &qe) && qe.OnData():
+		return ErrorData
 	case errors.As(err, &re), errors.As(err, &qe), errors.As(err, &pe):
 		return ErrorQuery
 	case errors.As(err, &sr) && errors.As(sr.Err, &se) && se.Status == http.StatusBadRequest:
@@ -277,8 +284,8 @@ func ErrorKind(err error) string {
 // partialNote says what a run's search left out, or "".
 func partialNote(res *search.Result) string {
 	var parts []string
-	if len(res.MixedFields) > 0 {
-		parts = append(parts, "some days store "+strings.Join(res.MixedFields, ", ")+" as a number or true/false: text compared with them matched nothing there")
+	if len(res.MixedCompared) > 0 {
+		parts = append(parts, "some days store "+strings.Join(res.MixedCompared, ", ")+" as a number or true/false: text compared with them matched nothing there")
 	}
 	if len(res.SkippedIndices) > 0 {
 		parts = append(parts, "the search failed on, and ran without, "+strings.Join(res.SkippedIndices, ", "))
@@ -322,7 +329,7 @@ type RunState struct {
 	LastThrottled  int    `json:"last_throttled"`
 	LastDuplicates int    `json:"last_duplicates"`
 	LastError      string `json:"last_error,omitempty"`
-	// ErrorKind is ErrorQuery, ErrorSetup, ErrorTimeout or ErrorTransient.
+	// ErrorKind is ErrorQuery, ErrorSetup, ErrorTimeout, ErrorData or ErrorTransient.
 	ErrorKind string `json:"error_kind,omitempty"`
 	// TimedOut says the last run was stopped for taking longer than its
 	// timeout; LastError says how long that was.
@@ -334,7 +341,11 @@ type RunState struct {
 	SampledOf int64 `json:"sampled_of,omitempty"`
 	// Partial says what the last run's search left out (see RunResult).
 	Partial string `json:"partial,omitempty"`
-	Running bool   `json:"running,omitempty"`
+	// PartialRuns are the runs that left part of their data out, and
+	// GaveUp the slots moved past without a search of their data.
+	PartialRuns *Degraded `json:"partial_runs,omitempty"`
+	GaveUp      *Degraded `json:"gave_up,omitempty"`
+	Running     bool      `json:"running,omitempty"`
 	// Lag is how long after its slot ended the last scheduled run
 	// started. LateRuns counts the runs that started more than one
 	// schedule interval late, LastLate is when the latest one did.
@@ -847,7 +858,7 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		kind = ErrorTimeout
 		err = fmt.Errorf("timed out after %s, so this run was stopped; narrow the query or shorten its lookback so it finishes in time", timeout)
 	}
-	advance := false
+	advance, gaveUp := false, false
 	switch kind {
 	case "":
 		advance = true
@@ -875,27 +886,38 @@ func (s *Scheduler) runSlot(ctx context.Context, d *Detection, sched time.Durati
 		st.Sampled, st.SampledOf = res.Sampled, res.SampledOf
 		st.Partial = res.Partial
 		if res.Partial != "" {
-			s.log().Warn("detection ran on part of its data", "detection", d.ID, "partial", res.Partial)
+			if st.PartialRuns.note(start, res.Partial) {
+				s.log().Warn("detection ran on part of its data", "audit", true, "action", ActionPartial, "detection", d.ID,
+					"slot", slot.Format(time.RFC3339), "runs", st.PartialRuns.Count, "since", st.PartialRuns.Since.Format(time.RFC3339), "partial", res.Partial)
+			}
+		} else {
+			st.PartialRuns.end()
 		}
+		st.GaveUp.end()
 		if res.Sampled > 0 {
 			s.log().Warn("detection counted only the newest events", "detection", d.ID, "counted", res.Sampled, "matched", res.SampledOf)
 		}
 		st.LastError, st.ErrorKind, st.TimedOut, st.Attempts = "", "", false, 0
 	case ErrorQuery, ErrorSetup:
-		advance = true
+		advance, gaveUp = true, true
 		st.keepAsking(slot, sched)
 		st.LastResults, st.LastFindings, st.LastRisk, st.LastThrottled, st.LastDuplicates, st.LastSuppressed, st.Capped = 0, 0, 0, 0, 0, 0, false
 		st.Sampled, st.SampledOf, st.Partial = 0, 0, ""
 		st.LastError, st.ErrorKind, st.TimedOut, st.Attempts = err.Error(), kind, false, 0
-	case ErrorTimeout:
+	case ErrorTimeout, ErrorData:
 		st.Attempts++
-		st.LastError, st.ErrorKind, st.TimedOut = err.Error(), kind, true
+		st.LastError, st.ErrorKind, st.TimedOut = err.Error(), kind, kind == ErrorTimeout
 		if st.Attempts >= maxAttempts {
-			advance, st.Attempts = true, 0
+			advance, gaveUp, st.Attempts = true, true, 0
 			st.keepAsking(slot, sched)
 		}
 	default:
 		st.LastError, st.ErrorKind = err.Error(), kind
+	}
+	if gaveUp && st.GaveUp.note(start, err.Error()) {
+		// Never a silent skip: the slot's events were not searched.
+		s.log().Warn("detection moved past a time slot it could not search", "audit", true, "action", ActionGaveUp, "detection", d.ID,
+			"slot", slot.Format(time.RFC3339), "kind", kind, "slots", st.GaveUp.Count, "since", st.GaveUp.Since.Format(time.RFC3339), "err", err.Error())
 	}
 	if advance {
 		st.LastSlot, st.NextSlot = slot, NextSlot(d.ID, sched, slot)
@@ -1293,6 +1315,7 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 		f := NewFinding(d, q, row, key, earliest, latest, slot, spec.raised)
 		f.ID = fid
 		f.Sample = s.SampleMark
+		f.Partial = out.Partial
 		f.Context = EntityContext(lists, f.Entities)
 		f.Urgency = Urgency(f.Severity, f.Context)
 		err := s.Findings.Create(ctx, f)
