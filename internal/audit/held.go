@@ -97,7 +97,7 @@ func (s *Sink) healNow(ctx context.Context, force bool) {
 		lines, err := TemplateTampered(ctx, d, prefix, replicas, s.now())
 		if err == nil {
 			bad := len(lines) > 0
-			s.noteTamper(prefix+"|template", bad, func() Event {
+			s.noteTamper("template:"+prefix, bad, func() Event {
 				return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
 					Message: "audit.tamper: the audit indices' index template was changed from the one Signalith saves",
 					Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(strings.Join(lines, "; "), 500)}}
