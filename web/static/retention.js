@@ -561,9 +561,10 @@ const RT_ACTION = {
   compact: ['layers', 'Compacted'], archive: ['archive', 'Archived'], delete: ['trash-2', 'Deleted'],
   delete_records: ['trash-2', 'Deleted'], restore: ['rotate-ccw', 'Restored'],
   cold: ['cloud', 'Moved to cold storage'], mount: ['cloud-download', 'Mounted from cold storage'],
+  close_month: ['calendar', 'Moved the rest of the month to daily indices'],
 };
 const RT_FAILED = { compact: 'Compaction failed', archive: 'Archive failed', delete: 'Delete failed', delete_records: 'Delete failed', restore: 'Restore failed',
-  cold: 'Move to cold storage failed', mount: 'Mount failed' };
+  cold: 'Move to cold storage failed', mount: 'Mount failed', close_month: 'Move to daily indices failed' };
 
 // rtGroupActions folds the actions of one run that share a kind, category
 // and reason into one row: "Compacted 60 days". Actions closer than ten
