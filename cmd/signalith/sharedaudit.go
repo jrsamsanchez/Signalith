@@ -422,6 +422,8 @@ func (r *runner) auditCheckpointJob(c *config.Config, cl *store.Client) cluster.
 					log.Warn("could not read the latest audit records for the hourly audit checkpoint", "err", err)
 				}
 				failing = true
+				// No checkpoint means no check this hour either.
+				st.checkFailed(ctx, log, fmt.Errorf("the latest audit records cannot be read: %w", err), time.Now())
 				continue
 			}
 			failing = false
@@ -449,12 +451,49 @@ const (
 // variable for tests.
 var auditConfirmAfter = 10 * time.Minute
 
+// auditCheckFailedAfter is how long the audit check may fail to run
+// before an audit.check_failed record says so, if it has not failed
+// twice in a row by then.
+const auditCheckFailedAfter = 2 * time.Hour
+
 // auditCheckState is what the audit check reported, by problem, with
 // when the problem is, so a run over a shorter range keeps what it did not
-// read.
+// read; when it last read the last 35 days; and the runs in a row that
+// could not check, since when, and whether that was reported.
 type auditCheckState struct {
-	reported map[string]time.Time
-	ran      bool
+	reported    map[string]time.Time
+	swept       time.Time
+	failed      int
+	failedSince time.Time
+	failTold    bool
+}
+
+// checkFailed notes a run of the audit check that could not check, and
+// logs an audit.check_failed record, which the audit integrity alert is
+// about, once it has failed twice in a row or for auditCheckFailedAfter:
+// whoever can keep it from reading the audit records (a read block on
+// the audit indices, say) would otherwise hide what it would find. Once
+// for each run of failures; a check that runs ends it.
+func (st *auditCheckState) checkFailed(ctx context.Context, log *slog.Logger, err error, now time.Time) {
+	if ctx.Err() != nil {
+		// Stopping, not failing.
+		return
+	}
+	st.failed++
+	if st.failedSince.IsZero() {
+		st.failedSince = now
+	}
+	if st.failTold || (st.failed < 2 && now.Sub(st.failedSince) < auditCheckFailedAfter) {
+		return
+	}
+	st.failTold = true
+	log.Warn(audit.ActionCheckFailed+": the hourly audit integrity check could not run, so changed or removed audit records would go unnoticed",
+		"audit", true, "by", "signalith", "failures", st.failed, "since", st.failedSince.UTC().Format(time.RFC3339), "reason", err.Error())
+}
+
+// checkRan notes a run of the audit check that checked.
+func (st *auditCheckState) checkRan() {
+	st.failed, st.failedSince, st.failTold = 0, time.Time{}, false
 }
 
 // problemKey names one problem a check finds.
@@ -463,21 +502,28 @@ func problemKey(p audit.Problem) string {
 }
 
 // checkAuditRecords runs the integrity check over the recent audit
-// records (the last 35 days on its first run and in the first hour of
-// each day UTC) and logs an audit.tamper record, which the audit integrity
+// records (the last 35 days on its first run and once a day after) and
+// logs an audit.tamper record, which the audit integrity
 // alert is about, for the records found changed or removed that are still
 // so when it checks again auditConfirmAfter later (SH-04). Each problem is
 // reported once while it lasts; after a restart, or on another server
 // taking over the job, a problem still there may be reported once more.
 func checkAuditRecords(ctx context.Context, c *config.Config, cl *store.Client, keys func() *shared.KeySet, rt *shared.Runtime,
 	log *slog.Logger, st *auditCheckState, now time.Time) {
-	back := auditCheckRange
-	if now.UTC().Hour() == 0 || !st.ran {
+	// The 35-day sweep is due a day after the last one that ran, so runs
+	// that drift, or fail, never skip it.
+	back, sweep := auditCheckRange, st.swept.IsZero() || now.Sub(st.swept) >= 24*time.Hour
+	if sweep {
 		back = auditCheckDaily
 	}
-	st.ran = true
 	if st.reported == nil {
 		st.reported = map[string]time.Time{}
+	}
+	// A problem older than any range read is never read again.
+	for k, at := range st.reported {
+		if at.Before(now.Add(-auditCheckDaily)) {
+			delete(st.reported, k)
+		}
 	}
 	q := audit.VerifyQuery{From: now.Add(-back), To: now.Add(-auditCheckLag), SignedSince: auditSignedSince(rt), KeptFrom: auditKeptFrom(c, now)}
 	verify := func() (*audit.Report, bool) {
@@ -488,6 +534,7 @@ func checkAuditRecords(ctx context.Context, c *config.Config, cl *store.Client, 
 			if ctx.Err() == nil {
 				log.Warn("could not run the hourly audit integrity check", "err", err)
 			}
+			st.checkFailed(ctx, log, err, now)
 			return nil, false
 		}
 		return rep, true
@@ -495,6 +542,10 @@ func checkAuditRecords(ctx context.Context, c *config.Config, cl *store.Client, 
 	rep, ok := verify()
 	if !ok {
 		return
+	}
+	st.checkRan()
+	if sweep {
+		st.swept = now
 	}
 	found := map[string]bool{}
 	fresh := map[string]bool{}

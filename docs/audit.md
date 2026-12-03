@@ -118,9 +118,13 @@ an API key, and a feed's password and headers are only said to have changed, nev
 - When OpenSearch refuses the login a server writes with (401 or 403, such as a server of an
   earlier version after the security settings that take that right from its own login were
   loaded), the lines stay in the spool, in order, and are written once it may; they are not
-  dropped or counted as lost. When the refusals go on for 15 minutes, the server writes an
-  `audit.refused` line saying so, and the **Audit records lost or settings tampered with**
-  alert goes out, before the spool fills and drops the oldest lines.
+  dropped or counted as lost.
+- When the server cannot write its lines to OpenSearch for 15 minutes, whatever the cause
+  (its login refused, a write block on the audit index, a full disk, no answer, or one after
+  another), it writes an `audit.refused` line saying so, with the `cause` (`login`,
+  `write_block`, `disk_full` or `unavailable`), the `reason` and `since` when, and the
+  **Audit records lost or settings tampered with** alert goes out before the spool fills and
+  drops the oldest lines. One line for each outage: it ends only when a write succeeds.
 - They are kept 400 days by default. Change that, or archive them before they are
   deleted, with the **Audit records** policy on the [Data retention](retention.md)
   page. The current month is never deleted.
@@ -147,8 +151,18 @@ shows a line changed or removed since:
   Signalith never sets one there, and one that fails makes OpenSearch refuse every line; taking
   one off is logged as an `audit.tamper` line. A pipeline can also drop lines while OpenSearch
   answers that it stored them, so the server checks the current audit index for one every five
-  minutes as well. The **Audit records lost or settings tampered with** alert goes out for
-  `audit.refused` and `audit.tamper` even while OpenSearch cannot be read.
+  minutes as well.
+- A write block set on the audit index through the settings API (`index.blocks.write` or
+  `index.blocks.read_only`) makes OpenSearch refuse every line, so the server looks for one
+  as soon as its writes start failing, and every five minutes, takes it off and logs an
+  `audit.tamper` line (`blocks`, `removed`). If its login may not change the audit index's
+  settings (the `roles.yml` of this version takes that right away), the block stays until an
+  OpenSearch admin removes it, and the `audit.tamper` line says so (`removed=false`), once.
+  The `read_only_allow_delete` block OpenSearch sets itself when its disk is full is left
+  alone: OpenSearch lifts it once there is room.
+- The **Audit records lost or settings tampered with** alert goes out for `audit.refused`,
+  `audit.tamper`, `audit.lost` and `audit.check_failed` lines even while OpenSearch cannot be
+  read or refuses them: the server that wrote them hands them to the alerts directly.
 - When the spool is full and drops its oldest lines, or the kept refused lines pass 10 MB,
   the server writes an `audit.lost` line naming the sequence numbers lost, so the check tells
   that gap from a removal.
@@ -162,12 +176,19 @@ shows a line changed or removed since:
   lines, still names them.
 
 The server that runs the background jobs also runs the check every hour after the
-checkpoint, over the last 25 hours (the last 35 days when it starts running the jobs and in the
-first hour of each day, UTC). When it finds lines changed or removed, it checks again ten
+checkpoint, over the last 25 hours (the last 35 days when it starts running the jobs and once a
+day after that). When it finds lines changed or removed, it checks again ten
 minutes later (a gap seen once may be lines still on their way), and reports those still so
 once, in an `audit.tamper` line, which the **Audit records lost or settings tampered with**
 alert is about. A server that restarts, or takes the jobs over, may report a problem that is
-still there once more.
+still there once more. When the check cannot run twice in a row, or for more than two hours
+(the lines cannot be read, or the check times out), it writes an `audit.check_failed` line
+(`failures`, `since`, `reason`), which the same alert is about, once until a check runs again.
+
+That alert is on unless an admin turns it off, and shows on the **Health** page even with no
+notification channel; send it to a channel your security team watches (see
+[Audit alerts](notifications.md#audit-alerts)). The Security page's
+[Who hears of audit tampering](security.md#who-hears-of-audit-tampering) check says where it goes.
 
 Check with **Check integrity** on this page, `GET /api/audit/verify`, or from the shell:
 

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -82,5 +83,128 @@ func TestHourlyAuditCheckReportsRemovals(t *testing.T) {
 	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, daily)
 	if n := tampers(); n != 1 {
 		t.Fatalf("reported again: %s", logs.String())
+	}
+}
+
+// An audit check that cannot run (here OpenSearch refuses its reads) is
+// raised as an audit.check_failed record once it failed twice in a row,
+// once for each run of failures, handed to the tap like every audit
+// record so the audit integrity alert goes out (5c).
+func TestHourlyAuditCheckThatCannotRunIsRaised(t *testing.T) {
+	fake := ostest.New(t)
+	dir := t.TempDir()
+	t.Setenv("SIGNALITH_STATE_DIR", dir)
+	c := config.Default()
+	c.OpenSearch.URL = fake.URL
+	c.Lookups.Dir = filepath.Join(dir, "lookups")
+	cl := store.New(store.Config{URL: fake.URL})
+	sink := audit.NewSink(audit.SinkOptions{Dir: filepath.Join(dir, "spool"), NodeID: "n1", Server: "a"})
+	t.Cleanup(func() { _ = sink.Close() })
+	var tapped []audit.Event
+	sink.SetTap(func(ev audit.Event) { tapped = append(tapped, ev) })
+	var logs bytes.Buffer
+	log := slog.New(audit.Handler(slog.NewTextHandler(&logs, nil), sink))
+	failed := func() int {
+		n := 0
+		for _, ev := range tapped {
+			if ev.Action == audit.ActionCheckFailed {
+				n++
+			}
+		}
+		return n
+	}
+	refuse := func(on bool) {
+		fake.SetFault(func(method, path string) *ostest.Fault {
+			if on && strings.Contains(path, "_search") {
+				return &ostest.Fault{Status: 403, Type: "cluster_block_exception"}
+			}
+			return nil
+		})
+	}
+	st := &auditCheckState{}
+	now := time.Now()
+	refuse(true)
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now)
+	if n := failed(); n != 0 {
+		t.Fatalf("raised after one failure: %s", logs.String())
+	}
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now.Add(time.Hour))
+	if n := failed(); n != 1 {
+		t.Fatalf("%d audit.check_failed records after two failures: %s", n, logs.String())
+	}
+	var ev audit.Event
+	for _, e := range tapped {
+		if e.Action == audit.ActionCheckFailed {
+			ev = e
+		}
+	}
+	if ev.Fields["failures"] != "2" || ev.Fields["reason"] == "" || ev.Fields["since"] != now.UTC().Format(time.RFC3339) {
+		t.Errorf("record %+v", ev)
+	}
+	// Heads failing counts the same, and the run of failures is raised
+	// once.
+	st.checkFailed(context.Background(), log, errors.New("the latest audit records cannot be read"), now.Add(2*time.Hour))
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now.Add(3*time.Hour))
+	if n := failed(); n != 1 {
+		t.Fatalf("raised again in the same run of failures: %d", n)
+	}
+	// A check that runs ends it; a single failure after is not raised.
+	refuse(false)
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now.Add(4*time.Hour))
+	if st.failed != 0 {
+		t.Fatalf("still failing after a run that checked: %+v", st)
+	}
+	refuse(true)
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now.Add(5*time.Hour))
+	if n := failed(); n != 1 {
+		t.Fatalf("raised after one new failure: %d", n)
+	}
+	// Failing for more than two hours raises it too, and a stop is not a
+	// failure.
+	st2 := &auditCheckState{failed: 1, failedSince: now.Add(-3 * time.Hour)}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	st2.checkFailed(stopped, log, errors.New("context canceled"), now)
+	if st2.failed != 1 || failed() != 1 {
+		t.Fatalf("a stop counted as a failure: %+v", st2)
+	}
+	st2.failed = 0
+	st2.checkFailed(context.Background(), log, errors.New("timed out"), now)
+	if n := failed(); n != 2 {
+		t.Fatalf("not raised after failing for three hours: %d", n)
+	}
+}
+
+// The 35-day sweep runs a day after the last one, whatever the hour the
+// runs drifted to, and problems older than it reads are forgotten.
+func TestHourlyAuditCheckSweepsDaily(t *testing.T) {
+	fake := ostest.New(t)
+	dir := t.TempDir()
+	t.Setenv("SIGNALITH_STATE_DIR", dir)
+	c := config.Default()
+	c.OpenSearch.URL = fake.URL
+	c.Lookups.Dir = filepath.Join(dir, "lookups")
+	cl := store.New(store.Config{URL: fake.URL})
+	log := slog.New(slog.DiscardHandler)
+	now := time.Now()
+	// Older than any range a run reads, so no run forgets it otherwise.
+	st := &auditCheckState{reported: map[string]time.Time{"old": now.Add(-40 * 24 * time.Hour)}}
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now)
+	if !st.swept.Equal(now) {
+		t.Fatalf("first run swept at %v", st.swept)
+	}
+	if _, ok := st.reported["old"]; ok {
+		t.Error("a problem older than 35 days was kept")
+	}
+	for i := 1; i < 24; i++ {
+		checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, now.Add(time.Duration(i)*time.Hour+7*time.Minute))
+	}
+	if !st.swept.Equal(now) {
+		t.Fatalf("swept again within a day, at %v", st.swept)
+	}
+	next := now.Add(24*time.Hour + 30*time.Minute)
+	checkAuditRecords(context.Background(), c, cl, nil, nil, log, st, next)
+	if !st.swept.Equal(next) {
+		t.Fatalf("no sweep a day after the last: %v", st.swept)
 	}
 }
