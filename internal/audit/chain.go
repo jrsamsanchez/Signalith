@@ -207,6 +207,8 @@ type lostRange struct {
 	hash     string
 	n        int64
 	reason   string
+	// tapped is set once its audit.lost record was handed to the tap.
+	tapped bool
 }
 
 // lostEvent returns the audit.lost record of r.

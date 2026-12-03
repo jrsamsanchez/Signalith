@@ -11,9 +11,12 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -29,6 +32,12 @@ import (
 // pipeline off the audit index the records go to: Signalith never sets
 // one there. Only when the file is full are records dropped, named in an
 // audit.lost record as before.
+//
+// A write block set on the audit index through the API makes OpenSearch
+// refuse every record for now rather than for good, so they stay in the
+// spool: healNow takes the block off as it does a pipeline, and when the
+// flushes keep failing whatever the cause, an audit.refused record says
+// so after RefusedAlert (spool.go).
 
 // ActionRefused is the action of the record that says OpenSearch refused
 // audit records and this server keeps them.
@@ -37,6 +46,12 @@ const ActionRefused = "audit.refused"
 // ActionTamper is the action of the record of the hourly integrity check
 // finding records changed or removed.
 const ActionTamper = "audit.tamper"
+
+// ActionCheckFailed is the action of the record that says the hourly
+// integrity check could not run, more than once in a row: someone who
+// can stop it from reading the audit records would otherwise hide what
+// it would find.
+const ActionCheckFailed = "audit.check_failed"
 
 const (
 	// heldFile is the file of the records OpenSearch refused.
@@ -56,11 +71,13 @@ var HeldRetry = time.Minute
 var HealEvery = 5 * time.Minute
 
 // healNow checks the current month's audit index for an ingest pipeline
-// every HealEvery.
-func (s *Sink) healNow(ctx context.Context) {
+// and a write block every HealEvery, and at once when force is set (the
+// first flush that fails). It runs whether the flushes succeed or not:
+// a write block is what makes them fail.
+func (s *Sink) healNow(ctx context.Context, force bool) {
 	s.mu.Lock()
 	client, prefix := s.client, s.prefix
-	due := s.now().Sub(s.healed) >= HealEvery
+	due := force || s.now().Sub(s.healed) >= HealEvery
 	if due {
 		s.healed = s.now()
 	}
@@ -70,7 +87,22 @@ func (s *Sink) healNow(ctx context.Context) {
 		return
 	}
 	s.healIndex(ctx, d, IndexName(prefix, s.now()))
+	if f := templateCheck; f != nil {
+		// The audit indices' template, changed so that the next month's
+		// index starts with a pipeline or a block, or other mappings.
+		detail, bad := f(ctx, d, prefix)
+		s.noteTamper(prefix+"|template", bad, func() Event {
+			return Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
+				Message: "audit.tamper: the audit indices' index template was changed from the one Signalith saves",
+				Fields:  map[string]string{"index": Pattern(prefix), "detail": cut(detail, 500)}}
+		})
+	}
 }
+
+// templateCheck, when set, reports whether the audit indices' index
+// template was changed from the one Signalith saves (EnsureTemplate), and
+// how. healNow raises an audit.tamper record once while it stays so.
+var templateCheck func(ctx context.Context, d settingsDoer, prefix string) (detail string, tampered bool)
 
 // settingsDoer is the part of store.Client the sink uses to look at and
 // fix the audit index's settings.
@@ -235,8 +267,15 @@ func (s *Sink) retryHeld(ctx context.Context) {
 	}
 }
 
-// healIndex takes any ingest pipeline off an audit index: Signalith sets
-// none there, and one that fails makes OpenSearch refuse every record.
+// healIndex takes any ingest pipeline and any write block set through
+// the API (index.blocks.write, index.blocks.read_only) off an audit
+// index: Signalith sets none there, and either makes OpenSearch refuse
+// every record. Each is a sign of tampering, raised as an audit.tamper
+// record (handed to the tap at once): when it is taken off, and once
+// while it cannot be, such as when Signalith's login may not change the
+// index's settings. The read_only_allow_delete block OpenSearch sets
+// itself when its disk is full is left alone: it lifts it once there is
+// room, and the audit.refused record of the flushes that fail says so.
 func (s *Sink) healIndex(ctx context.Context, d settingsDoer, index string) {
 	var out map[string]struct {
 		Settings struct {
@@ -247,35 +286,116 @@ func (s *Sink) healIndex(ctx context.Context, d settingsDoer, index string) {
 		return
 	}
 	for _, v := range out {
-		fix := map[string]any{}
+		set := v.Settings.Index
+		pipes := map[string]any{}
 		for _, k := range []string{"default_pipeline", "final_pipeline"} {
-			if p, ok := v.Settings.Index[k].(string); ok && p != "" && p != "_none" {
-				fix[k] = "_none"
+			if p, ok := set[k].(string); ok && p != "" && p != "_none" {
+				pipes[k] = "_none"
 			}
 		}
-		if len(fix) == 0 {
-			continue
+		pipeFields := map[string]string{"index": index, "default_pipeline": fmt.Sprint(set["default_pipeline"]),
+			"final_pipeline": fmt.Sprint(set["final_pipeline"])}
+		s.fixIndex(ctx, d, index, "pipeline", pipes, pipeFields, "an ingest pipeline was set on the audit index, making OpenSearch refuse audit records")
+		blocks := map[string]any{}
+		var names []string
+		for _, k := range []string{"write", "read_only"} {
+			if on(indexSetting(set, "blocks", k)) {
+				blocks["blocks."+k] = false
+				names = append(names, "index.blocks."+k)
+			}
 		}
-		if err := d.Do(ctx, "PUT", "/"+index+"/_settings", map[string]any{"index": fix}, nil); err != nil {
-			s.log.Warn("audit: the audit index has an ingest pipeline set, which Signalith never sets, and it cannot be taken off", "index", index, "err", err)
-			continue
-		}
-		s.log.Warn("audit: took an ingest pipeline off the audit index; Signalith never sets one there", "index", index, "settings", fmt.Sprint(v.Settings.Index["default_pipeline"], " ", v.Settings.Index["final_pipeline"]))
-		// A pipeline on the audit index is a sign of tampering: it is an
-		// audit record of its own, which the audit integrity alert is
-		// about.
-		ev := Event{Action: ActionTamper, Level: slog.LevelWarn.String(),
-			Message: "audit.tamper: an ingest pipeline was set on the audit index, making OpenSearch refuse audit records; it was taken off",
-			Fields: map[string]string{"index": index, "default_pipeline": fmt.Sprint(v.Settings.Index["default_pipeline"]),
-				"final_pipeline": fmt.Sprint(v.Settings.Index["final_pipeline"])}}
-		s.Add(ev)
-		if tap := s.tapped(); tap != nil {
-			s.mu.Lock()
-			ev = s.fillLocked(ev)
-			s.mu.Unlock()
-			tap(ev)
-		}
+		s.fixIndex(ctx, d, index, "block", blocks, map[string]string{"index": index, "blocks": strings.Join(names, ",")},
+			"a write block ("+strings.Join(names, ", ")+") was set on the audit index, making OpenSearch refuse audit records")
 	}
+}
+
+// fixIndex puts the settings fix on an audit index, where something
+// (what) of a kind was found, and raises the audit.tamper record about
+// it. An empty fix means none of that kind is there (any more).
+func (s *Sink) fixIndex(ctx context.Context, d settingsDoer, index, kind string, fix map[string]any, fields map[string]string, what string) {
+	key := index + "|" + kind
+	if len(fix) == 0 {
+		s.noteTamper(key, false, nil)
+		return
+	}
+	err := d.Do(ctx, "PUT", "/"+index+"/_settings", map[string]any{"index": fix}, nil)
+	if err == nil {
+		s.log.Warn("audit: took "+kind+" settings off the audit index; Signalith never sets them there", "index", index, "settings", fmt.Sprint(fix))
+		f := maps.Clone(fields)
+		f["removed"] = "true"
+		// Raised each time it is taken off: setting it again is
+		// tampering again.
+		s.noteTamper(key, false, nil)
+		s.raiseTamper(Event{Action: ActionTamper, Level: slog.LevelWarn.String(), Message: "audit.tamper: " + what + "; it was taken off", Fields: f})
+		return
+	}
+	why := "it could not be taken off"
+	var se *store.Error
+	if errors.As(err, &se) && (se.Status == http.StatusForbidden || se.Status == http.StatusUnauthorized) {
+		why += ", as Signalith's OpenSearch login may not change the audit index's settings; an OpenSearch admin must take it off"
+	}
+	s.noteTamper(key, true, func() Event {
+		s.log.Warn("audit: the audit index has settings Signalith never sets, and they cannot be taken off", "index", index, "kind", kind, "err", err)
+		f := maps.Clone(fields)
+		f["removed"], f["error"] = "false", cut(err.Error(), 500)
+		return Event{Action: ActionTamper, Level: slog.LevelWarn.String(), Message: "audit.tamper: " + what + "; " + why, Fields: f}
+	})
+}
+
+// noteTamper notes whether the tampering key names is there now, and
+// raises the record ev makes the first time it is, once until it is
+// gone.
+func (s *Sink) noteTamper(key string, present bool, ev func() Event) {
+	s.mu.Lock()
+	told := s.tampered[key]
+	if !present {
+		delete(s.tampered, key)
+	} else {
+		if s.tampered == nil {
+			s.tampered = map[string]bool{}
+		}
+		s.tampered[key] = true
+	}
+	s.mu.Unlock()
+	if present && !told && ev != nil {
+		s.raiseTamper(ev())
+	}
+}
+
+// raiseTamper logs an audit.tamper record the sink made, and hands it to
+// the tap at once, as OpenSearch may refuse it.
+func (s *Sink) raiseTamper(ev Event) {
+	s.Add(ev)
+	if tap := s.tapped(); tap != nil {
+		s.mu.Lock()
+		ev = s.fillLocked(ev)
+		s.mu.Unlock()
+		tap(ev)
+	}
+}
+
+// indexSetting returns an index setting from GET _settings, nested
+// ({"blocks":{"write":"true"}}) or flat ({"blocks.write":"true"}).
+func indexSetting(set map[string]any, group, name string) any {
+	if v, ok := set[group+"."+name]; ok {
+		return v
+	}
+	if g, ok := set[group].(map[string]any); ok {
+		return g[name]
+	}
+	return nil
+}
+
+// on reports whether a setting's value is true: OpenSearch gives it as a
+// string.
+func on(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		return strings.EqualFold(x, "true")
+	}
+	return false
 }
 
 func writeFileAtomic(path string, data []byte) error {
