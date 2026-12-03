@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # The Docker quick start's secured OpenSearch, from the published
-      # image (only its setup step runs), published on this machine.
+      # The Docker quick start's secured OpenSearch, from the previous
+      # release's image (only its setup step runs), published on this machine.
       COMPOSE: docker compose -f deploy/docker/docker-compose.yml -f ${{ github.workspace }}/ci-opensearch-port.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +55,10 @@ jobs:
           fi
           echo "ref=$prev" >> "$GITHUB_OUTPUT"
           echo "version=${prev#v}" >> "$GITHUB_OUTPUT"
+          # The quick start's setup image comes from the previous release,
+          # which is published; a release commit already names its own
+          # version, whose image exists only once the tag is released.
+          echo "SIGNALITH_VERSION=${prev#v}" >> "$GITHUB_ENV"
           echo "Previous release: $prev"
       - name: Build both versions
         if: steps.prev.outputs.ref != ''
