@@ -6,6 +6,7 @@ package retention
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -254,7 +255,9 @@ func (m *Manager) guardMonth(ctx context.Context, d Decision, today time.Time) s
 // (the server died, or lifting it failed), and would keep the month's
 // index from taking events until the month ends. A run that deletes the
 // index after all blocks it again first. Restored indices, and indices
-// under OpenSearch's flood-stage block, are left as they are.
+// under OpenSearch's flood-stage block, are left as they are, and so is
+// a block no guard run set (see Manager.Claimed): someone set it on
+// purpose.
 func (m *Manager) liftMonthBlocks(ctx context.Context, st *state) {
 	today := startOfDay(st.snap.Now)
 	for i := range st.snap.Indices {
@@ -262,6 +265,15 @@ func (m *Manager) liftMonthBlocks(ctx context.Context, st *state) {
 		_, day, ok := ParseIndex(m.Prefix, ix.Name)
 		if !ok || !EventMonth(m.Prefix, ix.Name) || !ix.WriteBlocked || ix.DiskBlocked || ix.Unavailable ||
 			ix.Cold != nil || ix.RestoredUntil != "" || day.After(today) || monthEnd(day).Before(today) {
+			continue
+		}
+		if ours, err := m.guardSet(ctx, ix.Name); err != nil {
+			m.Log.Warn("retention: could not read whether a disk guard run left the write block on this month's index; the next run tries again", "index", ix.Name, "err", err)
+			continue
+		} else if !ours {
+			if _, seen := m.leftBlocks.LoadOrStore(ix.Name, true); !seen {
+				m.Log.Info("retention: left the write block on this month's index of events as it is: no disk guard run set it", "index", ix.Name)
+			}
 			continue
 		}
 		if err := m.step(ctx, ix.Name, "thaw"); err != nil {
@@ -275,9 +287,40 @@ func (m *Manager) liftMonthBlocks(ctx context.Context, st *state) {
 			continue
 		}
 		ix.WriteBlocked = false
+		m.monthThawed(ctx, ix.Name)
 		m.monthBlocksLifted.Add(1)
 		m.Log.Warn("retention: lifted a write block left on this month's index of events by a disk guard run that did not finish",
 			"index", ix.Name)
+	}
+}
+
+// guardSet reports whether a disk guard run set the write block on this
+// month's index: this server set it and did not lift it, or the last
+// step claimed on the index is one of a guard run's. Without Claimed,
+// every such block counts as one.
+func (m *Manager) guardSet(ctx context.Context, index string) (bool, error) {
+	if _, ok := m.guardBlocked.Load(index); ok || m.Claimed == nil {
+		return true, nil
+	}
+	step, err := m.Claimed(ctx, index)
+	if err != nil {
+		return false, err
+	}
+	return step != "" && step != stepThawed, nil
+}
+
+// stepThawed is the step claimed on this month's index once it takes
+// writes again, so a block set after it is not taken for a guard run's.
+const stepThawed = "thawed"
+
+// monthThawed notes that this month's index takes writes again.
+func (m *Manager) monthThawed(ctx context.Context, index string) {
+	m.guardBlocked.Delete(index)
+	if m.Claimed == nil {
+		return
+	}
+	if err := m.step(ctx, index, stepThawed); err != nil {
+		m.Log.Debug("retention: could not note that this month's index takes writes again", "index", index, "err", err)
 	}
 }
 
@@ -293,6 +336,7 @@ func (m *Manager) blockMonth(ctx context.Context, d Decision) (bool, error) {
 		switch {
 		case err == nil:
 			set = true
+			m.guardBlocked.Store(d.Index, true)
 		case !isFloodStage(err):
 			return false, fmt.Errorf("could not make this month's index read-only before deleting it, so it was kept: %w", err)
 		}
@@ -302,4 +346,27 @@ func (m *Manager) blockMonth(ctx context.Context, d Decision) (bool, error) {
 		return false, fmt.Errorf("could not refresh this month's index before deleting it, so it was kept: %w", err)
 	}
 	return set, nil
+}
+
+// resealMonth blocks writes to this month's index after the last check
+// found its newest event old enough while only OpenSearch's flood-stage
+// block held it: OpenSearch may have lifted that since, so events could
+// have landed. Refused because of the flood-stage block, nothing can
+// have; set, it refreshes the index and checks its newest event again.
+// It reports whether it set the block.
+func (m *Manager) resealMonth(ctx context.Context, d Decision, today time.Time) (bool, error) {
+	if err := m.Cluster.BlockWrites(ctx, d.Index, true); err != nil {
+		if isFloodStage(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("could not make this month's index read-only before deleting it, so it was kept: %w", err)
+	}
+	m.guardBlocked.Store(d.Index, true)
+	if err := m.Cluster.Refresh(ctx, d.Index); err != nil {
+		return true, fmt.Errorf("could not refresh this month's index before deleting it, so it was kept: %w", err)
+	}
+	if why := m.guardMonth(ctx, d, today); why != "" {
+		return true, errors.New("refused: " + why)
+	}
+	return true, nil
 }

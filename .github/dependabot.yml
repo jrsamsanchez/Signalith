@@ -1,5 +1,6 @@
 # Weekly pull requests for updates to Go modules, the GitHub Actions CI
-# uses (pinned by commit), and the Docker images (pinned by digest).
+# uses (pinned by commit), the Docker images (pinned by digest), the Helm
+# chart's images, and the docs tools.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -26,6 +27,19 @@ updates:
       - dependency-name: golang
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker-compose
-    directory: /deploy/docker
+    directories: [/deploy/docker, /deploy/sensor, /deploy/demo]
     schedule:
       interval: weekly
+  - package-ecosystem: helm
+    directory: /deploy/helm/signalith
+    schedule:
+      interval: weekly
+  # The docs tools (docs/requirements.in, compiled with hashes into
+  # docs/requirements.txt), one grouped pull request a week.
+  - package-ecosystem: pip
+    directory: /docs
+    schedule:
+      interval: weekly
+    groups:
+      docs-tools:
+        patterns: ["*"]

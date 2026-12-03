@@ -158,8 +158,14 @@ func TestClaimRefusesALowerEpoch(t *testing.T) {
 	a := &Claimer{Client: cl, Prefix: prefix, Server: "a", NodeID: "na", Epoch: func() int64 { return epochA }}
 	b := &Claimer{Client: cl, Prefix: prefix, Server: "b", NodeID: "nb", Epoch: func() int64 { return epochB }}
 	const index = "signalith-authentication-2026.07.01"
+	if got, err := a.Last(context.Background(), index); err != nil || got != "" {
+		t.Fatalf("no claim yet: %q %v", got, err)
+	}
 	if err := a.Claim(context.Background(), index, retention.ActionArchive); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := b.Last(context.Background(), index); err != nil || got != retention.ActionArchive {
+		t.Fatalf("last claim: %q %v", got, err)
 	}
 	if err := b.Claim(context.Background(), index, retention.ActionDelete); err != nil {
 		t.Fatal(err)

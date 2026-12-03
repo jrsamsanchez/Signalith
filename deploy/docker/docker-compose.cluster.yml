@@ -86,7 +86,6 @@ services:
       - DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI=true
       - OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g
     ulimits:
-      memlock: { soft: -1, hard: -1 }
       nofile: { soft: 65536, hard: 65536 }
     volumes:
       - opensearch-data:/usr/share/opensearch/data
@@ -107,7 +106,7 @@ services:
       options: { max-size: "10m", max-file: "5" }
 
   opensearch-security:
-    image: opensearchproject/opensearch:3.9.0
+    image: opensearchproject/opensearch:3.9.0@sha256:adfa61f85025d06b4aeb562e7e74fde7e31c437039c93c3862c17e9acebd6c7c
     depends_on:
       setup: { condition: service_completed_successfully }
       opensearch: { condition: service_started }

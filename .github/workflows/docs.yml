@@ -24,11 +24,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The runner's own Python, in a virtual environment (its system Python
-      # refuses pip installs), with the exact versions in docs/requirements.txt.
+      # refuses pip installs), with every package pinned by hash in docs/requirements.txt.
       - name: Install MkDocs
         run: |
           python3 -m venv "$RUNNER_TEMP/mkdocs"
-          "$RUNNER_TEMP/mkdocs/bin/python" -m pip install --disable-pip-version-check -r docs/requirements.txt
+          "$RUNNER_TEMP/mkdocs/bin/python" -m pip install --disable-pip-version-check --require-hashes -r docs/requirements.txt
       - name: Build the site
         run: '"$RUNNER_TEMP/mkdocs/bin/mkdocs" build --strict -d "$RUNNER_TEMP/docs-site"'

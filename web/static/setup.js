@@ -176,10 +176,13 @@
     const head = el('div', { class: 'setup__head' },
       el('span', { class: 'setup__mark' }, icon('list-checks')),
       el('div', { class: 'setup__heading' },
-        el('h2', { class: 'modal__title', id: 'setup-title' }, finished ? 'You’re set up' : 'Set up Signalith'),
+        el('h2', { class: 'modal__title', id: 'setup-title' }, finished ? 'You’re set up' : can('admin') ? 'Set up Signalith' : 'Get started'),
         el('p', { class: 'modal__desc', id: 'setup-desc' }, finished
           ? 'Everything here is done or skipped. You can open this guide again from the account menu.'
-          : 'A few steps take a new install from running to watching. Each opens the page that does it and checks itself off once it’s done.')),
+          : can('admin')
+            ? 'A few steps take a new install from running to watching. Each opens the page that does it and checks itself off once it’s done.'
+            // Analysts and viewers aren't setting up the server.
+            : 'A few quick steps to get started. Each opens the page that does it and checks itself off once it’s done.')),
       el('button', { type: 'button', class: 'btn btn--ghost btn--icon btn--sm setup__close', 'aria-label': 'Close', onclick: () => box.close() }, icon('x')));
 
     const progress = el('div', { class: 'setup__progress' },

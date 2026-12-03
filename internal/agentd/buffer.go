@@ -19,13 +19,19 @@ import (
 // chunks and loses them, and other programs there fail too. So the
 // agent lowers the limit to a share of the free space where the buffer
 // is, each time it writes the configuration (a new one, and at start).
+// The share is for all the outputs together: each output has its own
+// limit, and they share the one folder.
 const (
 	// bufferShare: the buffer may take a quarter of the free space (the
 	// space it already holds counts as free).
 	bufferShare = 4
 	// bufferFloor is the least it gets, so a nearly full disk still
-	// buffers a short outage.
+	// buffers a short outage; on a disk with less than twice that free,
+	// half the free space, so the buffer never fills it.
 	bufferFloor = 64 << 20
+	// bufferMin is the least an output gets, however little is free:
+	// Fluent Bit's limit is in whole megabytes.
+	bufferMin = 1 << 20
 	// bufferDefault is the limit of an output that sets none.
 	bufferDefault = 1 << 30
 )
@@ -51,10 +57,11 @@ func storagePath(conf string) string {
 	return path
 }
 
-// bufferCap is the most the buffer in dir may hold: a share of the free
-// space on its file system, counting what it holds already, with a
-// floor; 0 when the free space cannot be told, which leaves the
-// configuration's limits as they are.
+// bufferCap is the most the buffer in dir may hold, for all outputs
+// together: a share of the free space on its file system, counting what
+// it holds already, with a floor of at most half that space; 0 when the
+// free space cannot be told, which leaves the configuration's limits as
+// they are.
 func bufferCap(dir string) int64 {
 	if dir == "" {
 		return 0
@@ -64,7 +71,8 @@ func bufferCap(dir string) int64 {
 		return 0
 	}
 	used, _ := bufferUsed(dir)
-	return max((free+used)/bufferShare, bufferFloor)
+	space := free + used
+	return max(space/bufferShare, min(bufferFloor, space/2), bufferMin)
 }
 
 // existingParent is dir, or the nearest folder above it that exists.
@@ -81,18 +89,28 @@ func existingParent(dir string) string {
 	}
 }
 
-// capBuffer sets each [OUTPUT]'s storage.total_limit_size in conf to at
-// most limit (with limit 0, to what it says, or bufferDefault when it
-// sets none or none the agent can read). It returns the configuration
-// and the largest limit it set.
+// capBuffer sets the [OUTPUT]s' storage.total_limit_size in conf so that
+// together they hold at most limit: each keeps what it says (or
+// bufferDefault when it sets none or none the agent can read), and when
+// they add up to more, each is lowered in proportion, to at least
+// bufferMin. With limit 0 they keep what they say. It returns the
+// configuration and the total of the limits it set.
 func capBuffer(conf string, limit int64) (string, int64) {
 	lines := strings.Split(conf, "\n")
 	key := func(l string) (string, string) {
 		k, v, _ := strings.Cut(strings.Join(strings.Fields(l), " "), " ")
 		return strings.ToLower(k), v
 	}
-	// Which outputs set a limit (the section's header line).
+	// Which outputs set a limit (the section's header line), and what.
 	sets := map[int]bool{}
+	asked := map[int]int64{}
+	size := func(v string) int64 {
+		n, ok := parseSize(v)
+		if !ok || n <= 0 {
+			n = bufferDefault
+		}
+		return n
+	}
 	out := -1
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
@@ -100,24 +118,29 @@ func capBuffer(conf string, limit int64) (string, int64) {
 			out = -1
 			if strings.EqualFold(t, "[OUTPUT]") {
 				out = i
+				asked[i] = bufferDefault
 			}
 			continue
 		}
-		if k, _ := key(t); out >= 0 && k == "storage.total_limit_size" {
+		if k, v := key(t); out >= 0 && k == "storage.total_limit_size" {
 			sets[out] = true
+			asked[out] = size(v)
 		}
 	}
-	var largest int64
+	var sum int64
+	for _, n := range asked {
+		sum = min(sum, 1<<62-n) + n
+	}
+	var total int64
 	set := func(v string) string {
-		n, ok := parseSize(v)
-		if !ok || n <= 0 {
-			n = bufferDefault
+		n := size(v)
+		if limit > 0 && sum > limit {
+			n = max(int64(float64(n)/float64(sum)*float64(limit)), bufferMin)
 		}
-		if limit > 0 {
-			n = min(n, limit)
-		}
-		largest = max(largest, n)
-		return fmt.Sprintf("    %-20s %s", "storage.total_limit_size", formatSize(n))
+		f := formatSize(n)
+		m, _ := parseSize(f)
+		total += m
+		return fmt.Sprintf("    %-20s %s", "storage.total_limit_size", f)
 	}
 	var b strings.Builder
 	out = -1
@@ -146,7 +169,7 @@ func capBuffer(conf string, limit int64) (string, int64) {
 			b.WriteString(l)
 		}
 	}
-	return b.String(), largest
+	return b.String(), total
 }
 
 // parseSize reads a Fluent Bit size: a number of bytes, or of K, M or G

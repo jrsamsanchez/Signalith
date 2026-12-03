@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ECEEF4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="signalith-version" content="">
 <title>Signalith</title>
@@ -241,6 +243,7 @@
       <a class="nav__item" href="#health" data-page="health" data-provider-only><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg><span>Health</span></a>
     </div>
     <p class="nav__empty hidden" id="jump-empty">No page matches.</p>
+    <p class="sr-only" id="jump-count" aria-live="polite"></p>
   </nav>
   <div class="sidebar__foot">
     <div class="sidebar__links">
@@ -327,6 +330,7 @@
     <button type="button" class="set-tabs__arrow set-tabs__arrow--prev" data-dir="-1" tabindex="-1" aria-hidden="true" title="More tabs" hidden><svg class="icon"><use href="#i-chevron-left"/></svg></button>
     <button type="button" class="set-tabs__arrow set-tabs__arrow--next" data-dir="1" tabindex="-1" aria-hidden="true" title="More tabs" hidden><svg class="icon"><use href="#i-chevron-right"/></svg></button>
   </nav>
+  <p class="set-scope hidden" id="set-scope"></p>
   <!-- Search -->
   <section id="page-search" class="page">
     <div class="search-layout">

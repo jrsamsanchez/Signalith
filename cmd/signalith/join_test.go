@@ -60,8 +60,15 @@ type joinFixture struct {
 	// unavailable is how many joins are answered 503 before the others.
 	unavailable int
 
+	// withdrawStatus is what POST /api/cluster/join/withdraw answers
+	// a request whose proof matches; 0 is 200.
+	withdrawStatus int
+
 	mu       sync.Mutex
 	requests []clusterjoin.Request
+	// withdrawn are the node ids of the joins taken back with a proof
+	// that matched.
+	withdrawn []string
 	// edit changes the bundle before it is sealed.
 	edit func(*clusterjoin.Bundle)
 }
@@ -99,6 +106,7 @@ func newJoinFixture(t *testing.T) *joinFixture {
 		_ = pem.Encode(w, &pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw})
 	})
 	mux.HandleFunc("POST /api/cluster/join", f.answer)
+	mux.HandleFunc("POST /api/cluster/join/withdraw", f.withdraw)
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
 	id, _ := clusterjoin.NewID()
@@ -170,6 +178,41 @@ func (f *joinFixture) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(clusterjoin.Reply{Sealed: sealed})
+}
+
+// withdraw takes a join back when its proof matches the token's secret
+// and the cluster key.
+func (f *joinFixture) withdraw(w http.ResponseWriter, r *http.Request) {
+	var req clusterjoin.WithdrawRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	dec := base64.RawURLEncoding.DecodeString
+	nonce, _ := dec(req.Nonce)
+	nodePub, _ := dec(req.NodePub)
+	proof, _ := dec(req.Proof)
+	raw, _ := base64.StdEncoding.DecodeString(f.key.Text())
+	if req.TokenID != f.tok.ID || req.KID != f.key.ID() || !clusterjoin.CheckWithdrawProof(f.tok.Secret, raw, req.TokenID, nonce, nodePub, proof) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": clusterjoin.Refused})
+		return
+	}
+	if f.withdrawStatus != 0 {
+		w.WriteHeader(f.withdrawStatus)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "this server cannot answer a join now"})
+		return
+	}
+	f.mu.Lock()
+	f.withdrawn = append(f.withdrawn, req.NodeID)
+	f.mu.Unlock()
+	_ = json.NewEncoder(w).Encode(map[string]bool{"withdrawn": true})
+}
+
+func (f *joinFixture) taken() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.withdrawn)
 }
 
 func (f *joinFixture) joins() int {
@@ -266,6 +309,9 @@ func TestJoinWritesEverything(t *testing.T) {
 	}
 	if strings.Contains(out, "os-pw") || strings.Contains(out, f.tok.String()) {
 		t.Error("the output shows a secret")
+	}
+	if w := f.taken(); len(w) != 0 {
+		t.Errorf("a finished join was taken back: %v", w)
 	}
 	req := f.requests[0]
 	if req.Name != "siem-c" || req.NodeURL != "https://siem-c.internal:8443" || !req.CopySyslog || req.CSRPEM == "" || req.OSCSRPEM == "" || !slices.Contains(req.Names, "siem-c.internal") {
@@ -458,8 +504,15 @@ func TestJoinPreflightWritesNothing(t *testing.T) {
 			if code := m.join(t, f.tok, "--no-start"); code != joinExitPreflight {
 				t.Fatalf("exit %d: %s", code, m.out.String())
 			}
-			if !strings.Contains(m.out.String(), "FAIL") || !strings.Contains(m.out.String(), "make a new one") {
-				t.Errorf("output %s", m.out.String())
+			out := m.out.String()
+			if !strings.Contains(out, "FAIL") || !strings.Contains(out, "make a new one") ||
+				!strings.Contains(out, "Nothing was written on this machine. The cluster took this server back off its list of servers.") {
+				t.Errorf("output %s", out)
+			}
+			// The cluster took back the keyring entry the join made
+			// (STO3-08).
+			if w := f.taken(); len(w) != 1 || w[0] != f.requests[0].NodeID {
+				t.Errorf("withdrawn %v", w)
 			}
 			// Only the identity a package install makes too.
 			for _, p := range files(m.dir) {
@@ -475,6 +528,22 @@ func TestJoinPreflightWritesNothing(t *testing.T) {
 	m.env.listenFree = func(string) error { return os.ErrExist }
 	if code := m.join(t, f.tok, "--no-start"); code != joinExitPreflight || !strings.Contains(m.out.String(), "is in use") {
 		t.Errorf("listen in use: %d %s", code, m.out.String())
+	}
+
+	// A server that cannot take the join back (an older version, or
+	// OpenSearch down): the message says the cluster still lists this
+	// one, and what to do.
+	f = newJoinFixture(t)
+	f.withdrawStatus = http.StatusServiceUnavailable
+	f.edit = func(b *clusterjoin.Bundle) { b.OpenSearch.Password = "nope" }
+	m = newJoinMachine(t)
+	if code := m.join(t, f.tok, "--no-start"); code != joinExitPreflight {
+		t.Fatalf("exit %d: %s", code, m.out.String())
+	}
+	out := m.out.String()
+	if !strings.Contains(out, "The cluster still lists this server (siem-c, node id n_") || !strings.Contains(out, "signalith cluster remove siem-c") ||
+		strings.Contains(out, "took this server back") || len(f.taken()) != 0 {
+		t.Errorf("output %s", out)
 	}
 }
 
@@ -518,8 +587,8 @@ func TestJoinRollsBack(t *testing.T) {
 	if code := m.join(t, f.tok); code != joinExitWrite {
 		t.Fatalf("exit %d: %s", code, m.out.String())
 	}
-	if m.started != 0 || !strings.Contains(m.out.String(), "nothing was kept") {
-		t.Errorf("started %d: %s", m.started, m.out.String())
+	if m.started != 0 || !strings.Contains(m.out.String(), "nothing was kept") || !strings.Contains(m.out.String(), "took this server back") || len(f.taken()) != 1 {
+		t.Errorf("started %d, withdrawn %v: %s", m.started, f.taken(), m.out.String())
 	}
 	for _, p := range files(m.dir) {
 		if !slices.Contains(before, p) && !identityFile(p) {

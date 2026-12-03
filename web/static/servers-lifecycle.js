@@ -138,21 +138,23 @@
       close();
       const res = await run(`api/cluster/servers/${encodeURIComponent(s.node_id)}?rotate=${rotate.checked}`, null, 'DELETE', 'remove ' + s.name,
         (r) => [r && r.rotate_skipped ? `${s.name} was removed. ${r.rotate_skipped}` : `${s.name} was removed and the cluster key rotated.`,
-          ...((r && r.warnings) || [])].join(' '));
+          ...((r && r.warnings) || []), (r && r.still_running) || ''].filter(Boolean).join(' '));
       if (res && $('sv-panel') && $('sv-panel').open) $('sv-panel').close();
     } }, 'Remove ' + s.name);
     const why = rotate.disabled
       ? 'Rotating the cluster key needs every server on a version that supports it.'
       : `A new key goes to every other server; ${s.name}’s copy of the old one then opens nothing.`;
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: close }, 'Cancel');
     fill(d, modalHead('sv-life-remove', `Remove ${s.name} from the cluster?`,
       'It leaves the list of servers and the keyring. To bring it back, give it the cluster key again.', close),
     el('div', { class: 'modal__body' },
       el('div', { class: 'field' }, el('label', { class: 'check' }, rotate, 'Rotate the cluster key (recommended)'),
         el('p', { class: 'hint' }, why)),
       el('p', { class: 'hint' }, `${s.name} may still hold the cluster’s HTTPS certificate authority key, which a key rotation doesn’t change. ${caAdvice()}`)),
-    el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: close }, 'Cancel'), ok));
+    el('div', { class: 'modal__foot' }, cancel, ok));
     d.showModal();
-    ok.focus();
+    // Removing a server starts on Cancel.
+    cancel.focus();
   }
 
   // ---------- the card: cluster key and removed servers ----------

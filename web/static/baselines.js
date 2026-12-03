@@ -386,6 +386,7 @@
     const whatIn = volume ? null : el('input', { id: 'bl-un-what', class: 'input mono', type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none', placeholder: VALUE_HINT[check] || '', value });
     const alert = formAlert();
     const save = el('button', { type: 'button', class: 'btn btn--danger' }, 'Forget it');
+    const cancel = el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel');
     const form = el('form', { class: 'modal__body bl-ex-form', novalidate: '' },
       alert,
       el('p', {}, volume
@@ -407,10 +408,11 @@
       }
     });
     fill(d, modalHead('bl-un-dialog', volume ? 'Forget a host’s usual volume' : 'Forget one value', c.title, () => d.close()),
-      form, el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: () => d.close() }, 'Cancel'), save));
+      form, el('div', { class: 'modal__foot' }, cancel, save));
     save.addEventListener('click', () => form.requestSubmit());
     d.showModal();
-    (who ? (whatIn && !value ? whatIn : save) : whoIn).focus();
+    // With both fields filled in, focus starts on Cancel, not Forget it.
+    (who ? (whatIn && !value ? whatIn : cancel) : whoIn).focus();
   }
 
   // ---------- learning settings ----------

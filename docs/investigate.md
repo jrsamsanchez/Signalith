@@ -82,9 +82,12 @@ Only analysts and admins can investigate. Viewers do not see the button.
   own list replaces this default. Enter `none` to mask only what is always masked.
 
 Every investigation is written to the audit log (`finding investigated with AI`, with `by`,
-`finding`, `model`, `sent_to`, `chars_sent`, `ai_searches`, `ai_queries` and `verdict`), and a failed one
-as `Investigate with AI failed`. `ai_queries` lists the searches the model ran, one per
-line, up to 500 characters each and 2,000 in all.
+`finding`, `model`, `sent_to`, `chars_sent`, `ai_searches`, `ai_queries` and `verdict`, and
+the analyst's address and sign-in method like every audit line), and a failed one as
+`Investigate with AI failed`. `ai_queries` lists the searches the model ran, one per line, up
+to 500 characters each and 2,000 in all. Each search the model chose that ran is also its own
+line, `search.investigate_ai`, with the query, its time range and indices, `finding` and
+`via=investigate-ai`, under the analyst's name, as a search they ran themselves would be.
 
 ## Prompt injection
 

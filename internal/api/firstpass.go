@@ -120,7 +120,7 @@ func (s *Server) firstPass(ctx context.Context, now time.Time, m investigate.Mod
 		switch {
 		case errors.As(err, &stopped):
 			note.Error = "Stopped: the model searched for a masked value. Text in this finding's events may be steering AI on purpose; investigate it by hand."
-			searches, queries, refused := aiSearches(stopped.Steps)
+			searches, queries, refused := summarizeAISearches(stopped.Steps)
 			for _, st := range refused {
 				s.Log.Warn("AI first pass search refused", "audit", true, "by", "ai-first-pass", "finding", f.ID, "model", m.Name(),
 					"query", st.Query, "reason", strings.TrimPrefix(st.Error, investigate.RefusedPrefix))
@@ -159,7 +159,7 @@ func (s *Server) firstPass(ctx context.Context, now time.Time, m investigate.Mod
 			return n, err
 		}
 		if res != nil {
-			searches, queries, _ := aiSearches(res.Steps)
+			searches, queries, _ := summarizeAISearches(res.Steps)
 			s.Log.Info("finding looked at by the AI first pass", "audit", true, "by", "ai-first-pass", "finding", f.ID, "model", res.Model,
 				"sent_to", sentTo, "chars_sent", res.Sent, "ai_searches", searches, "ai_queries", queries, "verdict", res.Verdict, "injection", res.Injection)
 		}
@@ -176,7 +176,7 @@ const (
 // aiSearches returns how many searches the model asked for, their
 // queries for an audit line (one per line, each and all cut short), and
 // the ones refused for a masked value.
-func aiSearches(steps []investigate.Step) (n int, queries string, refused []investigate.Step) {
+func summarizeAISearches(steps []investigate.Step) (n int, queries string, refused []investigate.Step) {
 	var b strings.Builder
 	for _, st := range steps {
 		if st.By != "ai" {

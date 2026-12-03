@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -2397,7 +2398,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 			DetReleased: r.detPrints.released,
 			// While OpenSearch refuses writes, whether the job holder still
 			// runs is told by its node URL.
-			Probe: cluster.DialProbe,
+			Probe: cluster.HTTPProbe(func() *x509.CertPool { return r.nodeRoots(certs) }),
 		}
 		settings.Traffic = trafficOf(agentsInv, receiver)
 		if rt := r.shared; rt != nil {

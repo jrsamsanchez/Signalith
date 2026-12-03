@@ -4,6 +4,7 @@
 package ingest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -66,6 +67,57 @@ type Rollover struct {
 	months  map[string]bool
 	full    map[string]bool
 	checked bool
+	// from is, for an index events of a day went to only since a recent
+	// switch (the next part of a day, or a day's index once its month
+	// closed), the index they went to before, and when; closedAt is when
+	// each monthly index closed. Before reads them (ING3-06).
+	from     map[string]switched
+	closedAt map[string]time.Time
+}
+
+// switched is the index events of a day went to before a switch, and
+// when this server saw it.
+type switched struct {
+	index string
+	at    time.Time
+}
+
+// SwitchWindow is how long after a day moved to its next part, or a
+// month to daily indices, a resend is looked for in the index its events
+// went to before (see Before): HEC senders resend after their
+// Retry-After, and agents within minutes.
+const SwitchWindow = 10 * time.Minute
+
+// Before returns the index an event of model at t, now going to index,
+// would have gone to before a switch this server saw less than
+// SwitchWindow before now: the day's previous part, or its month's index
+// once the month closed. "" when there was none. A resend of an event
+// stored before the switch is found there, by its document ID, rather
+// than stored again (ING3-06).
+func (r *Rollover) Before(prefix, model string, t time.Time, index string, now time.Time) string {
+	if r == nil {
+		return ""
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if f, ok := r.from[index]; ok && now.Sub(f.at) < SwitchWindow {
+		return f.index
+	}
+	if r.ByMonth != nil && r.ByMonth(model) {
+		name := datamodel.MonthIndexName(prefix, model, datamodel.MonthOf(t))
+		if at, ok := r.closedAt[name]; ok && name != index && now.Sub(at) < SwitchWindow {
+			return name
+		}
+	}
+	return ""
+}
+
+// now is the time by r.Now.
+func (r *Rollover) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // IndexFor returns the index an event of model at t goes to, under
@@ -147,6 +199,10 @@ func (r *Rollover) CloseMonth(name string) bool {
 		r.full = map[string]bool{}
 	}
 	r.full[name] = true
+	if r.closedAt == nil {
+		r.closedAt = map[string]time.Time{}
+	}
+	r.closedAt[name] = r.now()
 	if r.Log != nil {
 		r.Log.Info("a monthly index has many field names; the rest of its month goes to daily indices", "index", name)
 	}
@@ -311,7 +367,35 @@ func (r *Rollover) Check(ctx context.Context) error {
 			fullMonths[name] = true
 		}
 	}
+	// Switches since the last check, for Before; none on the first one,
+	// which cannot tell when they happened.
+	now := r.now()
+	from, closedAt := map[string]switched{}, map[string]time.Time{}
+	for idx, f := range r.from {
+		if now.Sub(f.at) < SwitchWindow {
+			from[idx] = f
+		}
+	}
+	for name, at := range r.closedAt {
+		if now.Sub(at) < SwitchWindow {
+			closedAt[name] = at
+		}
+	}
+	if r.checked {
+		for day, idx := range write {
+			prev := cmp.Or(old[day], day)
+			if prev != idx {
+				from[idx] = switched{index: prev, at: now}
+			}
+		}
+		for name := range fullMonths {
+			if _, seen := closedAt[name]; !seen && !oldFull[name] {
+				closedAt[name] = now
+			}
+		}
+	}
 	r.write, r.full, r.months, r.checked = write, fullMonths, months, true
+	r.from, r.closedAt = from, closedAt
 	r.mu.Unlock()
 	if r.Log != nil {
 		for day, idx := range write {

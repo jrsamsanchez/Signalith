@@ -4,6 +4,9 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -196,11 +199,28 @@ func (s *Server) handleGetCaseTemplates(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"templates": slices.Concat(casetemplates.Builtin, custom)})
+	writeJSON(w, http.StatusOK, map[string]any{"templates": slices.Concat(casetemplates.Builtin, custom),
+		"etag": templatesETag(custom)})
+}
+
+// templatesETag is the version of the admins' templates, for If-Match on
+// a save, so one admin's save does not undo another's made meanwhile.
+func templatesETag(ts []casetemplates.Template) string {
+	if ts == nil {
+		ts = []casetemplates.Template{}
+	}
+	data, err := json.Marshal(ts)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:12])
 }
 
 // handlePutCaseTemplates replaces the admins' templates; built-in ones
-// sent back are left out.
+// sent back are left out. With If-Match, a save based on an older list
+// than the stored one is refused with 412 (WF3-08); without it, the list
+// is replaced as before.
 func (s *Server) handlePutCaseTemplates(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Templates []casetemplates.Template `json:"templates"`
@@ -215,10 +235,24 @@ func (s *Server) handlePutCaseTemplates(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	s.caseTemplatesMu.Lock()
+	defer s.caseTemplatesMu.Unlock()
+	if want := ifMatch(r); want != "" {
+		current, err := s.caseTemplates().Get(r.Context())
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		if templatesETag(current) != want {
+			writeJSON(w, http.StatusPreconditionFailed, map[string]any{"code": "stale",
+				"error": "the case templates were changed since you opened them; reload them and make your change again"})
+			return
+		}
+	}
 	if err := s.caseTemplates().Put(r.Context(), ts); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
 	s.audit(r, "case.template_save: case templates saved", "templates", len(ts))
-	writeJSON(w, http.StatusOK, map[string]any{"templates": slices.Concat(casetemplates.Builtin, ts)})
+	writeJSON(w, http.StatusOK, map[string]any{"templates": slices.Concat(casetemplates.Builtin, ts), "etag": templatesETag(ts)})
 }

@@ -151,27 +151,93 @@ func (e *Engine) threatFilter(c *query.ThreatMatch) (map[string]any, error) {
 	}
 	// Keywords match exactly, and terms has no case-insensitive form, so
 	// a domain or email written in mixed case (Evil.Example, DNS 0x20)
-	// needs a term clause of its own per field. They go in while the
-	// query stays under OpenSearch's clause limit; past it, only the
-	// lower and upper case forms above match (DET3-03).
+	// needs a case-insensitive clause. Values go in regexp clauses of
+	// many alternatives each, up to OpenSearch's regexp length, so a
+	// feed of tens of thousands of them stays under the clause limit; a
+	// value with letters beyond ASCII gets a term clause of its own, as
+	// Lucene and Go may fold its case differently. Past the limit, only
+	// the lower and upper case forms above match (DET3-03).
 	for _, class := range []string{intel.TypeDomain, intel.TypeEmail} {
-		for _, v := range folded[class] {
-			for _, f := range fields {
-				if !slices.Contains(intelClasses(f), class) || (f == "url" && class == intel.TypeDomain) {
-					continue
-				}
+		var on []string
+		for _, f := range fields {
+			if slices.Contains(intelClasses(f), class) && (f != "url" || class != intel.TypeDomain) {
+				on = append(on, f)
+			}
+		}
+		if len(on) == 0 {
+			continue
+		}
+		add := func(clause func(f string) map[string]any) bool {
+			for _, f := range on {
 				if clauses >= maxIntelClauses {
-					break
+					return false
 				}
 				clauses++
-				should = append(should, map[string]any{"term": map[string]any{f: map[string]any{"value": strings.ToLower(v), "case_insensitive": true}}})
+				should = append(should, clause(f))
 			}
+			return true
+		}
+		var batch strings.Builder
+		flush := func() bool {
+			if batch.Len() == 0 {
+				return true
+			}
+			pat := batch.String()
+			batch.Reset()
+			return add(func(f string) map[string]any {
+				return map[string]any{"regexp": map[string]any{f: map[string]any{"value": pat, "case_insensitive": true}}}
+			})
+		}
+		ok := true
+		for _, v := range folded[class] {
+			lv := strings.ToLower(v)
+			if !isASCII(lv) {
+				ok = add(func(f string) map[string]any {
+					return map[string]any{"term": map[string]any{f: map[string]any{"value": lv, "case_insensitive": true}}}
+				})
+			} else if alt := luceneLiteral(lv); len(alt) < maxRegexLength {
+				if batch.Len() > 0 && batch.Len()+1+len(alt) > maxRegexLength {
+					ok = flush()
+				}
+				if batch.Len() > 0 {
+					batch.WriteByte('|')
+				}
+				batch.WriteString(alt)
+			}
+			if !ok {
+				break
+			}
+		}
+		if ok {
+			flush()
 		}
 	}
 	if len(should) == 0 {
 		return noMatch, nil
 	}
 	return map[string]any{"bool": map[string]any{"should": should, "minimum_should_match": 1}}, nil
+}
+
+// luceneLiteral escapes v for a Lucene regexp, which with its default
+// flags reads every one of these characters as an operator.
+func luceneLiteral(v string) string {
+	var b strings.Builder
+	for _, r := range v {
+		if strings.ContainsRune(`.?+*|{}[]()"\#@&<>~^$`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // maxIntelClauses caps all the clauses a threatmatch filter adds, under

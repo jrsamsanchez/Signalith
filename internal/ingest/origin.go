@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/netip"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -43,7 +44,21 @@ const (
 	// _indextime: a sender may date its events up to ingest.max_event_age
 	// back or an hour ahead, and this tells that time from the arrival.
 	ReceivedField = "signalith_received"
+	// StoredField is when an event was written, on each event written
+	// more than receivedMark from its own time (see Event.Stored). It is
+	// what the detections key events that come late on: unlike
+	// ReceivedField it is never the arrival of a syslog event kept in the
+	// spool while OpenSearch refused writes, which is written later.
+	StoredField = "signalith_stored"
 )
+
+// StoredFormat is how StoredField is written: UTC to the millisecond, at
+// a fixed width, so the values order the same whether an index maps the
+// field as a date or (an index from before the field) as a keyword.
+const StoredFormat = "2006-01-02T15:04:05.000Z07:00"
+
+// FormatStored writes t as StoredField holds it.
+func FormatStored(t time.Time) string { return t.UTC().Format(StoredFormat) }
 
 // Intakes, the values of IntakeField.
 const (
