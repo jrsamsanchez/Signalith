@@ -324,8 +324,25 @@ func (h *clusterHarness) blockWrites(on bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// Signalith's own login may not change the audit indices' settings,
-	// so the audit months are left out.
-	if err := h.os.Do(ctx, http.MethodPut, "/"+url.PathEscape(h.prefix+"*")+","+url.PathEscape("-"+h.prefix+"*_audit-*")+"/_settings",
+	// so the audit months are left out. They are named, not excluded with
+	// "-pattern": OpenSearch answers 404 when an exclusion matches nothing,
+	// as before the first audit line is written.
+	var rows []struct {
+		Index string `json:"index"`
+	}
+	if err := h.os.Do(ctx, http.MethodGet, "/_cat/indices/"+url.PathEscape(h.prefix+"*")+"?format=json&h=index&expand_wildcards=open", nil, &rows); err != nil {
+		h.t.Fatalf("list indices: %v", err)
+	}
+	var names []string
+	for _, r := range rows {
+		if !strings.Contains(r.Index, "_audit-") {
+			names = append(names, url.PathEscape(r.Index))
+		}
+	}
+	if len(names) == 0 {
+		h.t.Fatalf("block writes %v: no indices under %s*", on, h.prefix)
+	}
+	if err := h.os.Do(ctx, http.MethodPut, "/"+strings.Join(names, ",")+"/_settings",
 		map[string]any{"index.blocks.write": v}, nil); err != nil {
 		h.t.Fatalf("block writes %v: %v", on, err)
 	}

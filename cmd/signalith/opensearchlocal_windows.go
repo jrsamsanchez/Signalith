@@ -274,3 +274,11 @@ func (windowsOpenSearch) memoryMB() uint64 {
 	}
 	return m.TotalPhys / (1024 * 1024)
 }
+
+// homeInUse reports whether removing OpenSearch's program failed because
+// a file there is still open: a stopped service's Java process can hold
+// its jars for a moment after Windows says the service stopped.
+func homeInUse(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
+		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
