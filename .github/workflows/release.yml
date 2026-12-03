@@ -56,6 +56,18 @@ jobs:
             echo "::error::CI on main at ${SHA::7} is $1/$2 ($3). Wait for it to pass, or tag a green commit, then re-run this workflow."
             exit 1
           fi
+      # The tag names the exact commit a dry run built and tested, so what
+      # ships is what was tried.
+      - name: The tagged commit had a dry run that passed
+        if: github.event_name == 'push'
+        run: |
+          run=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=workflow_dispatch&per_page=100" \
+            --jq '[.workflow_runs[] | select(.name == "Release" and .conclusion == "success")] | first // empty | .html_url')
+          if [ -z "$run" ]; then
+            echo "::error::No passing dry run of Release for ${SHA::7}. Run Actions > Release > Run workflow on main at ${SHA::7}, wait for it to pass, then re-run this workflow."
+            exit 1
+          fi
+          echo "Dry run at ${SHA::7}: $run"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'push'
         with:
@@ -77,8 +89,40 @@ jobs:
           done
           exit $bad
 
-  packages:
+  # A tag can also be made on a phone: the Releases page's "Draft a new
+  # release" with a new tag creates the tag when it is published, which
+  # starts this run. That release has no files yet, so it is taken down at
+  # once (the tag stays) and the release is published with its files and
+  # notes at the end, as for a tag pushed with git. A release that already
+  # has files is never touched.
+  web-release:
     needs: ci-green
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - name: Take down a release made on the web page until its files are ready
+        run: |
+          if [ "$EVENT" != push ]; then echo "Dry run: nothing to do."; exit 0; fi
+          if ! assets=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets | length' 2>/dev/null); then
+            echo "No release for $TAG yet: the tag was pushed with git."
+            exit 0
+          fi
+          if [ "$assets" != 0 ]; then
+            echo "::error::$TAG already has a release with $assets files; it is left as it is."
+            exit 1
+          fi
+          gh release delete "$TAG" --repo "$GH_REPO" --yes
+          echo "Took down the empty release for $TAG (the tag stays); this run publishes it with its files."
+
+  packages:
+    needs: [ci-green, web-release]
     uses: ./.github/workflows/packages.yml
     with:
       version: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
