@@ -252,6 +252,9 @@ type Result struct {
 	// Approximate is set when OpenSearch could not be sure the series
 	// a timechart split by a field shows are those with the most events.
 	Approximate bool `json:"approximate,omitempty"`
+	// Estimated is set when OpenSearch estimated some numbers: a
+	// percentile or median, or a distinct count above 3,000.
+	Estimated bool `json:"estimated,omitempty"`
 	// TimeZone is the time zone the search ran in, when not UTC.
 	TimeZone string `json:"time_zone,omitempty"`
 	// Summaries lists the data models whose summary indexes answered
@@ -947,6 +950,9 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 		res, err = e.eventCount(ctx, p)
 	default:
 		res, err = e.fetch(ctx, p)
+		if err == nil && (p.Mode == "stats" || p.Mode == "timechart") {
+			res.Estimated = estimatedAggs(p.transform, res.Rows)
+		}
 	}
 	if err != nil {
 		return nil, err

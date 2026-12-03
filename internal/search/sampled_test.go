@@ -109,3 +109,35 @@ func TestCapsMarkTruncated(t *testing.T) {
 		}
 	}
 }
+
+// Numbers OpenSearch estimates, percentiles and distinct counts above
+// 3,000, mark the result estimated (SRCH3-12).
+func TestEstimatedAggs(t *testing.T) {
+	resp := func(aggs string) string {
+		return `{"hits":{"total":{"value":50000},"hits":[]},"aggregations":` + aggs + `}`
+	}
+	for _, c := range []struct {
+		src, resp string
+		want      bool
+	}{
+		{`* | stats dc(user)`, resp(`{"m0":{"value":2999}}`), false},
+		{`* | stats dc(user)`, resp(`{"m0":{"value":24006}}`), true},
+		{`* | stats median(bytes)`, resp(`{"m0":{"values":[{"key":50,"value":51390}]}}`), true},
+		{`* | stats perc95(bytes)`, resp(`{"m0":{"values":[{"key":95,"value":9}]}}`), true},
+		{`* | stats sum(bytes)`, resp(`{"m0":{"value":123456}}`), false},
+	} {
+		fs := &fakeStore{responses: []string{c.resp}}
+		res, err := (&Engine{Store: fs}).Run(context.Background(), c.src)
+		if err != nil {
+			t.Fatalf("%s: %v", c.src, err)
+		}
+		if res.Estimated != c.want {
+			t.Errorf("%s with %s: estimated %v, want %v (%v)", c.src, c.resp, res.Estimated, c.want, res.Rows)
+		}
+	}
+	// Computed in Signalith, after another command, they are exact.
+	res, err := (&Engine{}).Run(context.Background(), `| makeresults count=5 | streamstats count as n | stats median(n)`)
+	if err != nil || res.Estimated {
+		t.Errorf("median in Signalith: estimated %v, %v", res.Estimated, err)
+	}
+}
