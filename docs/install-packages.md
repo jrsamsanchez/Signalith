@@ -7,11 +7,11 @@ release, 0.4.3 (newer ones are on the
 
 | System | Download |
 | --- | --- |
-| Debian, Ubuntu | [amd64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith_0.4.2-1_amd64.deb), [arm64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith_0.4.2-1_arm64.deb) |
-| Red Hat, Rocky, Alma, Fedora, SUSE | [x86_64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith-0.4.2-1.x86_64.rpm), [aarch64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith-0.4.2-1.aarch64.rpm) |
-| Windows 10, 11, Server 2019 and later (64-bit) | [signalith-0.4.2-x64.msi](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/signalith-0.4.2-x64.msi) |
+| Debian, Ubuntu | [amd64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.3/signalith_0.4.3-1_amd64.deb), [arm64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.3/signalith_0.4.3-1_arm64.deb) |
+| Red Hat, Rocky, Alma, Fedora, SUSE | [x86_64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.3/signalith-0.4.3-1.x86_64.rpm), [aarch64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.3/signalith-0.4.3-1.aarch64.rpm) |
+| Windows 10, 11, Server 2019 and later (64-bit) | [signalith-0.4.3-x64.msi](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.3/signalith-0.4.3-x64.msi) |
 | Docker | `ghcr.io/jrsamsanchez/signalith:0.4.3` |
-| Checksums | [SHA256SUMS](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.2/SHA256SUMS) ([check a download](#check-a-download)) |
+| Checksums | [SHA256SUMS](https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.3/SHA256SUMS) ([check a download](#check-a-download)) |
 
 On Linux, the [apt](#debian-and-ubuntu) and [dnf](#red-hat-rocky-alma-fedora-and-suse)
 repositories are easier than a download: they install the latest release and upgrade
