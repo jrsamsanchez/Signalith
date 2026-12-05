@@ -14,7 +14,7 @@ parts of Signalith are protected against that and which are not yet.
 | The same connections over TLS 1.2 | ECDHE (X25519 or P-256) | No: choose [TLS 1.3 only](#tls-13-only) |
 | Signalith to OpenSearch, and between OpenSearch nodes | X25519 or P-256 over TLS 1.3 | No: OpenSearch's Java does not offer ML-KEM yet |
 | Certificates (who a server is) | ECDSA P-256 (Signalith), RSA 3072 (OpenSearch) | No: see [Certificates](#certificates) |
-| Cluster key sharing and join answers | X25519, HKDF-SHA256, AES-256-GCM | No |
+| Cluster key sharing and join answers | Hybrid MLKEM768-X25519 (HPKE), AES-256-GCM | Yes, see [Cluster key sharing](#cluster-key-sharing) |
 | Stored passwords, keys and archives | AES-256-GCM | Yes |
 | Release and content signatures | Ed25519 and Sigstore | No |
 
@@ -84,11 +84,38 @@ them.
 
 ## Cluster key sharing
 
-When a server joins a [cluster](cluster-cli.md), or the cluster key is rotated, the key
-is sealed to each server's node key with X25519, HKDF-SHA256 and AES-256-GCM, and the
-sealed copies are kept in OpenSearch. That is classical: someone who keeps a copy of
-OpenSearch's data, such as a backup, could open them with a future quantum computer.
-Keep OpenSearch backups as protected as the servers.
+When a server joins a [cluster](cluster-cli.md), or the cluster key is rotated, the
+cluster key is sealed to each server's node key, and the sealed copies travel through
+or are kept in OpenSearch. Someone who keeps a copy of OpenSearch's data, such as a
+backup, must not be able to open them later.
+
+Each server's node key has two halves: an X25519 key and an ML-KEM-768 key (FIPS 203),
+kept in `keys/node.key` and `keys/node-pq.key` in its state folder, each sealed under
+its master key. The cluster key is sealed to both with HPKE (RFC 9180) using the hybrid
+KEM MLKEM768-X25519, HKDF-SHA256 and AES-256-GCM: opening a copy takes both private
+keys. A join answer also mixes in the join token's secret, as before.
+
+- **The fingerprint** you compare when you approve a server covers the X25519 key only,
+  so it reads the same on every version. The ML-KEM key is bound to the join token when
+  a server joins with one. With approval by fingerprint it is not covered; if someone
+  changed it in OpenSearch, the copy is still as strong as X25519 alone, and the server
+  puts its own ML-KEM key back in the keyring once it is a member.
+- **Servers on older versions** have no ML-KEM key. They still get copies sealed with
+  X25519 alone, which they can open, so mixed versions keep working.
+- **Key rotations** seal with the hybrid KEM once every server runs a version that
+  reads it (cluster level 15, shown on the **Servers** page). After that, an older
+  version refuses to start in the cluster, as with every level; see
+  [Going back to the previous version](servers.md#going-back-to-the-previous-version).
+- **A server upgraded** from an older version makes its ML-KEM key at its next start and
+  adds it to the keyring by itself. Copies made before that stay sealed with X25519
+  alone: rotate the cluster key (`signalith cluster rotate-key`, see
+  [cluster-cli.md](cluster-cli.md#rotate-key)) once every server is upgraded, so no
+  copy of the key in use is sealed classically any more.
+- **If `keys/node-pq.key` is damaged** or does not match its public key, the server
+  refuses to start its cluster part and says so. Delete the file and start Signalith
+  again: it makes a new one and lists it in the keyring by itself. A copy of the cluster
+  key already sealed to the old one can no longer be opened, so if the server asks for
+  the key, give it again with `signalith cluster import-key`.
 
 ## Data at rest
 

@@ -86,7 +86,7 @@ func TestSealToNode(t *testing.T) {
 		t.Errorf("fingerprint %q", n.Fingerprint())
 	}
 	k, _ := NewClusterKey()
-	sealed, err := SealToNode(n.Public(), "n_4f2a", k.ID(), []byte(k.Text()))
+	sealed, err := SealToNode(n.Public(), nil, "n_4f2a", k.ID(), []byte(k.Text()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestSealToNode(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := SealToNode([]byte("short"), "n", "k", nil); err == nil {
+	if _, err := SealToNode([]byte("short"), nil, "n", "k", nil); err == nil {
 		t.Error("sealed to a bad key")
 	}
 }

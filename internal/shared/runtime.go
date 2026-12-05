@@ -105,8 +105,11 @@ type Runtime struct {
 	newerKID string
 	// retiredSig is the keyring's key list retireUnlisted last checked.
 	retiredSig string
-	// fingerprint is this server's node key's, once read or made.
-	fingerprint string
+	// fingerprint is this server's node key's, once read or made, and
+	// selfPub and selfPQ its two public keys in base64, so the keyring
+	// check of every cycle unseals nothing (listedSelf).
+	fingerprint     string
+	selfPub, selfPQ string
 	// approval is a waiting server's request to join (approval.go).
 	approval approvalState
 	// migMu lets one run of the level migrations go at a time; migAgain
@@ -1096,6 +1099,7 @@ func (rt *Runtime) nodeKey() (*NodeKey, error) {
 	}
 	rt.mu.Lock()
 	rt.fingerprint = nk.Fingerprint()
+	rt.selfPub, rt.selfPQ = nk.PublicText(), nk.PQPublicText()
 	rt.mu.Unlock()
 	return nk, nil
 }
@@ -1295,7 +1299,7 @@ func (rt *Runtime) afterCycle(ctx context.Context) {
 		rt.Kick()
 	}
 	if !rt.opts.ReadOnly && !rt.RemovedSelf() {
-		if _, listed := kr.Members[rt.opts.Self.NodeID]; !kok || !listed {
+		if _, listed := kr.Members[rt.opts.Self.NodeID]; !kok || !listed || !rt.listedSelf(kr) {
 			if addedBy == "" {
 				addedBy = AddedByImport
 			}

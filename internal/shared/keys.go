@@ -10,6 +10,7 @@ import (
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/hkdf"
+	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -272,8 +273,12 @@ func (s *KeySet) IDs() []string {
 	return out
 }
 
-// NodeKey is this server's X25519 key pair.
-type NodeKey struct{ priv *ecdh.PrivateKey }
+// NodeKey is this server's X25519 key pair and, since post-quantum
+// sealing, its ML-KEM-768 pair (pq; nil for a node key read without it).
+type NodeKey struct {
+	priv *ecdh.PrivateKey
+	pq   *mlkem.DecapsulationKey768
+}
 
 // NewNodeKey makes a node key.
 func NewNodeKey() (*NodeKey, error) {
@@ -281,7 +286,11 @@ func NewNodeKey() (*NodeKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &NodeKey{priv: p}, nil
+	dk, err := mlkem.GenerateKey768()
+	if err != nil {
+		return nil, err
+	}
+	return &NodeKey{priv: p, pq: dk}, nil
 }
 
 // Public returns the public key.
@@ -323,10 +332,15 @@ func sealKey(shared []byte, nodeID string) (cipher.AEAD, error) {
 }
 
 // SealToNode encrypts plain, such as the cluster key kid, so that only
-// the server nodeID, whose node public key is pub, can open it: an
-// ephemeral X25519 agreement with pub, HKDF-SHA256 (salt the node id),
-// then AES-256-GCM bound to the node id and kid.
-func SealToNode(pub []byte, nodeID, kid string, plain []byte) (string, error) {
+// the server nodeID, whose node public keys are pub (X25519) and pqPub
+// (ML-KEM-768), can open it. With pqPub, HPKE with the hybrid KEM
+// MLKEM768-X25519 (see sealToNodePQ). Without it (a server on an older
+// version): an ephemeral X25519 agreement with pub, HKDF-SHA256 (salt the
+// node id), then AES-256-GCM bound to the node id and kid.
+func SealToNode(pub, pqPub []byte, nodeID, kid string, plain []byte) (string, error) {
+	if len(pqPub) > 0 {
+		return sealToNodePQ(pub, pqPub, nodeID, kid, plain)
+	}
 	peer, err := ecdh.X25519().NewPublicKey(pub)
 	if err != nil {
 		return "", fmt.Errorf("not a node key: %w", err)
@@ -360,6 +374,9 @@ var ErrNotForNode = errors.New("it was not sealed to this server's node key, or 
 
 // OpenFromNode opens a value SealToNode sealed to this server.
 func (n *NodeKey) OpenFromNode(nodeID, kid, sealed string) ([]byte, error) {
+	if rest, ok := strings.CutPrefix(sealed, sealPrefixPQ); ok {
+		return n.openFromNodePQ(nodeID, kid, rest)
+	}
 	rest, ok := strings.CutPrefix(sealed, sealPrefix)
 	if !ok {
 		return nil, ErrNotForNode
@@ -441,16 +458,32 @@ type KeyStore struct {
 	Master Sealer
 }
 
-// NodeKey returns this server's node key, making it the first time.
+// NodeKey returns this server's node key, making it the first time, and
+// its ML-KEM half, making that the first time too (on a server upgraded
+// from a version before post-quantum sealing).
 func (s KeyStore) NodeKey() (*NodeKey, error) {
-	n, err := s.LoadNodeKey()
-	if !errors.Is(err, fs.ErrNotExist) {
-		return n, err
-	}
-	n, err = NewNodeKey()
+	n, err := s.nodeKeyX()
 	if err != nil {
 		return nil, err
 	}
+	if n.pq, err = s.pqKey(true); err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+// nodeKeyX returns the X25519 half of the node key, making it the first
+// time.
+func (s KeyStore) nodeKeyX() (*NodeKey, error) {
+	n, err := s.loadNodeKeyX()
+	if !errors.Is(err, fs.ErrNotExist) {
+		return n, err
+	}
+	x, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	n = &NodeKey{priv: x}
 	sealed, err := s.Master.Seal(nodeKeyField, base64.StdEncoding.EncodeToString(n.priv.Bytes()))
 	if err != nil {
 		return nil, err
@@ -469,16 +502,32 @@ func (s KeyStore) NodeKey() (*NodeKey, error) {
 	}
 	// Another process may have made one at the same moment: use that one.
 	if err := p.CommitNew(); errors.Is(err, fs.ErrExist) {
-		return s.LoadNodeKey()
+		return s.loadNodeKeyX()
 	} else if err != nil {
 		return nil, err
 	}
 	return n, nil
 }
 
-// LoadNodeKey reads the node key; an error wrapping fs.ErrNotExist when
-// there is none.
+// LoadNodeKey reads the node key, with its ML-KEM half when there is one;
+// an error wrapping fs.ErrNotExist when there is no node key.
 func (s KeyStore) LoadNodeKey() (*NodeKey, error) {
+	n, err := s.loadNodeKeyX()
+	if err != nil {
+		return nil, err
+	}
+	pq, err := s.pqKey(false)
+	switch {
+	case err == nil:
+		n.pq = pq
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
+	}
+	return n, nil
+}
+
+// loadNodeKeyX reads the X25519 half of the node key.
+func (s KeyStore) loadNodeKeyX() (*NodeKey, error) {
 	path := NodeKeyPath(s.Dir)
 	var f keyFile
 	if err := readJSON(path, &f); err != nil {

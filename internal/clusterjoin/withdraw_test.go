@@ -100,7 +100,7 @@ func TestWithdraw(t *testing.T) {
 	// a new token: no clash with an orphan entry.
 	tok2 := e.issue(tk, nil).Token
 	nk2 := nk
-	req2, err := NewRequest(tok2, req.NodeID, nk.Public())
+	req2, err := NewRequest(tok2, req.NodeID, nk.Public(), nk.PQPublic())
 	if err != nil {
 		t.Fatal(err)
 	}

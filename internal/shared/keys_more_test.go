@@ -32,10 +32,10 @@ func TestSealToNodeRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SealToNode([]byte("short"), "n_a", "kid1", []byte("x")); err == nil {
+	if _, err := SealToNode([]byte("short"), nil, "n_a", "kid1", []byte("x")); err == nil {
 		t.Error("sealed to something that is not a node key")
 	}
-	sealed, err := SealToNode(nk.Public(), "n_a", "kid1", []byte("plain"))
+	sealed, err := SealToNode(nk.Public(), nil, "n_a", "kid1", []byte("plain"))
 	if err != nil {
 		t.Fatal(err)
 	}

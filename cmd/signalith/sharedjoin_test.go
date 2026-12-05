@@ -116,7 +116,7 @@ func TestJoinThroughTheServer(t *testing.T) {
 		t.Fatalf("token %v names %s", tok, tok.URL)
 	}
 	nk, _ := shared.NewNodeKey()
-	req, _ := clusterjoin.NewRequest(tok, "n_siem-c", nk.Public())
+	req, _ := clusterjoin.NewRequest(tok, "n_siem-c", nk.Public(), nk.PQPublic())
 	req.Name, req.Version, req.LevelMax, req.OS, req.Arch = "siem-c", version, shared.LevelMax, "linux", "amd64"
 	sealed, err := j.Answer(ctx, req)
 	if err != nil {
@@ -206,7 +206,7 @@ func TestRejoinAfterRemoveGetsACertificate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req, _ := clusterjoin.NewRequest(is.Token, "n_siem-c", nk.Public())
+		req, _ := clusterjoin.NewRequest(is.Token, "n_siem-c", nk.Public(), nk.PQPublic())
 		req.Name, req.Version, req.LevelMax, req.OS, req.Arch = "siem-c", version, shared.LevelMax, "linux", "amd64"
 		_, csr, err := ospki.NewClientRequest("siem-c")
 		if err != nil {

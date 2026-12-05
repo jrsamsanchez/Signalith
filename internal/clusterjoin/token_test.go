@@ -178,7 +178,7 @@ func TestProof(t *testing.T) {
 func TestRequestCheck(t *testing.T) {
 	tok := newToken(t)
 	nk, _ := shared.NewNodeKey()
-	r, err := NewRequest(tok, "n_0123456789abcdef0123", nk.Public())
+	r, err := NewRequest(tok, "n_0123456789abcdef0123", nk.Public(), nk.PQPublic())
 	if err != nil {
 		t.Fatal(err)
 	}

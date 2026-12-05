@@ -128,7 +128,15 @@ func (a *Approver) Approve(ctx context.Context, nodeID, fingerprint, by string) 
 	if k == nil {
 		return nil, errors.New("this server has no cluster key")
 	}
-	sealed, err := shared.SealToNode(pub, nodeID, k.ID(), []byte(k.Text()))
+	// The ML-KEM key in the pending document is not covered by the
+	// fingerprint: one changed in OpenSearch still leaves the sealing as
+	// strong as X25519 alone, and the server puts its keyring entry right
+	// once it is a member (shared.Runtime.AddSelf).
+	pqPub, err := shared.ParsePQPub(p.NodePQPub)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := shared.SealToNode(pub, pqPub, nodeID, k.ID(), []byte(k.Text()))
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +146,7 @@ func (a *Approver) Approve(ctx context.Context, nodeID, fingerprint, by string) 
 	// A server already listed with this key (approved before, its
 	// approval lost) is approved again; one that would take another
 	// member's place is refused.
-	m := shared.KeyringMember{Name: p.Name, NodePub: p.NodePub, Fingerprint: p.Fingerprint,
+	m := shared.KeyringMember{Name: p.Name, NodePub: p.NodePub, NodePQPub: p.NodePQPub, Fingerprint: p.Fingerprint,
 		AddedAt: now.Format(time.RFC3339Nano), AddedBy: shared.AddedByApproval}
 	if _, err := a.RT.Keyring().Mutate(ctx, by, func(b *shared.KeyringBody) error {
 		if err := cmp.Or(memberClash(b, nodeID, p.Name, p.NodePub), rotating(b)); err != nil {

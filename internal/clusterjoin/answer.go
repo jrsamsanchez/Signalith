@@ -420,6 +420,9 @@ func Answer(ctx context.Context, d Deps, req *Request) (string, error) {
 		if !CheckProof(secret, req.TokenID, p.Nonce, p.NodePub, p.Proof) {
 			return false
 		}
+		if p.NodePQPub != nil && !CheckPQProof(secret, req.TokenID, p.Nonce, p.NodePub, p.NodePQPub, p.PQProof) {
+			return false
+		}
 		if after = cmp.Or(checkJoiner(req, d.Version, cb.Level), secured(view), d.checkIssuer(req, view), d.clash(req, p), d.rotating()); after != nil {
 			return false
 		}
@@ -538,7 +541,11 @@ func (d *Deps) bundle(ctx context.Context, req *Request, p Parsed, cb *shared.Cl
 		}
 	}
 	nodePub := base64.StdEncoding.EncodeToString(p.NodePub)
-	m := shared.KeyringMember{Name: req.Name, NodePub: nodePub, Fingerprint: shared.Fingerprint(p.NodePub),
+	var pqText string
+	if p.NodePQPub != nil {
+		pqText = base64.StdEncoding.EncodeToString(p.NodePQPub)
+	}
+	m := shared.KeyringMember{Name: req.Name, NodePub: nodePub, NodePQPub: pqText, Fingerprint: shared.Fingerprint(p.NodePub),
 		AddedAt: d.now().Format(time.RFC3339Nano), AddedBy: shared.AddedByJoin,
 		AddedWith: req.TokenID}
 	// The keyring is written again on a passing OpenSearch failure: the
@@ -573,7 +580,7 @@ func (d *Deps) bundle(ctx context.Context, req *Request, p Parsed, cb *shared.Cl
 	if err2 != nil {
 		return "", fmt.Errorf("could not list the new server in the keyring: %w", err2)
 	}
-	return Seal(b, p.NodePub, req.NodeID, req.TokenID, c.Secret)
+	return Seal(b, p.NodePub, p.NodePQPub, req.NodeID, req.TokenID, c.Secret)
 }
 
 func (d *Deps) now() time.Time {

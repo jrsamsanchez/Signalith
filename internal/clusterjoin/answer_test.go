@@ -48,7 +48,7 @@ func joiner(t *testing.T, tok Token, name string) (*shared.NodeKey, *Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := NewRequest(tok, "n_"+name, nk.Public())
+	req, err := NewRequest(tok, "n_"+name, nk.Public(), nk.PQPublic())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,8 +102,11 @@ func TestAnswer(t *testing.T) {
 		t.Errorf("copied %+v %+v", b.Syslog, b)
 	}
 	kr, _ := a.Keyring().Get()
-	if m := kr.Members["n_siem-c"]; m.AddedBy != shared.AddedByJoin || m.NodePub != nk.PublicText() || m.Fingerprint != nk.Fingerprint() {
+	if m := kr.Members["n_siem-c"]; m.AddedBy != shared.AddedByJoin || m.NodePub != nk.PublicText() || m.NodePQPub != nk.PQPublicText() || m.Fingerprint != nk.Fingerprint() {
 		t.Errorf("keyring member %+v", m)
+	}
+	if !strings.HasPrefix(sealed, bundlePrefixPQ) {
+		t.Errorf("the answer is sealed %.3s, want the hybrid %s", sealed, bundlePrefixPQ)
 	}
 	if l := tk.List(); len(l) != 1 || l[0].State != "used" || l[0].UsedBy == nil || l[0].UsedBy.NodeID != "n_siem-c" {
 		t.Errorf("token after use: %+v", l)
@@ -185,6 +188,29 @@ func TestAnswerRefusals(t *testing.T) {
 	req.NodePub = encode(other.Public())
 	_, err = Answer(ctx, d, req)
 	refused(err, ErrProof)
+	open()
+	// A post-quantum key the proof does not cover, a proof over another
+	// one, and a key without its proof.
+	_, req = joiner(t, tok, "siem-c")
+	req.NodePQPub = encode(other.PQPublic())
+	_, err = Answer(ctx, d, req)
+	refused(err, ErrProof)
+	open()
+	_, req = joiner(t, tok, "siem-c")
+	_, req2 := joiner(t, tok, "siem-c")
+	req.PQProof = req2.PQProof
+	_, err = Answer(ctx, d, req)
+	refused(err, ErrProof)
+	open()
+	_, req = joiner(t, tok, "siem-c")
+	req.PQProof = ""
+	_, err = Answer(ctx, d, req)
+	refused(err, nil)
+	open()
+	_, req = joiner(t, tok, "siem-c")
+	req.NodePQPub = encode(make([]byte, shared.PQPubSize))[:20]
+	_, err = Answer(ctx, d, req)
+	refused(err, nil)
 	open()
 	// An unknown token, and a request that is not one.
 	_, req = joiner(t, tok, "siem-c")
@@ -435,5 +461,32 @@ func TestAnswerRefusesDuringAKeyRotation(t *testing.T) {
 	}
 	if err := rotating(&shared.KeyringBody{}); err != nil {
 		t.Errorf("no rotation: %v", err)
+	}
+}
+
+// A server on a version before post-quantum sealing sends no ML-KEM key:
+// it joins with an answer sealed with X25519, as before, and its keyring
+// entry has no ML-KEM key.
+func TestAnswerOlderJoiner(t *testing.T) {
+	e := newEnv(t)
+	a, tk := e.member("siem-a")
+	view := securedView(t)
+	d := Deps{RT: a, Tokens: tk, Version: "1.5.0", View: func() View { return view }, Now: e.clock}
+	tok := e.issue(tk, nil).Token
+	nk, req := joiner(t, tok, "siem-c")
+	req.NodePQPub, req.PQProof = "", ""
+	sealed, err := Answer(context.Background(), d, req)
+	if err != nil {
+		t.Fatalf("answer: %v (%s)", err, Reason(err))
+	}
+	if !strings.HasPrefix(sealed, bundlePrefix) {
+		t.Errorf("sealed %.3s, want %s", sealed, bundlePrefix)
+	}
+	if _, err := Open(nk, req.NodeID, tok.ID, tok.Secret, sealed); err != nil {
+		t.Fatal(err)
+	}
+	kr, _ := a.Keyring().Get()
+	if m := kr.Members["n_siem-c"]; m.NodePub != nk.PublicText() || m.NodePQPub != "" {
+		t.Errorf("keyring member %+v", m)
 	}
 }

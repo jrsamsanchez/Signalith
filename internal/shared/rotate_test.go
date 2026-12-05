@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,6 +130,16 @@ func TestKeyRotation(t *testing.T) {
 	old := rc.a.key().ID()
 	rc.cOffline = OfflineSkip + time.Minute
 	rc.heartbeats()
+	// siem-c's entry is as a version before post-quantum sealing wrote it:
+	// its copy is sealed with X25519, which that version opens.
+	if _, err := rc.a.rt.Keyring().Mutate(context.Background(), "test", func(b *KeyringBody) error {
+		m := b.Members["n_siem-c"]
+		m.NodePQPub = ""
+		b.Members["n_siem-c"] = m
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	var steps []string
 	res, err := rc.rotate(RotateOptions{By: "admin", Reason: "rotate-key",
@@ -151,6 +162,11 @@ func TestKeyRotation(t *testing.T) {
 	}
 	if kr.CatchUp == nil || kr.CatchUp.KID != res.KID || len(kr.CatchUp.Copies) != 3 {
 		t.Fatalf("catch up = %+v", kr.CatchUp)
+	}
+	for id, want := range map[string]string{"n_siem-a": sealPrefixPQ, "n_siem-b": sealPrefixPQ, "n_siem-c": sealPrefix} {
+		if c := kr.CatchUp.Copies[id]; !strings.HasPrefix(c.Sealed, want) {
+			t.Errorf("%s's copy is sealed %.3s, want %s", id, c.Sealed, want)
+		}
 	}
 	env, _ := clusterBody(t, rc.e)
 	if macKID(env.MAC) != res.KID {
@@ -292,10 +308,19 @@ func TestKeyCopyProof(t *testing.T) {
 	k, _ := NewClusterKey()
 	forger, _ := NewClusterKey()
 	nk, _ := NewNodeKey()
-	m := KeyringMember{Name: "siem-b", NodePub: nk.PublicText()}
-	c, err := sealCopy(k, old, "n_siem-b", m)
+	m := KeyringMember{Name: "siem-b", NodePub: nk.PublicText(), NodePQPub: nk.PQPublicText()}
+	c, err := sealCopy(k, old, "n_siem-b", m, true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(c.Sealed, sealPrefixPQ) {
+		t.Errorf("copy sealed %.3s at the post-quantum level", c.Sealed)
+	}
+	// Below LevelPQSeal the copy is sealed with X25519, which it opens too.
+	if below, err := sealCopy(k, old, "n_siem-b", m, false); err != nil || !strings.HasPrefix(below.Sealed, sealPrefix) {
+		t.Errorf("copy below the level: %.3s, %v", below.Sealed, err)
+	} else if got, err := openCopy(nk, "n_siem-b", k.ID(), below, old); err != nil || got.ID() != k.ID() {
+		t.Errorf("open below the level = %v", err)
 	}
 	got, err := openCopy(nk, "n_siem-b", k.ID(), c, old)
 	if err != nil || got.ID() != k.ID() {
@@ -304,7 +329,7 @@ func TestKeyCopyProof(t *testing.T) {
 	if _, err := openCopy(nk, "n_siem-b", k.ID(), c, forger); err == nil {
 		t.Error("opened a copy whose proof another key made")
 	}
-	forged, _ := sealCopy(forger, forger, "n_siem-b", m)
+	forged, _ := sealCopy(forger, forger, "n_siem-b", m, true)
 	if _, err := openCopy(nk, "n_siem-b", forger.ID(), forged, old); err == nil {
 		t.Error("opened a copy of a key slipped in without the old key")
 	}
@@ -374,7 +399,7 @@ func TestCatchUpRefusesARetiredKey(t *testing.T) {
 	if err := json.Unmarshal([]byte(env.Body), &kr); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := sealCopy(forged, old, "n_siem-b", kr.Members["n_siem-b"])
+	cp, err := sealCopy(forged, old, "n_siem-b", kr.Members["n_siem-b"], true)
 	if err != nil {
 		t.Fatal(err)
 	}

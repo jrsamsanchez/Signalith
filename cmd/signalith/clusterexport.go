@@ -670,7 +670,7 @@ func (x *clusterCLI) warnMonthlyIndices(ctx context.Context) {
 }
 
 // retireLocal moves this server's copy of the shared settings and its
-// cluster keys into <state>/retired-<stamp>; node.id and node.key stay.
+// cluster keys into <state>/retired-<stamp>; node.id and the node key files stay.
 func retireLocal(stateDir, stamp string) ([]string, error) {
 	dest := filepath.Join(stateDir, "retired-"+stamp)
 	list := shared.ClusterKeyFiles(stateDir)

@@ -47,10 +47,14 @@ const (
 
 // PendingDoc is a server that waits for approval to join.
 type PendingDoc struct {
-	Kind        string `json:"kind"`
-	NodeID      string `json:"node_id"`
-	Name        string `json:"name"`
-	NodePub     string `json:"node_pub"`
+	Kind    string `json:"kind"`
+	NodeID  string `json:"node_id"`
+	Name    string `json:"name"`
+	NodePub string `json:"node_pub"`
+	// NodePQPub is its ML-KEM-768 public key, for post-quantum sealing of
+	// the approval (see KeyringMember.NodePQPub); empty from an older
+	// version.
+	NodePQPub   string `json:"node_pq_pub,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 	Version     string `json:"version,omitempty"`
 	OS          string `json:"os,omitempty"`
@@ -142,7 +146,7 @@ func (rt *Runtime) awaitApproval(ctx context.Context) {
 		d = rt.opts.JoinInfo()
 	}
 	d.Kind, d.NodeID, d.Name = PendingKind, self.NodeID, self.Name
-	d.NodePub, d.Fingerprint = nk.PublicText(), nk.Fingerprint()
+	d.NodePub, d.NodePQPub, d.Fingerprint = nk.PublicText(), nk.PQPublicText(), nk.Fingerprint()
 	d.OS, d.Arch = cmpOr(d.OS, runtime.GOOS), cmpOr(d.Arch, runtime.GOARCH)
 	d.RequestedAt, d.At = requested, rt.clock.Now().UTC()
 	if err := putRuntime(actx, c, idx, PendingID(self.NodeID), d); err != nil {

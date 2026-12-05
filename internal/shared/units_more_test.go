@@ -41,7 +41,7 @@ func TestNodeKeyAgreement(t *testing.T) {
 	if _, err := a.Agree([]byte("short")); err == nil || !strings.Contains(err.Error(), "not an X25519 public key") {
 		t.Errorf("Agree with a bad key = %v", err)
 	}
-	if _, err := SealToNode([]byte("short"), "n_a", "kid", []byte("x")); err == nil || !strings.Contains(err.Error(), "not a node key") {
+	if _, err := SealToNode([]byte("short"), nil, "n_a", "kid", []byte("x")); err == nil || !strings.Contains(err.Error(), "not a node key") {
 		t.Errorf("SealToNode to a bad key = %v", err)
 	}
 }

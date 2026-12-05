@@ -862,7 +862,7 @@ func (x *clusterCLI) resetKey(ctx context.Context, yes bool) error {
 		return err
 	}
 	at := time.Now().UTC().Format(time.RFC3339Nano)
-	self := shared.KeyringMember{Name: x.self.Name, NodePub: nk.PublicText(), Fingerprint: nk.Fingerprint(), AddedAt: at, AddedBy: shared.AddedByFounder}
+	self := shared.KeyringMember{Name: x.self.Name, NodePub: nk.PublicText(), NodePQPub: nk.PQPublicText(), Fingerprint: nk.Fingerprint(), AddedAt: at, AddedBy: shared.AddedByFounder}
 	dropped, err := shared.Resign(ctx, x.cl, x.prefix(), docs, k, peerMax+1, x.by, x.self.Name, at, x.self.NodeID, self)
 	x.audit("made a new cluster key and signed the shared settings with it", "cluster_key", k.ID(), "documents", len(docs), "values_dropped", len(dropped))
 	// The copy is of the old key's documents.

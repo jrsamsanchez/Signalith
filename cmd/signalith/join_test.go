@@ -172,7 +172,8 @@ func (f *joinFixture) answer(w http.ResponseWriter, r *http.Request) {
 		f.edit(b)
 	}
 	nodePub, _ := base64.RawURLEncoding.DecodeString(req.NodePub)
-	sealed, err := clusterjoin.Seal(b, nodePub, req.NodeID, f.tok.ID, f.tok.Secret)
+	pqPub, _ := base64.RawURLEncoding.DecodeString(req.NodePQPub)
+	sealed, err := clusterjoin.Seal(b, nodePub, pqPub, req.NodeID, f.tok.ID, f.tok.Secret)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return

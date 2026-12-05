@@ -489,7 +489,7 @@ func TestTakeApprovalRefusals(t *testing.T) {
 	k := a.key()
 	sealed := func(kid string, plain string) json.RawMessage {
 		t.Helper()
-		s, err := SealToNode(nk.Public(), "n_siem-b", kid, []byte(plain))
+		s, err := SealToNode(nk.Public(), nil, "n_siem-b", kid, []byte(plain))
 		if err != nil {
 			t.Fatal(err)
 		}

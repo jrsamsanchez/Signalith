@@ -138,7 +138,7 @@ func TestSecretInventory(t *testing.T) {
 		paths = append(paths, f.Path)
 	}
 	if !slices.Equal(paths, []string{path, c.UsersFile(), c.DirectoryFile(), c.IntelFeedsFile(), c.NotifyFile(), c.ResponseFile(), c.TicketingFile(), c.SettingsFile(),
-		shared.NodeKeyPath(c.StateDir()), shared.CachePath(c.StateDir())}) {
+		shared.NodeKeyPath(c.StateDir()), shared.NodePQKeyPath(c.StateDir()), shared.CachePath(c.StateDir())}) {
 		t.Errorf("files %v", paths)
 	}
 }

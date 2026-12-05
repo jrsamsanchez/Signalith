@@ -648,7 +648,7 @@ func newIdentity(dir string, out, errOut interface{ Write([]byte) (int, error) }
 			return err
 		}
 		var errs []error
-		for _, p := range []string{shared.NodeKeyPath(dir)} {
+		for _, p := range []string{shared.NodeKeyPath(dir), shared.NodePQKeyPath(dir)} {
 			if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 			}
