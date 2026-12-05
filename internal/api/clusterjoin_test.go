@@ -173,7 +173,7 @@ func TestJoinRoutesArePublic(t *testing.T) {
 func joinBody(t *testing.T, id string) string {
 	t.Helper()
 	tok := clusterjoin.Token{URL: "https://siem-a", CA: clusterjoin.Pin([]byte("x")), ID: id, Secret: make([]byte, 32)}
-	req, err := clusterjoin.NewRequest(tok, "n_c", make([]byte, 32))
+	req, err := clusterjoin.NewRequest(tok, "n_c", make([]byte, 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

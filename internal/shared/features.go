@@ -39,6 +39,7 @@ var Features = []Feature{
 	{"builtin_off", "Turn off the built-in admin", LevelBuiltinOff, (*Runtime).BuiltinOff},
 	{"agent_host_keys", "A key of its own for each agent computer", LevelAgentHostKeys, (*Runtime).AgentHostKeys},
 	{"monthly_indices", "Quiet data models stored by month", LevelMonthlyIndices, (*Runtime).MonthlyIndices},
+	{"pq_key_sharing", "Post-quantum sealing of rotated cluster keys", LevelPQSeal, (*Runtime).PQSealing},
 }
 
 // FeatureState is whether a feature is on, on this server, and if not

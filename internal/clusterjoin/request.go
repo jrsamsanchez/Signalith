@@ -31,10 +31,16 @@ type Request struct {
 	Proof   string `json:"proof"`
 	NodeID  string `json:"node_id"`
 	NodePub string `json:"node_pub"`
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	OS      string `json:"os"`
-	Arch    string `json:"arch"`
+	// NodePQPub is the joining server's ML-KEM-768 public key, and
+	// PQProof the token's proof over both halves of its node key (see
+	// PQProof). An answering server that knows them seals the answer with
+	// the hybrid KEM; an older one ignores them and uses X25519.
+	NodePQPub string `json:"node_pq_pub,omitempty"`
+	PQProof   string `json:"pq_proof,omitempty"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	OS        string `json:"os"`
+	Arch      string `json:"arch"`
 	// LevelMax is the highest cluster level the joining version reads.
 	LevelMax int `json:"level_max"`
 	// CSRPEM asks for the new server's HTTPS certificate, OSCSRPEM for
@@ -64,21 +70,27 @@ type Reply struct {
 }
 
 // NewRequest returns a request for token t from the server nodeID with
-// node public key nodePub, with a new nonce and its proof. The caller
-// fills in the rest.
-func NewRequest(t Token, nodeID string, nodePub []byte) (*Request, error) {
+// node public keys nodePub (X25519) and pqPub (ML-KEM-768, nil for none),
+// with a new nonce and its proofs. The caller fills in the rest.
+func NewRequest(t Token, nodeID string, nodePub, pqPub []byte) (*Request, error) {
 	nonce, err := NewNonce()
 	if err != nil {
 		return nil, err
 	}
 	enc := base64.RawURLEncoding.EncodeToString
-	return &Request{TokenID: t.ID, Nonce: enc(nonce), Proof: enc(Proof(t.Secret, t.ID, nonce, nodePub)),
-		NodeID: nodeID, NodePub: enc(nodePub)}, nil
+	r := &Request{TokenID: t.ID, Nonce: enc(nonce), Proof: enc(Proof(t.Secret, t.ID, nonce, nodePub)),
+		NodeID: nodeID, NodePub: enc(nodePub)}
+	if len(pqPub) > 0 {
+		r.NodePQPub, r.PQProof = enc(pqPub), enc(PQProof(t.Secret, t.ID, nonce, nodePub, pqPub))
+	}
+	return r, nil
 }
 
-// Parsed are a request's binary values.
+// Parsed are a request's binary values; NodePQPub and PQProof are nil
+// from a server on an older version.
 type Parsed struct {
 	Nonce, Proof, NodePub []byte
+	NodePQPub, PQProof    []byte
 }
 
 // Check checks a request's format before anything reads OpenSearch, and
@@ -99,6 +111,18 @@ func (r *Request) Check() (Parsed, error) {
 	}
 	if p.NodePub, err = dec(r.NodePub); err != nil || len(p.NodePub) != NodePubSize {
 		return p, errors.New("the node key is not 32 bytes")
+	}
+	switch {
+	case r.NodePQPub == "" && r.PQProof == "":
+	case r.NodePQPub == "" || r.PQProof == "":
+		return p, errors.New("the post-quantum node key comes without its proof, or the proof without the key")
+	default:
+		if p.NodePQPub, err = dec(r.NodePQPub); err != nil || !validPQPub(p.NodePQPub) {
+			return p, errors.New("the post-quantum node key is not an ML-KEM-768 key")
+		}
+		if p.PQProof, err = dec(r.PQProof); err != nil || len(p.PQProof) != 32 {
+			return p, errors.New("the post-quantum proof is not 32 bytes")
+		}
 	}
 	if !validNodeID(r.NodeID) {
 		return p, errors.New("the node id is not one")

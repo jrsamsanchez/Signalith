@@ -20,7 +20,7 @@ func approve(t *testing.T, a *testServer, b *testServer, sealTo []byte) {
 	t.Helper()
 	ctx := context.Background()
 	k := a.key()
-	sealed, err := SealToNode(sealTo, b.rt.opts.Self.NodeID, k.ID(), []byte(k.Text()))
+	sealed, err := SealToNode(sealTo, nil, b.rt.opts.Self.NodeID, k.ID(), []byte(k.Text()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestWaitingServerIsApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	theirs, _ := NewClusterKey()
-	forged, err := SealToNode(nk.Public(), "n_siem-b", theirs.ID(), []byte(theirs.Text()))
+	forged, err := SealToNode(nk.Public(), nil, "n_siem-b", theirs.ID(), []byte(theirs.Text()))
 	if err != nil {
 		t.Fatal(err)
 	}

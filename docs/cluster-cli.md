@@ -732,7 +732,7 @@ index, copies it into `<prefix>_config_retired_<UTC time>`, checks that the copy
 the original hold as many documents as were read, and deletes `<prefix>_config` (on a
 failure it lifts the block and deletes the partial copy). On every server it moves this server's copy of the
 shared settings (`cache.enc`) and its cluster keys into `retired-<UTC time>` in the
-state folder; `node.id` and `node.key` stay. On the other servers, run it without
+state folder; `node.id`, `node.key` and `node-pq.key` stay. On the other servers, run it without
 `--to-files`, after `export --to-files` there: it refuses on a server that never
 exported, since that server cannot export any more, unless `-force` is given. It asks first unless `-yes` is given. The retired copy is kept, so going
 forward again is possible. Both are audited. On the first server it also warns about

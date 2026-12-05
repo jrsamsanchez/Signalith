@@ -5,6 +5,7 @@ package shared
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestKeyCopies(t *testing.T) {
 	next, _ := NewClusterKey()
 	nk, _ := NewNodeKey()
 	m := KeyringMember{Name: "siem-b", NodePub: nk.PublicText()}
-	cp, err := sealCopy(next, old, "n_b", m)
+	cp, err := sealCopy(next, old, "n_b", m, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,17 +81,20 @@ func TestKeyCopies(t *testing.T) {
 		t.Error("a copy opened for another key id")
 	}
 	// A copy sealed for another key id than it holds.
-	sealed, err := SealToNode(nk.Public(), "n_b", other.ID(), next.raw)
+	sealed, err := SealToNode(nk.Public(), nil, "n_b", other.ID(), next.raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := openCopy(nk, "n_b", other.ID(), KeyCopy{Sealed: sealed}, nil); err == nil || !strings.Contains(err.Error(), "its copy holds cluster key") {
 		t.Errorf("a copy of another key = %v", err)
 	}
-	if _, err := sealCopy(next, old, "n_c", KeyringMember{Name: "siem-c", NodePub: "!!"}); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+	if _, err := sealCopy(next, old, "n_c", KeyringMember{Name: "siem-c", NodePub: "!!"}, true); err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Errorf("a member whose node key is not base64 = %v", err)
 	}
-	if _, err := sealCopy(next, old, "n_c", KeyringMember{NodePub: "AAAA"}); err == nil || !strings.Contains(err.Error(), "the node key of n_c") {
+	if _, err := sealCopy(next, old, "n_c", KeyringMember{Name: "siem-c", NodePub: base64.StdEncoding.EncodeToString(make([]byte, 32)), NodePQPub: "AAAA"}, true); err == nil || !strings.Contains(err.Error(), "post-quantum node key of siem-c") {
+		t.Errorf("bad post-quantum key: %v", err)
+	}
+	if _, err := sealCopy(next, old, "n_c", KeyringMember{NodePub: "AAAA"}, true); err == nil || !strings.Contains(err.Error(), "the node key of n_c") {
 		t.Errorf("a member whose node key is too short = %v", err)
 	}
 }

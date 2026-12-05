@@ -31,7 +31,7 @@ func TestBundleRoundTrip(t *testing.T) {
 	tok := newToken(t)
 	nk, _ := shared.NewNodeKey()
 	b := testBundle(t)
-	sealed, err := Seal(b, nk.Public(), "n_c", tok.ID, tok.Secret)
+	sealed, err := Seal(b, nk.Public(), nk.PQPublic(), "n_c", tok.ID, tok.Secret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,19 +55,33 @@ func TestBundleRoundTrip(t *testing.T) {
 		t.Error("Clear left secrets")
 	}
 	// Two seals of one bundle differ (ephemeral key, nonce).
-	again, _ := Seal(b, nk.Public(), "n_c", tok.ID, tok.Secret)
+	again, _ := Seal(b, nk.Public(), nk.PQPublic(), "n_c", tok.ID, tok.Secret)
 	if again == sealed {
 		t.Error("two seals are the same")
 	}
 }
 
 func TestBundleOpenRefuses(t *testing.T) {
+	for _, pq := range []bool{false, true} {
+		t.Run(map[bool]string{false: "x25519", true: "hybrid"}[pq], func(t *testing.T) { testBundleOpenRefuses(t, pq) })
+	}
+}
+
+func testBundleOpenRefuses(t *testing.T, pq bool) {
 	tok := newToken(t)
 	nk, _ := shared.NewNodeKey()
 	other, _ := shared.NewNodeKey()
-	sealed, err := Seal(testBundle(t), nk.Public(), "n_c", tok.ID, tok.Secret)
+	var pqPub []byte
+	bundlePrefix := bundlePrefix
+	if pq {
+		pqPub, bundlePrefix = nk.PQPublic(), bundlePrefixPQ
+	}
+	sealed, err := Seal(testBundle(t), nk.Public(), pqPub, "n_c", tok.ID, tok.Secret)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.HasPrefix(sealed, bundlePrefix) {
+		t.Fatalf("sealed %.4s, want %s", sealed, bundlePrefix)
 	}
 	wrongSecret, _ := NewSecret()
 	otherID, _ := NewID()
@@ -104,13 +118,13 @@ func TestBundleOpenRefuses(t *testing.T) {
 		}
 	}
 	// Seal checks what it is given.
-	if _, err := Seal(testBundle(t), nk.Public()[:31], "n_c", tok.ID, tok.Secret); err == nil {
+	if _, err := Seal(testBundle(t), nk.Public()[:31], nil, "n_c", tok.ID, tok.Secret); err == nil {
 		t.Error("sealed to a short key")
 	}
-	if _, err := Seal(testBundle(t), nk.Public(), "n_c", tok.ID, tok.Secret[:16]); err == nil {
+	if _, err := Seal(testBundle(t), nk.Public(), nk.PQPublic(), "n_c", tok.ID, tok.Secret[:16]); err == nil {
 		t.Error("sealed with a short secret")
 	}
-	if _, err := Seal(testBundle(t), nk.Public(), "", tok.ID, tok.Secret); err == nil {
+	if _, err := Seal(testBundle(t), nk.Public(), nk.PQPublic(), "", tok.ID, tok.Secret); err == nil {
 		t.Error("sealed without a node id")
 	}
 }
@@ -119,7 +133,7 @@ func TestBundleOpenRefuses(t *testing.T) {
 // a bundle.
 func mustSealToNode(t *testing.T, nk *shared.NodeKey) string {
 	t.Helper()
-	s, err := shared.SealToNode(nk.Public(), "n_c", "kid", []byte("{}"))
+	s, err := shared.SealToNode(nk.Public(), nk.PQPublic(), "n_c", "kid", []byte("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}

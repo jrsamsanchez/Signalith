@@ -1295,7 +1295,7 @@ func (rt *Runtime) afterCycle(ctx context.Context) {
 		rt.Kick()
 	}
 	if !rt.opts.ReadOnly && !rt.RemovedSelf() {
-		if _, listed := kr.Members[rt.opts.Self.NodeID]; !kok || !listed {
+		if _, listed := kr.Members[rt.opts.Self.NodeID]; !kok || !listed || !rt.listedSelf(kr) {
 			if addedBy == "" {
 				addedBy = AddedByImport
 			}

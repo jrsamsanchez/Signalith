@@ -50,7 +50,8 @@ func (c *Config) SecretFiles() []SecretFile {
 		{Path: c.SettingsFile(), Reseal: ResealSettingsFile, Server: true, Replace: true},
 	}
 	state := c.StateDir()
-	files = append(files, SecretFile{Path: shared.NodeKeyPath(state), Reseal: shared.ResealNodeKeyFile, Server: true})
+	files = append(files, SecretFile{Path: shared.NodeKeyPath(state), Reseal: shared.ResealNodeKeyFile, Server: true},
+		SecretFile{Path: shared.NodePQKeyPath(state), Reseal: shared.ResealNodePQKeyFile, Server: true})
 	for _, p := range shared.ClusterKeyFiles(state) {
 		files = append(files, SecretFile{Path: p, Reseal: shared.ResealClusterKeyFile, Server: true})
 	}

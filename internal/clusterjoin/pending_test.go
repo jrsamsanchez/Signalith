@@ -88,6 +88,9 @@ func TestApprove(t *testing.T) {
 	if list[0].NodeID != "n_siem-b" || list[0].Fingerprint != fp {
 		t.Fatalf("pending %+v, fingerprint %s", list[0], fp)
 	}
+	if _, err := shared.ParsePQPub(list[0].NodePQPub); err != nil || list[0].NodePQPub == "" {
+		t.Fatalf("the waiting server sent no post-quantum node key: %v", err)
+	}
 
 	// A fingerprint that does not match is refused, and nothing changes.
 	other, _ := shared.NewNodeKey()
@@ -143,7 +146,7 @@ func TestApprove(t *testing.T) {
 		t.Error("the approved server keeps no cluster key")
 	}
 	kr, _ := a.Keyring().Get()
-	if m := kr.Members["n_siem-b"]; m.AddedBy != shared.AddedByApproval || m.Fingerprint != fp {
+	if m := kr.Members["n_siem-b"]; m.AddedBy != shared.AddedByApproval || m.Fingerprint != fp || m.NodePQPub != list[0].NodePQPub {
 		t.Errorf("member = %+v", m)
 	}
 	if l, _ := ap.Pending(ctx); len(l) != 0 {

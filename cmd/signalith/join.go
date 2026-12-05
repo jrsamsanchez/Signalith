@@ -642,7 +642,7 @@ func (j *joiner) join(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	req, err := clusterjoin.NewRequest(j.tok, j.id.NodeID, j.nk.Public())
+	req, err := clusterjoin.NewRequest(j.tok, j.id.NodeID, j.nk.Public(), j.nk.PQPublic())
 	if err != nil {
 		return err
 	}

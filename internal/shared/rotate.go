@@ -144,13 +144,21 @@ func copyProof(old *ClusterKey, nodeID, kid, sealed string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// sealCopy seals k to a member, with the proof under old.
-func sealCopy(k, old *ClusterKey, nodeID string, m KeyringMember) (KeyCopy, error) {
+// sealCopy seals k to a member, with the proof under old: with the
+// hybrid KEM when pq (the cluster is at LevelPQSeal) and the member's
+// entry has an ML-KEM key, else with X25519.
+func sealCopy(k, old *ClusterKey, nodeID string, m KeyringMember, pq bool) (KeyCopy, error) {
 	pub, err := base64.StdEncoding.DecodeString(m.NodePub)
 	if err != nil {
 		return KeyCopy{}, fmt.Errorf("the node key of %s cannot be read: %w", cmp.Or(m.Name, nodeID), err)
 	}
-	sealed, err := SealToNode(pub, nodeID, k.ID(), k.raw)
+	var pqPub []byte
+	if pq {
+		if pqPub, err = ParsePQPub(m.NodePQPub); err != nil {
+			return KeyCopy{}, fmt.Errorf("the post-quantum node key of %s cannot be read: %w", cmp.Or(m.Name, nodeID), err)
+		}
+	}
+	sealed, err := SealToNode(pub, pqPub, nodeID, k.ID(), k.raw)
 	if err != nil {
 		return KeyCopy{}, fmt.Errorf("the node key of %s: %w", cmp.Or(m.Name, nodeID), err)
 	}
@@ -485,8 +493,9 @@ func (rt *Runtime) startRotation(ctx context.Context, o RotateOptions) (*Rotatio
 	}
 	n := &RotationNext{KID: k.ID(), From: old.ID(), Phase: PhaseDistribute, Copies: map[string]KeyCopy{},
 		StartedBy: o.By, StartedAt: rt.Hub().now(), Reason: o.Reason}
+	pq := rt.PQSealing()
 	for id, m := range kr.Members {
-		c, err := sealCopy(k, old, id, m)
+		c, err := sealCopy(k, old, id, m, pq)
 		if err != nil {
 			return nil, err
 		}
