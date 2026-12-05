@@ -1477,6 +1477,7 @@ var errNoCertificate = errors.New("no HTTPS certificate is loaded")
 // came in at, so a move can tell when someone reached the new one.
 func (r *runner) serveWeb(c *config.Config, ln net.Listener, certs *tlsauto.Manager) *webServer {
 	lim := webLimits(c)
+	tlsauto.SetMinVersion(c.Server.TLS13Only())
 	w := &webServer{hs: httpserver.New(r.front, lim, r.log), cfg: c, errc: make(chan error, 1)}
 	w.certs.Store(certs)
 	tag := func(ctx context.Context, _ net.Conn) context.Context {

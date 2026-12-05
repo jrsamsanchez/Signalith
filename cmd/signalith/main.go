@@ -1353,6 +1353,7 @@ const syslogSpoolDir = "syslog-spool"
 // On an error, what had started is stopped again.
 func (r *runner) start(parent context.Context, c *config.Config) (*instance, error) {
 	log := r.log
+	tlsauto.SetMinVersion(c.Server.TLS13Only())
 	ctx, cancel := context.WithCancel(parent)
 	in := &instance{cfg: c, cancel: cancel, log: log}
 	started := false

@@ -235,11 +235,41 @@ var ServerCipherSuites = []uint16{
 	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
 }
 
+// minVersion is the oldest TLS version ServerConfig accepts
+// (server.tls.min_version): TLS 1.2 unless TLS 1.3 only is chosen.
+var minVersion atomic.Uint32
+
+// SetMinVersion sets the oldest TLS version the server configurations
+// made from now on accept: TLS 1.3 when tls13Only, else TLS 1.2. Only
+// TLS 1.3 carries the hybrid post-quantum key exchange (X25519MLKEM768),
+// so TLS 1.3 only keeps every connection to Signalith's listeners
+// protected against traffic recorded now and decrypted later.
+func SetMinVersion(tls13Only bool) {
+	if tls13Only {
+		minVersion.Store(tls.VersionTLS13)
+		return
+	}
+	minVersion.Store(tls.VersionTLS12)
+}
+
+// MinVersion returns the oldest TLS version ServerConfig accepts.
+func MinVersion() uint16 {
+	if v := minVersion.Load(); v == tls.VersionTLS13 {
+		return tls.VersionTLS13
+	}
+	return tls.VersionTLS12
+}
+
 // ServerConfig returns a new server configuration with TLS 1.2 or newer
-// and, for TLS 1.2, ServerCipherSuites only. The explicit minimum keeps a
-// GODEBUG setting from lowering it. The caller adds the certificate.
+// (TLS 1.3 only after SetMinVersion(true)) and, for TLS 1.2,
+// ServerCipherSuites only. The explicit minimum keeps a GODEBUG setting
+// from lowering it. Over TLS 1.3, Go's default key exchange is the hybrid
+// post-quantum X25519MLKEM768 whenever the client offers it, with X25519
+// and the NIST curves for clients that do not; CurvePreferences is left
+// unset so that default stays (TestServerConfigPostQuantum guards it).
+// The caller adds the certificate.
 func ServerConfig() *tls.Config {
-	return &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: slices.Clone(ServerCipherSuites)}
+	return &tls.Config{MinVersion: MinVersion(), CipherSuites: slices.Clone(ServerCipherSuites)}
 }
 
 // LocalCA reports whether the certificate comes from Signalith's own CA
