@@ -111,6 +111,11 @@ keys. A join answer also mixes in the join token's secret, as before.
   alone: rotate the cluster key (`signalith cluster rotate-key`, see
   [cluster-cli.md](cluster-cli.md#rotate-key)) once every server is upgraded, so no
   copy of the key in use is sealed classically any more.
+- **If `keys/node-pq.key` is damaged** or does not match its public key, the server
+  refuses to start its cluster part and says so. Delete the file and start Signalith
+  again: it makes a new one and lists it in the keyring by itself. A copy of the cluster
+  key already sealed to the old one can no longer be opened, so if the server asks for
+  the key, give it again with `signalith cluster import-key`.
 
 ## Data at rest
 

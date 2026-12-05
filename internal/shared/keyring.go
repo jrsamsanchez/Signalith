@@ -104,9 +104,14 @@ func (rt *Runtime) listedSelf(kr *KeyringBody) bool {
 	if !there {
 		return false
 	}
-	m, err := rt.member("")
-	if err != nil {
-		return true // nothing to add without a node key
+	rt.mu.Lock()
+	m := KeyringMember{NodePub: rt.selfPub, NodePQPub: rt.selfPQ}
+	rt.mu.Unlock()
+	if m.NodePub == "" {
+		var err error
+		if m, err = rt.member(""); err != nil {
+			return true // nothing to add without a node key
+		}
 	}
 	return Listed(old, m)
 }
@@ -131,6 +136,7 @@ func (rt *Runtime) AddSelf(ctx context.Context, addedBy string) error {
 		return errors.New("this server has no cluster key")
 	}
 	_, err = kdoc.Mutate(ctx, "signalith", func(b *KeyringBody) error {
+		pqOnly = false
 		if b.Active == "" {
 			b.Active = active.ID()
 			b.Keys = []KeyInfo{{KID: active.ID(), CreatedAt: m.AddedAt, CreatedBy: rt.opts.Self.Name}}
@@ -149,7 +155,6 @@ func (rt *Runtime) AddSelf(ctx context.Context, addedBy string) error {
 			b.Members[rt.opts.Self.NodeID] = old
 			return nil
 		}
-		pqOnly = false
 		b.Members[rt.opts.Self.NodeID] = m
 		return nil
 	})

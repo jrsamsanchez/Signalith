@@ -168,19 +168,19 @@ func (s KeyStore) pqKey(make bool) (*mlkem.DecapsulationKey768, error) {
 	}
 	plain, err := s.Master.Open(nodePQKeyField, f.Key)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w (%s)", path, err, pqRemake)
 	}
 	seed, err := base64.StdEncoding.DecodeString(plain)
 	if err != nil {
-		return nil, fmt.Errorf("%s: the post-quantum node key is damaged", path)
+		return nil, fmt.Errorf("%s: the post-quantum node key is damaged (%s)", path, pqRemake)
 	}
 	defer clear(seed)
 	dk, err := mlkem.NewDecapsulationKey768(seed)
 	if err != nil {
-		return nil, fmt.Errorf("%s: the post-quantum node key is damaged", path)
+		return nil, fmt.Errorf("%s: the post-quantum node key is damaged (%s)", path, pqRemake)
 	}
 	if f.Public != "" && f.Public != base64.StdEncoding.EncodeToString(dk.EncapsulationKey().Bytes()) {
-		return nil, fmt.Errorf("%s: the post-quantum node key does not match its public key", path)
+		return nil, fmt.Errorf("%s: the post-quantum node key does not match its public key (%s)", path, pqRemake)
 	}
 	return dk, nil
 }
@@ -216,8 +216,17 @@ func (s KeyStore) makePQKey() (*mlkem.DecapsulationKey768, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	// Made by a command run as root (re-key, join) on a server whose
+	// state folder belongs to the service's account: the service must
+	// read it, as it does node.key.
+	ownLikeNodeKey(path, NodeKeyPath(s.Dir))
 	return dk, nil
 }
+
+// pqRemake says what to do about a post-quantum node key that cannot be
+// read.
+const pqRemake = "delete it and start Signalith again: it makes a new one and lists it in the cluster's keyring by itself; " +
+	"a copy of the cluster key sealed to the old one can no longer be opened, so give this server the key again if it asks"
 
 // ResealNodePQKeyFile passes the ML-KEM half of the node key in the text
 // of keys/node-pq.key through fn, for "signalith secrets".
@@ -227,5 +236,5 @@ func ResealNodePQKeyFile(data []byte, fn secrets.Reseal) ([]byte, int, error) {
 }
 
 // samePQ reports whether a keyring or pending entry's ML-KEM public key
-// text is this one, ignoring how the base64 is padded or spaced.
+// text is this one, ignoring spaces around it.
 func samePQ(a, b string) bool { return strings.TrimSpace(a) == strings.TrimSpace(b) }
