@@ -334,6 +334,12 @@ var Registry = []Setting{
 	{Key: "server.tls_key", Scope: ScopeServer, File: true, Section: "https", Label: "Key file", Type: TypeText, Restart: true,
 		Help:        "Only with your own certificate files: full path of the certificate's PEM private key.",
 		Placeholder: "/etc/signalith/tls/key.pem", problem: tlsFileProblem("server.tls_key")},
+	{Key: "server.tls.min_version", Scope: ScopeServer, Section: "https", Label: "Oldest TLS version", Type: TypeChoice, Restart: true,
+		Help: "The oldest TLS version the web page, the API, the agent port and syslog over TLS accept. " +
+			"TLS 1.3 connections use hybrid post-quantum key exchange (X25519MLKEM768) with clients that support it, so traffic recorded today cannot be decrypted later by a quantum computer; TLS 1.2 has no post-quantum protection. " +
+			"TLS 1.3 only refuses older clients: check that every syslog sender and reverse proxy speaks TLS 1.3 first. Browsers and Signalith agents do.",
+		Choices:    []Choice{{TLSMin12, "TLS 1.2 or newer (most compatible)"}, {TLSMin13, "TLS 1.3 only (post-quantum key exchange on every connection)"}},
+		EmptyMeans: TLSMin12, problem: tlsMinProblem},
 	{Key: "server.tls.plaintext_ingest", Scope: ScopeCluster, Section: "https", Label: "Agents on plain HTTP", Type: TypeChoice,
 		Help: "Agents set up before HTTPS was the default still send to an http:// address. Accept them while you give each one a new configuration from Add data " +
 			"(the Health page lists those still on plain HTTP, whose events anyone on the network can read), then refuse them. A refused agent keeps its events and sends them again once it is updated. " +
@@ -1349,6 +1355,18 @@ func checkCertNames(v any) error {
 }
 
 func certNamesProblem(c *Config) string { return badCertNames(c.Server.TLSNames()) }
+
+// tlsMinProblem asks for one of the two TLS versions.
+func tlsMinProblem(c *Config) string {
+	if c.Server.TLS == nil {
+		return ""
+	}
+	switch strings.TrimSpace(c.Server.TLS.MinVersion) {
+	case "", TLSMin12, TLSMin13:
+		return ""
+	}
+	return "Choose 1.2 or 1.3."
+}
 
 // caScopeProblem asks for one of the two choices.
 func caScopeProblem(c *Config) string {

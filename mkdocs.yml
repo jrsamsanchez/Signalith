@@ -191,6 +191,7 @@ nav:
       - Where your data goes: data-residency.md
       - HTTPS: https.md
       - Encryption: encryption.md
+      - Post-quantum protection: post-quantum.md
       - Securing OpenSearch: opensearch-security.md
       - Key management: key-management.md
       - Secrets from a cloud store: cloud-secrets.md

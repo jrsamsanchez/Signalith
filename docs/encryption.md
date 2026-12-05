@@ -21,6 +21,10 @@ certificate, and syslog over TLS. Use TLS for syslog where devices support it,
 Signalith refuses to send the OpenSearch password over plain http to another
 machine unless you allow it, and warns while certificate checks are off.
 
+Over TLS 1.3, Signalith's own connections use hybrid post-quantum key exchange
+(X25519MLKEM768) with clients that offer it; [Post-quantum protection](post-quantum.md)
+says exactly what is and is not protected against a future quantum computer.
+
 ## At rest
 
 ### What Signalith encrypts

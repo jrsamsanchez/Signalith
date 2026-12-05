@@ -333,6 +333,22 @@ type ServerTLS struct {
 	// CA made on first start and to one made on the Security page, never
 	// to the one in use.
 	CAScope string `yaml:"ca_scope,omitempty"`
+	// MinVersion is the oldest TLS version Signalith's listeners (the web
+	// page and API, the agent port and syslog over TLS) accept: 1.2 (the
+	// default, empty) or 1.3. Only TLS 1.3 carries the hybrid
+	// post-quantum key exchange.
+	MinVersion string `yaml:"min_version,omitempty"`
+}
+
+// TLS minimum versions (server.tls.min_version).
+const (
+	TLSMin12 = "1.2"
+	TLSMin13 = "1.3"
+)
+
+// TLS13Only reports whether server.tls.min_version is 1.3.
+func (s Server) TLS13Only() bool {
+	return s.TLS != nil && strings.TrimSpace(s.TLS.MinVersion) == TLSMin13
 }
 
 // CA scopes (server.tls.ca_scope).
@@ -497,6 +513,11 @@ func (s *Server) tlsProblems(resolve func(string) string) []string {
 		case "", CAScopeStandard, CAScopeStrict:
 		default:
 			p = append(p, fmt.Sprintf("server.tls.ca_scope %q must be standard (this server and private network names) or strict (only this server's own names and addresses)", s.TLS.CAScope))
+		}
+		switch strings.TrimSpace(s.TLS.MinVersion) {
+		case "", TLSMin12, TLSMin13:
+		default:
+			p = append(p, fmt.Sprintf("server.tls.min_version %q must be 1.2 or 1.3", s.TLS.MinVersion))
 		}
 		for i, n := range s.TLS.Names {
 			if !validCertName(n) {
@@ -3571,6 +3592,9 @@ const header = `# Signalith configuration.
 # server.tls.plaintext_ingest  allow or deny agents sending over plain http://
 # server.tls.ca_scope  standard or strict: how far Signalith's own certificate
 #                    authority reaches when one is made (see docs/https.md)
+# server.tls.min_version  1.2 (default) or 1.3: the oldest TLS version the web
+#                    port, agent port and syslog over TLS accept; only TLS 1.3
+#                    has post-quantum key exchange (see docs/post-quantum.md)
 # server.trusted_proxies  IPs or CIDRs of reverse proxies whose X-Forwarded-Proto
 #                    header is believed
 # server.client_header  x-forwarded-for or forwarded: the header those proxies
