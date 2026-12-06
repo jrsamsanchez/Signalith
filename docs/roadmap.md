@@ -34,6 +34,11 @@ Ideas and requests are welcome as
 :   Installs outside the lab running for 30 days, and a published false-positive rate
     for the starter rule set on a real network.
 
+**The next release**
+:   Finished and waiting for the next release: a TLS 1.3 only setting, and cluster keys
+    sealed with hybrid post-quantum encryption (see
+    [Post-quantum protection](post-quantum.md)).
+
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a
