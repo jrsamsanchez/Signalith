@@ -165,7 +165,11 @@ func (c *itCluster) start(name string) *itServer {
 	t.Helper()
 	s := &itServer{name: name, dir: filepath.Join(c.root, name), port: freePort(t)}
 	must(t, os.MkdirAll(filepath.Join(s.dir, "lookups"), 0o755))
-	cfg := fmt.Sprintf("server:\n  listen: 127.0.0.1:%d\nopensearch:\n  url: %q\n  index_prefix: %s\ncluster:\n  node_name: %s\n",
+	cfg := fmt.Sprintf("server:\n  listen: 127.0.0.1:%d\nopensearch:\n  url: %q\n  index_prefix: %s\ncluster:\n  node_name: %s\n"+
+		// The scenarios sign in as the built-in admin with a password over
+		// the API, which two-step sign-in for admins (the default since
+		// 0.4.3) refuses.
+		"auth:\n  mfa_required: \"off\"\n",
 		s.port, c.osURL, c.prefix, name)
 	if urls := itNodeURLs(); len(urls) > 0 {
 		quoted := make([]string, len(urls))
