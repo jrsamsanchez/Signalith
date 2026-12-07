@@ -3,8 +3,8 @@ name: sigmahq
 title: SigmaHQ community rules
 description: Windows rules for Sysmon, Security and System events (processes, network connections, files, registry, DNS, DLL loads, process access, logons, scheduled tasks and services installed), Linux rules for Sysmon for Linux and the Linux audit log, macOS rules for the program starts osquery reports, network rules for Zeek's logs and for DNS, web proxy and firewall data, and antivirus rules for any antivirus product's alerts, from the SigmaHQ project, converted to Signalith detections. Each rule shipped here fires on its test events and stays quiet on its exclusions, checked in CI.
 source: https://github.com/SigmaHQ/sigma
-version: ddf1d4f87fd283513ac1dbf7e178c8a4064047df
-date: "2026-11-30"
+version: 76e3698604b4a183c12c8f358bd106b099cc4fda
+date: "2026-12-07"
 license: DRL-1.1
 license_url: https://github.com/SigmaHQ/Detection-Rule-License
 notice: The rules in this pack are by the SigmaHQ authors named in each rule and are licensed under the Detection Rule License (DRL) 1.1. Findings from them name the rule's author.
@@ -1785,10 +1785,6 @@ rules:
     rule_id: a5a827d9-1bbe-4952-9293-c59d897eb41b
     file: lnx_auditd_steghide_extract_steganography.yml
     path: rules/linux/auditd/execve/lnx_auditd_steghide_extract_steganography.yml
-  - id: sigma-lnx-auditd-susp-c2-commands
-    rule_id: f7158a64-6204-4d6d-868a-6e6378b467e0
-    file: lnx_auditd_susp_c2_commands.yml
-    path: rules/linux/auditd/lnx_auditd_susp_c2_commands.yml
   - id: sigma-lnx-auditd-susp-cmds
     rule_id: 1543ae20-cbdf-4ec1-8d12-7664d667a825
     file: lnx_auditd_susp_cmds.yml
@@ -8447,8 +8443,8 @@ rules:
     path: rules/windows/registry/registry_add/registry_add_persistence_disk_cleanup_handler_entry.yml
   - id: sigma-reg-bypass-via-wsreset
     rule_id: 6ea3bf32-9680-422d-9f50-e90716b12a66
-    file: registry_event_bypass_via_wsreset.yml
-    path: rules/windows/registry/registry_event/registry_event_bypass_via_wsreset.yml
+    file: registry_set_bypass_via_wsreset.yml
+    path: rules/windows/registry/registry_set/registry_set_bypass_via_wsreset.yml
   - id: sigma-reg-cmstp-execution-by-registry
     rule_id: b6d235fc-1d38-4b12-adbe-325f06728f37
     file: registry_event_cmstp_execution_by_registry.yml
@@ -9245,10 +9241,6 @@ rules:
     rule_id: b110ebaf-697f-4da1-afd5-b536fa27a2c1
     file: registry_set_turn_on_dev_features.yml
     path: rules/windows/registry/registry_set/registry_set_turn_on_dev_features.yml
-  - id: sigma-reg-set-uac-bypass-eventvwr
-    rule_id: 7c81fec3-1c1d-43b0-996a-46753041b1b6
-    file: registry_set_uac_bypass_eventvwr.yml
-    path: rules/windows/registry/registry_set/registry_set_uac_bypass_eventvwr.yml
   - id: sigma-reg-set-uac-bypass-sdclt
     rule_id: 5b872a46-3b90-45c1-8419-f675db8053aa
     file: registry_set_uac_bypass_sdclt.yml
