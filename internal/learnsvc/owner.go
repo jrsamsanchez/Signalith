@@ -300,6 +300,11 @@ func (o *Owner) FinishAssert(ctx context.Context, purpose, token string, answer 
 		// Its own transaction, so the count is kept although the sign-in
 		// fails; a clone warning also alerts and saves nothing (L1, L2).
 		o.Store.Tx(ctx, func(tx *sql.Tx) error {
+			// Spend the challenge too: a captured assertion replayed
+			// cannot run up the lockout.
+			if err := spendChallenge(tx, o.Keys, sd.Challenge, now); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(`INSERT INTO owner_fails(at) VALUES(?)`, now.Unix()); err != nil {
 				return err
 			}
