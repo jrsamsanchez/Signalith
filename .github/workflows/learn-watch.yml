@@ -39,7 +39,8 @@ jobs:
             case "$body" in *'"up":true'*)
               case "$body" in *'"mail_ok":true'*) echo "up, mail moving"; exit 0 ;; esac ;;
             esac
-            echo "try $try: $body"
+            # The answer is untrusted: shown short, with workflow commands defused.
+            printf 'try %s: %s\n' "$try" "${body:0:300}" | sed 's/::/: :/g'
             [ "$try" -lt 3 ] && sleep 60
           done
           case "$body" in

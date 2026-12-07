@@ -71,7 +71,7 @@ the Go module proxy's copy of that version is the same commit. Pressing
 
 Once, before the first server, in the repository's **Settings → Environments**:
 create an environment named `learn-release`, add yourself under **Required
-reviewers**, and under **Deployment branches and tags** allow only tags matching
+reviewers** (leave **Prevent self-review** off: you are the only reviewer), and under **Deployment branches and tags** allow only tags matching
 `v*`. Then in `.github/workflows/learn-watch.yml` the watch is switched on (`WATCH:
 'on'`) in the pull request that puts the server live.
 
