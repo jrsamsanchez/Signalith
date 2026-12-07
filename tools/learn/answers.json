@@ -1,0 +1,213 @@
+{
+  "m1-a1": {
+    "accepted": [
+      "t1003.001"
+    ],
+    "kind": "technique"
+  },
+  "m1-a2": {
+    "accepted": [
+      "powershell.exe",
+      "powershell"
+    ],
+    "kind": "file"
+  },
+  "m1-a3": {
+    "accepted": [
+      "alice.nguyen"
+    ],
+    "kind": "account"
+  },
+  "m1-a4": {
+    "accepted": [
+      "203.0.113.77"
+    ],
+    "kind": "ip"
+  },
+  "m1-a5": {
+    "accepted": [
+      "198.51.100.50"
+    ],
+    "kind": "ip"
+  },
+  "m2-a1": {
+    "accepted": [
+      "198.51.100.77"
+    ],
+    "kind": "ip"
+  },
+  "m2-a2": {
+    "accepted": [
+      "9"
+    ],
+    "kind": "number"
+  },
+  "m2-a3": {
+    "accepted": [
+      "m.chen"
+    ],
+    "kind": "account"
+  },
+  "m2-a4": {
+    "accepted": [
+      "10.200.0.18"
+    ],
+    "kind": "ip"
+  },
+  "m2-a5": {
+    "accepted": [
+      "auth-password-spray",
+      "password spray"
+    ],
+    "kind": "text"
+  },
+  "m2-a6": {
+    "accepted": [
+      "device_time"
+    ],
+    "kind": "word"
+  },
+  "m3-a1": {
+    "accepted": [
+      "16"
+    ],
+    "kind": "number"
+  },
+  "m3-a2": {
+    "accepted": [
+      "4"
+    ],
+    "kind": "number"
+  },
+  "m3-a3": {
+    "accepted": [
+      "300"
+    ],
+    "kind": "number"
+  },
+  "m3-a4": {
+    "accepted": [
+      "bob.okafor"
+    ],
+    "kind": "account"
+  },
+  "m3-a5": {
+    "accepted": [
+      "kqzvtrwplmnxab.example"
+    ],
+    "kind": "domain"
+  },
+  "m3-a6": {
+    "accepted": [
+      "198.51.100.23"
+    ],
+    "kind": "ip"
+  },
+  "m3-a7": {
+    "accepted": [
+      "message"
+    ],
+    "kind": "word"
+  },
+  "m4-a1": {
+    "accepted": [
+      "t1490"
+    ],
+    "kind": "technique"
+  },
+  "m4-a2": {
+    "accepted": [
+      "5"
+    ],
+    "kind": "number"
+  },
+  "m4-a3": {
+    "accepted": [
+      "4"
+    ],
+    "kind": "number"
+  },
+  "m4-a4": {
+    "accepted": [
+      "get-backupjob"
+    ],
+    "kind": "word"
+  },
+  "m4-a5": {
+    "accepted": [
+      "endpoint-lolbin-download"
+    ],
+    "kind": "text"
+  },
+  "m4-a6": {
+    "accepted": [
+      "90"
+    ],
+    "kind": "number"
+  },
+  "m5-a1": {
+    "accepted": [
+      "dan.sato"
+    ],
+    "kind": "account"
+  },
+  "m5-a2": {
+    "accepted": [
+      "ws-fin-07",
+      "192.0.2.26"
+    ],
+    "kind": "host"
+  },
+  "m5-a3": {
+    "accepted": [
+      "c:\\programdata\\syncsvc"
+    ],
+    "kind": "path"
+  },
+  "m5-a4": {
+    "accepted": [
+      "q3-forecast.xlsx"
+    ],
+    "kind": "file"
+  },
+  "m5-a5": {
+    "accepted": [
+      "endpoint-encoded-powershell"
+    ],
+    "kind": "text"
+  },
+  "m6-a1": {
+    "accepted": [
+      "analyst"
+    ],
+    "kind": "word"
+  },
+  "m6-a2": {
+    "accepted": [
+      "app",
+      "passkey"
+    ],
+    "kind": "word"
+  },
+  "m6-a3": {
+    "accepted": [
+      "user disabled"
+    ],
+    "kind": "text"
+  },
+  "m6-a4": {
+    "accepted": [
+      "signalith-backup.master-key.zip"
+    ],
+    "kind": "file"
+  },
+  "m6-a5": {
+    "accepted": [
+      "accept-restore",
+      "signalith cluster accept-restore",
+      "cluster accept-restore",
+      "signalith cluster accept-restore -yes"
+    ],
+    "kind": "text"
+  }
+}

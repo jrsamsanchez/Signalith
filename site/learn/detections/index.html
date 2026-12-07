@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Module 4: Detections that hold up · Signalith Fundamentals</title>
-<meta name="description" content="How detections work, which to turn on, risk, exceptions that do not blind you, and writing and testing your own. Module 4 of the free Signalith Fundamentals course.">
+<meta name="description" content="How detections work, which to turn on, Sigma import, risk, exceptions that do not blind you, and writing a correlation rule you prove with a backtest. Module 4 of the free Signalith Fundamentals course.">
 <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://signalith.io/learn/detections/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://signalith.io/learn/detections/">
 <meta property="og:title" content="Module 4: Detections that hold up · Signalith Fundamentals">
-<meta property="og:description" content="How detections work, which to turn on, risk, exceptions that do not blind you, and writing and testing your own. Module 4 of the free Signalith Fundamentals course.">
+<meta property="og:description" content="How detections work, which to turn on, Sigma import, risk, exceptions that do not blind you, and writing a correlation rule you prove with a backtest. Module 4 of the free Signalith Fundamentals course.">
 <meta property="og:image" content="https://signalith.io/assets/og.jpg">
 <meta property="og:site_name" content="Signalith">
 <meta name="twitter:card" content="summary_large_image">
@@ -93,13 +93,13 @@
   <div class="wrap">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 4 of 6</span></nav>
     <h1>Detections that hold up</h1>
-    <p class="mhead__lede">A detection is a search that runs on a schedule and raises a finding. Learn how they are built, which to turn on, how risk adds up, how to quiet a noisy rule without blinding it, and how to write and prove one of your own.</p>
+    <p class="mhead__lede">A detection is a search that runs on a schedule and raises a finding. Learn how they are built, which to turn on, how risk adds up, how to quiet a noisy rule without blinding it, and how to write one of your own and prove it with a backtest.</p>
     <div class="chips-row">
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 2 hours</span>
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 5 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>2 to 3 hours</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 5 tasks and 6 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
-    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+    <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
   </div>
 </section>
 
@@ -116,7 +116,7 @@
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol>
   </aside>
-  <div>
+  <div class="mbody__main">
     <details class="toc toc--phone"><summary>In this module</summary><ol>
         <li><a href="#anatomy">4.1 What a detection is</a></li>
         <li><a href="#choose">4.2 Choose what to turn on</a></li>
@@ -130,73 +130,129 @@
     <article class="lesson" id="anatomy">
       <p class="lesson__no">Lesson 4.1</p>
       <h2>What a detection is</h2>
-      <p>Every detection is a query plus a few settings: how often it runs (<b>schedule</b>), how far back each run searches (<b>lookback</b>), a <b>severity</b>, the <b>ATT&amp;CK</b> techniques it covers, a <b>throttle</b> so one problem raises one finding, and optional <b>risk</b>. A <code>$field$</code> in the title is filled from the result, so a finding reads <i>Shadow copies deleted on file-01</i>.</p>
-      <p>Two rules keep detections honest. The lookback must be at least as long as the schedule, or events between runs are missed. And a rule that counts, such as ten failures in five minutes, should look back the window plus the schedule (<code>10m</code> every <code>5m</code>), so a burst that spans two runs is counted whole in one.</p>
+      <p>Every detection is a query plus a few settings:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Setting</th><th scope="col">What it decides</th></tr></thead>
+          <tbody>
+          <tr><td><b>Schedule</b></td><td>How often it runs, such as every 5 minutes.</td></tr>
+          <tr><td><b>Lookback</b></td><td>How far back each run searches. Signalith refuses a lookback shorter than the schedule, because the events between runs would never be searched.</td></tr>
+          <tr><td><b>Severity</b></td><td>Informational, low, medium, high or critical: how bad it is if the rule is right. Ask what an attacker who did this could do next, not how scary the name sounds.</td></tr>
+          <tr><td><b>ATT&amp;CK</b></td><td>The techniques it looks for, which feed the coverage map.</td></tr>
+          <tr><td><b>Throttle</b></td><td>Fields and a window, so one ongoing problem raises one finding: <code>[src, dest]</code> for an hour is at most one finding per source and destination pair per hour.</td></tr>
+          <tr><td><b>Risk</b></td><td>Points it adds to the users and hosts in its result. <b>Risk only</b> adds the points and raises no finding.</td></tr>
+          </tbody>
+        </table></div>
+      <p>A <code>$field$</code> in the title is filled from the result, so a finding reads <i>Shadow copies deleted on file-01</i>. Each finding also gets an <b>urgency</b>: its severity, one level higher when a critical asset or watchlisted user is involved, and one lower when every known entity is low priority. Priorities come from the <b>Assets &amp; identities</b> page, two CSV files that say which hosts and people matter most.</p>
+      <p>One rule of thumb the product cannot enforce for you: a rule that <b>counts</b>, such as ten failures in five minutes, should look back the window plus the schedule (<code>10m</code> every <code>5m</code>), so a burst that spans two runs is counted whole in one instead of half in each.</p>
     </article>
 
     <article class="lesson" id="choose">
       <p class="lesson__no">Lesson 4.2</p>
       <h2>Choose what to turn on</h2>
-      <p><b>Detections</b> lists every rule with its last run. Signalith ships thousands of tested SigmaHQ and Splunk Security Content rules in content packs, off until you turn them on, next to its own built-in detections. More rules are not better: each one you turn on is a promise to look at what it raises.</p>
-      <p><b>ATT&amp;CK coverage</b> shows the techniques covered by enabled detections, those covered only by disabled ones, and the gaps. Read it honestly: a covered technique means at least one rule looks for one way of doing it, not that every variant is caught, and a rule only works on data you actually collect.</p>
+      <p><b>Detections</b> lists every rule with its last run: Signalith&rsquo;s own built-in detections, and content packs of community rules converted from <a href="https://github.com/SigmaHQ/sigma">Sigma</a> (a shared, vendor-neutral format for detection rules) and from Splunk Security Content. Pack rules are converted and checked, then left off until you turn them on.</p>
+      <p>Start with the pack card&rsquo;s <b>Turn on N starter rules</b>: about 140 high and critical rules that read only what hosts send as installed. <b>Browse rules</b> lists the rest, each tagged with what it needs, such as <b>Needs Sysmon</b> or <b>Needs PowerShell logging</b>. A rule whose data you do not collect is not protection; it is a line on a report.</p>
+      <p><b>ATT&amp;CK coverage</b> shows the techniques covered by enabled detections, those covered only by disabled ones, and the gaps. Read it honestly: covered means at least one rule looks for one way of doing it, if the data arrives. It is a map of intent, not proof.</p>
+      <h3>Bring in a rule from outside</h3>
+      <p><b>Import rule</b> reads a Sigma rule and converts it to a Signalith query, listing anything it had to approximate. Read those warnings: a rule that converted with a caveat may not mean what its author meant. Imported rules start turned off, so you can test them first.</p>
     </article>
 
     <article class="lesson" id="risk">
       <p class="lesson__no">Lesson 4.3</p>
       <h2>Risk, not just alerts</h2>
-      <p>Some activity is worth noting but not worth waking someone for. A detection with <b>risk</b> adds a score to the users and hosts in its result; one marked risk-only adds the score and raises no finding. Scores are multiplied by the asset&rsquo;s or identity&rsquo;s priority: a critical server counts double, a watchlisted user at least one and a half times.</p>
+      <p>Some activity is worth noting but not worth waking someone for: IT running <code>certutil</code> to fetch a tool, one large upload. A detection with risk adds a score to the users and hosts in its result, multiplied by their priority: critical &times;2, high &times;1.5, medium &times;1, low &times;0.5, and a watchlisted user at least &times;1.5.</p>
       <p>Two <b>risk incident</b> detections then raise findings: one when an object collects 100 or more risk in 24 hours, and one when it shows three or more ATT&amp;CK tactics from three or more detections in seven days. Many small signals about one account add up to one finding worth reading.</p>
+      <p>The <b>Risk</b> page lists who has been collecting risk and from which detections. Risk is stored as events too, in the Risk data model, so <code>datamodel=Risk risk_object=ws-it-02</code> shows every point a host was given and why, including from risk-only rules that never raised a finding.</p>
     </article>
 
     <article class="lesson" id="tune">
       <p class="lesson__no">Lesson 4.4</p>
       <h2>Quiet a rule without blinding it</h2>
-      <p>A noisy rule trains people to ignore it. The fix is an <b>exception</b>, not switching it off. From a finding, <b>More actions &gt; Don&rsquo;t alert on this again</b> lets an admin tick exactly the values to match (this host, this account), pick how long (24 hours, 7 days, 30 days, or until removed), and write why. Every other result of the rule still alerts, and the exception is listed on the detection with who added it and when.</p>
-      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> An exception that is too broad is how real attacks hide: silence <i>encoded PowerShell on file-01 by svc-backup</i>, not <i>encoded PowerShell</i>. Give every exception an end date unless you are sure, and a comment someone else can understand a year later.</div></div>
+      <p>A noisy rule trains people to ignore it. The fix is an <b>exception</b>, not switching it off. Decide first, then quiet: open the finding, read the evidence, and only once you are sure it is benign choose <b>More actions &gt; Don&rsquo;t alert on this again</b>.</p>
+      <p>The dialog lists the finding&rsquo;s fields with their values, entities first; it ticks the first one for you, and <b>More fields from the result</b> holds the rest, such as the full command line. Tick exactly what makes this case harmless. Pick how long (24 hours, 7 days, 30 days, or until removed), whether it applies to this detection or more, and write why. It also closes the finding, with the disposition you choose.</p>
+      <h3>Dispositions</h3>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Disposition</th><th scope="col">Means</th><th scope="col">Example</th></tr></thead>
+          <tbody>
+          <tr><td><b>True positive</b></td><td>It happened, and it is bad.</td><td>Mimikatz on a finance workstation.</td></tr>
+          <tr><td><b>Benign true positive</b></td><td>It happened as the rule says, and it is fine.</td><td>A backup job that really does run encoded PowerShell.</td></tr>
+          <tr><td><b>False positive</b></td><td>The rule was wrong: what it describes did not happen.</td><td>A rule for encoded PowerShell matching the word <i>-enc</i> in a file name.</td></tr>
+          <tr><td><b>Undetermined</b></td><td>You could not tell, and say so.</td><td>The evidence aged out before anyone looked.</td></tr>
+          </tbody>
+        </table></div>
+      <p>The exception dialog starts on <b>False positive</b>. For a backup job, change it: the rule was right, and calling it wrong teaches the next person to distrust a rule that works.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> An exception that is too broad is how real attacks hide. <i>Encoded PowerShell by svc-backup on file-01</i> also silences an attacker who steals that service account, on the file server attackers love most. Match the exact command as well, and that same attacker running anything else still alerts. Give every exception a time limit unless you are sure, and a comment someone else can understand a year later.</div></div>
     </article>
 
     <article class="lesson" id="write">
       <p class="lesson__no">Lesson 4.5</p>
       <h2>Write your own, and prove it</h2>
-      <p>Any search can become a detection with <b>Save as detection</b>. On the detection, <b>Test</b> shows which findings it would raise without raising them, and <b>Run now</b> runs it for real. Test against the sample week: a good rule fires on the attack and on nothing else.</p>
+      <p>Any search can become a detection with <b>Save as detection</b> on the Search page. Three things happen that are easy to miss: the time picker&rsquo;s range becomes the rule&rsquo;s lookback (Last 30 days makes a 30-day lookback, far too long for a rule that runs every few minutes); <code>earliest=</code> and <code>latest=</code> are taken out of the query, since a detection sets its own time; and the rule is created turned off.</p>
+      <p>Then prove it, with the three buttons in the detection editor. They do different things:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Button</th><th scope="col">Searches</th><th scope="col">Raises findings?</th></tr></thead>
+          <tbody>
+          <tr><td><b>Test</b></td><td>The lookback only, ending now: the last 10 or 15 minutes for most rules.</td><td>No</td></tr>
+          <tr><td><b>Backtest</b></td><td>The past 7, 30 or 90 days, run the way the schedule would have run, with the throttle and exceptions applied. Shows a count, a bar per search and the newest titles; a counting rule may be marked approximate.</td><td>No</td></tr>
+          <tr><td><b>Run now</b></td><td>One real run, now.</td><td>Yes, but never from sample data</td></tr>
+          </tbody>
+        </table></div>
+      <p>So on the sample, <b>Backtest over 30 days</b> is how you prove a rule. Test will look at the last few minutes and find nothing; Run now and the schedule deliberately leave sample events out, so a rule you turn on today never raises a real finding from the sample. A good rule fires on the attack in a backtest, and stays quiet on the look-alikes: test that too.</p>
+      <h3>When one event is not enough</h3>
+      <p>Some behaviour is two events together: an account created, then added to an admin group minutes later. Either alone is routine; together they are a classic way to keep access. <code>transaction</code> groups events that share field values within a time span:</p>
+<div class="code"><pre><code>datamodel=Change (object_category=user action=created)
+  OR (object_category=group action=modified)
+| eval account=if(object_category="user", object,
+    replace(member, "^CN=([^,]+),.*$", "\1"))
+| transaction dest, account maxspan=10m
+| where eventcount &gt;= 2</code></pre><button class="copy" type="button" aria-label="Copy the correlation query"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+      <p>The two events name the account differently (<code>object</code> on the creation, a directory path in <code>member</code> on the group change), so <code>eval</code> makes one <code>account</code> field from both. Each transaction carries <code>duration</code>, the seconds from first event to last, and <code>eventcount</code>. Never fix a rule like this by naming last week&rsquo;s account: a rule that matches <code>svc-helpdesk</code> catches one attacker, once.</p>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Late events and missed runs.</b> Signalith re-runs a slot whose events arrived late (up to a day) and catches up after an outage, so a rule is not blind for the minutes a server was down. Events more than a day late are stored but raise nothing; Backtest shows what they would have raised. See <a href="../../docs/detections/#schedules-and-missed-runs">Schedules and missed runs</a>.</div></div>
+      <h3>Who gets told</h3>
+      <p>A finding nobody sees at 3 a.m. is a finding nobody acts on. <b>Settings &gt; Notifications</b> sends findings to Slack, Teams, e-mail or a webhook by rule: from which detections, from what urgency up, and again if nobody picks one up in time. Rules skip sample data unless you tick <b>Include sample data</b>. See <a href="../../docs/notifications/">Notifications</a>.</p>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
-      <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: tune, then write</h2></div>
-      <p>You will need admin rights. Keep the sample data loaded: its stories are what your rules should catch.</p>
+      <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: prove, tune, then write</h2></div>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
+      <p>You will need admin rights. Keep the sample data loaded: its stories are what your rules should catch. Backtest over <b>30 days</b> so it covers the whole sample.</p>
       <ol class="tasks">
-        <li class="task"><label><input type="checkbox" id="m4-t1"><div><b>You read the ATT&amp;CK coverage map</b><span>And can name three techniques that no enabled rule covers on your install.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m4-t2"><div><b>You turned on one content-pack rule and tested it</b><span>Pick one whose data you actually have. Test shows what it would raise on the sample week.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m4-t3"><div><b>You closed a false positive with a narrow, dated exception</b><span>The encoded PowerShell finding on <code>file-01</code> is a backup job. Close it as a false positive with an exception for that host and account only, for 7 days, with a comment saying why.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m4-t4"><div><b>You wrote a detection that catches the hidden admin account, and nothing else</b><span>On <code>dc-01</code> an account is created and made a domain admin. Write a rule that fires on that creation from the Change data model. <b>Test</b> it: it must raise exactly one finding on the sample week.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m4-t5"><div><b>You checked your rule&rsquo;s schedule and lookback</b><span>Lookback at least as long as the schedule, and longer for a rule that counts.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m4-t1"><div><b>You read the ATT&amp;CK coverage map</b><span>And can name three techniques that no enabled rule covers on your install, and say whether you collect the data a rule for each would need.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m4-t2"><div><b>You imported a Sigma rule and backtested it</b><span>Download <a href="../files/shadow-copies.yml" download>shadow-copies.yml</a>, a Sigma rule for deleting shadow copies, and bring it in with <b>Import rule</b>. Read the warnings it lists. Open it in the editor and <b>Backtest</b> over 30 days: it should find the deletion on <code>file-01</code>. Leave it off; the built-in rule already covers this.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m4-t3"><div><b>You decided about the encoded PowerShell on <code>file-01</code>, then quieted it narrowly</b><span>Decode the command first (below), check its parent program and the account, and only then add the exception: that host, that account and the exact command line, for 7 days, with a comment saying why. Close it as <b>Benign true positive</b>, not the dialog&rsquo;s default.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m4-t4"><div><b>You wrote a detection for a new admin account, and proved it</b><span>The behaviour: an account is created and added to an admin group within 10 minutes. Start from the correlation query in lesson 4.5, save it as a detection (check what Save as detection did to its lookback, and set it to fit the schedule), and <b>Backtest</b> over 30 days. It should raise exactly one finding, on <code>dc-01</code>, though that domain controller creates new accounts all week.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m4-t5"><div><b>You sent findings somewhere a person would see them</b><span>Add a notification rule for high urgency and up to a channel you can read (an e-mail address or a webhook of your own), and send it a test.</span></div></label></li>
       </ol>
       <div class="answers">
-        <h3>Investigation: read the rules and their findings</h3>
-        <p>Some answers are on the detections, some on findings, and one needs you to decode something yourself.</p>
-        <div class="ans" data-answer="m4-a1" data-hash="b9924909ddcbab3149f639bfedd848a8f928cac2ca2540470e3c9f1b0a119c69">
-          <label for="in-m4-a1">1. Which ATT&amp;CK technique is the shadow copy detection mapped to?</label>
-          <div class="ans__row"><input id="in-m4-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. T1234"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <h3>Lab questions: read the rules and their findings</h3>
+        <p>Some answers are on the detections, some on findings or the Risk page, one comes from your own rule&rsquo;s backtest, and one needs you to decode something. Decode on your own computer, never on a website: evidence pasted into an online tool has left your hands. In PowerShell, <code>[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('...'))</code>; on Linux or macOS, <code>echo '...' | base64 -d | iconv -f UTF-16LE</code>. PowerShell&rsquo;s <code>-enc</code> is base64 of UTF-16LE text.</p>
+        <div class="ans" data-answer="m4-a1" data-kind="technique" data-hash="b9924909ddcbab3149f639bfedd848a8f928cac2ca2540470e3c9f1b0a119c69">
+          <label for="in-m4-a1">1. Which ATT&amp;CK technique is the built-in shadow copy detection mapped to?</label>
+          <div class="ans__row"><input id="in-m4-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a technique ID, like T1234"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m4-a2" data-hash="203bb3eda91cc192c1ac9402072ee44ec3e7f91f87e1e2b8451d8b1e78cf809d">
+        <div class="ans" data-answer="m4-a2" data-kind="number" data-hash="203bb3eda91cc192c1ac9402072ee44ec3e7f91f87e1e2b8451d8b1e78cf809d">
           <label for="in-m4-a2">2. The password spray detection fires when one source fails against at least how many different accounts?</label>
           <div class="ans__row"><input id="in-m4-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m4-a3" data-hash="49c6cb79392ddfbc5d185adaec888c6bcd2179d7323470e7b2a3e82223340aa5">
+        <div class="ans" data-answer="m4-a3" data-kind="number" data-hash="49c6cb79392ddfbc5d185adaec888c6bcd2179d7323470e7b2a3e82223340aa5">
           <label for="in-m4-a3">3. On how many hosts does the trojan outbreak finding say the malware was found?</label>
           <div class="ans__row"><input id="in-m4-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m4-a4" data-hash="d32c334491a0a57b96bcde67f5df0d705f604bef8ead5151a58419dc2b88ca04">
+        <div class="ans" data-answer="m4-a4" data-kind="word" data-hash="d32c334491a0a57b96bcde67f5df0d705f604bef8ead5151a58419dc2b88ca04">
           <label for="in-m4-a4">4. The encoded PowerShell on <code>file-01</code> is benign. Decode it: which command does it run?</label>
           <div class="ans__row"><input id="in-m4-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a command"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m4-a5" data-hash="a18b99bc0e9033a711bdd69f53a67cbf3ae2ef4b400f30d8848446e29767df1a">
+        <div class="ans" data-answer="m4-a5" data-kind="text" data-hash="a18b99bc0e9033a711bdd69f53a67cbf3ae2ef4b400f30d8848446e29767df1a">
           <label for="in-m4-a5">5. IT downloaded a tool with certutil on <code>ws-it-02</code>. It raised no finding, but one detection added risk for it. What is that detection&rsquo;s ID?</label>
           <div class="ans__row"><input id="in-m4-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a detection ID"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m4-a6" data-kind="number" data-hash="76bbdaa3b99a622b1915e0754946469b6d5e2caeefca9bf9ac54c6ca2aee4ab5">
+          <label for="in-m4-a6">6. In your rule&rsquo;s backtest, how many seconds passed between the account&rsquo;s creation and its addition to Domain Admins?</label>
+          <div class="ans__row"><input id="in-m4-a6" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number of seconds"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
       </div>
@@ -205,67 +261,68 @@
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
-      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m4-q1" data-key="30dcdbe13d36d51b9d808d7ab9aee58995ee6bf84f772d24f5397c81b7edc9cb">
-          <legend>A detection runs every 15 minutes with a lookback of 5 minutes. What happens?</legend>
+        <fieldset class="q" data-q="m4-q1" data-key="d00f0c4f4f0f3a67ef545c4a8ab0d99cce5de05903825243953841e23f6d22d2">
+          <legend>Signalith refuses to save a detection that runs every 15 minutes with a 5-minute lookback. Why is that the right call?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q1" value="a"><span>Nothing: lookback only affects speed.</span></label>
-            <label><input type="radio" name="q1" value="b"><span>Ten minutes of every quarter-hour are never searched, so attacks in them are missed.</span></label>
-            <label><input type="radio" name="q1" value="c"><span>It raises every finding three times.</span></label>
-            <label><input type="radio" name="q1" value="d"><span>Signalith refuses to save it.</span></label>
+            <label><input type="radio" name="m4-q1" value="a"><span>The throttle window would be shorter than the schedule, so the throttle would never apply.</span></label>
+            <label><input type="radio" name="m4-q1" value="b"><span>A short lookback with a long schedule makes the same event raise three findings, one per run.</span></label>
+            <label><input type="radio" name="m4-q1" value="c"><span>OpenSearch cannot run a search over less time than the schedule between two runs.</span></label>
+            <label><input type="radio" name="m4-q1" value="d"><span>Each run would search only the last 5 minutes, so 10 minutes of every quarter-hour would never be searched.</span></label>
           </div>
-          <p class="q__why" hidden>Each run only searches back as far as its lookback. With a gap between runs, events in the gap are never looked at. Make the lookback at least as long as the schedule.</p>
+          <p class="q__why" hidden>Each run only looks back as far as its lookback. With a gap between runs, events in the gap are never looked at, and nothing tells you. Signalith makes that a save error rather than a silent hole.</p>
         </fieldset>
-        <fieldset class="q" data-q="m4-q2" data-key="548c7e07faa11e67170d40d03412dc470969a8348ad42fc7f503ca447744cb8d">
-          <legend>A vulnerability scanner keeps tripping the brute force rule. What is the best fix?</legend>
+        <fieldset class="q" data-q="m4-q2" data-key="367a11da6b5e1d433cce6f44de26c69f61c7b08d5ff5c56c690edab69b07f57f">
+          <legend>A rule counts 10 failures in 5 minutes, runs every 5 minutes and looks back 5 minutes. Failures come at 09:03 to 09:07, two a minute. The runs are at 09:05 and 09:10. What happens?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q2" value="a"><span>Turn the rule off.</span></label>
-            <label><input type="radio" name="q2" value="b"><span>Raise its threshold from 10 to 10,000.</span></label>
-            <label><input type="radio" name="q2" value="c"><span>Add an exception for the scanner&rsquo;s address, with a comment and a review date.</span></label>
-            <label><input type="radio" name="q2" value="d"><span>Delete the scanner&rsquo;s events.</span></label>
+            <label><input type="radio" name="m4-q2" value="a"><span>No finding: the 09:05 run counts 4, the 09:10 run counts 6, and neither reaches 10.</span></label>
+            <label><input type="radio" name="m4-q2" value="b"><span>Two findings, one from each run, because the burst falls on both sides of 09:05.</span></label>
+            <label><input type="radio" name="m4-q2" value="c"><span>One finding at 09:10, since that run sees all ten failures from 09:03 onward.</span></label>
+            <label><input type="radio" name="m4-q2" value="d"><span>Signalith refuses to save the rule, since the lookback is not longer than the schedule.</span></label>
           </div>
-          <p class="q__why" hidden>An exception for exactly the scanner keeps the rule watching everything else. Switching it off, or raising the bar until it never fires, blinds you to the real brute force.</p>
+          <p class="q__why" hidden>The burst straddles the run at 09:05, so each run sees only part of it. A lookback of the window plus the schedule (10 minutes) counts it whole in the 09:10 run. Signalith allows the equal lookback, so this one is on you.</p>
         </fieldset>
-        <fieldset class="q" data-q="m4-q3" data-key="dc69c9a07904800be806a5002d52bcc9912aff9a2364b9d3df8aa58b3c1c3b3e">
-          <legend>A detection with a risk score of 50 fires on a server whose asset priority is critical. How much risk does the server get?</legend>
+        <fieldset class="q" data-q="m4-q3" data-key="9d55a994a494312f8ea369361198462713dc974c3e42748a6fc988cb204204a0">
+          <legend>You turn on a pack rule for shadow copy deletion and press <b>Test</b>. The sample&rsquo;s deletion was two days ago. What does Test show, and how do you prove the rule?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q3" value="a"><span>25</span></label>
-            <label><input type="radio" name="q3" value="b"><span>50</span></label>
-            <label><input type="radio" name="q3" value="c"><span>75</span></label>
-            <label><input type="radio" name="q3" value="d"><span>100</span></label>
+            <label><input type="radio" name="m4-q3" value="a"><span>The sample&rsquo;s deletion, because Test always searches every event that has been loaded.</span></label>
+            <label><input type="radio" name="m4-q3" value="b"><span>A finding, raised for real, because turning a rule on runs it over the past week first.</span></label>
+            <label><input type="radio" name="m4-q3" value="c"><span>Nothing: Test searches only the lookback ending now. Backtest over 30 days shows whether it would have fired.</span></label>
+            <label><input type="radio" name="m4-q3" value="d"><span>Nothing, and nothing ever will: pack rules cannot see sample data. Load real data instead.</span></label>
           </div>
-          <p class="q__why" hidden>Critical assets multiply risk by two, high by 1.5, medium by one and low by a half, so the same behaviour on the domain controller counts for more than on a test box.</p>
+          <p class="q__why" hidden>Test looks at the last few minutes. Backtest replays the schedule over 7, 30 or 90 days without raising anything, and it does include sample data; live runs and Run now leave sample data out.</p>
         </fieldset>
         <fieldset class="q" data-q="m4-q4" data-key="db7062aa809c4174ba167f81a23741ce30f0aadc17bcfffbfc9e455d17de10a1">
-          <legend>The ATT&amp;CK coverage map shows a technique as covered. What does that tell you?</legend>
+          <legend>A rule with risk 50 fires on <code>dc-01</code>, whose asset priority is critical, and on <code>lab-07</code>, priority low. How much risk does each get?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q4" value="a"><span>Every way of doing that technique will be caught.</span></label>
-            <label><input type="radio" name="q4" value="b"><span>At least one enabled detection looks for some way of doing it, if you collect the data it needs.</span></label>
-            <label><input type="radio" name="q4" value="c"><span>An outside auditor has verified it.</span></label>
-            <label><input type="radio" name="q4" value="d"><span>The technique cannot be used against you.</span></label>
+            <label><input type="radio" name="m4-q4" value="a"><span><code>dc-01</code> 50, <code>lab-07</code> 50.</span></label>
+            <label><input type="radio" name="m4-q4" value="b"><span><code>dc-01</code> 100, <code>lab-07</code> 25.</span></label>
+            <label><input type="radio" name="m4-q4" value="c"><span><code>dc-01</code> 75, <code>lab-07</code> 50.</span></label>
+            <label><input type="radio" name="m4-q4" value="d"><span><code>dc-01</code> 100, <code>lab-07</code> 50.</span></label>
           </div>
-          <p class="q__why" hidden>Coverage is a map of intent, not proof. Check that the data the rule needs is actually arriving, and test it, before you count on it.</p>
+          <p class="q__why" hidden>Critical multiplies by two and low by a half, so the same behaviour on the domain controller counts four times as much as on a lab box.</p>
         </fieldset>
-        <fieldset class="q" data-q="m4-q5" data-key="a9440c4b3839835534ddad96ace9c655d3244e43fe654cb8e20dc7d7ac410501">
-          <legend>What does a throttle on <code>[src, dest]</code> for one hour do?</legend>
+        <fieldset class="q" data-q="m4-q5" data-key="6bc45bf9a0c1147d66b9bdda2fcfd9fcd3298ec0324a1af19cc4eb276afbf272">
+          <legend>A vulnerability scanner at 192.0.2.250 keeps tripping the brute force rule every Tuesday night. What is the best fix?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q5" value="a"><span>It runs the detection once an hour.</span></label>
-            <label><input type="radio" name="q5" value="b"><span>It raises at most one finding per distinct source and destination pair per hour.</span></label>
-            <label><input type="radio" name="q5" value="c"><span>It deletes duplicate events.</span></label>
-            <label><input type="radio" name="q5" value="d"><span>It slows the search down to save resources.</span></label>
+            <label><input type="radio" name="m4-q5" value="a"><span>Turn the brute force rule off on Tuesdays, when the scanner runs.</span></label>
+            <label><input type="radio" name="m4-q5" value="b"><span>Raise the rule&rsquo;s threshold from 10 failures to 500, above anything the scanner reaches.</span></label>
+            <label><input type="radio" name="m4-q5" value="c"><span>An exception on this detection for <code>src</code> 192.0.2.250, with a comment and a time limit you will review.</span></label>
+            <label><input type="radio" name="m4-q5" value="d"><span>An exception on <b>All detections</b> for 192.0.2.250, so the scanner never raises anything again.</span></label>
           </div>
-          <p class="q__why" hidden>Throttling keeps one ongoing problem from flooding the queue with copies, while a new source or destination still raises its own finding.</p>
+          <p class="q__why" hidden>An exception for exactly the scanner on exactly this rule keeps the rule watching everything else. Silencing the address everywhere also hides it if it is ever compromised; raising the bar or switching off blinds you to the real brute force.</p>
         </fieldset>
-        <fieldset class="q" data-q="m4-q6" data-key="3cba251caa141cb4dc108897be8c96137c9fe271ab7f15422a10d55bd90d0e74">
-          <legend>You want to count failures over 5 minutes, running every 5 minutes. What lookback should the rule have?</legend>
+        <fieldset class="q" data-q="m4-q6" data-key="6de17a5fd82a76d17ca29a0e143f84da5bd847da9ba4e62acbc294c6a63e1557">
+          <legend>The encoded PowerShell on <code>file-01</code> decodes to a backup command, run by <code>svc-backup</code> from the task scheduler every night. How do you close it?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q6" value="a"><span>1m</span></label>
-            <label><input type="radio" name="q6" value="b"><span>5m</span></label>
-            <label><input type="radio" name="q6" value="c"><span>10m</span></label>
-            <label><input type="radio" name="q6" value="d"><span>1h</span></label>
+            <label><input type="radio" name="m4-q6" value="a"><span>Benign true positive, with an exception for <code>svc-backup</code> on all detections.</span></label>
+            <label><input type="radio" name="m4-q6" value="b"><span>False positive, with an exception for that host and account, as the dialog suggests.</span></label>
+            <label><input type="radio" name="m4-q6" value="c"><span>True positive, since encoded PowerShell is always an attack technique.</span></label>
+            <label><input type="radio" name="m4-q6" value="d"><span>Benign true positive, with an exception for that host, account and exact command line.</span></label>
           </div>
-          <p class="q__why" hidden>Look back the window plus the schedule. A burst that straddles two runs is then counted whole in one of them instead of half in each, where neither half reaches the threshold.</p>
+          <p class="q__why" hidden>The rule was right: encoded PowerShell did run. It is expected and harmless, which is a benign true positive. Pinning the command line means the same account running anything else still alerts.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
@@ -296,7 +353,7 @@
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 

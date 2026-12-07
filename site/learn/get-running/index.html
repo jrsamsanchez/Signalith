@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Module 1: Get Signalith running · Signalith Fundamentals</title>
-<meta name="description" content="Install Signalith, sign in safely, work through the security check and load sample data with attacks hidden in it. Module 1 of the free Signalith Fundamentals course.">
+<meta name="description" content="Install Signalith, sign in safely, check its certificate, work through the security check and load sample data with attacks hidden in it. Module 1 of the free Signalith Fundamentals course.">
 <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://signalith.io/learn/get-running/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://signalith.io/learn/get-running/">
 <meta property="og:title" content="Module 1: Get Signalith running · Signalith Fundamentals">
-<meta property="og:description" content="Install Signalith, sign in safely, work through the security check and load sample data with attacks hidden in it. Module 1 of the free Signalith Fundamentals course.">
+<meta property="og:description" content="Install Signalith, sign in safely, check its certificate, work through the security check and load sample data with attacks hidden in it. Module 1 of the free Signalith Fundamentals course.">
 <meta property="og:image" content="https://signalith.io/assets/og.jpg">
 <meta property="og:site_name" content="Signalith">
 <meta name="twitter:card" content="summary_large_image">
@@ -95,11 +95,11 @@
     <h1>Get Signalith running</h1>
     <p class="mhead__lede">Install Signalith on your own computer, lock it down the way you would a real one, and fill it with a week of data that has attacks hidden in it. This install is your practice range for the rest of the course.</p>
     <div class="chips-row">
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 1 hour</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>1 to 2 hours</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 6 tasks and 5 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
-    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+    <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
   </div>
 </section>
 
@@ -111,18 +111,18 @@
         <li><a href="#install">1.2 Install it</a></li>
         <li><a href="#sign-in">1.3 Sign in safely</a></li>
         <li><a href="#check">1.4 The setup guide and security check</a></li>
-        <li><a href="#sample">1.5 Load the sample data</a></li>
+        <li><a href="#sample">1.5 Load the sample data, and where to look</a></li>
         <li><a href="#lab">Lab</a></li>
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol>
   </aside>
-  <div>
+  <div class="mbody__main">
     <details class="toc toc--phone"><summary>In this module</summary><ol>
         <li><a href="#what">1.1 What you are installing</a></li>
         <li><a href="#install">1.2 Install it</a></li>
         <li><a href="#sign-in">1.3 Sign in safely</a></li>
         <li><a href="#check">1.4 The setup guide and security check</a></li>
-        <li><a href="#sample">1.5 Load the sample data</a></li>
+        <li><a href="#sample">1.5 Load the sample data, and where to look</a></li>
         <li><a href="#lab">Lab</a></li>
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol></details>
@@ -130,16 +130,16 @@
     <article class="lesson" id="what">
       <p class="lesson__no">Lesson 1.1</p>
       <h2>What you are installing</h2>
-      <p>A SIEM collects events from your computers and devices, keeps them in one place, and looks through them for signs of attack. Signalith does that with two parts that run side by side:</p>
+      <p>A SIEM (security information and event management system) collects events from your computers and devices, keeps them in one place, and looks through them for signs of attack. Signalith does that with two parts that run side by side:</p>
       <ul>
         <li><b>The Signalith server</b>, one program with the web app built in. It receives events, parses them into common fields, runs detections, keeps findings and cases, and serves the web app on port 9000 over HTTPS.</li>
         <li><b>OpenSearch</b>, an open-source search engine, where every event, finding and case is stored and searched.</li>
       </ul>
-      <div class="flow" aria-label="Events flow from your computers to Signalith, which stores them in OpenSearch">
+      <div class="flow" aria-label="Events flow from your computers and devices to Signalith, which stores them in OpenSearch">
         <div class="flow__col">
-          <div class="node"><b>Your computers</b><span>The Signalith Agent, syslog devices and other sources send events</span></div>
+          <div class="node"><b>Your computers and devices</b><span>The Signalith Agent, syslog devices and other sources send events</span></div>
         </div>
-        <div class="flow__arrow" aria-hidden="true"><span>HTTPS</span></div>
+        <div class="flow__arrow" aria-hidden="true"><span>TLS</span></div>
         <div class="node node--core">
           <svg class="node__mark" viewBox="6 2 20 28" aria-hidden="true"><path fill="currentColor" d="M6 4.5A2.5 2.5 0 0 1 8.5 2H22A4 4 0 0 1 26 6V6H16A6 6 0 0 0 10 12A6 6 0 0 0 16 18A2 2 0 0 1 18 20A2 2 0 0 1 16 22H6Z"/><path style="fill:var(--brand-signal)" d="M26 27.5A2.5 2.5 0 0 1 23.5 30H10A4 4 0 0 1 6 26V26H16A6 6 0 0 0 22 20A6 6 0 0 0 16 14A2 2 0 0 1 14 12A2 2 0 0 1 16 10H26Z"/></svg>
           <b>Signalith</b>
@@ -150,41 +150,74 @@
           <div class="node"><b>OpenSearch</b><span>Stores and searches every event</span></div>
         </div>
       </div>
-      <p>The two talk only over encrypted connections, and Signalith signs in to OpenSearch with a certificate that may use only Signalith&rsquo;s own data. Keep that picture in mind: when something goes wrong later, the first question is usually which of the three boxes it is in.</p>
+      <p>Everything travels encrypted: agents and devices send over TLS (HTTPS for agents, syslog over TLS for devices), and Signalith signs in to OpenSearch with a certificate that may use only Signalith&rsquo;s own data. When something goes wrong later, the first question is usually which of the three boxes it is in.</p>
+      <h3>The words this course uses</h3>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Word</th><th scope="col">What it means</th></tr></thead>
+          <tbody>
+          <tr><td><b>Event</b></td><td>One thing that happened, as a computer recorded it: a sign-in, a program starting, a DNS lookup.</td></tr>
+          <tr><td><b>Data model</b></td><td>A family of events with the same field names, such as Authentication or Network_Traffic, so a failed sign-in is <code>action=failure</code> whatever sent it.</td></tr>
+          <tr><td><b>Detection</b></td><td>A saved search that runs on a schedule and looks for something worth a person&rsquo;s attention.</td></tr>
+          <tr><td><b>Finding</b></td><td>What a detection raises when it matches: one item in the queue for an analyst to look at.</td></tr>
+          <tr><td><b>Risk</b></td><td>Points a detection adds to a user or host instead of, or as well as, a finding. Many small signals about one account add up.</td></tr>
+          <tr><td><b>Case</b></td><td>The findings of one incident with the notes, searches and evidence gathered on them. Cases live on the <b>Investigations</b> tab.</td></tr>
+          <tr><td><b>ATT&amp;CK technique</b></td><td>An ID from MITRE ATT&amp;CK, a public catalogue of how attackers work. Tactics are their goals (such as credential access); techniques are ways to reach them, such as T1003 OS Credential Dumping; sub-techniques narrow that, such as T1003.001, dumping the memory of LSASS, the Windows process that holds sign-in secrets.</td></tr>
+          </tbody>
+        </table></div>
     </article>
 
     <article class="lesson" id="install">
       <p class="lesson__no">Lesson 1.2</p>
       <h2>Install it</h2>
-      <p>The course uses the Docker quick start, because it runs the same way on Windows, macOS and Linux and comes out again cleanly. You need <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> (or Docker Engine with Compose 2.20 or newer on Linux) and <a href="https://git-scm.com/downloads">Git</a>. Give Docker at least 4&nbsp;GB of memory: OpenSearch alone uses about 1.5&nbsp;GB.</p>
+      <p>The course uses the Docker quick start, because it runs the same way on Windows, macOS and Linux and comes out again cleanly. You need <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> (or Docker Engine with Compose 2.20 or newer on Linux) and <a href="https://git-scm.com/downloads">Git</a>. Give Docker at least 4&nbsp;GB of memory: OpenSearch alone uses about 1.5&nbsp;GB. On Windows, the commands in this course work in Windows PowerShell unless a step says otherwise.</p>
       <ol class="steps">
         <li><p>Get the code, and stay in that folder for every command after this:</p>
 <div class="code"><pre><code>git clone https://github.com/jrsamsanchez/Signalith.git
 cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the commands that get the code"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
-        <li><p>Start OpenSearch and Signalith. The first start makes the passwords and certificates, so give it a minute or two.</p>
+        <li><p>Start OpenSearch and Signalith. The first start downloads about 1.5&nbsp;GB and makes the passwords and certificates; allow five to fifteen minutes on a slow connection.</p>
 <div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml up -d</code></pre><button class="copy" type="button" aria-label="Copy the start command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
-        <li><p>Check that both are running. Every line should say <b>running</b> or <b>healthy</b>, except the one-time <b>setup</b> steps, which exit when they are done.</p>
+        <li><p>Check that both are running. You should see two lines, <code>opensearch</code> and <code>signalith</code>, both <b>Up</b> and later <b>(healthy)</b>. The one-time setup steps have finished and are not listed; add <code>-a</code> to see them too.</p>
 <div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml ps</code></pre><button class="copy" type="button" aria-label="Copy the status command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
         <li><p>Show the first admin password. You will replace it in the next lesson.</p>
 <div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
       </ol>
-      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Prefer a package?</b> The <a href="../../#start">Linux and Windows installs</a> work for the course too; the labs only need an admin account on a Signalith of your own. Where a lab gives a Docker command, run the same <code>signalith</code> command without the Docker part, as an administrator.</div></div>
+      <h3>Between sittings, and at the end</h3>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">To</th><th scope="col">Run</th><th scope="col">What it keeps</th></tr></thead>
+          <tbody>
+          <tr><td>Stop for now</td><td><code>docker compose -f deploy/docker/docker-compose.yml stop</code></td><td>Everything. Start again with the <code>up -d</code> line above.</td></tr>
+          <tr><td>Start again</td><td><code>docker compose -f deploy/docker/docker-compose.yml up -d</code></td><td>Everything.</td></tr>
+          <tr><td>Remove it at the end</td><td><code>docker compose -f deploy/docker/docker-compose.yml down -v</code></td><td>Nothing: <code>-v</code> deletes the data volumes, your events, users and keys included.</td></tr>
+          </tbody>
+        </table></div>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>If the first start fails.</b> If it ends with <code>service "opensearch-security" didn't complete successfully</code>, see <a href="../../docs/opensearch-security/#if-opensearchs-security-settings-arent-loaded">If OpenSearch&rsquo;s security settings aren&rsquo;t loaded</a>. If OpenSearch stops with <code>error setting rlimits</code>, see <a href="../../docs/docker/#if-opensearchs-container-does-not-start">If OpenSearch&rsquo;s container does not start</a>.</div></div>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Prefer a package?</b> The <a href="../../#start">Linux and Windows installs</a> work for the course too; the labs need an admin account on a Signalith of your own. Where a lab gives a Docker command such as <code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith passwd</code>, run the <code>signalith</code> part yourself: <code>sudo signalith passwd</code> on Linux, or <code>&amp; "$env:ProgramFiles\Signalith\signalith.exe" passwd</code> in PowerShell opened with <b>Run as administrator</b> on Windows.</div></div>
     </article>
 
     <article class="lesson" id="sign-in">
       <p class="lesson__no">Lesson 1.3</p>
       <h2>Sign in safely</h2>
-      <p>Open <code>https://localhost:9000</code>. The browser warns that the connection is not private. That is expected: Signalith made its own certificate, and your browser has never seen it. Use the <b>Download the server certificate</b> link on the sign-in page and <a href="../../docs/https/#trust-the-certificate">trust it</a>, so the warning goes away for the right reason.</p>
-      <p>Sign in as <code>signalithadmin</code> with the password from the last step. Before anything else, Signalith asks you to choose your own. Once you do, the first password stops working and <code>initial-password</code> no longer shows it.</p>
-      <p>Next, turn on <b>two-step sign-in</b> for your account, with an authenticator app or a passkey. The setup guide offers it as its first step.</p>
-      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> A SIEM holds a record of everything that happens on your network, which makes it one of the first things an attacker wants to read, or to blind. A password generated at install time ends up in terminal histories and screenshots; a second factor means a leaked password alone is not enough.</div></div>
+      <p>Open <code>https://localhost:9000</code>. The browser warns that the connection is not private. That is expected: Signalith made its own certificate authority, and your browser has never seen it. Do not click through. Fix it for the right reason, in three steps:</p>
+      <ol class="steps">
+        <li><p><b>Get the certificate.</b> On the sign-in page, choose <b>Download the server certificate</b>. It saves <code>signalith-ca.crt</code> to your Downloads folder.</p></li>
+        <li><p><b>Check it is the right one.</b> The warning means the download itself came over a connection nobody has checked, so compare its fingerprint with the one the server writes in its own log. On the server, in the Signalith folder:</p>
+<div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml logs signalith | grep ca_sha256</code></pre><button class="copy" type="button" aria-label="Copy the fingerprint command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p>In PowerShell, use <code>Select-String ca_sha256</code> in place of <code>grep ca_sha256</code>. Then read the fingerprint of the file you downloaded, with <code>openssl x509 -in ~/Downloads/signalith-ca.crt -noout -fingerprint -sha256</code> on macOS or Linux, or <code>certutil -dump "$env:USERPROFILE\Downloads\signalith-ca.crt"</code> on Windows (the line <code>Cert Hash(sha256)</code>, the same digits in lower case without colons). They must match.</p></li>
+        <li><p><b>Trust it.</b> <a href="../../docs/https/#trust-the-certificate">Trust the certificate</a> gives the commands for each system. Restart the browser and the warning is gone, because the browser now checks Signalith&rsquo;s certificate instead of you skipping the check.</p></li>
+      </ol>
+      <p>Sign in as <code>signalithadmin</code> with the password from the last lesson. Before anything else, Signalith asks you to choose your own: at least 15 characters, and not a common one. Once you do, the first password stops working and <code>initial-password</code> no longer shows it.</p>
+      <p>Then turn on <b>two-step sign-in</b> for your account, with an authenticator app or a passkey, and save the recovery codes it gives you somewhere other than this computer. The quick start already requires it for admins, so Signalith asks at the first sign-in.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> A SIEM holds a record of everything that happens on your network, which makes it one of the first things an attacker wants to read, or to blind. A password generated at install time ends up in terminal histories and screenshots; a second factor means a leaked password alone is not enough. And a certificate you checked once is one you never have to click past again, so a real warning later will stand out.</div></div>
     </article>
 
     <article class="lesson" id="check">
       <p class="lesson__no">Lesson 1.4</p>
-      <h2>The setup guide and the security check</h2>
+      <h2>The setup guide and security check</h2>
       <p>The first time you sign in, a short <b>setup guide</b> opens. Each step says why it matters, opens the page that does it, and ticks itself off once Signalith sees it done, so it doubles as a list of what an install still lacks. Nothing in it changes a setting by itself.</p>
-      <p>One step points at the <b>security check</b> on <b>Settings &gt; Security</b>. It looks at HTTPS, encryption, how OpenSearch is secured and more, and says in plain words what is fine, what to tighten and how. A quick-start install on your own computer will not be perfect: the point is to read every line and know why it says what it says.</p>
+      <p>One step points at the <b>security check</b> on <b>Settings &gt; Security</b>. It looks at HTTPS, encryption, how OpenSearch is secured, tokens and more, and says in plain words what is fine, what to tighten and how. A quick-start install will not be perfect. The point is to read every line, know why it says what it says, and fix what matters even on a practice install. Two items you will meet, and should fix now:</p>
+      <ul>
+        <li><b>The legacy shared token.</b> The quick start makes one ingest token that every old-style agent would share. Nothing uses it on a new install, so retire it: <b>Add data &gt; Agent tokens</b>, then <b>Stop accepting</b> on the shared token. From module 2 on, every sender gets a token of its own.</li>
+        <li><b>Ports open on every network.</b> The quick start publishes 9000 (the web app), 7779 (agents) and 6514 (syslog over TLS) on every network this computer joins, coffee-shop Wi-Fi included. On a laptop, firewall them, or bind them to one address: put that address in front of each port in <code>deploy/docker/docker-compose.yml</code>, such as <code>"127.0.0.1:9000:9000"</code>, and run the <code>up -d</code> line again. (Module 2 needs 7779 reachable from a second computer, so bind that one to your home network&rsquo;s address, not 127.0.0.1.)</li>
+      </ul>
       <figure>
         <img src="../../assets/shots/security-720.webp" srcset="../../assets/shots/security-720.webp 720w, ../../assets/shots/security.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Signalith security check: a list of checks, each marked as fine or as something to tighten, with how to fix it.">
         <figcaption>The security check on Settings &gt; Security.</figcaption>
@@ -193,55 +226,64 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
 
     <article class="lesson" id="sample">
       <p class="lesson__no">Lesson 1.5</p>
-      <h2>Load the sample data</h2>
-      <p>A new SIEM is empty, and an empty SIEM teaches nothing. The <b>sample data</b> fills Signalith with a week at a fictional company: about 50 users and 40 hosts, ordinary background noise, and fourteen stories woven through it, eight of them attacks. Detections fire, the findings queue fills, risk builds up and the dashboards come alive.</p>
-      <p>It is safe to load anywhere. The company&rsquo;s domain is <code>corp.example</code>, reserved for documentation, and every address comes from ranges set aside for documentation, so none can be a real machine on your network. Every document it writes carries a hidden marker, and removing the sample deletes exactly those documents and nothing else.</p>
+      <h2>Load the sample data, and where to look</h2>
+      <p>A new SIEM is empty, and an empty SIEM teaches nothing. The <b>sample data</b> fills Signalith with six days at a fictional company: about 50 users and 40 hosts, ordinary background noise, and sixteen stories woven through it, eight of them intrusions. Detections fire, the findings queue fills, risk builds up and the dashboards come alive.</p>
+      <p>It is safe to load anywhere. The company&rsquo;s domain is <code>corp.example</code>, reserved for documentation, and every outside address comes from ranges set aside for documentation, so none can be a real machine on the internet. Every document it writes carries a hidden marker, and removing the sample deletes exactly those documents and nothing else.</p>
       <p>Open <b>Add data</b> (under <b>Data</b>) and choose <b>Load sample data</b>, or from the Signalith folder:</p>
 <div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith sample-data load</code></pre><button class="copy" type="button" aria-label="Copy the sample data command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
-      <p>When it finishes, open <b>Findings</b>. The queue is sorted by urgency. Click a finding to open its panel: what the detection looked for, its ATT&amp;CK technique, and on the <b>Evidence</b> tab the events that made it fire. Click a host or user name to see everything else it did that week. That last move, following the entity instead of the alert, is most of what investigation is.</p>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><div><b>The sample ages.</b> Its six days end the moment you load it, and Signalith&rsquo;s screens count back from now. Every few days you spend on the course, the start of the week slides out of a &ldquo;last 7 days&rdquo; view. So for every lab in this course, set the time range to <b>Last 30 days</b> (on Findings, <b>30d</b>). Do not remove and reload the sample to freshen it: that deletes the cases and exceptions you build in later modules.</div></div>
+      <h3>Where to look</h3>
+      <p>When it finishes, open <b>Findings</b> and set it to <b>30d</b>. The queue is sorted by urgency. Investigating is mostly moving between three places:</p>
+      <ul>
+        <li><b>The finding itself.</b> Click it: what the detection looked for, its ATT&amp;CK technique, and on the <b>Evidence</b> tab the events that made it fire, with every field, such as the full command line and the parent program.</li>
+        <li><b>The entity.</b> Click a host or user name in the finding to see everything else it did that week, and its <b>risk</b>: detections that add points without raising a finding, which often hold the quieter half of the story.</li>
+        <li><b>The case.</b> The sample comes with one case already open on the <b>Investigations</b> tab, <i>Sample: phishing intrusion on ws-fin-07</i>, holding that story&rsquo;s findings in the order they fired.</li>
+      </ul>
+      <p>Keep one thing in mind: a computer has a <b>name</b> and an <b>address</b>, and different sources know it by different ones. Windows logs say <code>ws-fin-07</code>; a network sensor or a firewall sees only its IP address. When the trail goes cold on a name, look for the address, and the other way round.</p>
       <figure>
         <img src="../../assets/shots/findings-720.webp" srcset="../../assets/shots/findings-720.webp 720w, ../../assets/shots/findings.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Signalith Findings page: a queue of findings with severity, status and owner, and a side panel for the selected finding.">
         <figcaption>The findings queue with the sample data loaded.</figcaption>
       </figure>
-      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><div><b>Explore first in the live demo.</b> The <a href="https://demo.signalith.io">live demo</a> runs the same sample data, read-only, with nothing to install: choose <b>Explore the demo</b> on its sign-in page. It is a good place to look around before you install, but the lab below asks you to do it on your own Signalith.</div></div>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><div><b>Explore first in the live demo.</b> The <a href="https://demo.signalith.io">live demo</a> runs the same sample data, read-only, with nothing to install: choose <b>Explore the demo</b> on its sign-in page. It is a good place to look around, but do the lab on your own Signalith.</div></div>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
       <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: your practice range</h2></div>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <p>Tick each task as you finish it. Your progress is kept in this browser only.</p>
       <ol class="tasks">
-        <li class="task"><label><input type="checkbox" id="m1-t1"><div><b>Signalith and OpenSearch are running</b><span>The status command shows both running or healthy.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m1-t1"><div><b>Signalith and OpenSearch are running</b><span>The status command shows both Up.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m1-t2"><div><b>You signed in and replaced the first password</b><span>And <code>initial-password</code> no longer shows a working one.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m1-t3"><div><b>The browser trusts your server&rsquo;s certificate</b><span>No warning when you open https://localhost:9000.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m1-t4"><div><b>Two-step sign-in is on for your account</b><span>Sign out and back in to prove it asks for the second step.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m1-t5"><div><b>You read every line of the security check</b><span>For each item not marked fine, you can say what it means and whether it matters on a practice range.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m1-t6"><div><b>The sample data is loaded</b><span>Findings shows a queue sorted by urgency.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m1-t3"><div><b>Your browser trusts the certificate you checked</b><span>The two fingerprints matched, and https://localhost:9000 opens with no warning.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m1-t4"><div><b>Two-step sign-in is on for your account</b><span>Sign out and back in to prove it asks for the second step. Your recovery codes are saved off this computer.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m1-t5"><div><b>You read every line of the security check and fixed two</b><span>The shared token says retired, and you limited the ports (or decided, in writing, why not on this computer).</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m1-t6"><div><b>The sample data is loaded</b><span>Findings, set to 30d, shows a queue sorted by urgency.</span></div></label></li>
       </ol>
       <div class="answers">
-        <h3>Investigation: the finance workstation</h3>
-        <p>One of the critical findings is a credential dumping tool on <code>ws-fin-07</code>. Answer from what Signalith shows you. The first two are on the finding itself; for the rest, follow the host and its user through the week. The live demo has the same data if you want to compare, but work it out on your own install first.</p>
-        <div class="ans" data-answer="m1-a1" data-hash="27855d6d05c3dd1b2ee1e75daf099293ee30f1166a6da657a7b6ce90f26aba52">
+        <h3>Lab questions: the finance workstation</h3>
+        <p>One of the critical findings is a credential dumping tool on <code>ws-fin-07</code>. Answer from what Signalith shows you, with the time range at 30 days. The first three are on the finding and its Evidence tab; for the last two, follow the host through the sample case and its risk. The live demo has the same data, but work it out on your own install first.</p>
+        <div class="ans" data-answer="m1-a1" data-kind="technique" data-hash="27855d6d05c3dd1b2ee1e75daf099293ee30f1166a6da657a7b6ce90f26aba52">
           <label for="in-m1-a1">1. Which ATT&amp;CK technique, down to the sub-technique, is the finding mapped to?</label>
-          <div class="ans__row"><input id="in-m1-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. T1234.567"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <div class="ans__row"><input id="in-m1-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a technique ID, like T1234.567"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m1-a2" data-hash="9cc97af5432c04f23e1474489b082c7e8625cce745572b3d8adb823275642cbd,7a11f58b9519e8e37a0af6c790bae849af80fa518af9175d1aed9be540e57d33">
+        <div class="ans" data-answer="m1-a2" data-kind="file" data-hash="9cc97af5432c04f23e1474489b082c7e8625cce745572b3d8adb823275642cbd,7a11f58b9519e8e37a0af6c790bae849af80fa518af9175d1aed9be540e57d33">
           <label for="in-m1-a2">2. Which program started the credential dumping tool?</label>
           <div class="ans__row"><input id="in-m1-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a program name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m1-a3" data-hash="d917596afb064030910e9c20ecbb2d890a3065ac2e709f9aba8ef1fdc3faa0ca">
-          <label for="in-m1-a3">3. Which user account was signed in when it ran?</label>
+        <div class="ans" data-answer="m1-a3" data-kind="account" data-hash="d917596afb064030910e9c20ecbb2d890a3065ac2e709f9aba8ef1fdc3faa0ca">
+          <label for="in-m1-a3">3. Which account ran it?</label>
           <div class="ans__row"><input id="in-m1-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m1-a4" data-hash="2b7f3f32a0a7ef2f0c3408ec5e8091c3dba68b5422cf1fdad017e0fce15ddb4e">
-          <label for="in-m1-a4">4. From which IP address did the workstation download the attacker&rsquo;s implant?</label>
+        <div class="ans" data-answer="m1-a4" data-kind="ip" data-hash="2b7f3f32a0a7ef2f0c3408ec5e8091c3dba68b5422cf1fdad017e0fce15ddb4e">
+          <label for="in-m1-a4">4. From which IP address did the workstation download the file <code>update.exe</code>?</label>
           <div class="ans__row"><input id="in-m1-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m1-a5" data-hash="f38a7f220d13bf00b4e61148069a59d777d3ddc33960b7a380f883bb4742e555">
-          <label for="in-m1-a5">5. To which IP address did the workstation upload about 1.4 GB?</label>
+        <div class="ans" data-answer="m1-a5" data-kind="ip" data-hash="f38a7f220d13bf00b4e61148069a59d777d3ddc33960b7a380f883bb4742e555">
+          <label for="in-m1-a5">5. The workstation later sent about 1.4&nbsp;GB out. To which IP address? (The detection for it adds risk to the workstation&rsquo;s address rather than raising a finding.)</label>
           <div class="ans__row"><input id="in-m1-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
@@ -250,75 +292,76 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
 
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
-      <h2 id="kc-h">Six questions, all six to pass</h2>
-      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <h2 id="kc-h">6 questions, all 6 to pass</h2>
+      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m1-q1" data-key="7367a3be033e437275a00cfdad9468b6daff4dbb1c74304e71f736b988cd8f07">
+        <fieldset class="q" data-q="m1-q1" data-key="06371dad0e0e7f4c12ff0e4958134b2322cafe974a31d9063f1ee0ce8fc0cbe6">
           <legend>A week after setup, a colleague runs <code>signalith initial-password</code> on your server and signs in with what it prints. What happens?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q1" value="a"><span>They get in: the first password works for 30 days.</span></label>
-            <label><input type="radio" name="q1" value="b"><span>It fails: the first password stopped working when you chose your own, and the command no longer shows it.</span></label>
-            <label><input type="radio" name="q1" value="c"><span>They get in, but only as a read-only user.</span></label>
-            <label><input type="radio" name="q1" value="d"><span>It fails, because the command only works in Docker.</span></label>
+            <label><input type="radio" name="m1-q1" value="a"><span>They get in, because the generated password keeps working until it expires after 30 days.</span></label>
+            <label><input type="radio" name="m1-q1" value="b"><span>It fails, but only because two-step sign-in is on; without it the old password would still work.</span></label>
+            <label><input type="radio" name="m1-q1" value="c"><span>They get in, but Signalith makes them choose a new password before anything else.</span></label>
+            <label><input type="radio" name="m1-q1" value="d"><span>It fails: the first password stopped working when you chose your own, and the command no longer shows it.</span></label>
           </div>
           <p class="q__why" hidden>Signalith makes you replace the password it generated before anything else. From then on the first one no longer works, and the command stops showing it, so a password left in a terminal history or a screenshot is useless.</p>
         </fieldset>
         <fieldset class="q" data-q="m1-q2" data-key="9b1536aedc0fa5f30089b5343bfc969be605b3cd174699219bc94a99e55d9dc0">
-          <legend>Where does Signalith keep events, and what may Signalith itself do there?</legend>
+          <legend>Your browser warns that https://localhost:9000 is not private. You download the certificate from the sign-in page. What should you do before trusting it?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q2" value="a"><span>In OpenSearch, signed in with a certificate that may only use Signalith&rsquo;s own indices.</span></label>
-            <label><input type="radio" name="q2" value="b"><span>In OpenSearch, as its full administrator, so it can manage the whole cluster.</span></label>
-            <label><input type="radio" name="q2" value="c"><span>In files in the Signalith data volume; OpenSearch only holds a search index.</span></label>
-            <label><input type="radio" name="q2" value="d"><span>In OpenSearch, with the admin password you chose at first sign-in.</span></label>
+            <label><input type="radio" name="m1-q2" value="a"><span>Compare its SHA-256 fingerprint with the <code>ca_sha256</code> in the server&rsquo;s own log.</span></label>
+            <label><input type="radio" name="m1-q2" value="b"><span>Open the page over plain <code>http://</code> first, to check the certificate is the same there.</span></label>
+            <label><input type="radio" name="m1-q2" value="c"><span>Check that the file is named <code>signalith-ca.crt</code> and was saved in the last few minutes.</span></label>
+            <label><input type="radio" name="m1-q2" value="d"><span>Nothing: the download came from your own server, so it must be the right certificate.</span></label>
           </div>
-          <p class="q__why" hidden>OpenSearch stores and searches the events. Signalith signs in to it with a certificate, not a password, and that certificate may use only Signalith&rsquo;s own indices: least privilege, even for its own server.</p>
+          <p class="q__why" hidden>The warning means the connection you downloaded over is unchecked, so the file could be anyone&rsquo;s. The server&rsquo;s log is read on the server itself, not over that connection, so a matching fingerprint proves the file is Signalith&rsquo;s.</p>
         </fieldset>
         <fieldset class="q" data-q="m1-q3" data-key="98cec1132085f2f2173c5ea26d591911eb6490ad7c635fec67473c5b62341d73">
-          <legend>The first time you open Signalith, the browser warns that the connection is not private. What is the right fix?</legend>
+          <legend>The security check lists the legacy shared ingest token as accepted. On a new install, what is the right move?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q3" value="a"><span>Open it over plain <code>http://</code> on the same port.</span></label>
-            <label><input type="radio" name="q3" value="b"><span>Turn HTTPS off on the Settings page until you have a real certificate.</span></label>
-            <label><input type="radio" name="q3" value="c"><span>Download the server certificate from the sign-in page and trust it on your computer.</span></label>
-            <label><input type="radio" name="q3" value="d"><span>Click through the warning each time; it is only a lab.</span></label>
+            <label><input type="radio" name="m1-q3" value="a"><span>Copy it into a password manager, then leave it on so that scripts have a token to use.</span></label>
+            <label><input type="radio" name="m1-q3" value="b"><span>Leave it: the agents you install in module 2 need it to connect for the first time.</span></label>
+            <label><input type="radio" name="m1-q3" value="c"><span>Choose <b>Stop accepting</b> on it now: nothing uses it, and every sender will get a token of its own.</span></label>
+            <label><input type="radio" name="m1-q3" value="d"><span>Delete the <code>signalith-secrets</code> Docker volume, which removes the token for good.</span></label>
           </div>
-          <p class="q__why" hidden>Signalith made its own certificate, so your browser does not know it yet. Trusting that certificate keeps the connection encrypted and checked. Clicking through every time trains you to ignore the one warning that would tell you something is wrong.</p>
+          <p class="q__why" hidden>The shared token exists so agents set up before per-agent tokens keep working. A new install has none of those, so retiring it removes a secret every old-style sender would share, at no cost. Deleting a volume would break the install.</p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q4" data-key="01451ad40a5cacb96fc2b0072c494adec5167eecbd1fe3e297342d219ff7135d">
-          <legend>You load the sample data on a server that also receives real events from your own computers. Which statement is true?</legend>
+        <fieldset class="q" data-q="m1-q4" data-key="dc03e970b83d549e9f5c53ba3c947e8c1e8c4a56cc016167bb67b3faeddbf40e">
+          <legend>You load the sample data on a server that also receives real events from your own computers, then remove it. What is removed?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q4" value="a"><span>The sample may reuse your real computers&rsquo; addresses, so a few of your hosts will look attacked.</span></label>
-            <label><input type="radio" name="q4" value="b"><span>Removing it deletes every event from the last seven days, real ones included.</span></label>
-            <label><input type="radio" name="q4" value="c"><span>Removing it deletes only documents carrying the sample&rsquo;s marker, which events from your own agents can never carry.</span></label>
-            <label><input type="radio" name="q4" value="d"><span>It can only be removed by reinstalling Signalith.</span></label>
+            <label><input type="radio" name="m1-q4" value="a"><span>Only the findings the sample raised; its events stay until retention deletes them.</span></label>
+            <label><input type="radio" name="m1-q4" value="b"><span>Only the documents carrying the sample&rsquo;s marker, which events from your own agents can never carry.</span></label>
+            <label><input type="radio" name="m1-q4" value="c"><span>The sample&rsquo;s events, and any of your own events that mention a <code>corp.example</code> name.</span></label>
+            <label><input type="radio" name="m1-q4" value="d"><span>Every event from the six days the sample covers, real ones included, since they share the indices.</span></label>
           </div>
-          <p class="q__why" hidden>The sample uses documentation-only addresses and a reserved domain, and marks every document it writes. Signalith strips that marker from everything agents and syslog senders send, so nobody can hide real events from detections, or get them deleted, by adding it.</p>
+          <p class="q__why" hidden>The sample marks every document it writes, and Signalith strips that marker from everything agents and syslog senders send. So nobody can hide real events from detections, or get them deleted, by adding the marker, and removal touches the sample alone.</p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q5" data-key="3382811baf888b20964809198539bbd4e64a4cf8b177f62050b1c477f2d3b687">
-          <legend>Your computer restarts in the middle of loading the sample data. What does Signalith do next?</legend>
+        <fieldset class="q" data-q="m1-q5" data-key="171bdd285cba62eb2d7c76126156299659f07f8b49722c2c5661aee1757250d6">
+          <legend>Ten days after loading the sample, Findings shows far fewer findings than you remember, though you deleted nothing. Most likely?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q5" value="a"><span>It finishes the load by itself after the restart.</span></label>
-            <label><input type="radio" name="q5" value="b"><span>It records what it wrote, says the last load did not finish, offers to remove it, and refuses a new load until you do.</span></label>
-            <label><input type="radio" name="q5" value="c"><span>It deletes the partial load without asking.</span></label>
-            <label><input type="radio" name="q5" value="d"><span>Nothing: you will have a half-loaded week and no way to tell.</span></label>
+            <label><input type="radio" name="m1-q5" value="a"><span>Somebody closed them; closed findings are hidden from the queue for good after a week.</span></label>
+            <label><input type="radio" name="m1-q5" value="b"><span>Retention has already deleted the sample, because sample events are kept for seven days only.</span></label>
+            <label><input type="radio" name="m1-q5" value="c"><span>The view is counting back from now, and part of the sample week is now older than its time range.</span></label>
+            <label><input type="radio" name="m1-q5" value="d"><span>The detections that raised them were updated, which withdraws the findings they raised before.</span></label>
           </div>
-          <p class="q__why" hidden>A half-finished load is recorded, shown on the Add data card and cleaned up on request. Failing safe and visible, instead of silently, is a pattern you will see across Signalith.</p>
+          <p class="q__why" hidden>The sample&rsquo;s week ends when you load it. A 7-day view ten days later still covers only a sliver of it. Widen the range to 30 days; reloading would delete the work you did on it.</p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q6" data-key="049d032b1787c69596a1b264273d9941bf2cf9171a57dec5aadca6ce48f763b7">
-          <legend>Which setup guide step is checked off only when nothing is left at risk?</legend>
+        <fieldset class="q" data-q="m1-q6" data-key="1465a96f7d9cc06744744f2c93f7e261b1827350364967d076a24ae1419e9234">
+          <legend>A network sensor event shows 192.0.2.57 sending 1.4&nbsp;GB out. No finding names a host. What is the next step?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q6" value="a"><span>Bring in your logs.</span></label>
-            <label><input type="radio" name="q6" value="b"><span>Add your team.</span></label>
-            <label><input type="radio" name="q6" value="c"><span>Fix what the security check finds.</span></label>
-            <label><input type="radio" name="q6" value="d"><span>Turn on two-step sign-in.</span></label>
+            <label><input type="radio" name="m1-q6" value="a"><span>Raise a case against the sensor, since it is the host the event came from.</span></label>
+            <label><input type="radio" name="m1-q6" value="b"><span>Search Windows sign-in events for the text 1.4&nbsp;GB, which names the user who sent it.</span></label>
+            <label><input type="radio" name="m1-q6" value="c"><span>Nothing: without a host name, network events cannot be tied to any computer you own.</span></label>
+            <label><input type="radio" name="m1-q6" value="d"><span>Find which computer has that address, from its own events or the asset list, and follow that computer.</span></label>
           </div>
-          <p class="q__why" hidden>The security check on Settings &gt; Security looks at HTTPS, encryption, OpenSearch and more. Its setup guide step stays open until nothing is at risk, so the guide also tells you what an install still lacks.</p>
+          <p class="q__why" hidden>Network sensors and firewalls know computers by address; Windows logs know them by name. Turning one into the other is a basic move in every investigation, and the sensor is only the witness.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
     </section>
 
     <div class="next">
-      <div><p>Next</p><h3>Module 2: Bring in your data</h3><span>Keep the sample data loaded; you will need it again.</span></div>
+      <div><p>Next</p><h3>Module 2: Bring in your data</h3><span>Keep the sample data loaded; every later module uses it.</span></div>
       <a class="btn btn--primary" href="../bring-in-data/">Start module 2<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
     </div>
   </div>
@@ -342,7 +385,7 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 

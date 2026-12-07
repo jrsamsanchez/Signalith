@@ -3,32 +3,98 @@
 // Signalith Fundamentals course pages: lab checklists, answer checks, the
 // knowledge check, progress and the table of contents. Progress is kept only
 // in this browser (localStorage); nothing is sent anywhere. No dependencies.
+//
+// These checks are for the learner. Each lab answer is stored as SHA-256
+// hashes of the accepted answers, salted with the question's id; that hides
+// the answer from a glance, not from someone who wants to cheat themselves.
+// Only the practical final, graded by a service, will count toward a badge.
 'use strict';
 
 // Wrapped so its names never clash with site.js, which shares the page.
 (() => {
   const KEY = 'signalith.learn.v1';
+  const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+  // Stored progress is checked before use: the docs share this origin and its
+  // storage, so anything could be there. Only plain objects of booleans count.
+  function clean(raw) {
+    const out = Object.create(null);
+    if (!plain(raw)) return out;
+    for (const m of Object.keys(raw)) {
+      if (!/^m[1-6]$/.test(m) || !plain(raw[m])) continue;
+      const src = raw[m];
+      const ms = Object.create(null);
+      for (const part of ['tasks', 'ans']) {
+        if (!plain(src[part])) continue;
+        ms[part] = Object.create(null);
+        for (const k of Object.keys(src[part])) {
+          if (/^m[1-6]-[ta]\d{1,2}$/.test(k) && src[part][k] === true) ms[part][k] = true;
+        }
+      }
+      if (src.quiz === true) ms.quiz = true;
+      if (src.done === true) ms.done = true;
+      out[m] = ms;
+    }
+    return out;
+  }
   function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; }
+    try { return clean(JSON.parse(localStorage.getItem(KEY))); } catch (_) { return clean(null); }
   }
   function save(s) {
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (_) { /* storage may be blocked */ }
   }
   const state = load();
   const mod = document.body.dataset.module;
-  if (mod && !state[mod]) state[mod] = {};
-  const ms = mod ? state[mod] : null;
+  // A module's entry is written only once the learner does something in it.
+  const ms = mod ? (state[mod] || Object.create(null)) : null;
+  function commit() {
+    if (!ms) return;
+    state[mod] = ms;
+    save(state);
+  }
 
-  // Answers are never in the page: each check holds SHA-256 hashes of the
-  // accepted answers, salted with the question's id. These checks are for the
-  // learner; only the practical final counts toward the badge.
-  const norm = (v) => String(v).trim().toLowerCase()
-    .replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, ' ')
-    .replace(/^[a-z0-9-]+\\(?=\S)/, '');
+  // Answers are compared in a canonical form, so the forms people really type
+  // are accepted: "16 failures", CORP\dan.sato, dan.sato@corp.example,
+  // ws-fin-07.corp.example, curly quotes from a phone keyboard, a trailing dot.
+  // data-kind on each answer picks the rules; the build hashes the same form.
+  function base(v) {
+    return String(v).normalize('NFKC').trim()
+      .replace(/^[\s"'`‘’“”]+|[\s"'`‘’“”]+$/g, '')
+      .replace(/[.,;:!?)]+$/, '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+  }
+  const dropField = (v) => v.replace(/^[a-z_.]+\s*=\s*/, '').replace(/^["']|["']$/g, '');
+  const norm = {
+    text: (v) => dropField(base(v)),
+    number: (v) => {
+      const m = base(v).replace(/(\d),(?=\d{3}\b)/g, '$1').match(/-?\d+(\.\d+)?/);
+      return m ? m[0] : '';
+    },
+    account: (v) => dropField(base(v)).replace(/^[a-z0-9.-]+\\/, '').replace(/@[a-z0-9.-]+$/, ''),
+    host: (v) => {
+      const s = dropField(base(v)).replace(/^\\\\/, '').replace(/^[a-z]+:\/\//, '');
+      return /^\d+\.\d+\.\d+\.\d+$/.test(s) ? s : s.split('.')[0];
+    },
+    domain: (v) => dropField(base(v)).replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').replace(/\.+$/, ''),
+    ip: (v) => dropField(base(v)).replace(/^[a-z]+:\/\//, '').replace(/:\d+$/, ''),
+    technique: (v) => {
+      const m = base(v).match(/t\d{4}(\.\d{3})?/);
+      return m ? m[0] : '';
+    },
+    path: (v) => dropField(base(v)).replace(/\//g, '\\').replace(/\\+$/, ''),
+    file: (v) => dropField(base(v)).replace(/\//g, '\\').replace(/\\+$/, '').split('\\').pop(),
+    word: (v) => dropField(base(v)).split(' ')[0],
+  };
+
+  let subtle = null;
+  try { subtle = window.crypto && window.crypto.subtle; } catch (_) { subtle = null; }
   async function digest(qid, v) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`signalith-fundamentals:${qid}:${v}`));
+    const buf = await subtle.digest('SHA-256', new TextEncoder().encode(`signalith-fundamentals:${qid}:${v}`));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
+  const NO_CHECK = 'This browser cannot check answers on this page (it needs HTTPS and a current browser). The lessons and labs still work.';
 
   // Progress: lab tasks + answer checks + passing the knowledge check -------------
   const tasks = [...document.querySelectorAll('.task input[type="checkbox"]')];
@@ -41,23 +107,26 @@
     if (quiz && ms.quiz) done += 1;
     return { done, total };
   }
-  function paintProgress() {
+  function paintProgress(write) {
     if (!ms) return;
     const { done, total } = steps();
     ms.done = total > 0 && done === total;
-    save(state);
+    if (write) commit();
+    const box = document.querySelector('[data-progress]');
     const bar = document.querySelector('[data-progress] i');
     const txt = document.querySelector('[data-progress-text]');
-    if (bar) bar.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    if (box) box.setAttribute('aria-valuenow', String(pct));
+    if (bar) bar.style.width = `${pct}%`;
     if (txt) txt.textContent = ms.done ? 'Module complete' : `${done} of ${total} steps done`;
   }
 
   tasks.forEach((t) => {
-    t.checked = Boolean(ms.tasks && ms.tasks[t.id]);
+    t.checked = Boolean(ms && ms.tasks && ms.tasks[t.id]);
     t.addEventListener('change', () => {
-      ms.tasks = ms.tasks || {};
-      ms.tasks[t.id] = t.checked;
-      paintProgress();
+      ms.tasks = ms.tasks || Object.create(null);
+      if (t.checked) ms.tasks[t.id] = true; else delete ms.tasks[t.id];
+      paintProgress(true);
     });
   });
 
@@ -68,52 +137,84 @@
     const out = box.querySelector('.verdict');
     const accept = box.dataset.hash.split(',');
     const id = box.dataset.answer;
+    const kind = own(norm, box.dataset.kind || '') ? box.dataset.kind : 'text';
+    const earlier = () => Boolean(ms.ans && ms.ans[id]);
+    const say = (text, cls) => { out.textContent = text; out.className = `verdict${cls ? ` ${cls}` : ''}`; };
     const check = async () => {
-      const v = norm(input.value);
-      if (!v) { out.textContent = ''; out.className = 'verdict'; return; }
-      const ok = accept.includes(await digest(id, v));
-      out.textContent = ok ? 'Correct.' : 'Not quite. Go back to the evidence and look again.';
-      out.className = `verdict ${ok ? 'is-right' : 'is-wrong'}`;
-      ms.ans = ms.ans || {};
-      if (ok) ms.ans[id] = true;
-      paintProgress();
+      const v = norm[kind](input.value);
+      if (!v) { say('', ''); return; }
+      if (!subtle) { say(NO_CHECK, 'is-wrong'); return; }
+      let ok = false;
+      try { ok = accept.includes(await digest(id, v)); } catch (_) { say(NO_CHECK, 'is-wrong'); return; }
+      if (ok) {
+        say('Correct.', 'is-right');
+        ms.ans = ms.ans || Object.create(null);
+        ms.ans[id] = true;
+        paintProgress(true);
+      } else if (earlier()) {
+        say('Not that one, though you answered this correctly before. The step stays done.', 'is-wrong');
+      } else {
+        say('Not quite. Check that your time range covers the whole sample (Last 30 days), then go back to the evidence.', 'is-wrong');
+      }
     };
     btn.addEventListener('click', check);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); check(); } });
-    if (ms.ans && ms.ans[id]) { out.textContent = 'Answered correctly earlier.'; out.className = 'verdict is-right'; }
+    if (earlier()) say('Answered correctly earlier.', 'is-right');
   });
 
-  // Knowledge check -----------------------------------------------------------------
+  // Knowledge check: a failed attempt shows only the score, never which
+  // answers were wrong, so it cannot be passed by trying each option in turn.
+  // A pass marks every answer and shows why it is right.
   if (quiz) {
     const qs = [...quiz.querySelectorAll('.q')];
     const score = quiz.querySelector('[data-score]');
-    quiz.querySelector('[data-check]').addEventListener('click', async () => {
-      const unanswered = qs.filter((q) => !q.querySelector('input:checked')).length;
-      if (unanswered) { score.textContent = `Answer every question first (${unanswered} left).`; return; }
-      let right = 0;
-      for (const q of qs) {
-        const picked = q.querySelector('input:checked');
-        const ok = (await digest(q.dataset.q, picked.value)) === q.dataset.key;
-        q.classList.add('is-answered');
-        q.querySelectorAll('label').forEach((l) => l.classList.remove('is-right', 'is-wrong'));
-        picked.closest('label').classList.add(ok ? 'is-right' : 'is-wrong');
-        q.querySelector('.q__why').hidden = !ok;
-        if (ok) right += 1;
-      }
-      const pass = right === qs.length;
-      score.textContent = pass
-        ? `${right} of ${qs.length}. All correct: this check is passed.`
-        : `${right} of ${qs.length}. You need all ${qs.length}. Wrong answers are marked, not explained: reread the lesson and try again.`;
-      if (pass) ms.quiz = true;
-      paintProgress();
-    });
-    quiz.querySelector('[data-reset]').addEventListener('click', () => {
+    const clear = () => {
       qs.forEach((q) => {
         q.classList.remove('is-answered');
-        q.querySelectorAll('input').forEach((i) => { i.checked = false; });
-        q.querySelectorAll('label').forEach((l) => l.classList.remove('is-right', 'is-wrong'));
+        q.querySelectorAll('label').forEach((l) => l.classList.remove('is-right'));
+        q.querySelectorAll('.q__mark').forEach((m) => m.remove());
         q.querySelector('.q__why').hidden = true;
       });
+    };
+    const markPassed = () => {
+      qs.forEach((q) => {
+        const picked = q.querySelector('input:checked');
+        q.classList.add('is-answered');
+        if (picked) {
+          const label = picked.closest('label');
+          label.classList.add('is-right');
+          const mark = document.createElement('span');
+          mark.className = 'q__mark';
+          mark.textContent = 'Correct';
+          label.appendChild(mark);
+        }
+        q.querySelector('.q__why').hidden = false;
+      });
+    };
+    quiz.querySelector('[data-check]').addEventListener('click', async () => {
+      clear();
+      const unanswered = qs.filter((q) => !q.querySelector('input:checked')).length;
+      if (unanswered) { score.textContent = `Answer every question first (${unanswered} left).`; return; }
+      if (!subtle) { score.textContent = NO_CHECK; return; }
+      let right = 0;
+      try {
+        for (const q of qs) {
+          const picked = q.querySelector('input:checked');
+          if ((await digest(q.dataset.q, picked.value)) === q.dataset.key) right += 1;
+        }
+      } catch (_) { score.textContent = NO_CHECK; return; }
+      if (right === qs.length) {
+        markPassed();
+        score.textContent = `${right} of ${qs.length}. All correct: this check is passed. Read why each answer is right below it.`;
+        ms.quiz = true;
+        paintProgress(true);
+      } else {
+        score.textContent = `${right} of ${qs.length}. You need all ${qs.length}. This check does not say which were wrong: go back to the lessons, then try again.`;
+      }
+    });
+    quiz.querySelector('[data-reset]').addEventListener('click', () => {
+      clear();
+      qs.forEach((q) => q.querySelectorAll('input').forEach((i) => { i.checked = false; }));
       score.textContent = '';
     });
   }
@@ -139,9 +240,21 @@
     const s = state[el.dataset.modStatus];
     if (s && s.done) {
       el.className = 'pill pill--done';
-      el.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Done';
+      el.textContent = 'Done';
     }
   });
 
-  paintProgress();
+  // Landing page: forget this browser's progress.
+  const reset = document.querySelector('[data-reset-progress]');
+  if (reset) {
+    const note = document.querySelector('[data-reset-note]');
+    reset.addEventListener('click', () => {
+      try { localStorage.removeItem(KEY); } catch (_) { /* storage may be blocked */ }
+      Object.keys(state).forEach((k) => { delete state[k]; });
+      document.querySelectorAll('[data-mod-status]').forEach((el) => { el.className = 'pill pill--open'; el.textContent = 'Available'; });
+      if (note) note.textContent = 'Your progress in this browser is cleared.';
+    });
+  }
+
+  paintProgress(false);
 })();

@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Module 6: Run it safely · Signalith Fundamentals</title>
-<meta name="description" content="Least privilege, two-step sign-in, the audit log, backups you have restored, upgrades and retention. Module 6 of the free Signalith Fundamentals course.">
+<meta name="description" content="Least privilege, two-step sign-in, break-glass recovery, the audit log, backups you have restored, tokens and keys, upgrades and retention. Module 6 of the free Signalith Fundamentals course.">
 <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://signalith.io/learn/run-safely/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://signalith.io/learn/run-safely/">
 <meta property="og:title" content="Module 6: Run it safely · Signalith Fundamentals">
-<meta property="og:description" content="Least privilege, two-step sign-in, the audit log, backups you have restored, upgrades and retention. Module 6 of the free Signalith Fundamentals course.">
+<meta property="og:description" content="Least privilege, two-step sign-in, break-glass recovery, the audit log, backups you have restored, tokens and keys, upgrades and retention. Module 6 of the free Signalith Fundamentals course.">
 <meta property="og:image" content="https://signalith.io/assets/og.jpg">
 <meta property="og:site_name" content="Signalith">
 <meta name="twitter:card" content="summary_large_image">
@@ -93,13 +93,13 @@
   <div class="wrap">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 6 of 6</span></nav>
     <h1>Run it safely</h1>
-    <p class="mhead__lede">A SIEM holds the record of everything, which makes it a target. Give people only the access they need, know who did what, keep backups you have actually restored, and upgrade without losing anything.</p>
+    <p class="mhead__lede">A SIEM holds the record of everything, which makes it a target. Give people only the access they need, know who did what, keep backups you have actually restored, look after the keys, and upgrade without losing anything.</p>
     <div class="chips-row">
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 1.5 hours</span>
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 6 tasks and 3 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>2 to 3 hours</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 10 tasks and 5 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
-    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+    <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
   </div>
 </section>
 
@@ -111,18 +111,18 @@
         <li><a href="#signin">6.2 Protect the way in</a></li>
         <li><a href="#audit">6.3 Know who did what</a></li>
         <li><a href="#backup">6.4 A backup you have restored</a></li>
-        <li><a href="#upkeep">6.5 Upgrades and retention</a></li>
+        <li><a href="#upkeep">6.5 Keys, upgrades and retention</a></li>
         <li><a href="#lab">Lab</a></li>
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol>
   </aside>
-  <div>
+  <div class="mbody__main">
     <details class="toc toc--phone"><summary>In this module</summary><ol>
         <li><a href="#roles">6.1 Least privilege</a></li>
         <li><a href="#signin">6.2 Protect the way in</a></li>
         <li><a href="#audit">6.3 Know who did what</a></li>
         <li><a href="#backup">6.4 A backup you have restored</a></li>
-        <li><a href="#upkeep">6.5 Upgrades and retention</a></li>
+        <li><a href="#upkeep">6.5 Keys, upgrades and retention</a></li>
         <li><a href="#lab">Lab</a></li>
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol></details>
@@ -130,63 +130,129 @@
     <article class="lesson" id="roles">
       <p class="lesson__no">Lesson 6.1</p>
       <h2>Least privilege</h2>
-      <p>Signalith has three roles, each able to do everything the one before can. A <b>Viewer</b> searches and reads. An <b>Analyst</b> also triages findings and works cases. An <b>Admin</b> also changes detections, data sources, users and settings. Give each person their own account with the lowest role that does their job.</p>
-      <p>Once you have an admin account of your own, turn the built-in <code>signalithadmin</code> off: a shared, well-known account name is the first one an attacker tries. With many people, sign them in through your directory or single sign-on, so leavers lose access when they leave.</p>
+      <p>Signalith has three roles, each able to do everything the one before can:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Role</th><th scope="col">Can</th></tr></thead>
+          <tbody>
+          <tr><td><b>Viewer</b></td><td>Search, read findings, cases and dashboards. Changes nothing.</td></tr>
+          <tr><td><b>Analyst</b></td><td>Also triage findings, work cases, and run response actions.</td></tr>
+          <tr><td><b>Admin</b></td><td>Also change detections, data sources, users and settings.</td></tr>
+          </tbody>
+        </table></div>
+      <p>Give each person their own account with the lowest role that does their job. With many people, sign them in through your directory or single sign-on, so leavers lose access when they leave.</p>
+      <p>Once you have an admin account of your own, turn the built-in <code>signalithadmin</code> off: a shared, well-known account name is the first one an attacker tries, and a shared account makes the audit log say nothing about who did what. On <b>Settings &gt; Users</b>: <b>Actions</b> on its row, then <b>Turn off</b>, signed in as your own admin. It only turns off while another enabled <b>local</b> admin exists; directory and single sign-on admins do not count, since their role can change outside Signalith.</p>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><div><b>The way back in.</b> If every admin is locked out, run <code>signalith passwd</code> on the server and restart it: setting the built-in admin&rsquo;s password from the server turns it on again. On the quick start: <code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith passwd</code>, then <code>docker compose -f deploy/docker/docker-compose.yml restart signalith</code>. This is your break-glass procedure: whoever can run commands on the server can always get in, which is one more reason to guard the server itself.</div></div>
     </article>
 
     <article class="lesson" id="signin">
       <p class="lesson__no">Lesson 6.2</p>
       <h2>Protect the way in</h2>
-      <p>Two-step sign-in, with an authenticator app or a passkey, should be on for everyone. A new password must be at least 15 characters and not one of about 100,000 common passwords. Repeated wrong passwords slow down and then refuse whoever is guessing, without locking the real owner out of their own account. An optional <b>sign-in notice</b> shows your organisation&rsquo;s terms before anyone signs in.</p>
+      <p><b>Require two-step sign-in</b> on the Settings page decides who must use a second factor: <code>off</code>, <code>admins</code> (the default) or <code>everyone</code>. For a SIEM, choose everyone: an analyst account can read every event on the network. Each person enrols an authenticator app or a passkey, and keeps the recovery codes Signalith gives them somewhere other than the device. People who sign in with single sign-on get their second step from the identity provider instead.</p>
+      <p>A new password must be at least 15 characters and not one of about 100,000 common passwords. Repeated wrong passwords slow down and then refuse whoever is guessing, without locking the real owner out of their own account. An optional <b>sign-in notice</b> shows your organisation&rsquo;s terms before anyone signs in.</p>
     </article>
 
     <article class="lesson" id="audit">
       <p class="lesson__no">Lesson 6.3</p>
       <h2>Know who did what</h2>
-      <p>Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. On a single server they are in the server&rsquo;s log, marked <code>audit=true</code>; servers that share one OpenSearch also keep them there, searchable on <b>Settings &gt; Audit</b>, with a check that no line was changed or removed.</p>
-      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> If an attacker gets into the SIEM, the first thing they want is to switch off the detection that would catch them and hide that they did. Audit lines, kept where an attacker cannot quietly edit them, are how you find out.</div></div>
+      <p>Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. On a server of its own they are in the server&rsquo;s log, marked <code>audit=true</code>. When the server keeps its audit records in OpenSearch, which a server shares with others, the <b>Audit</b> tab of <b>Settings</b> searches them, and <b>Check integrity</b> proves no line in a range was changed or removed.</p>
+      <p>A sign-in line looks like this, and every field means something:</p>
+<div class="code"><pre><code>level=INFO msg="signed in" audit=true user=amira role=analyst source=local client=192.0.2.14 method=session mfa=app</code></pre><button class="copy" type="button" aria-label="Copy the example audit line"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+      <p>The container&rsquo;s log is not a safe place to keep these: it is capped in size, every search adds a line, and Docker deletes it when the container is recreated, as an upgrade does. For a real install, send the server&rsquo;s log somewhere an attacker in Signalith cannot reach. And turn on <b>audit alerts</b> (on <b>Settings &gt; Notifications</b>) for the lines that matter most, such as the built-in admin signing in, lockouts, and changes to users and settings, so you hear about them as they happen.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> If an attacker gets into the SIEM, the first thing they want is to switch off the detection that would catch them and hide that they did. Audit lines, kept where an attacker cannot quietly edit them, and alerts on the ones that matter, are how you find out.</div></div>
     </article>
 
     <article class="lesson" id="backup">
       <p class="lesson__no">Lesson 6.4</p>
       <h2>A backup you have restored</h2>
-      <p>Signalith keeps its data in two halves, and a backup needs both, taken at about the same time: <b>OpenSearch</b> holds the events, findings, cases, users, agent tokens and threat intel feeds; <b>Signalith&rsquo;s own files</b> hold its settings, detections, dashboards and the state folder with its keys.</p>
-      <p>The <b>master key</b> encrypts the secrets Signalith stores. Keep it somewhere other than the backups: a backup and its key together are a gift to whoever steals them. And a backup you have never restored is a hope, not a backup. The <a href="../../docs/backup/">backup guide</a> has the steps for Docker, Linux and Windows, and a restore drill.</p>
+      <p>Signalith keeps its data in two halves, and a backup needs both, taken at about the same time:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Half</th><th scope="col">Holds</th><th scope="col">Backed up by</th></tr></thead>
+          <tbody>
+          <tr><td><b>OpenSearch</b></td><td>Events, findings, cases, users, agent tokens, threat intel feeds</td><td>An OpenSearch snapshot</td></tr>
+          <tr><td><b>Signalith&rsquo;s own files</b></td><td>Settings, detections, dashboards, certificates, keys</td><td><code>signalith backup</code></td></tr>
+          </tbody>
+        </table></div>
+      <p>The quick start offers two methods. <b>Copy the volumes</b> stops everything for a minute and copies the Docker volumes whole: simple, but the copy of <code>signalith-data</code> contains the master key, so that backup must itself be stored like a key. <b>While Signalith runs</b> takes a snapshot and runs <code>signalith backup</code>, which writes the master key to a file of its own, <code>signalith-backup.master-key.zip</code>, for you to keep apart. The course uses the second.</p>
+      <p>The <b>master key</b> encrypts the secrets Signalith stores: passwords for directories and integrations, webhook headers, AI keys. A backup and its key together are a gift to whoever steals them; keep the key in a password manager, not next to the backup. And a backup you have never restored is a hope, not a backup. A restore needs the same Signalith version or newer, and a <b>restore drill</b> on a schedule is how you find out what you forgot before an incident does.</p>
     </article>
 
     <article class="lesson" id="upkeep">
       <p class="lesson__no">Lesson 6.5</p>
-      <h2>Upgrades and retention</h2>
-      <p>Read the release notes before you upgrade; they say what changes and anything to do first. On the Docker quick start, <code>git pull</code> and the <code>up</code> command bring the newest release, keeping your data. <b>Retention</b> decides how long each kind of event is kept, and can archive days, encrypted, before deleting them; the <b>disk guard</b> stops OpenSearch filling the disk.</p>
+      <h2>Keys, upgrades and retention</h2>
+      <p>Senders and tools hold keys to your SIEM. Know what each one can do if it leaks:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Key</th><th scope="col">If it leaks</th><th scope="col">What to do</th></tr></thead>
+          <tbody>
+          <tr><td><b>Agent token</b></td><td>Whoever holds it can send events in its name, including fake ones.</td><td>Revoke it under <b>Add data &gt; Agent tokens</b>; senders using it are refused at once. Make a token per group of senders, so one leak is one revoke.</td></tr>
+          <tr><td><b>API token</b></td><td>Whoever holds it acts with its role. It is an account of its own: it keeps working when the admin who made it is turned off.</td><td>Give it the lowest role and an expiry; revoke it on the API tokens tab.</td></tr>
+          <tr><td><b>Master key</b></td><td>With a stolen backup, every stored secret can be read.</td><td><code>signalith secrets rotate-master</code> makes a new one. Changing a key revokes nothing by itself: also change the secrets it protected.</td></tr>
+          </tbody>
+        </table></div>
+      <p>Keep the web port, 9000, away from the networks agents send from: agents need only 7779. And watch Signalith itself. The <b>Health</b> page shows OpenSearch, disks, ingest and detection runs; <b>scheduled snapshots</b> (see the <a href="../../docs/backup/#scheduled-snapshots">backup guide</a>) make backups happen without you.</p>
+      <h3>Upgrades and retention</h3>
+      <ol class="steps">
+        <li><p><b>Read the release notes</b> first; they say what changes and anything to do before upgrading.</p></li>
+        <li><p><b>Back up both halves</b> (lesson 6.4). An upgrade that goes wrong is a restore.</p></li>
+        <li><p><b>Upgrade.</b> On the quick start, <code>git pull</code>, then the <code>up -d</code> line. If <code>git pull</code> refuses because you changed <code>deploy/docker/signalith.yaml</code>, run <code>git stash</code> and pull again, then put your changes back by hand: a setting dropped this way, such as <code>plaintext_ingest: deny</code>, silently loosens the install.</p></li>
+        <li><p><b>Check Health</b> afterwards, and re-run the security check.</p></li>
+      </ol>
+      <p><b>Retention</b>, on the <b>Data retention</b> tab of Settings, decides how long each category of events is kept, how large it may grow, and whether old days are archived, encrypted, before they are deleted. How long is a question of what you need, not of disk: long enough to investigate an intrusion found months late, as long as any law or contract you are under says, and no longer than you need personal data. The dialog shows what saving would delete before you save.</p>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
       <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: lock it down, then prove you can recover</h2></div>
-      <p>You will change users and restore a backup. Do it on your practice install only.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
+      <p>You will change users and restore a backup. Do it on your practice install only, and in this order.</p>
       <ol class="tasks">
-        <li class="task"><label><input type="checkbox" id="m6-t1"><div><b>You made an Analyst account and signed in as it</b><span>Settings is hidden, detections are read-only, and you can still triage a finding.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t2"><div><b>Two-step sign-in is on for every account you use</b><span>Including the Analyst one.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t3"><div><b>You made your own admin account and turned off the built-in admin</b><span>Sign in as your new admin first, then turn <code>signalithadmin</code> off.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t4"><div><b>You found your own sign-ins in the audit lines</b><span>Run the command below and find the sign-in of your Analyst account.</span><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml logs signalith | grep 'audit=true'</code></pre><button class="copy" type="button" aria-label="Copy the audit log command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t5"><div><b>You took a backup of both halves</b><span>Follow <a href="../../docs/backup/#docker-quick-start">the Docker steps</a> in the backup guide, and keep the master key apart from it.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t6"><div><b>You restored it and checked nothing was lost</b><span>Remove the sample data, restore the backup, and see the sample findings come back with your case from module 5.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t1"><div><b>You made an Analyst account and signed in as it</b><span>On <b>Settings &gt; Users</b>, add one with role Analyst and a temporary password of at least 15 characters; it must choose its own at first sign-in. Signed in as it: the Settings menu and the Users page are gone (try opening <code>#users</code> in the address bar), detections are read-only, and you can still triage a finding.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t2"><div><b>Two-step sign-in is required for everyone</b><span>Set <b>Require two-step sign-in</b> to <code>everyone</code>, then sign in as the Analyst and see it ask to enrol. Save its recovery codes.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t3"><div><b>You made your own admin and turned off the built-in admin</b><span>A local admin with two-step sign-in. Signed in as it, turn <code>signalithadmin</code> off.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t4"><div><b>You recovered from a lock-out on purpose</b><span>Run the <code>signalith passwd</code> line from lesson 6.1 and restart. Sign in as <code>signalithadmin</code> to prove it is back, then, signed in as your own admin again, turn it off once more.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t5"><div><b>You found your own actions in the audit lines</b><span>If <b>Settings</b> has an <b>Audit</b> tab on your install, use it and run <b>Check integrity</b>. If not, read the server log: <code>docker compose -f deploy/docker/docker-compose.yml logs signalith | grep 'audit=true'</code> (PowerShell: <code>Select-String 'audit=true'</code> in place of <code>grep</code>; on a Linux package, <code>sudo journalctl -u signalith | grep 'audit=true'</code>). Find the Analyst&rsquo;s <code>signed in</code> line and the line written when you turned the built-in admin off.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t6"><div><b>You turned on audit alerts and re-ran the security check</b><span>On <b>Settings &gt; Notifications</b>, turn on the audit alert for the built-in admin signing in. Then open the security check from module 1 and compare: what changed, and what is still open?</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t7"><div><b>You set a retention policy and read what it would delete</b><span>On <b>Data retention</b>, open one category and lower how long it is kept. Read what the dialog says saving would delete, then cancel.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t8"><div><b>You took a backup of both halves</b><span>Run these in the Signalith folder (they work in PowerShell too). Put <code>signalith-backup.master-key.zip</code> in a password manager or another drive, apart from the rest.</span><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh create
+docker compose -f deploy/docker/docker-compose.yml exec signalith signalith backup -o /var/lib/signalith/signalith-backup.zip
+docker compose -f deploy/docker/docker-compose.yml cp signalith:/var/lib/signalith/signalith-backup.zip .
+docker compose -f deploy/docker/docker-compose.yml cp signalith:/var/lib/signalith/signalith-backup.master-key.zip .
+docker compose -f deploy/docker/docker-compose.yml exec signalith rm /var/lib/signalith/signalith-backup.zip /var/lib/signalith/signalith-backup.master-key.zip
+docker compose -f deploy/docker/docker-compose.yml cp opensearch:/usr/share/opensearch/snapshots ./opensearch-snapshots</code></pre><button class="copy" type="button" aria-label="Copy the backup commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t9"><div><b>You changed something the backup does not have</b><span>Add a note to your module 5 case saying <i>written after the backup</i>, and create a user named <code>restore-test</code>. After the restore, both should be gone.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m6-t10"><div><b>You restored it, and proved what came back and what did not</b><span>Check the zip, the key file and the snapshots folder are there and not empty first. Then, with <code>&lt;name&gt;</code> from the list command:</span><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml stop signalith
+docker compose -f deploy/docker/docker-compose.yml cp ./opensearch-snapshots/. opensearch:/usr/share/opensearch/snapshots/
+docker compose -f deploy/docker/docker-compose.yml exec -u 0 opensearch chown -R 1000:1000 /usr/share/opensearch/snapshots
+docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh list
+docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh restore &lt;name&gt;
+docker compose -f deploy/docker/docker-compose.yml run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER -v "${PWD}:/backup" signalith restore -yes -master-key /backup/signalith-backup.master-key.zip /backup/signalith-backup.zip
+docker compose -f deploy/docker/docker-compose.yml up -d
+docker compose -f deploy/docker/docker-compose.yml exec signalith signalith cluster accept-restore -yes</code></pre><button class="copy" type="button" aria-label="Copy the restore commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">Sign in. Your case is there without the late note, <code>restore-test</code> is gone, Health shows nothing red. If your install keeps its audit records in OpenSearch (it has the Audit tab), run <code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith audit verify</code>: it reports the audit lines lost since the snapshot. The knowledge check asks why that is expected.</p></div></label></li>
       </ol>
       <div class="answers">
-        <h3>Check yourself</h3>
-        <p>Three questions on running it safely.</p>
-        <div class="ans" data-answer="m6-a1" data-hash="319381f531366fbefcbf9df49306e90d6918994fbd90e4a7671a494f6b0b93db">
-          <label for="in-m6-a1">1. Which role can triage findings and work cases, but cannot change a detection?</label>
-          <div class="ans__row"><input id="in-m6-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a role"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <h3>Lab questions: what the lab produced</h3>
+        <p>Every answer comes from your install after the lab, not from the lessons.</p>
+        <div class="ans" data-answer="m6-a1" data-kind="word" data-hash="319381f531366fbefcbf9df49306e90d6918994fbd90e4a7671a494f6b0b93db">
+          <label for="in-m6-a1">1. On the Analyst&rsquo;s <code>signed in</code> audit line, what is the value of <code>role</code>?</label>
+          <div class="ans__row"><input id="in-m6-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a value"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m6-a2" data-hash="a7f25c64074ccc3b3d41dcc03b9f5dc8b6e3a177fe8472f832c58dca78737bd6,9839f13706278ea78f61a14896a78ebdc9d4deeb81cc6e0cf5f25d12a94ac82d,da48a88e4c14f1d9e0d5eb3b542718883e9bb84fdc69fdadd4f8c7bb204eb39c">
-          <label for="in-m6-a2">2. Which file should you keep apart from your backups?</label>
-          <div class="ans__row"><input id="in-m6-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a file"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m6-a2" data-kind="word" data-hash="16364dfc28c33d59b4cd9b5755ff47236963b439dd4465e90000bab174442dab,75a28f8f78a8ef1df2ee511eb9ff265c31b0d7071a11dadacc03827402ec0905">
+          <label for="in-m6-a2">2. On that line, what is the value of <code>mfa</code>?</label>
+          <div class="ans__row"><input id="in-m6-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a value"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m6-a3" data-hash="edab7d9d069de4d26a1c3843600a24afdc58c5acb604bd6573ebe37b4f0749e8">
-          <label for="in-m6-a3">3. Which half of a backup holds users, agent tokens and threat intel feeds: OpenSearch or Signalith&rsquo;s files?</label>
-          <div class="ans__row"><input id="in-m6-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="OpenSearch or Signalith&rsquo;s files"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m6-a3" data-kind="text" data-hash="9079c4196b604909b8964b7044b1ae8db8b4515f2cd4966dd684aa4415444df8">
+          <label for="in-m6-a3">3. Which audit message was written when you turned the built-in admin off?</label>
+          <div class="ans__row"><input id="in-m6-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a message"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m6-a4" data-kind="file" data-hash="b6677ad3e7d44787fcbd03ed42959db881977abbf7b82b6412d3fc625be4e9ed">
+          <label for="in-m6-a4">4. Which file did <code>signalith backup</code> write the master key to?</label>
+          <div class="ans__row"><input id="in-m6-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a file name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m6-a5" data-kind="text" data-hash="6463949f0243aa1ed28fe3e69c3d7d50324f1e7059eba5ef303384bc274f1d20,f47213f0f150d70290e79653aae5a97f8e2ec1513e2a643824be757ff8b2e236,64951b385508f8c435e42b3163f5be5e26fc52b70970894312a420bf1121a094,e6c434aa12dfaf4bd7701a532b5ea3e2953b6ea4c3bd8ea4d60614a97736b7fe">
+          <label for="in-m6-a5">5. Which <code>signalith cluster</code> command told the restored server that the older shared settings are wanted?</label>
+          <div class="ans__row"><input id="in-m6-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a command"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
       </div>
@@ -195,74 +261,75 @@
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
-      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m6-q1" data-key="60c89afa14ea503a3d81a6660a3388ef3dc04a7e35e64f4bbbe92ac652e27bc6">
-          <legend>A manager wants to see dashboards and findings, and nothing more. Which role?</legend>
+        <fieldset class="q" data-q="m6-q1" data-key="2f9e615d34125a8b96b6d46738fcee6f4651c9ef60d53e9d4f52b7facfa20642">
+          <legend>A new team lead wants to see the dashboards and read findings, and will never triage. Which role?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q1" value="a"><span>Admin, to be safe.</span></label>
-            <label><input type="radio" name="q1" value="b"><span>Analyst.</span></label>
-            <label><input type="radio" name="q1" value="c"><span>Viewer.</span></label>
-            <label><input type="radio" name="q1" value="d"><span>Share your account.</span></label>
+            <label><input type="radio" name="m6-q1" value="a"><span>No account: share the dashboards with them as exported PDF reports instead.</span></label>
+            <label><input type="radio" name="m6-q1" value="b"><span>Viewer: they can search and read everything they need, and change nothing.</span></label>
+            <label><input type="radio" name="m6-q1" value="c"><span>Analyst, so they can comment on findings if they ever want to.</span></label>
+            <label><input type="radio" name="m6-q1" value="d"><span>Admin, so they never have to ask anyone for access to a page.</span></label>
           </div>
-          <p class="q__why" hidden>Viewer can see and search but change nothing. Least privilege limits what a phished or careless account can do.</p>
+          <p class="q__why" hidden>Least privilege limits what a phished or careless account can do. A Viewer can read findings and dashboards; the extra rights of an Analyst would only widen what a stolen session could change.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q2" data-key="b7485570a54ced9ea10f6a0f88d3f89cb04f4f3cc5a569377d3efd265e5a68ed">
-          <legend>Why turn off the built-in <code>signalithadmin</code> account?</legend>
+        <fieldset class="q" data-q="m6-q2" data-key="4990418d27e6d10532260c8bab85b7ce69316cd37cd2a0e515713dac8ad04678">
+          <legend>The built-in admin is off, and your only other local admin has lost their phone with the authenticator on it. What gets you back in?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q2" value="a"><span>It is slower than other accounts.</span></label>
-            <label><input type="radio" name="q2" value="b"><span>Its name is known to everyone, so it is the first account attackers try, and a shared account hides who did what.</span></label>
-            <label><input type="radio" name="q2" value="c"><span>It cannot use two-step sign-in.</span></label>
-            <label><input type="radio" name="q2" value="d"><span>It stops upgrades.</span></label>
+            <label><input type="radio" name="m6-q2" value="a"><span><code>signalith passwd</code> on the server, then a restart: it turns the built-in admin on again with a new password.</span></label>
+            <label><input type="radio" name="m6-q2" value="b"><span>Nothing: with the built-in admin off and the phone gone, the install must be rebuilt.</span></label>
+            <label><input type="radio" name="m6-q2" value="c"><span>Asking an Analyst to turn the built-in admin back on from the Users page.</span></label>
+            <label><input type="radio" name="m6-q2" value="d"><span>Signing in as the built-in admin with its first password, which still works while it is off.</span></label>
           </div>
-          <p class="q__why" hidden>Named accounts make the audit log mean something, and a disabled well-known account cannot be guessed into.</p>
+          <p class="q__why" hidden>Whoever can run commands on the server can always get in, by design. Recovery codes would have been the easier way; the server command is the break-glass. Analysts cannot change users.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q3" data-key="a962be500d7a218d0aed060d5d5d783b2e6b8a9463292676f1d9701a4aa5e780">
-          <legend>You back up Signalith&rsquo;s files but not OpenSearch. What can go wrong on restore?</legend>
+        <fieldset class="q" data-q="m6-q3" data-key="b73878e688b7402e167e5bd8be5dfa7685eed72e09a4b89cb870355e5f1b877e">
+          <legend>You took a volume copy backup and put the five <code>.tar.gz</code> files on a USB drive. What is true about the master key?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q3" value="a"><span>Nothing: settings are all that matter.</span></label>
-            <label><input type="radio" name="q3" value="b"><span>The two halves no longer match: settings and keys refer to data that is gone, or the other way round.</span></label>
-            <label><input type="radio" name="q3" value="c"><span>Only the dashboards are lost.</span></label>
-            <label><input type="radio" name="q3" value="d"><span>The restore is faster.</span></label>
+            <label><input type="radio" name="m6-q3" value="a"><span>It is not in any of the files, because Signalith never writes the master key to a volume.</span></label>
+            <label><input type="radio" name="m6-q3" value="b"><span>It does not matter, because a restore makes a new master key automatically.</span></label>
+            <label><input type="radio" name="m6-q3" value="c"><span>It is in <code>signalith-backup.master-key.zip</code> next to the other files on the drive.</span></label>
+            <label><input type="radio" name="m6-q3" value="d"><span>It is inside the <code>signalith-data</code> copy, so the drive must be guarded like the key itself.</span></label>
           </div>
-          <p class="q__why" hidden>The halves are signed and keyed to each other. Back them up at about the same time and restore them together.</p>
+          <p class="q__why" hidden>The volume copy is the whole state folder, keys included. Only <code>signalith backup</code> writes the master key to a file of its own that you can keep apart.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q4" data-key="b042ee42acd2361b0f40753b7260a93c52513fab708d6ab4e12d954795ea2623">
-          <legend>Where should the master key be kept?</legend>
+        <fieldset class="q" data-q="m6-q4" data-key="068677145fae147931d54ee9a1e5f312e51181f750d2f3146523a517233dbdcf">
+          <legend>You restore yesterday&rsquo;s backup, and <code>signalith audit verify</code> reports audit lines lost since the snapshot. Tampering?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q4" value="a"><span>In the same zip as the backup, so it is never lost.</span></label>
-            <label><input type="radio" name="q4" value="b"><span>Somewhere other than the backups, so a stolen backup is not also a decrypted one.</span></label>
-            <label><input type="radio" name="q4" value="c"><span>In an e-mail to yourself.</span></label>
-            <label><input type="radio" name="q4" value="d"><span>Nowhere: Signalith can recreate it.</span></label>
+            <label><input type="radio" name="m6-q4" value="a"><span>Tampering: <code>audit verify</code> only reports lost lines when someone edited the log.</span></label>
+            <label><input type="radio" name="m6-q4" value="b"><span>A sign the restore failed, so restore again from an older backup until it reports nothing.</span></label>
+            <label><input type="radio" name="m6-q4" value="c"><span>Expected: lines written after the snapshot are not in it. Check that the gap matches the snapshot&rsquo;s time, and note it.</span></label>
+            <label><input type="radio" name="m6-q4" value="d"><span>Nothing to note, since audit lines are not part of a backup at all.</span></label>
           </div>
-          <p class="q__why" hidden>The master key decrypts the secrets in the backup. Keeping them apart means one theft is not enough.</p>
+          <p class="q__why" hidden>A restore goes back to the moment of the snapshot, so the audit trail after it is missing by design, and verify says so instead of pretending. Lost lines at any other time would deserve a hard look.</p>
         </fieldset>
         <fieldset class="q" data-q="m6-q5" data-key="849d5de323a3f028f9d9525e549e72037ed0ca618a1fb9842e7c1acd124fc070">
-          <legend>How do you know your backups work?</legend>
+          <legend>An admin who made an API token for a reporting script leaves, and you turn their account off. What happens to the script?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q5" value="a"><span>The backup job says it succeeded.</span></label>
-            <label><input type="radio" name="q5" value="b"><span>You have restored one and checked the data came back.</span></label>
-            <label><input type="radio" name="q5" value="c"><span>The backup file is large.</span></label>
-            <label><input type="radio" name="q5" value="d"><span>Nobody has complained.</span></label>
+            <label><input type="radio" name="m6-q5" value="a"><span>It stops at once, because tokens are signed by the account that made them.</span></label>
+            <label><input type="radio" name="m6-q5" value="b"><span>It keeps working: API tokens are accounts of their own. Revoke the token if it should stop.</span></label>
+            <label><input type="radio" name="m6-q5" value="c"><span>It keeps working for 30 days, then stops when the token&rsquo;s owner is deleted.</span></label>
+            <label><input type="radio" name="m6-q5" value="d"><span>It stops, but only after Signalith restarts and reloads its users.</span></label>
           </div>
-          <p class="q__why" hidden>Only a restore proves a backup. Do a drill on a schedule, not for the first time during an incident.</p>
+          <p class="q__why" hidden>Turning off an admin who made tokens that still work writes an audit record naming them, so you can decide. Offboarding a person includes their tokens.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q6" data-key="c574edb7f2a085fbdd0477e68331d6aa946c5e19e50d31e8dd9cd86cec429de5">
-          <legend>An attacker with an admin account turns off a detection. What tells you it happened?</legend>
+        <fieldset class="q" data-q="m6-q6" data-key="a813b186d3797c39d279db5f4d0d5ed6df09a1bc948516d386c729ca5c1e6e58">
+          <legend>Before running <code>git pull</code> to upgrade the quick start, what should you have done?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q6" value="a"><span>Nothing.</span></label>
-            <label><input type="radio" name="q6" value="b"><span>The audit line recording who changed the detection, and when.</span></label>
-            <label><input type="radio" name="q6" value="c"><span>The detection&rsquo;s description.</span></label>
-            <label><input type="radio" name="q6" value="d"><span>The dashboard colours.</span></label>
+            <label><input type="radio" name="m6-q6" value="a"><span>Read the release notes and backed up both halves, so a failed upgrade is a restore.</span></label>
+            <label><input type="radio" name="m6-q6" value="b"><span>Run <code>docker compose down -v</code>, so the new version starts from a clean slate.</span></label>
+            <label><input type="radio" name="m6-q6" value="c"><span>Removed the sample data, because upgrades refuse to run while it is loaded.</span></label>
+            <label><input type="radio" name="m6-q6" value="d"><span>Turned two-step sign-in off, because upgrades reset the authenticator enrolments.</span></label>
           </div>
-          <p class="q__why" hidden>Every change to detections and their exceptions is an audit line. Audit alerts can tell you about the ones that matter as they happen.</p>
+          <p class="q__why" hidden>Release notes say what changes and what to do first; a backup of both halves means anything that goes wrong can be undone. <code>down -v</code> would delete every volume.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
     </section>
 
-    <div class="next">
-      <div><p>Next</p><h3>The practical final</h3><span>You have finished the six modules. The practical final, and the badge, are in the works.</span></div>
+    <div class="next next--end">
+      <div><p>You finished the six modules</p><h3>You can now run a SIEM, not just use one.</h3><span>You installed and hardened Signalith, brought in three kinds of data and a log it had never seen, wrote and proved a detection, worked an intrusion to a signed report, and restored a backup you took yourself. Keep your practice install: it is where you will try every new release. The practical final is being designed and goes through a security review before it opens; the outline says when.</span></div>
       <a class="btn btn--soft" href="../#outline">Course outline<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
     </div>
   </div>
@@ -286,7 +353,7 @@
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 

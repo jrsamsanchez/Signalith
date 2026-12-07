@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Module 3: Search like an analyst · Signalith Fundamentals</title>
-<meta name="description" content="Ask in plain English, then read and rewrite the query. Filter, count, chart and pivot across data models. Module 3 of the free Signalith Fundamentals course.">
+<meta name="description" content="Ask in plain English, then read and rewrite the query. Filter, count, chart and pivot across data models, from host names to addresses. Module 3 of the free Signalith Fundamentals course.">
 <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://signalith.io/learn/search/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://signalith.io/learn/search/">
 <meta property="og:title" content="Module 3: Search like an analyst · Signalith Fundamentals">
-<meta property="og:description" content="Ask in plain English, then read and rewrite the query. Filter, count, chart and pivot across data models. Module 3 of the free Signalith Fundamentals course.">
+<meta property="og:description" content="Ask in plain English, then read and rewrite the query. Filter, count, chart and pivot across data models, from host names to addresses. Module 3 of the free Signalith Fundamentals course.">
 <meta property="og:image" content="https://signalith.io/assets/og.jpg">
 <meta property="og:site_name" content="Signalith">
 <meta name="twitter:card" content="summary_large_image">
@@ -95,11 +95,11 @@
     <h1>Search like an analyst</h1>
     <p class="mhead__lede">Ask a question in plain English, then read and rewrite the query it makes. Filter, count, chart and pivot until the data answers you, and keep what you will need again.</p>
     <div class="chips-row">
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 2 hours</span>
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 5 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>2 to 3 hours</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 5 tasks and 7 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
-    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+    <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
   </div>
 </section>
 
@@ -116,7 +116,7 @@
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol>
   </aside>
-  <div>
+  <div class="mbody__main">
     <details class="toc toc--phone"><summary>In this module</summary><ol>
         <li><a href="#ask">3.1 Ask, then read the query</a></li>
         <li><a href="#shape">3.2 The shape of a query</a></li>
@@ -130,31 +130,57 @@
     <article class="lesson" id="ask">
       <p class="lesson__no">Lesson 3.1</p>
       <h2>Ask, then read the query</h2>
-      <p>Above the query box on <b>Search</b> is a box for questions in plain English, such as <i>top 10 users with failed logins this week</i>. Signalith writes the query, runs it, and lists how it read each phrase. Words it did not understand are listed, never guessed at, and a question less than 80% understood is shown with its query but not run until you check it.</p>
-      <p>Use it as a teacher, not a crutch. The answer is only as good as the query, and the query is right there: read it, and change it. By the end of this module you should be able to write the query faster than you can type the question.</p>
+      <p>On <b>Search</b>, select <b>Write query</b> and type a question in plain English, such as <i>top 10 users with failed logins in the last 30 days</i>. Signalith writes the query, runs it, and lists how it read each phrase. Words it did not understand are listed, never guessed at, and a question less than 80% understood is shown with its query but not run until you check it. When an admin has set up an AI model, a <b>Use AI</b> switch lets the model write the query instead; the rules for checking it are the same.</p>
+      <p>Use it as a teacher, not a crutch. The answer is only as good as the query, and the query is right there. Here is why you read it. Ask <i>top 10 users with failed logins this week</i> and you get:</p>
+<div class="code"><pre><code>datamodel=Authentication action=failure earliest=@w
+| top limit=10 user</code></pre><button class="copy" type="button" aria-label="Copy the query Ask wrote"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+      <p><code>earliest=@w</code> means since the start of this week, and weeks start on Sunday. Asked on a Monday morning, &ldquo;this week&rdquo; is a day and a half, and an attack from Friday is not in it, whatever the time picker says, because a time in the query overrides the picker. The query was a faithful reading of your words; your words were not what you meant.</p>
     </article>
 
     <article class="lesson" id="shape">
       <p class="lesson__no">Lesson 3.2</p>
       <h2>The shape of a query</h2>
       <p>A query is a <b>search</b> that picks events, then <b>commands</b>, each after a <code>|</code>, that reshape them:</p>
-<div class="code"><pre><code>datamodel=Authentication action=failure
+<div class="code"><pre><code>datamodel=Authentication action=failure src!="-"
 | stats count, dc(user) as users by src
-| where count &gt; 20
+| where count &gt;= 10
 | sort -count</code></pre><button class="copy" type="button" aria-label="Copy the example query"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
       <ul>
         <li><code>datamodel=Authentication</code> picks one data model; leave it out to search everything.</li>
         <li><code>field=value</code> matches exactly, ignoring case; <code>field=val*</code> takes wildcards; <code>src=192.0.2.0/24</code> takes an address range.</li>
-        <li>A bare <code>word</code> searches the raw event text. <code>NOT</code>, <code>OR</code> and brackets combine terms; as in SPL, <code>OR</code> binds tighter than the implicit AND.</li>
-        <li><code>earliest=-7d@d</code> and <code>latest=now</code> set the time, overriding the time picker. <code>earliest</code> is included and <code>latest</code> is not.</li>
+        <li><code>field!=value</code> needs the field to be there with another value. <code>NOT field=value</code> also keeps events that have no such field. Here <code>src!="-"</code> leaves out Windows sign-ins at the keyboard, which have no source address and are written as <code>-</code>: on the sample they would be the top row and hide the attacker.</li>
+        <li>A bare <code>word</code> searches the raw event text for a whole word, or the start of a dotted name: <code>mimikatz</code> finds <code>mimikatz.exe</code>, but <code>katz</code> does not. Wildcards (<code>*katz*</code>) reach inside words, more slowly.</li>
+        <li><code>NOT</code>, <code>OR</code> and brackets combine terms. In a search, as in SPL, <code>OR</code> binds tighter than the implicit AND: <code>datamodel=Web status=500 OR status=503</code> is Web events with either status. When in doubt, add brackets.</li>
       </ul>
+      <h3>Time</h3>
+      <ul>
+        <li>The time picker sets the range; <code>earliest=</code> and <code>latest=</code> in the query override it. <code>earliest</code> is included and <code>latest</code> is not.</li>
+        <li><code>@</code> snaps to the start of a unit: <code>-7d@d</code> is midnight seven days ago, <code>@d</code> is midnight today, <code>@w</code> the start of this week (Sunday). So <code>earliest=-1d@d latest=@d</code> is all of yesterday and none of today.</li>
+        <li>Search shows times in your browser&rsquo;s time zone, and <code>@d</code> snaps to your midnight. Detections run in UTC. The same &ldquo;yesterday&rdquo; can differ by hours between the two; that is worth knowing before you compare a search with a finding.</li>
+      </ul>
+      <h3>Find your fields</h3>
+      <p>Every data model has its own fields, and you cannot query a field you do not know exists. The sidebar beside the results lists the fields of what you found, with their top values: click one. Or let the data tell you: <code>datamodel=Network_Resolution | fieldsummary maxvals=5</code> lists every field with counts and examples. The <a href="../../docs/query-language/">query language reference</a> lists every command.</p>
       <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Coming from SPL?</b> The language reads like Splunk&rsquo;s SPL but is Signalith&rsquo;s own. The <a href="../../docs/compatibility/">compatibility page</a> lists what works the same, what differs and what is missing. Signalith is an independent project, not affiliated with Splunk.</div></div>
     </article>
 
     <article class="lesson" id="count">
       <p class="lesson__no">Lesson 3.3</p>
       <h2>Count, chart and explain</h2>
-      <p>Most questions an analyst asks are counts: how many, how many different, which most, when. <code>stats</code> does the counting (<code>count</code>, <code>dc()</code> for distinct values, <code>sum()</code>, <code>avg()</code>, <code>values()</code>) <code>by</code> one or more fields. <code>where</code> filters the counted rows, <code>sort</code> orders them and <code>head</code> keeps the first few. <code>top</code> and <code>rare</code> are shortcuts, and <code>timechart</code> counts over time.</p>
+      <p>Most questions an analyst asks are counts: how many, how many different, which most, when. These commands do most of the work:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Command</th><th scope="col">Does</th><th scope="col">Example</th></tr></thead>
+          <tbody>
+          <tr><td><code>stats</code></td><td>Counts <code>by</code> one or more fields: <code>count</code>, <code>dc()</code> for distinct values, <code>sum()</code>, <code>avg()</code>, <code>values()</code>, <code>min(_time)</code>.</td><td><code>stats dc(user) as accounts by src</code></td></tr>
+          <tr><td><code>where</code></td><td>Keeps the counted rows that pass a test. Here <code>AND</code> binds tighter than <code>OR</code>, the opposite of a search, so use brackets.</td><td><code>where accounts &gt;= 5</code></td></tr>
+          <tr><td><code>sort</code>, <code>head</code></td><td>Orders rows, and keeps the first few.</td><td><code>sort -count | head 5</code></td></tr>
+          <tr><td><code>top</code>, <code>rare</code></td><td>Shortcuts for the most and least common values.</td><td><code>top limit=10 user</code></td></tr>
+          <tr><td><code>timechart</code></td><td>Counts over time, in buckets you choose.</td><td><code>timechart span=1h count by dest</code></td></tr>
+          <tr><td><code>table</code>, <code>fields</code></td><td>Picks the columns you want to see.</td><td><code>table _time, user, src, dest</code></td></tr>
+          <tr><td><code>dedup</code></td><td>Keeps the first event for each value.</td><td><code>dedup user</code></td></tr>
+          <tr><td><code>eval</code></td><td>Makes a new field from others.</td><td><code>eval mb=round(bytes_out/1048576)</code></td></tr>
+          </tbody>
+        </table></div>
+      <p>Two limits to know. An event search without <code>stats</code> returns the newest 100 events: if you need all of them, count them instead of scrolling. And a search that would read too much is marked <b>Sampled</b>, meaning it saw only the newest events: narrow it before you trust its numbers.</p>
       <p><b>Explain</b> turns any query into plain-English steps and shows the OpenSearch request it runs. When a result surprises you, Explain is the first place to look: the query usually says something other than what you meant.</p>
     </article>
 
@@ -162,52 +188,65 @@
       <p class="lesson__no">Lesson 3.4</p>
       <h2>Pivot from one clue to the next</h2>
       <p>Investigation is a chain of small questions, each answered from the last. Click a field in the sidebar for its top values, or click any cell in the results to filter to it, exclude it, count by its field, or chart it over time.</p>
-      <p>The most useful pivot is the entity: an address, a host, an account. Search for the value alone, with no data model, and you see every kind of event it appears in, from sign-ins to DNS lookups to firewall logs. Data models make that possible: a source address is <code>src</code> whether it came from Windows, Linux or a network sensor.</p>
-      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> Attackers rarely trip one perfect alert. They leave a little in many places: a failed sign-in here, an odd lookup there. The analyst who can pivot quickly across data models is the one who sees the whole story.</div></div>
+      <p>The most useful pivot is the entity: an address, a host, an account. Search for the value alone, with no data model, and you find every event whose text contains it, whatever sent it. Data models make the next step easy: a source address is <code>src</code> whether it came from Windows, Linux or a network sensor, so one <code>stats count by datamodel, sourcetype</code> shows where the entity has been.</p>
+      <p>Remember the name and the address from module 1. Network sensors, DNS servers and firewalls see a workstation&rsquo;s <b>address</b>, never its name. To follow a host into that data, find its address first: search the host name and read <code>src</code> on its own events, or look it up on the <b>Assets &amp; identities</b> page, then search the address.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> Attackers rarely trip one perfect alert. They leave a little in many places: a failed sign-in here, an odd lookup there. The analyst who can pivot quickly across data models, and between names and addresses, is the one who sees the whole story.</div></div>
     </article>
 
     <article class="lesson" id="keep">
       <p class="lesson__no">Lesson 3.5</p>
       <h2>Keep what works</h2>
-      <p><b>Saved</b> in the query bar keeps a search with its time range under a name, and lists your recent searches. A search that finds something bad every time is a detection waiting to happen: <b>Save as detection</b> turns it into one, which is where module 4 begins.</p>
+      <p><b>Saved</b> in the query bar keeps a search with its time range under a name, and lists your recent searches. <b>Add to dashboard</b> shows a query as a panel on a dashboard, so a question you ask every morning becomes a chart you glance at.</p>
+      <p>A search that finds something bad every time is a detection waiting to happen: <b>Save as detection</b> turns it into one, which is where module 4 begins.</p>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
       <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: answer with queries</h2></div>
-      <p>Set the time picker to the last 7 days: the sample spans a week. Use Ask if you like, but every answer below should come from a query you can read and explain.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
+      <p>Set the time picker to <b>Last 30 days</b>: it covers the whole sample however long ago you loaded it. Use Ask if you like, but every answer below should come from a query you can read and explain. Several need things the lessons only pointed at: the field list, a pivot from a name to an address, the raw text of an event.</p>
       <ol class="tasks">
-        <li class="task"><label><input type="checkbox" id="m3-t1"><div><b>You asked a question in plain English and rewrote its query by hand</b><span>Ask <i>top 10 users with failed logins this week</i>, read the phrase list, then write the same query yourself without the Ask box.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m3-t2"><div><b>You read Explain for one of your queries</b><span>Find the OpenSearch request it runs and match each part to your query.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m3-t3"><div><b>You charted failed sign-ins per hour for the week</b><span>And found the hour where they spike.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m3-t4"><div><b>You saved a search named <code>Failed sign-ins by source</code></b><span>It counts failed sign-ins and distinct accounts by source address.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m3-t5"><div><b>You pivoted on one address across every data model</b><span>Search <code>203.0.113.45</code> with no data model, then count its events by <code>sourcetype</code>.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t1"><div><b>You asked in plain English, then rewrote the query by hand</b><span>Ask <i>top 10 users with failed logins this week</i>. Read what <code>@w</code> did, then write the query yourself so it covers the last 30 days, without the Ask box.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t2"><div><b>You read Explain for one of your queries</b><span>Find the OpenSearch request it runs and match each part to your query. Do the same for a bare word search.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t3"><div><b>You charted failed sign-ins per hour, and found the spike</b><span>With <code>timechart span=1h</code>. Then click the spike and find which host it was aimed at and from where.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t4"><div><b>You saved a search named <code>Failed sign-ins by source</code>, and put it on a dashboard</b><span>It counts failed sign-ins and distinct accounts by source address, leaving out <code>src=-</code>.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t5"><div><b>You followed a workstation from its name into network data</b><span>Find the address of <code>eng-ws-02</code>, then search that address with no data model and count its events by <code>datamodel</code> and <code>sourcetype</code>.</span></div></label></li>
       </ol>
       <div class="answers">
-        <h3>Investigation: what the queries say</h3>
-        <p>Every answer is a value or a count from the sample week. None of them is in a finding title: you will need <code>stats</code>.</p>
-        <div class="ans" data-answer="m3-a1" data-hash="ce25c993270e21d4f5a916f42b340a872d332e17ebb60230c1eb6d411ea22bed">
+        <h3>Lab questions: what the queries say</h3>
+        <p>Every answer is a value or a count from the sample. No finding title holds them: you will need <code>stats</code>, the raw text, and the right field.</p>
+        <div class="ans" data-answer="m3-a1" data-kind="number" data-hash="ce25c993270e21d4f5a916f42b340a872d332e17ebb60230c1eb6d411ea22bed">
           <label for="in-m3-a1">1. How many failed SSH sign-ins did <code>203.0.113.45</code> make against <code>db-01</code>?</label>
           <div class="ans__row"><input id="in-m3-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m3-a2" data-hash="8cc4d1a0b787564333239f41e57f4435ad5ea8ce71108c338a6011b7d755eb00">
-          <label for="in-m3-a2">2. How many different accounts did it try?</label>
+        <div class="ans" data-answer="m3-a2" data-kind="number" data-hash="24fd51f5240dbba4f3c874aabe103d6a0c834d6d7e35556c7fc4e236e8c3177b">
+          <label for="in-m3-a2">2. How many of the accounts it tried do not exist on <code>db-01</code> at all? (Read the raw text of the failures.)</label>
           <div class="ans__row"><input id="in-m3-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m3-a3" data-hash="6b425443e4a1c3360842ca8b99f1d6f2588033b46a6b9ec821018eb1d377b22e">
-          <label for="in-m3-a3">3. Across the whole week, which account has the most failed sign-ins?</label>
-          <div class="ans__row"><input id="in-m3-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m3-a3" data-kind="number" data-hash="a8cc0037fd4a8fa469c54dcfa6b6be967c7c4043a134964ce6f0412b19b19bfa">
+          <label for="in-m3-a3">3. How many seconds passed between its first failure and its first successful sign-in?</label>
+          <div class="ans__row"><input id="in-m3-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number of seconds"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m3-a4" data-hash="ef748031a57b6ffb540dce286d48e6f97a1b1bc954e75a12918d0f1a33fd73de">
-          <label for="in-m3-a4">4. The workstation <code>eng-ws-02</code> looked up dozens of domain names that do not exist. Which one finally resolved?</label>
-          <div class="ans__row"><input id="in-m3-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a domain name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m3-a4" data-kind="account" data-hash="d00241d35a0d18d56d0692b24229c32d936374631594065bcc3045df8caab1f1">
+          <label for="in-m3-a4">4. Across the whole sample, which account has the most failed sign-ins?</label>
+          <div class="ans__row"><input id="in-m3-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m3-a5" data-hash="84470ce25d7f1dda89592ba1dad9a5bccdc0d052cdd0857635ef8d97428c7cec">
-          <label for="in-m3-a5">5. To which address did that name resolve?</label>
-          <div class="ans__row"><input id="in-m3-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m3-a5" data-kind="domain" data-hash="b23fcb6d8e6c73920846510920cd5fe73b1e34c83b9379cf0c3db0ab43d995f3">
+          <label for="in-m3-a5">5. <code>eng-ws-02</code> looked up a burst of domain names that do not exist. Right after the burst, one generated name got an answer. Which name?</label>
+          <div class="ans__row"><input id="in-m3-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a domain name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m3-a6" data-kind="ip" data-hash="b89366e06614a54df4d2e78933cd6f00b02d853dff2faaa13619ae8a82c985ae">
+          <label for="in-m3-a6">6. To which address did that name resolve?</label>
+          <div class="ans__row"><input id="in-m3-a6" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m3-a7" data-kind="word" data-hash="8bf2d32a79880934591c6445eab0458e3b28d930992c9e5043067b4ef745dad1">
+          <label for="in-m3-a7">7. In Explain, which field of the stored events does a bare word search look in?</label>
+          <div class="ans__row"><input id="in-m3-a7" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a field name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
       </div>
@@ -216,67 +255,68 @@
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
-      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m3-q1" data-key="89895aec0d62488926dc9c01a00553a0e17bedb16047d34b8bf2d7b05ebe838f">
-          <legend>What does <code>datamodel=Web status=500 OR status=503</code> match?</legend>
+        <fieldset class="q" data-q="m3-q1" data-key="a307f6d2a09d3911613016cebc485566bb6fa0af29499c09215bc9c09db9bbba">
+          <legend>An analyst types <i>failed logins this week</i> into Ask at 9 a.m. on a Monday, with the time picker on Last 30 days. The SSH attack happened last Thursday. Does the result include it?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q1" value="a"><span>Web events with status 500, plus every event of any kind with status 503.</span></label>
-            <label><input type="radio" name="q1" value="b"><span>Web events whose status is 500 or 503.</span></label>
-            <label><input type="radio" name="q1" value="c"><span>Nothing: OR needs brackets.</span></label>
-            <label><input type="radio" name="q1" value="d"><span>Web events with both statuses at once.</span></label>
+            <label><input type="radio" name="m3-q1" value="a"><span>No: Ask only searches the last 24 hours unless the question gives a number of days.</span></label>
+            <label><input type="radio" name="m3-q1" value="b"><span>Yes: &ldquo;this week&rdquo; always means the last seven days counted back from now.</span></label>
+            <label><input type="radio" name="m3-q1" value="c"><span>No: Ask wrote <code>earliest=@w</code>, the start of this week (Sunday), and a time in the query overrides the picker.</span></label>
+            <label><input type="radio" name="m3-q1" value="d"><span>Yes: the time picker&rsquo;s Last 30 days decides the range, whatever the query says.</span></label>
           </div>
-          <p class="q__why" hidden>OR binds tighter than the implicit AND, so this reads as <code>datamodel=Web AND (status=500 OR status=503)</code>. When in doubt, add brackets: a reader should not have to know the rule.</p>
+          <p class="q__why" hidden>Weeks start on Sunday, so on a Monday morning <code>@w</code> covers a day and a half. Read the query Ask writes; ask for <i>the last 7 days</i> when that is what you mean.</p>
         </fieldset>
         <fieldset class="q" data-q="m3-q2" data-key="5cbf554a59c4388af524a2221c8090f291a8cd3be8dda7df258e01109d444038">
-          <legend>Which search also returns events that have no <code>user</code> field at all?</legend>
+          <legend>You count failed sign-ins per user and want to leave out the service account <code>svc-scan</code>. Some events have no <code>user</code> field. Which filter keeps the events that have no user?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q2" value="a"><span><code>user!=root</code></span></label>
-            <label><input type="radio" name="q2" value="b"><span><code>NOT user=root</code></span></label>
-            <label><input type="radio" name="q2" value="c"><span>Both.</span></label>
-            <label><input type="radio" name="q2" value="d"><span>Neither.</span></label>
+            <label><input type="radio" name="m3-q2" value="a"><span><code>user!=svc-scan</code></span></label>
+            <label><input type="radio" name="m3-q2" value="b"><span><code>NOT user=svc-scan</code></span></label>
+            <label><input type="radio" name="m3-q2" value="c"><span><code>user=* user!=svc-scan</code></span></label>
+            <label><input type="radio" name="m3-q2" value="d"><span><code>where user!="svc-scan"</code></span></label>
           </div>
-          <p class="q__why" hidden><code>user!=root</code> needs the field to exist with another value. <code>NOT user=root</code> keeps everything that is not root, including events with no user. Choose on purpose: it changes counts.</p>
+          <p class="q__why" hidden><code>NOT user=svc-scan</code> keeps everything that is not that account, including events with no user. <code>user!=svc-scan</code> needs the field to be there. Neither is wrong; choosing without knowing changes your counts.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q3" data-key="15a22a6d3504558fd7c7dc2a57a4a7cb061d2cd4c340dddcebb3dd73648e7b38">
-          <legend>Which time range is all of yesterday and none of today?</legend>
+        <fieldset class="q" data-q="m3-q3" data-key="8747bb87131f8877eaf5394a8716531710e900d389939fc54014698cb5bc996f">
+          <legend>You need every event from the day before yesterday, and nothing from yesterday or today. Which range?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q3" value="a"><span><code>earliest=-1d latest=now</code></span></label>
-            <label><input type="radio" name="q3" value="b"><span><code>earliest=-1d@d latest=@d</code></span></label>
-            <label><input type="radio" name="q3" value="c"><span><code>earliest=-24h</code></span></label>
-            <label><input type="radio" name="q3" value="d"><span><code>earliest=@d latest=+1d@d</code></span></label>
+            <label><input type="radio" name="m3-q3" value="a"><span><code>earliest=-48h latest=-24h</code></span></label>
+            <label><input type="radio" name="m3-q3" value="b"><span><code>earliest=-2d latest=-1d</code></span></label>
+            <label><input type="radio" name="m3-q3" value="c"><span><code>earliest=-2d@d latest=@d</code></span></label>
+            <label><input type="radio" name="m3-q3" value="d"><span><code>earliest=-2d@d latest=-1d@d</code></span></label>
           </div>
-          <p class="q__why" hidden><code>-1d@d</code> snaps back to the start of yesterday, and <code>@d</code> is the start of today. The start is included and the end is not, so nothing from today slips in.</p>
+          <p class="q__why" hidden><code>-2d@d</code> snaps back to midnight at the start of the day before yesterday, and <code>-1d@d</code> to midnight at the start of yesterday. The end is not included. Without <code>@d</code> the range is a sliding 24 hours that cuts across two days.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q4" data-key="51bd96d7bda3217013d4a8640bbd2c0a051f4b72ff59efd48be1814a048e194d">
-          <legend>You need the number of different accounts each source address failed against. Which command?</legend>
+        <fieldset class="q" data-q="m3-q4" data-key="6bcf21d54bdbd16af1485076f52872338f9baaa3acd27e1b1b06284e92357c1f">
+          <legend>You remember only that the tool&rsquo;s name had <i>dump</i> in it. It was <code>procdump64.exe</code>. Which search finds it?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q4" value="a"><span><code>stats count by src, user</code></span></label>
-            <label><input type="radio" name="q4" value="b"><span><code>top user by src</code></span></label>
-            <label><input type="radio" name="q4" value="c"><span><code>stats dc(user) as accounts by src</code></span></label>
-            <label><input type="radio" name="q4" value="d"><span><code>stats values(src) by user</code></span></label>
+            <label><input type="radio" name="m3-q4" value="a"><span><code>*dump*</code></span></label>
+            <label><input type="radio" name="m3-q4" value="b"><span><code>"dump"</code></span></label>
+            <label><input type="radio" name="m3-q4" value="c"><span><code>procdump</code></span></label>
+            <label><input type="radio" name="m3-q4" value="d"><span><code>dump</code></span></label>
           </div>
-          <p class="q__why" hidden><code>dc()</code> counts distinct values. That one number per source is what tells a password spray (many accounts) from a brute force (one account, many tries).</p>
+          <p class="q__why" hidden>A bare word, quoted or not, matches a whole word or the start of a dotted name: <code>procdump64</code> would find it, but <code>procdump</code> and <code>dump</code> are text inside a word. Only a wildcard reaches inside, at some cost in speed.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q5" data-key="f8e4a3383aea6fe9dd94ab6e894c27df28731ff9948f4106eb28dbec4f98f61b">
-          <legend>A search for the word <code>katz</code> finds nothing, though <code>mimikatz.exe</code> ran. Why?</legend>
+        <fieldset class="q" data-q="m3-q5" data-key="62e74e059a9a9baa57ca5ee5d1d069b3a8ebb135c7b58deb98c4b7bbf8a0c2b0">
+          <legend>This rule should catch spraying: <code>... | stats dc(user) as users, count by src | where users &gt;= 5 OR count &gt;= 20 AND src!="-"</code>. Rows with <code>src</code> of <code>-</code> still appear. Why?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q5" value="a"><span>Word search matches whole words or the start of a name, not text inside a word; use <code>*katz*</code>.</span></label>
-            <label><input type="radio" name="q5" value="b"><span>Word search is case-sensitive.</span></label>
-            <label><input type="radio" name="q5" value="c"><span>Process names are not searchable.</span></label>
-            <label><input type="radio" name="q5" value="d"><span>The event is too old.</span></label>
+            <label><input type="radio" name="m3-q5" value="a"><span>The <code>-</code> value is stored as an empty field, so <code>src!="-"</code> never matches anything.</span></label>
+            <label><input type="radio" name="m3-q5" value="b"><span><code>where</code> runs before <code>stats</code>, so it cannot see the field <code>src</code> at all.</span></label>
+            <label><input type="radio" name="m3-q5" value="c"><span>In <code>where</code>, AND binds tighter than OR, so it reads <code>users &gt;= 5 OR (count &gt;= 20 AND src!="-")</code>.</span></label>
+            <label><input type="radio" name="m3-q5" value="d"><span>In <code>where</code>, OR binds tighter than AND, exactly as it does in the search before the pipe.</span></label>
           </div>
-          <p class="q__why" hidden>A bare word matches a whole word or the start of a dotted name, so <code>mimikatz</code> finds <code>mimikatz.exe</code> but <code>katz</code> does not. Wildcards reach inside words, at some cost in speed.</p>
+          <p class="q__why" hidden>Search and <code>where</code> have opposite precedence. Brackets make the intent plain: <code>where (users &gt;= 5 OR count &gt;= 20) AND src!="-"</code>, or better, filter <code>src</code> in the search itself.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q6" data-key="2e2b55436de4aa55345a2fe5e85918aad168c3d87ea63fb24332e05317d49edd">
-          <legend>The Ask box shows a query but does not run it. What happened?</legend>
+        <fieldset class="q" data-q="m3-q6" data-key="31b30ab5711e24b238cb15327da169b3d3796be96c89463aaf94b47acf6c175c">
+          <legend>The DNS server&rsquo;s logs show 40 lookups of a bad domain from 192.0.2.61. Your Windows events never mention that address. What is your next step?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q6" value="a"><span>The AI model is offline.</span></label>
-            <label><input type="radio" name="q6" value="b"><span>Less than 80% of the question was understood, so you are asked to check the query first.</span></label>
-            <label><input type="radio" name="q6" value="c"><span>Analysts cannot run questions.</span></label>
-            <label><input type="radio" name="q6" value="d"><span>The question was too long.</span></label>
+            <label><input type="radio" name="m3-q6" value="a"><span>Find which host has 192.0.2.61, from <code>src</code> on its own events or the Assets &amp; identities page, and follow that host.</span></label>
+            <label><input type="radio" name="m3-q6" value="b"><span>Search Windows events for the domain name, since Windows logs every DNS lookup a computer makes.</span></label>
+            <label><input type="radio" name="m3-q6" value="c"><span>Raise a case against the DNS server, since it is the host the events came from.</span></label>
+            <label><input type="radio" name="m3-q6" value="d"><span>Nothing: DNS logs do not say which computer asked, so the lookups cannot be traced.</span></label>
           </div>
-          <p class="q__why" hidden>Rather than run a half-understood question and show a confident wrong answer, Signalith lists the words it did not understand and waits for you to check the query.</p>
+          <p class="q__why" hidden>Network data knows addresses; endpoint data knows names. Turning one into the other is the pivot that joins the two halves of most investigations.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
@@ -307,7 +347,7 @@
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 

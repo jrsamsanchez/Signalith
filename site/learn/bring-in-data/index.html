@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Module 2: Bring in your data · Signalith Fundamentals</title>
-<meta name="description" content="Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.">
+<meta name="description" content="Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know and catch its mistakes, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.">
 <meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://signalith.io/learn/bring-in-data/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://signalith.io/learn/bring-in-data/">
 <meta property="og:title" content="Module 2: Bring in your data · Signalith Fundamentals">
-<meta property="og:description" content="Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.">
+<meta property="og:description" content="Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know and catch its mistakes, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.">
 <meta property="og:image" content="https://signalith.io/assets/og.jpg">
 <meta property="og:site_name" content="Signalith">
 <meta name="twitter:card" content="summary_large_image">
@@ -93,13 +93,13 @@
   <div class="wrap">
     <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 2 of 6</span></nav>
     <h1>Bring in your data</h1>
-    <p class="mhead__lede">A SIEM only sees what reaches it. Install the Signalith Agent, send syslog the safe way, teach Signalith a log it has never seen, and learn to notice when a source goes quiet.</p>
+    <p class="mhead__lede">A SIEM only sees what reaches it. Install the Signalith Agent, send syslog the safe way, teach Signalith a log it has never seen and catch the parser&rsquo;s mistakes, and learn to notice when a source goes quiet.</p>
     <div class="chips-row">
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 1.5 hours</span>
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 7 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>2 to 3 hours</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 7 tasks and 6 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
-    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+    <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
   </div>
 </section>
 
@@ -116,7 +116,7 @@
         <li><a href="#knowledge">Knowledge check</a></li>
     </ol>
   </aside>
-  <div>
+  <div class="mbody__main">
     <details class="toc toc--phone"><summary>In this module</summary><ol>
         <li><a href="#ways">2.1 How events get in</a></li>
         <li><a href="#agent">2.2 Install the Signalith Agent</a></li>
@@ -130,93 +130,136 @@
     <article class="lesson" id="ways">
       <p class="lesson__no">Lesson 2.1</p>
       <h2>How events get in</h2>
-      <p>Signalith takes events from several kinds of senders, and sorts each into a <b>data model</b> with common field names, so one search or detection covers every source of the same kind: a failed sign-in is <code>action=failure</code> whether it came from Windows, Linux or a VPN.</p>
-      <ul>
-        <li><b>The Signalith Agent</b>, one line per Windows, Linux or Mac computer. It runs Fluent Bit and osquery for you, with nothing to configure by hand.</li>
-        <li><b>Syslog</b> from firewalls, switches and appliances, over TLS by default.</li>
-        <li><b>Anything else</b>: OpenTelemetry, tools built for an HTTP event collector, cloud audit logs, network sensors, or a script that posts JSON lines.</li>
-      </ul>
-      <p>All of them send to the <b>agent port</b>, 7779, not to the web port, 9000. The agent port serves no web page and no API, only what senders need. That lets you open 7779 to every computer on the network while keeping 9000, where people sign in and change settings, open only to the people who need it.</p>
-      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> Every sender proves who it is with a token, and each agent trades its install token for a key of its own the first time it connects. A stolen laptop can be cut off by itself, and an event that claims to come from another computer is marked as a mismatch.</div></div>
+      <p>Signalith takes events from several kinds of senders and sorts each into a <b>data model</b>, so one search or detection covers every source of the same kind. Senders differ in the port they use and, more importantly, in how they prove who they are:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">Sender</th><th scope="col">Port</th><th scope="col">How it proves who it is</th></tr></thead>
+          <tbody>
+          <tr><td><b>The Signalith Agent</b> on Windows, Linux or a Mac</td><td>7779, HTTPS</td><td>An install token, swapped on first contact for a key of its own. One computer can be cut off alone.</td></tr>
+          <tr><td><b>Scripts and other tools</b>: OpenTelemetry, tools built for an HTTP event collector, network sensors</td><td>7779, HTTPS</td><td>An agent token you make for that sender.</td></tr>
+          <tr><td><b>Syslog over TLS</b> from firewalls, switches and appliances</td><td>6514</td><td>Only its source address. The connection is encrypted, but the device shows no certificate and no token.</td></tr>
+          <tr><td><b>Plain syslog</b></td><td>514, UDP or TCP</td><td>Only its source address, which over UDP is trivial to fake. Off until you turn it on.</td></tr>
+          </tbody>
+        </table></div>
+      <p>Port 7779, the <b>agent port</b>, serves no web page and no API, only what senders need. That lets you open 7779 to every computer while keeping 9000, where people sign in and change settings, open only to the people who need it. Cloud audit logs are the exception to all of this: Signalith fetches them itself, so nothing sends to it.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> A SIEM trusts its senders. An agent with a key of its own can be cut off by itself, and an event that claims to come from another computer is marked as a mismatch. A syslog sender is trusted on its address alone, so on a network where addresses can be spoofed, syslog is evidence to weigh, not proof.</div></div>
+      <h3>What to collect first</h3>
+      <p>You cannot collect everything on day one, and you should not try. Start where attacks start and where they must pass: sign-ins (domain controllers, VPN, cloud identity), the endpoints people use, and the edge (firewall and DNS). Add servers that hold what matters most next. For each source, ask which detections it feeds: a log nothing reads only costs disk.</p>
     </article>
 
     <article class="lesson" id="agent">
       <p class="lesson__no">Lesson 2.2</p>
       <h2>Install the Signalith Agent</h2>
-      <p>Use a second computer or a virtual machine if you have one: it is closer to the real thing. The computer running Docker works too. On a Mac the agent runs osquery only, so prefer a Linux or Windows machine for this lesson.</p>
+      <p>The agent is one install line per computer. It runs two well-known open-source collectors for you: <b>Fluent Bit</b>, which reads logs (the Windows event logs, the Linux journal and auth log) and sends them on, and <b>osquery</b>, which reports what is installed, which files change and answers live questions about the computer. On Windows you can also tick <b>Also install Sysmon</b>, Microsoft&rsquo;s tool that records every program start and network connection in detail; many endpoint detections need it.</p>
+      <p>It runs on Ubuntu 22.04 and 24.04, Debian 12 and 13, Red Hat Enterprise Linux and its rebuilds 8 and 9, Amazon Linux 2023, Windows 10 and 11, Windows Server 2016 or later, and macOS 12 or later (osquery only). Other systems, such as Fedora or WSL, are not supported. Use a second computer or a virtual machine if you have one: it is closer to the real thing.</p>
       <ol class="steps">
-        <li><p>Open <b>Add data</b> and pick <b>Signalith Agent</b>. Under <b>Agents send to</b>, enter the address the other computer reaches Signalith at, such as <code>https://192.168.1.20:7779</code>. Not <code>localhost</code>: on the other computer, localhost is that computer. Signalith adds the address to its certificate, so the agent can check it.</p></li>
-        <li><p>Let port 7779 through this computer&rsquo;s firewall.</p></li>
-        <li><p>Pick the system, keep <b>Also install osquery</b> ticked, and select <b>Copy</b>. Paste the line on the other computer: in a terminal with <code>sudo</code> on Linux, or in PowerShell opened with <b>Run as administrator</b> on Windows.</p></li>
+        <li><p>Open <b>Add data</b> and pick <b>Signalith Agent</b>. Under <b>Agents send to</b>, enter the address the other computer reaches Signalith at, such as <code>https://192.168.1.20:7779</code>. Not <code>localhost</code>: on the other computer, localhost is that computer, and the line would fail at once. Signalith adds the address to its certificate, so the agent can check it.</p></li>
+        <li><p>Let port 7779 through this computer&rsquo;s firewall. On Windows, in PowerShell opened with <b>Run as administrator</b>:</p>
+<div class="code"><pre><code>New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort 7779 -Action Allow</code></pre><button class="copy" type="button" aria-label="Copy the Windows firewall command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p>On Linux, <code>sudo ufw allow 7779/tcp</code> (Ubuntu, Debian) or <code>sudo firewall-cmd --add-port=7779/tcp --permanent</code> then <code>sudo firewall-cmd --reload</code> (Red Hat family). On a Mac, Docker Desktop asks for permission the first time.</p></li>
+        <li><p>Pick the system, keep <b>Also install osquery</b> ticked, and select <b>Copy</b>. The line holds a token, so treat it as a secret: do not paste it in a chat or a ticket. Run it on the other computer: in a terminal with <code>sudo</code> on Linux, or in PowerShell opened with <b>Run as administrator</b> on Windows. It ends with a plain message saying it is sending, or stops at the first problem and says which.</p></li>
         <li><p>Within a minute the computer shows on <b>Endpoints</b>, and its events in <b>Search</b>.</p></li>
       </ol>
-      <p>Read the line before you run it; it is worth understanding. It downloads the install script and checks its SHA-256 before running it. It checks Signalith&rsquo;s certificate authority against a hash in the line before it sends the token. And it hands the token over on standard input, never as a command-line argument, so other users cannot see it in the process list.</p>
+      <p>Read the line before you run it. It downloads the install script and checks its SHA-256 before running it. It checks Signalith&rsquo;s certificate authority against a hash in the line before it sends the token. And it hands the token over on standard input, never as a command-line argument, so other users cannot see it in the process list.</p>
     </article>
 
     <article class="lesson" id="syslog">
       <p class="lesson__no">Lesson 2.3</p>
       <h2>Syslog, safely</h2>
-      <p>Many devices cannot run an agent and send syslog instead. A new Signalith takes syslog <b>over TLS on port 6514 only</b>. Plain syslog over UDP and TCP 514 is off, because it is unencrypted and anyone who can reach the port can send fake events.</p>
-      <p>When a device can only send plain syslog, turn it on knowingly: <b>Add data &gt; Syslog</b> has <b>Turn on plain syslog</b>, which warns you first, and <b>Allowed senders</b> limits who may use it. The same card has copy-ready setups for rsyslog, syslog-ng and common firewalls, and a test message to send and watch arrive.</p>
+      <p>Many devices cannot run an agent and send syslog instead. A new Signalith takes syslog <b>over TLS on port 6514 only</b>, and only from private addresses until you list your devices under <b>Allowed senders</b>. Plain syslog over UDP and TCP 514 is off, because it is unencrypted and anyone who can reach the port can send fake events.</p>
+      <p><b>Add data &gt; Syslog</b> has copy-ready setups for rsyslog, syslog-ng and common firewalls, and a test command to run and watch arrive. The test deliberately skips checking Signalith&rsquo;s certificate, so it tests the path, not the trust; a real device setup should check it.</p>
+      <p>When a device can only send plain syslog, turn it on knowingly: the same card has <b>Turn on plain syslog</b>, which warns you first and takes effect when Signalith restarts. Then narrow who may send.</p>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>On Docker Desktop</b>, every sender appears as the same private address, so <b>Allowed senders</b> cannot tell your firewall from anything else that reaches the port. Limit 6514 (and 514, if you turn it on) with this computer&rsquo;s firewall instead. On Linux with Docker Engine, and on a package install, Allowed senders sees real addresses.</div></div>
     </article>
 
     <article class="lesson" id="custom">
       <p class="lesson__no">Lesson 2.4</p>
       <h2>A log Signalith does not know</h2>
       <p>Sooner or later you will meet a log with no built-in parser: an in-house application, an odd appliance, a CSV export. <b>Add data &gt; Any other log</b> reads a sample and suggests a <b>parser</b>: the format, the event time, a data model, and which fields mean a data model field. Every change previews at once, and <b>Detections that can use it</b> shows which detections could run on it.</p>
-      <p>Read the suggestion critically. A parser decides what the detections see: a field mapped to the wrong name, or an action word left untranslated, and a detection that should fire stays silent. If you ask an AI model to improve it, Signalith masks credentials in the sample first, but you still check every mapping before you save.</p>
+      <p>Here is what a parser does to one line. The raw line on the left becomes the fields on the right, and only the right-hand names are what detections look for:</p>
+      <div class="tablewrap"><table>
+          <thead><tr><th scope="col">In the log</th><th scope="col">Stored as</th><th scope="col">Why</th></tr></thead>
+          <tbody>
+          <tr><td><code>usr=j.doe</code></td><td><code>user=j.doe</code></td><td>Every Authentication detection reads <code>user</code>.</td></tr>
+          <tr><td><code>from=203.0.113.9</code></td><td><code>src=203.0.113.9</code></td><td>Password spray and brute force rules count by <code>src</code>.</td></tr>
+          <tr><td><code>result=FAILED</code></td><td><code>action=failure</code>, with <code>vendor_action=FAILED</code></td><td><b>Use the data model&rsquo;s action words</b> turns known words into the model&rsquo;s own.</td></tr>
+          <tr><td><code>when=2026-11-03 09:14:22</code></td><td>the event time</td><td>A time with no zone is read as UTC.</td></tr>
+          </tbody>
+        </table></div>
+      <p>Read the suggestion critically, however confident it says it is. A parser decides what the detections see: a field mapped to the wrong name, an action word left untranslated, or the wrong data model, and a detection that should fire stays silent with no error anywhere. If you ask an AI model to improve it, Signalith masks credentials in the sample first, but you still check every mapping before you save.</p>
+      <h3>Time: when it happened, and when it arrived</h3>
+      <p>Every event has an <b>event time</b>, from the log, and an arrival. They differ more than you would think: an agent that was offline sends a day late, a device clock drifts, a log is exported weeks later. Three rules to know:</p>
+      <ul>
+        <li>A time with no zone is read as UTC. A device writing local time without saying so shifts every event by hours, silently.</li>
+        <li>A line with no time at all takes the time it arrives.</li>
+        <li>An event that says it is older than <b>Oldest event time</b> (7 days by default) is filed under the time it arrived, with its own time kept in <code>device_time</code>, so a wrong clock or a forged date cannot scatter events across the past. Search <code>device_time=*</code> to find them.</li>
+      </ul>
+      <p>Once events are stored, they keep the fields they had: fixing the parser later does not change them. And Signalith de-duplicates: send the same batch twice and the reply counts the second copy under <code>duplicates</code>, storing nothing new, so a sender that retries after a network error never doubles your data. Save the parser <b>before</b> you send.</p>
     </article>
 
     <article class="lesson" id="health">
       <p class="lesson__no">Lesson 2.5</p>
       <h2>Is it still sending?</h2>
-      <p>A detection cannot fire on data that never arrives, and attackers know it: stopping a log agent is a classic first move. The <b>Data sources</b> page (under <b>Data</b>) lists every host and source type that sent in the last seven days, with its status: <b>Sending</b> in the last 15 minutes, <b>Quiet</b> after that, and <b>Stopped</b> after two hours. It also compares the last hour with a usual hour and flags a sharp rise or drop. <b>Needs a look</b> shows only the sources that changed.</p>
-      <p>The built-in detection <b>Data source stopped sending</b> raises a finding when a source that sent all day stops. Silence is a signal too.</p>
+      <p>A detection cannot fire on data that never arrives, and attackers know it: stopping a log agent is a classic first move. The <b>Data sources</b> page (under <b>Data</b>) lists every host and source type that sent in the last seven days, one row each, with its status: <b>Sending</b> in the last 15 minutes, <b>Quiet</b> after that, and <b>Stopped</b> once nothing has arrived for <b>Quiet data source after</b> (2 hours by default, under <b>Settings &gt; Search</b>).</p>
+      <p>For a source first seen more than a day ago, it also compares the last hour with a usual hour and flags a sharp rise or drop. <b>Needs a look</b> shows only the sources that stopped or changed sharply. And the built-in detection <b>Data source stopped sending</b> raises a finding when a host and source type that sent all day goes quiet. Silence is a signal too.</p>
+      <p>One computer is several rows. The agent and osquery are separate services that send separately, so a computer can be half blind: its logs stopped while osquery still reports, or the other way round. Watch each row, not just the host.</p>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
-      <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: three ways in, and one blind spot</h2></div>
+      <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: three ways in, a bad parser, and a blind spot</h2></div>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <p>Tick each task as you finish it. Keep the sample data from module 1 loaded.</p>
       <ol class="tasks">
-        <li class="task"><label><input type="checkbox" id="m2-t1"><div><b>Agents send to an address other computers can reach</b><span>Not localhost. The certificate check on the other computer passes.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t2"><div><b>One computer runs the Signalith Agent</b><span>It shows on Endpoints, and its events are in Search.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t3"><div><b>A syslog test message arrived over TLS</b><span>Sent from the Syslog card on Add data, with plain syslog still off.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t4"><div><b>You made and saved a parser named <code>northwind-vpn</code></b><span>From the sample in <a href='../files/northwind-vpn.log' download>northwind-vpn.log</a>, an export from a fictional VPN gateway. Check every mapping before you save.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t5"><div><b>You sent the export into Signalith with a token of its own</b><span>Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href='../files/northwind-vpn.jsonl' download>northwind-vpn.jsonl</a>, then run these in that folder (on Windows, in Git Bash) and paste the token when it waits:</span><div class="code"><pre><code>umask 077
-curl -fsSk -o ca.pem https://localhost:7779/api/tls/ca.pem
+        <li class="task"><label><input type="checkbox" id="m2-t1"><div><b>Agents send to an address other computers can reach</b><span>Not localhost. Port 7779 is open in this computer&rsquo;s firewall.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t2"><div><b>One computer runs the Signalith Agent</b><span>The install line finished without an error, the computer shows on Endpoints, and its events are in Search.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t3"><div><b>A syslog test message arrived over TLS</b><span>Run the test command the Syslog card on Add data gives you, with plain syslog still off, and watch it arrive on the card.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t4"><div><b>You made and saved a parser named <code>northwind-vpn</code>, and caught what the suggestion got wrong</b><span>Download <a href="../files/northwind-vpn.log" download>northwind-vpn.log</a>, a week of logs from a fictional VPN gateway, and give it to <b>Any other log</b>. The suggestion is confident and wrong in several places. Before you save, every field that means a user, a source address, an outcome or a sign-in method must be stored under the data model&rsquo;s name, in the right data model.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t5"><div><b>You sent the export into Signalith with a token of its own</b><span>Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href="../files/northwind-vpn.jsonl" download>northwind-vpn.jsonl</a> (the same lines, one per JSON record), then in that folder run one of these and paste the token when it waits. They use the certificate you checked in module 1 and never put the token on a command line. The reply counts what was stored; <code>duplicates</code> means a batch was already there.</span><p class="task__sub">Windows PowerShell:</p><div class="code"><pre><code>$t = Read-Host -AsSecureString "Token"
+$b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)
+[IO.File]::WriteAllText("$PWD\auth.txt", "Authorization: Bearer " +
+  [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")
+[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)
+curl.exe -fsS --cacert "$env:USERPROFILE\Downloads\signalith-ca.crt" -H "@auth.txt" `
+  -H "X-Signalith-Tag: custom.northwind-vpn" `
+  --data-binary "@northwind-vpn.jsonl" https://localhost:7779/api/ingest
+Remove-Item auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the PowerShell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">macOS, Linux or Git Bash:</p><div class="code"><pre><code>umask 077
 printf 'Authorization: Bearer %s\n' "$(head -n1)" &gt; auth.txt
-curl -fsS --cacert ca.pem -H @auth.txt -H "X-Signalith-Tag: custom.northwind-vpn" \
+curl -fsS --cacert ~/Downloads/signalith-ca.crt -H @auth.txt \
+  -H "X-Signalith-Tag: custom.northwind-vpn" \
   --data-binary @northwind-vpn.jsonl https://localhost:7779/api/ingest
-rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t6"><div><b>You blinded Signalith on purpose, and saw it notice</b><span>Stop the agent (<code>sudo systemctl stop signalith-agent</code>, or <code>Stop-Service SignalithAgent</code> on Windows). After 15 minutes, find the computer marked <b>Quiet</b> under <b>Needs a look</b> on Data sources. Then start it again.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t7"><div><b>You revoked the <code>course-script</code> token</b><span>A token you no longer need is a key left in a door.</span></div></label></li>
+rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the shell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t6"><div><b>You blinded Signalith on purpose, and saw it notice</b><span>On <b>Settings &gt; Search</b>, set <b>Quiet data source after</b> to <code>10m</code>. Stop the agent: <code>sudo systemctl stop signalith-agent signalith-osquery</code> on Linux, or <code>Stop-Service SignalithAgent</code> in PowerShell as administrator on Windows. Within 15 minutes the computer&rsquo;s rows show <b>Stopped</b> under <b>Needs a look</b>. (The detection <b>Data source stopped sending</b> fires only for a source that sent all day, so a computer added today will not raise it.) Then start them again (<code>systemctl start</code>, <code>Start-Service</code>) and clear the setting.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t7"><div><b>You revoked the <code>course-script</code> token</b><span>A token you no longer need is a key left in a door. Revoke it under Agent tokens and check the security check agrees.</span></div></label></li>
       </ol>
       <div class="answers">
-        <h3>Investigation: the Northwind VPN export</h3>
-        <p>Answer from what Signalith shows you once the export is in. You will need Search; module 3 goes deeper, but a search for your parser&rsquo;s sourcetype and the field list beside the results are enough here.</p>
-        <div class="ans" data-answer="m2-a1" data-hash="16617cb660086b40803d4ba19534762c3abbcb7a6a2ab581dbe97258e2e7c33a">
-          <label for="in-m2-a1">1. Which data model did you store the export in?</label>
-          <div class="ans__row"><input id="in-m2-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a data model"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <h3>Lab questions: the Northwind VPN export</h3>
+        <p>Answer from what Signalith shows you once the export is in. You will need <b>Search</b>: search <code>sourcetype=custom:northwind-vpn</code> (or the sourcetype your parser shows), set the range to <b>Last 30 days</b>, and use the field list beside the results. Module 3 goes deeper. If your parser was wrong when you sent, these cannot be answered: fix it, then send the file again with one line removed, so it is a new batch.</p>
+        <div class="ans" data-answer="m2-a1" data-kind="ip" data-hash="83d36779fc7203335b0458638fff81de264968d58519cb77b84527d07ca8b5cd">
+          <label for="in-m2-a1">1. One address tried many different accounts, one sign-in each. Which address?</label>
+          <div class="ans__row"><input id="in-m2-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m2-a2" data-hash="b91eca37bf5082930932b36ba5ca2d57206d1d88e07949779a18b234adafb11d">
-          <label for="in-m2-a2">2. How many failed sign-ins does the export hold?</label>
+        <div class="ans" data-answer="m2-a2" data-kind="number" data-hash="fff7bb03e704d146d7b3903759a9c2340c9a138456981fc94656d8b12f188d46">
+          <label for="in-m2-a2">2. How many different accounts did it try?</label>
           <div class="ans__row"><input id="in-m2-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m2-a3" data-hash="4ab94cdb0ffa3dce3855e86484376c6442ad605748962a55cbfbb155c83dd042">
-          <label for="in-m2-a3">3. Which source address tried the most different accounts?</label>
-          <div class="ans__row"><input id="in-m2-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m2-a3" data-kind="account" data-hash="534e863f5e44e3964557b06596ee1baf2fc4377afcea506f62c112ab28d9adc5">
+          <label for="in-m2-a3">3. Which account did it get into?</label>
+          <div class="ans__row"><input id="in-m2-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m2-a4" data-hash="53e04412d5814fe428637b631aa60bd68bf151db58c9886a0a257d79b73b9f0f">
-          <label for="in-m2-a4">4. Which account did that address get into?</label>
-          <div class="ans__row"><input id="in-m2-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m2-a4" data-kind="ip" data-hash="11cb938d12053ae9d0349bb392119044391a76cd09bac66fac5bcb80814f798a">
+          <label for="in-m2-a4">4. Which address inside the VPN was that session given?</label>
+          <div class="ans__row"><input id="in-m2-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m2-a5" data-hash="53c17972bd6e6cd62e00d3c9c0aaa7634938e74e4289643799647d7672fbb467">
-          <label for="in-m2-a5">5. Which internal address did the VPN give that session?</label>
-          <div class="ans__row"><input id="in-m2-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m2-a5" data-kind="text" data-hash="f3932b9fd15b5a220a0edb4e0df18ed1d94243ef161fc49673d2a16bf1d868dc,2234049bf80a31c95597857a77ad1cb8ac213e17c0ce07831049107ad48f14f7">
+          <label for="in-m2-a5">5. Your parsed export raised a high-severity finding within minutes. What is the ID of the detection that raised it?</label>
+          <div class="ans__row"><input id="in-m2-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a detection ID"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m2-a6" data-kind="word" data-hash="3796218ed0c0d797ec185f4e6ecb956c32b1376e7e2da767c4301caab42fd451">
+          <label for="in-m2-a6">6. The export is from early November, yet its events sit at the time you sent them. In which field did Signalith keep the gateway&rsquo;s own time?</label>
+          <div class="ans__row"><input id="in-m2-a6" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a field name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
       </div>
@@ -224,68 +267,69 @@ rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the 
 
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
-      <h2 id="kc-h">Six questions, all six to pass</h2>
-      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <h2 id="kc-h">6 questions, all 6 to pass</h2>
+      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
         <fieldset class="q" data-q="m2-q1" data-key="8325d7c539e921277cfdc01e4d0ec11705c9e14162efdde43ab3b1a87f2892a6">
-          <legend>You install the agent on a laptop and enter <code>https://localhost:7779</code> under <b>Agents send to</b>. The line runs, but no events arrive. Why?</legend>
+          <legend>You install the agent on a laptop with <code>https://localhost:7779</code> under <b>Agents send to</b>. The install line stops with a connection error. Why?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q1" value="a"><span>The agent port only takes events from the server itself.</span></label>
-            <label><input type="radio" name="q1" value="b"><span>On the laptop, localhost is the laptop, so the agent sends to itself; it needs an address the laptop can reach Signalith at.</span></label>
-            <label><input type="radio" name="q1" value="c"><span>Agents only work after a restart of Signalith.</span></label>
-            <label><input type="radio" name="q1" value="d"><span>Port 7779 is for syslog, not agents.</span></label>
+            <label><input type="radio" name="m2-q1" value="a"><span>Port 7779 is for syslog over TLS; agents send to the web port, 9000, like a browser would.</span></label>
+            <label><input type="radio" name="m2-q1" value="b"><span>On the laptop, localhost is the laptop itself, so the line looks for Signalith there and finds nothing.</span></label>
+            <label><input type="radio" name="m2-q1" value="c"><span>The laptop&rsquo;s firewall blocks outbound HTTPS until the agent has been installed and trusted.</span></label>
+            <label><input type="radio" name="m2-q1" value="d"><span>The agent port only answers the computer Signalith runs on until you add the laptop as an endpoint.</span></label>
           </div>
-          <p class="q__why" hidden>Every computer reads <code>localhost</code> as itself. Agents need the server&rsquo;s address as they see it, such as its network IP or name, and Signalith adds that address to its certificate so the agent can check it.</p>
+          <p class="q__why" hidden>Every computer reads <code>localhost</code> as itself. Agents need the server&rsquo;s address as they see it, such as its network IP or name, and Signalith adds that address to its certificate so the agent can check it. The Add data page warns when you enter localhost.</p>
         </fieldset>
-        <fieldset class="q" data-q="m2-q2" data-key="ae84b34ca66d80c9d26d1782213d2e6192e3ad412cabeb4be5395bbf41696fff">
-          <legend>Why do agents send to their own port (7779) instead of the web port (9000)?</legend>
+        <fieldset class="q" data-q="m2-q2" data-key="8ffb553510900fbf45af237ffc98637f48842e3a557e6768107b204123ffcbcf">
+          <legend>Your firewall sends syslog over TLS to 6514. An attacker on the same network wants to plant fake firewall events. What stands in the way?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q2" value="a"><span>It is faster, because it skips HTTPS.</span></label>
-            <label><input type="radio" name="q2" value="b"><span>So agent traffic and the web app can be firewalled apart: the agent port serves no web page and no API, only what agents need.</span></label>
-            <label><input type="radio" name="q2" value="c"><span>Because Fluent Bit cannot use port 9000.</span></label>
-            <label><input type="radio" name="q2" value="d"><span>So agents can send without a token.</span></label>
+            <label><input type="radio" name="m2-q2" value="a"><span>Only the source address check: TLS encrypts the stream, but the device proves itself with no certificate or token.</span></label>
+            <label><input type="radio" name="m2-q2" value="b"><span>An agent token, which every syslog device must send in its first line over TLS.</span></label>
+            <label><input type="radio" name="m2-q2" value="c"><span>Nothing at all, because syslog over TLS accepts events from any address on the internet.</span></label>
+            <label><input type="radio" name="m2-q2" value="d"><span>The firewall&rsquo;s certificate, which Signalith checks before it accepts a single line on 6514.</span></label>
           </div>
-          <p class="q__why" hidden>Separating agent traffic from admin traffic means you can open 7779 to every computer while keeping 9000, where people sign in and change settings, open only to the people who need it.</p>
+          <p class="q__why" hidden>Syslog over TLS gives privacy, not identity. Allowed senders narrows who may send, and the host firewall is the real control on Docker Desktop. A SIEM analyst should weigh syslog with that in mind.</p>
         </fieldset>
-        <fieldset class="q" data-q="m2-q3" data-key="8c43e1ee910f3affa92b7be4b0e192bd45f188dabfa1f71acbad23e186ea9c5c">
-          <legend>Fifty web servers share one install line, and one is compromised. Which statement is true?</legend>
+        <fieldset class="q" data-q="m2-q3" data-key="70d02d1996e5c4a11b1778d0e93e07b16d7ed0e544f5caa0688d7fcc905258f5">
+          <legend>Fifty web servers were set up from one install line, and one is compromised. Which statement is true?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q3" value="a"><span>You must revoke the shared token, cutting off all fifty.</span></label>
-            <label><input type="radio" name="q3" value="b"><span>The compromised server can send events in any other server&rsquo;s name.</span></label>
-            <label><input type="radio" name="q3" value="c"><span>Each computer traded the line&rsquo;s token for a key of its own, so it can be cut off by itself and cannot report as another computer.</span></label>
-            <label><input type="radio" name="q3" value="d"><span>Tokens cannot be revoked, only expire.</span></label>
+            <label><input type="radio" name="m2-q3" value="a"><span>Revoking any token takes effect only after Signalith restarts and every agent reconnects.</span></label>
+            <label><input type="radio" name="m2-q3" value="b"><span>You must revoke the line&rsquo;s token, which cuts off all fifty until each is set up again.</span></label>
+            <label><input type="radio" name="m2-q3" value="c"><span>The compromised server can send events in any of the other forty-nine servers&rsquo; names.</span></label>
+            <label><input type="radio" name="m2-q3" value="d"><span>Each computer swapped the line&rsquo;s token for a key of its own, so it can be cut off by itself and cannot report as another.</span></label>
           </div>
-          <p class="q__why" hidden>On first contact the agent swaps the shared token for a key of its own. One computer can then be cut off alone, and an event claiming to come from a different host is marked as a mismatch.</p>
+          <p class="q__why" hidden>On first contact the agent swaps the shared install token for a key of its own. One computer can then be cut off alone, and an event claiming to come from a different host is marked as a mismatch.</p>
         </fieldset>
-        <fieldset class="q" data-q="m2-q4" data-key="3fee2497b2f6f85864376563ad02665f9c8b29ea535709511453d5c03a2106c6">
-          <legend>A firewall can only send plain syslog over UDP. What should you do?</legend>
+        <fieldset class="q" data-q="m2-q4" data-key="e2279d0c087541043b5d680144f47cfab9e29e7d8af1340cb32a42bae4db20bf">
+          <legend>A VPN export says <code>ts=2026-11-03 09:14:22</code>, and the gateway logs in New York time. What does Signalith store?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q4" value="a"><span>Turn on plain syslog and limit Allowed senders to the firewall&rsquo;s address, knowing the events are unencrypted and can be forged by anyone who can reach the port.</span></label>
-            <label><input type="radio" name="q4" value="b"><span>Nothing: plain syslog is on by default.</span></label>
-            <label><input type="radio" name="q4" value="c"><span>Send it to the agent port instead.</span></label>
-            <label><input type="radio" name="q4" value="d"><span>Turn on plain syslog and open UDP 514 to the internet so it always arrives.</span></label>
+            <label><input type="radio" name="m2-q4" value="a"><span>The time the batch arrived, because Signalith never trusts a time that has no zone.</span></label>
+            <label><input type="radio" name="m2-q4" value="b"><span>09:14:22 New York time, because Signalith reads the zone from the server&rsquo;s own settings.</span></label>
+            <label><input type="radio" name="m2-q4" value="c"><span>09:14:22 UTC: a time with no zone is read as UTC, so every event sits five hours early.</span></label>
+            <label><input type="radio" name="m2-q4" value="d"><span>09:14:22 in the zone of the browser that saved the parser, which the parser remembers.</span></label>
           </div>
-          <p class="q__why" hidden>Plain syslog is off by default because it is unencrypted and unauthenticated. When a device can do nothing else, turn it on knowingly and narrow who may send.</p>
+          <p class="q__why" hidden>A time with no zone is read as UTC. A real gateway should be set to write UTC or an offset; until it is, every event from it is off by hours, which breaks timelines and any rule about working hours.</p>
         </fieldset>
-        <fieldset class="q" data-q="m2-q5" data-key="cb036e36c85cedb719c51536d6220e06fe8bf46f00b449026a5ad2b8c980a010">
-          <legend>A custom log line has no time in it. When is the event placed on the timeline?</legend>
+        <fieldset class="q" data-q="m2-q5" data-key="de21272448af7a7463c7e10c0cb43bee7c563c888f5e825d2c037c32da4b102d">
+          <legend>You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again. The reply says <code>duplicates</code> for every line. What now?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q5" value="a"><span>At midnight of the day it arrives.</span></label>
-            <label><input type="radio" name="q5" value="b"><span>It is dropped, because every event needs a time.</span></label>
-            <label><input type="radio" name="q5" value="c"><span>At the time it arrives in Signalith.</span></label>
-            <label><input type="radio" name="q5" value="d"><span>At the time the parser was saved.</span></label>
+            <label><input type="radio" name="m2-q5" value="a"><span>Nothing new was stored; the old events keep their fields. Search them as they are, or send a changed file.</span></label>
+            <label><input type="radio" name="m2-q5" value="b"><span>Signalith stored a second copy with the new fields, so every count is now doubled.</span></label>
+            <label><input type="radio" name="m2-q5" value="c"><span>The parser change failed to save, which is what the <code>duplicates</code> count is warning you about.</span></label>
+            <label><input type="radio" name="m2-q5" value="d"><span>The second send replaced the first, so the stored events now have the new fields.</span></label>
           </div>
-          <p class="q__why" hidden>Without an event time, Signalith stamps the event when it arrives. That is fine for a test, but for real logs map the time field, or a late batch will look like it happened now.</p>
+          <p class="q__why" hidden>Each record&rsquo;s ID comes from the sender, the tag and the batch, so a re-sent batch is recognised and skipped. Stored events keep the fields they had. That protects against retries; it is also why the parser must be right before the first send.</p>
         </fieldset>
-        <fieldset class="q" data-q="m2-q6" data-key="5a0666ebe57ee9190837769c404b9a45e330662f933cef397c64556cce4053d6">
-          <legend>On the Data sources page, a firewall that normally sends all day shows <b>80% below usual</b>. What is the most useful first step?</legend>
+        <fieldset class="q" data-q="m2-q6" data-key="c46df4cdcc097bfefaae14ee1454269646624409579f97a41049070b706707ff">
+          <legend>On Data sources, a domain controller&rsquo;s Windows events show <b>Stopped</b> while its osquery row still says <b>Sending</b>. Most useful first step?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="q6" value="a"><span>Ignore it until it says Stopped.</span></label>
-            <label><input type="radio" name="q6" value="b"><span>Delete the source and add it again.</span></label>
-            <label><input type="radio" name="q6" value="c"><span>Open the source, compare its events per hour with the past week, and check the sender, because a detection cannot fire on data that never arrives.</span></label>
-            <label><input type="radio" name="q6" value="d"><span>Lower the Quiet data source after setting so it stops showing.</span></label>
+            <label><input type="radio" name="m2-q6" value="a"><span>Restart Signalith, because a computer cannot be sending and stopped at the same time.</span></label>
+            <label><input type="radio" name="m2-q6" value="b"><span>Raise Quiet data source after on Settings so the row goes back to Quiet.</span></label>
+            <label><input type="radio" name="m2-q6" value="c"><span>Nothing: osquery is still reporting, so the server is covered and the alert will clear by itself.</span></label>
+            <label><input type="radio" name="m2-q6" value="d"><span>Check the log collector on that server and who touched it: logging was stopped while the computer is clearly up.</span></label>
           </div>
-          <p class="q__why" hidden>A source that drops sharply is a blind spot in the making, whether from a broken sender, a full disk or an attacker. Catch it while it is a drop, not after it has gone silent.</p>
+          <p class="q__why" hidden>A host can be half blind. On a domain controller, Windows logs stopping while the machine is up is exactly what an attacker covering their tracks looks like, and every sign-in detection for the domain goes quiet with it.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
@@ -316,7 +360,7 @@ rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the 
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 
