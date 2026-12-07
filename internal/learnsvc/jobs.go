@@ -35,8 +35,10 @@ type Jobs struct {
 	TmpDir     string
 	Version    string
 	UpdateFile string // written by the root helper: the version on offer
-	Log        *slog.Logger
-	Now        func() time.Time
+	// UpgradeStamp is the file unattended upgrades touch after a run.
+	UpgradeStamp string
+	Log          *slog.Logger
+	Now          func() time.Time
 }
 
 func (j *Jobs) now() time.Time {
@@ -80,12 +82,13 @@ func (j *Jobs) due(ctx context.Context, key string, hour int) bool {
 
 // Tick does whatever is due.
 func (j *Jobs) Tick(ctx context.Context) error {
-	if !j.setupDone(ctx) {
-		return nil
-	}
 	now := j.now()
+	// Retention deletes run even while setup is reopened (O-10).
 	if err := j.Store.Sweep(ctx, now); err != nil {
 		return err
+	}
+	if !j.setupDone(ctx) {
+		return nil
 	}
 	if j.due(ctx, "backup_at", backupHour) {
 		if err := j.Backup(ctx, false); err != nil {
@@ -131,6 +134,11 @@ func (j *Jobs) Backup(ctx context.Context, mail bool) error {
 	path, err := KeepBackups(j.BackupDir, b, now, localBackupKeep)
 	if err != nil {
 		return err
+	}
+	if len(b) > MaxBackup*8/10 {
+		j.Store.Tx(ctx, func(tx *sql.Tx) error {
+			return alert(tx, j.Keys, now, "backup.size", fmt.Sprintf("The backup is %d MB, over 80%% of what a mail can carry (%d MB). Ask for help before it grows further.", len(b)>>20, MaxBackup>>20))
+		})
 	}
 	var newestDel int64
 	j.Store.db.QueryRowContext(ctx, `SELECT coalesce(max(at), 0) FROM deletions`).Scan(&newestDel)
@@ -193,7 +201,15 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	if oldestQueued > 0 && now.Unix()-oldestQueued > 3600 {
 		b.WriteString("\nWARNING: a mail has waited over an hour to be sent.\n")
 	}
-	_ = lastSent
+	if n := OwnerMailWaiting(ctx, j.Store); n > 0 {
+		fmt.Fprintf(&b, "\nWARNING: %d alert or backup mails to you could not be sent yet and are retried daily.\n", n)
+	}
+	if lastSent > 0 && now.Unix()-lastSent > 3*86400 {
+		b.WriteString("\nWARNING: no mail has been sent for three days.\n")
+	}
+	if at := j.upgradeStamp(); !at.IsZero() && now.Sub(at) > 3*24*time.Hour {
+		fmt.Fprintf(&b, "\nWARNING: the server's last successful package update was %s.\n", at.UTC().Format("2 January"))
+	}
 	fmt.Fprintf(&b, "\nEvent log: %d entries, head %s\nCompare the head with yesterday's digest if anything looks wrong.\n", entries, head)
 	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
 		if now.UTC().Weekday() == time.Monday {
@@ -229,4 +245,54 @@ func RequestUpdate(requests string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(requests, "update"), nil, 0o600)
+}
+
+// OwnerMailWaiting counts owner mails that failed at least once.
+func OwnerMailWaiting(ctx context.Context, st *Store) int {
+	var n int
+	st.db.QueryRowContext(ctx, `SELECT count(*) FROM mail_queue WHERE kind = 'owner' AND attempts > 0`).Scan(&n)
+	return n
+}
+
+// upgradeStamp is when unattended upgrades last finished (S-04).
+func (j *Jobs) upgradeStamp() time.Time {
+	if j.UpgradeStamp == "" {
+		return time.Time{}
+	}
+	fi, err := os.Stat(j.UpgradeStamp)
+	if err != nil {
+		return time.Time{}
+	}
+	return fi.ModTime()
+}
+
+// RotateBackupKey makes a backup under the new key first and only then
+// stores the key, mailing that backup with the change; the owner is told
+// to keep the old code until the new one passes the check (O-03).
+func (j *Jobs) RotateBackupKey(ctx context.Context, recipient string) error {
+	now := j.now()
+	b, err := MakeBackupTo(ctx, j.Store, j.KeysDir, j.TmpDir, now, recipient)
+	if err != nil {
+		return fmt.Errorf("the backup under the new key failed, so the key was not changed: %w", err)
+	}
+	path, err := KeepBackups(j.BackupDir, b, now, localBackupKeep)
+	if err != nil {
+		return err
+	}
+	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
+		if err := setState(tx, "backup_recipient", []byte(strings.TrimSpace(recipient))); err != nil {
+			return err
+		}
+		if err := setState(tx, "backup_key_at", []byte(fmt.Sprint(now.Unix()))); err != nil {
+			return err
+		}
+		if err := setState(tx, "backup_mailed_at", []byte(fmt.Sprint(now.Unix()))); err != nil {
+			return err
+		}
+		if err := event(tx, now, "backup.key", "The backup key was changed on the owner page."); err != nil {
+			return err
+		}
+		body := "The backup key was changed. The attached backup is the first one under the new key.\n\nKEEP YOUR OLD RECOVERY CODE until this mail has arrived and the new code passes \"Check my recovery code\" on the owner page. Only then destroy the old code, in your password manager and on paper.\n"
+		return queuePayloadOwner(tx, j.Keys, now, "Signalith learn: backup key changed", body, path)
+	})
 }

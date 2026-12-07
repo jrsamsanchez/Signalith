@@ -6,12 +6,14 @@
 # server in the Hetzner Console. Give it no SSH key and no root password;
 # nobody logs in over the network. It holds no secrets; the data keys are
 # made on first boot and stored only as systemd encrypted credentials.
-# Compare this file's SHA-256 with the one in docs/learn-service.md
-# before pasting; the setup page shows the hash of what the server ran.
+# Take this file from the release it names (LEARNSVC below), not from
+# main. That release's notes give its SHA-256; the setup page shows the
+# hash of what the server ran, so the two can be compared on a phone.
 #
-# Then point learn.signalith.io's A record at the server. Open the Hetzner
-# Console's console view: the login screen shows a setup code. Type it on
-# https://learn.signalith.io/setup/.
+# Reserve the IP and point learn.signalith.io at it before creating the
+# server (docs/learn-service.md). When the server is up, open the Hetzner
+# Console's console view: the login screen shows a setup code, or the
+# step where setup failed. Type the code on https://learn.signalith.io/setup/.
 ssh_pwauth: false
 disable_root: true
 package_update: true
@@ -57,6 +59,9 @@ write_files:
           # and may open nothing but the mail port.
           meta skuid "learnsvc" tcp dport 587 accept
           meta skuid "learnsvc" counter drop
+          # Ubuntu's package mirrors are plain http (apt checks the
+          # signatures); only apt's own download user may use port 80.
+          meta skuid "_apt" tcp dport 80 accept
           meta l4proto { icmp, ipv6-icmp } accept
           udp dport { 53, 123 } accept
           tcp dport { 53, 443 } accept
@@ -77,6 +82,12 @@ write_files:
         }
       }
       learn.signalith.io {
+        # Port 80 is closed: certificates come by the TLS-ALPN challenge.
+        tls {
+          issuer acme {
+            disable_http_challenge
+          }
+        }
         header {
           Strict-Transport-Security "max-age=63072000; includeSubDomains"
           -Server
@@ -91,13 +102,16 @@ write_files:
     content: |
       [Unit]
       Description=Signalith learn email gate
-      After=network-online.target
-      Wants=network-online.target
+      After=network-online.target learnsvc-recover.service
+      Wants=network-online.target learnsvc-recover.service
+      # Never give up restarting (S-08).
+      StartLimitIntervalSec=0
       [Service]
       User=learnsvc
       Group=learnsvc
       ExecStart=/usr/local/bin/learnsvc serve
       Restart=on-failure
+      RestartSec=5
       StateDirectory=learnsvc
       StateDirectoryMode=0700
       # Update and restore requests live on tmpfs: an opened restore
@@ -116,6 +130,9 @@ write_files:
       ProtectSystem=strict
       ProtectHome=yes
       PrivateTmp=yes
+      PrivateUsers=yes
+      NoExecPaths=/
+      ExecPaths=/usr/local/bin/learnsvc
       PrivateDevices=yes
       ProtectKernelTunables=yes
       ProtectKernelModules=yes
@@ -154,6 +171,7 @@ write_files:
     content: |
       [Unit]
       Description=Install a learnsvc update or restore
+      OnFailure=learnsvc-failed@%n.service
       [Service]
       Type=oneshot
       ExecStart=/usr/local/bin/learnsvc helper run
@@ -164,19 +182,61 @@ write_files:
       ProtectKernelLogs=yes
       ProtectControlGroups=yes
       ProtectSystem=strict
-      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /usr/local/bin /var/cache/learnsvc-build /run
+      ReadWritePaths=/var/lib/learnsvc /var/lib/learnsvc-rollback /etc/learnsvc /usr/local/bin /var/cache/learnsvc-build /run
+  # At boot, before the service: undo an update a reboot interrupted.
+  - path: /etc/systemd/system/learnsvc-recover.service
+    content: |
+      [Unit]
+      Description=Undo an interrupted learnsvc update
+      Before=learnsvc.service
+      OnFailure=learnsvc-failed@%n.service
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/learnsvc helper recover
+      NoNewPrivileges=yes
+      ProtectHome=yes
+      PrivateTmp=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectSystem=strict
+      ReadWritePaths=/var/lib/learnsvc /var/lib/learnsvc-rollback /etc/learnsvc /usr/local/bin /var/cache/learnsvc-build /run
+      [Install]
+      WantedBy=multi-user.target
+  # A failed server job leaves a note the service mails to the owner.
+  - path: /etc/systemd/system/learnsvc-failed@.service
+    content: |
+      [Unit]
+      Description=Tell the owner that %i failed
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/learnsvc helper failed %i
+      NoNewPrivileges=yes
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateNetwork=yes
+      ProtectSystem=strict
+      ReadWritePaths=/var/lib/learnsvc
+  - path: /etc/systemd/system/apt-daily-upgrade.service.d/learnsvc.conf
+    content: |
+      [Unit]
+      OnFailure=learnsvc-failed@%n.service
   - path: /etc/systemd/system/learnsvc-check.service
     content: |
       [Unit]
       Description=Look for a newer learnsvc release
+      OnFailure=learnsvc-failed@%n.service
       [Service]
       Type=oneshot
       ExecStart=/usr/local/bin/learnsvc helper check
       NoNewPrivileges=yes
       ProtectHome=yes
       PrivateTmp=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
       ProtectSystem=strict
-      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /run /var/cache/learnsvc-build
+      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /run
   - path: /etc/systemd/system/learnsvc-check.timer
     content: |
       [Unit]
@@ -198,6 +258,41 @@ write_files:
       [Service]
       Type=oneshot
       ExecStart=/usr/local/bin/learnsvc setup new-code -if-needed
+      NoNewPrivileges=yes
+      ProtectHome=yes
+      PrivateTmp=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectKernelTunables=yes
+      ProtectControlGroups=yes
+      ProtectSystem=strict
+      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /run
+      # The check that nothing listens on port 22 needs the host's view.
+      RestrictAddressFamilies=AF_UNIX AF_NETLINK
+      CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER
+  # Lock root again an hour after a console repair (G-23).
+  - path: /etc/systemd/system/learnsvc-relock.service
+    content: |
+      [Unit]
+      Description=Lock root again after a console repair
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/learnsvc relock
+      NoNewPrivileges=yes
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateNetwork=yes
+      ProtectSystem=strict
+      ReadWritePaths=/etc /run
+  - path: /etc/systemd/system/learnsvc-relock.timer
+    content: |
+      [Unit]
+      Description=Lock root again after a console repair
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec=10min
+      [Install]
+      WantedBy=timers.target
   - path: /etc/systemd/system/learnsvc-setup-code.timer
     content: |
       [Unit]
@@ -217,28 +312,63 @@ write_files:
       Unattended-Upgrade::Automatic-Reboot "true";
       Unattended-Upgrade::Automatic-Reboot-Time "04:40";
       Unattended-Upgrade::Remove-Unused-Dependencies "true";
+  # Every first-boot step in one script that stops at the first failure
+  # and says where on the console login screen (S-03).
+  - path: /usr/local/sbin/learnsvc-firstboot
+    permissions: "0700"
+    content: |
+      #!/bin/sh
+      set -eu
+      LEARNSVC=v0.4.5
+      step=0
+      what=start
+      failed() {
+        mkdir -p /etc/issue.d
+        printf '\nSignalith learn server: SETUP FAILED at step %s (%s).\nNothing was started. Delete this server and build a new one.\n\n' "$step" "$what" > /etc/issue.d/learnsvc-failed.issue
+        systemctl disable --now learnsvc.service caddy.service >/dev/null 2>&1 || true
+        agetty --reload >/dev/null 2>&1 || true
+      }
+      trap 'rc=$?; [ "$rc" -eq 0 ] || failed' EXIT
+      next() { step=$((step + 1)); what=$1; echo "learnsvc first boot, step $step: $what"; }
+      apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "$@"; }
+
+      next "packages are present"
+      for c in nft go gpg curl agetty; do command -v "$c" >/dev/null; done
+      next "remove the SSH server"
+      apt purge -y openssh-server
+      next "lock root"
+      passwd -l root
+      next "console only, no serial login"
+      systemctl mask serial-getty@ttyS0.service
+      next "firewall"
+      nft -f /etc/nftables.conf
+      systemctl enable nftables
+      next "check Caddy's signing key"
+      curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o /run/caddy.key
+      test "$(gpg --show-keys --with-colons /run/caddy.key | grep -c '^pub:')" = 1
+      gpg --show-keys --with-colons /run/caddy.key | grep -qx 'fpr:::::::::65760C51EDEA2017CEA2CA15155B6D79CA56EA34:'
+      next "install Caddy"
+      gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg /run/caddy.key
+      echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy-stable.list
+      echo 'Unattended-Upgrade::Origins-Pattern { "site=dl.cloudsmith.io"; };' > /etc/apt/apt.conf.d/53caddy-upgrades
+      apt update
+      # Keep the Caddyfile written above (S-02).
+      apt install -y -o Dpkg::Options::=--force-confold caddy
+      next "build learnsvc $LEARNSVC"
+      mkdir -p -m 0700 /var/cache/learnsvc-build /var/lib/learnsvc-rollback
+      env HOME=/var/cache/learnsvc-build GOPATH=/var/cache/learnsvc-build/go GOCACHE=/var/cache/learnsvc-build/cache GOBIN=/usr/local/bin GOTOOLCHAIN=auto GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS="-mod=readonly -trimpath" CGO_ENABLED=0 go install "github.com/jrsamsanchez/signalith/cmd/learnsvc@$LEARNSVC"
+      test "$(/usr/local/bin/learnsvc version)" = "$LEARNSVC"
+      next "record what this server was built from"
+      mkdir -p -m 0755 /etc/learnsvc
+      sha256sum /var/lib/cloud/instance/user-data.txt | cut -d" " -f1 > /etc/learnsvc/cloud-init.sha256
+      chmod 0644 /etc/learnsvc/cloud-init.sha256
+      next "make the data keys"
+      /usr/local/bin/learnsvc init-keys
+      next "start the service"
+      systemctl daemon-reload
+      systemctl enable --now learnsvc.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer learnsvc-relock.timer
+      systemctl enable learnsvc-recover.service
+      systemctl restart caddy
+      echo "learnsvc first boot finished"
 runcmd:
-  # Nobody logs in over the network: no SSH server, root locked.
-  - apt-get purge -y openssh-server
-  - passwd -l root
-  # Only the Hetzner Console's screen shows a login prompt.
-  - systemctl mask serial-getty@ttyS0.service
-  - systemctl enable --now nftables
-  - nft -f /etc/nftables.conf
-  # Caddy from its own signed repository. The signing key is checked
-  # against its published fingerprint in the same shell as everything
-  # that trusts it; if any step fails, the server powers off rather than
-  # run with an unchecked source.
-  - sh -ec 'curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o /tmp/caddy.key; gpg --show-keys --with-colons /tmp/caddy.key | grep -qx "fpr:::::::::65760C51EDEA2017CEA2CA15155B6D79CA56EA34:"; gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg /tmp/caddy.key; echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy-stable.list; echo "Unattended-Upgrade::Origins-Pattern { \"site=dl.cloudsmith.io\"; };" > /etc/apt/apt.conf.d/53caddy-upgrades; apt-get update; apt-get install -y caddy' || poweroff
-  # learnsvc, built from a pinned commit through the Go module proxy and
-  # checked against the Go checksum database; Ubuntu's go fetches the Go
-  # version the module asks for and checks it the same way.
-  - mkdir -p /var/cache/learnsvc-build
-  - env HOME=/var/cache/learnsvc-build GOPATH=/var/cache/learnsvc-build/go GOCACHE=/var/cache/learnsvc-build/cache GOBIN=/usr/local/bin GOTOOLCHAIN=auto GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS="-mod=readonly -trimpath" CGO_ENABLED=0 go install github.com/jrsamsanchez/signalith/cmd/learnsvc@LEARNSVC_COMMIT
-  - mkdir -p -m 0755 /etc/learnsvc
-  - sh -c 'sha256sum /var/lib/cloud/instance/user-data.txt | cut -d" " -f1 > /etc/learnsvc/cloud-init.sha256'
-  - chmod 0644 /etc/learnsvc/cloud-init.sha256
-  - /usr/local/bin/learnsvc init-keys
-  - systemctl daemon-reload
-  - systemctl enable --now learnsvc.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer
-  - systemctl restart caddy
+  - [/usr/local/sbin/learnsvc-firstboot]

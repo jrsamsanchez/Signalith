@@ -56,7 +56,12 @@ tab, so fix those before you tag.
    what's new and what to do before upgrading, and move the Docker quick start to the
    new version: set `${SIGNALITH_VERSION:-<version>}` in `deploy/docker/docker-compose.yml`
    and `docker-compose.server.yml`. The Release workflow refuses a tag whose quick start
-   names another version, so someone who checks out the tag runs that release. Merge it
+   names another version, so someone who checks out the tag runs that release. In the
+   same commit, set `LEARNSVC=v<version>` in `deploy/learnsvc/cloud-init.yaml` and add a
+   line to the release notes with that file's SHA-256 (`sha256sum
+   deploy/learnsvc/cloud-init.yaml`): the [course sign-up server](learn-service.md) is
+   built from the file at the tag, and its owner compares the hash on a phone. A test
+   fails until both are set. Merge it
    and wait for CI on `main` to pass. Until the tag's image is published, which takes
    about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
    soon after merging.

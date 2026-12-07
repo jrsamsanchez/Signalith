@@ -23,13 +23,18 @@
   async function call(path, body, extra) {
     const headers = { 'Content-Type': 'application/json' };
     if (setupSession) headers['X-Setup-Session'] = setupSession;
-    const r = await fetch(path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: Object.assign(headers, extra || {}),
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
+    let r;
+    try {
+      r = await fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: Object.assign(headers, extra || {}),
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+    } catch (_) {
+      throw new Error('The server did not answer. Check your connection and try again in a minute.');
+    }
     let j = {};
     try { j = await r.json(); } catch (_) { j = {}; }
     if (!r.ok) throw new Error(j.error || 'The server did not answer. Try again in a minute.');

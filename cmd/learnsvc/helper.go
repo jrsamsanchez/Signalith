@@ -1,6 +1,8 @@
 // Copyright 2026 The Signalith authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build linux
+
 package main
 
 // The root helper does the two things the sandboxed service may not:
@@ -40,9 +42,22 @@ const (
 	buildDir   = "/var/cache/learnsvc-build"
 	runtimeDir = "/run/learnsvc"
 	maxDB      = 4 * learnsvc.MaxBackup
+	// holdName, in the state folder, tells the service to refuse changes
+	// while a new version is checked.
+	holdName = "update-hold"
 )
 
-func run(name string, args ...string) error {
+var (
+	// rollbackDir holds, root-only, what an update in progress needs to
+	// be undone; it is empty except during an update. The first-boot
+	// script makes it (the helper's sandbox cannot create it).
+	rollbackDir = "/var/lib/learnsvc-rollback"
+	// offeredRoot is the version on offer, written only by root.
+	offeredRoot = "/etc/learnsvc/offered"
+)
+
+// run runs a system command (a variable so tests can record instead).
+var run = func(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
@@ -156,17 +171,20 @@ func takeRequest(req *os.Root, name string, max int64) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	b, err := readOwned(req, name, max)
-	req.Remove(name)
+	req.RemoveAll(name)
 	if err != nil {
 		return nil, false, fmt.Errorf("request %s refused: %w", name, err)
 	}
 	return b, true, nil
 }
 
+// note leaves a line for the service, which mails it to the owner when
+// it next starts; lines left before it starts are kept.
 func note(text string) {
 	state, err := openState()
 	if err == nil {
-		err = writeOwned(state, "helper-note", []byte(text+"\n"))
+		old, _ := readOwned(state, "helper-note", 4096)
+		err = writeOwned(state, "helper-note", append(old, []byte(text+"\n")...))
 		state.Close()
 	}
 	if err != nil {
@@ -329,80 +347,236 @@ func goEnv() []string {
 	}
 }
 
-// latestRelease asks the Go tool for the module's latest release, which
-// skips pre-releases and versions the project has retracted.
-func latestRelease(ctx context.Context) (string, error) {
-	cmd := exec.CommandContext(ctx, "/usr/bin/go", "list", "-m", "-json", modPath+"@latest")
-	cmd.Env = goEnv()
-	cmd.Dir = buildDir
-	out, err := cmd.Output()
+// The release to offer comes from the repository's published GitHub
+// release, not from the Go proxy's version list, which lags and lists any
+// pushed tag (S-06, S-15). A release is offered only if its commit is on
+// main, passed the required CI check, and changed learnsvc since the
+// running version. The version offered is kept in a root-owned file, and
+// an update installs exactly that version.
+var (
+	githubAPI  = "https://api.github.com"
+	githubRepo = "jrsamsanchez/Signalith"
+	apiClient  = &http.Client{Timeout: 30 * time.Second}
+)
+
+// learnsvcFiles are the paths whose change makes a release worth
+// installing on the learn server.
+var learnsvcFiles = []string{"cmd/learnsvc/", "internal/learnsvc/", "go.mod", "go.sum"}
+
+func getJSON(ctx context.Context, path string, into any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAPI+path, nil)
 	if err != nil {
-		return "", fmt.Errorf("go list: %w", err)
+		return err
 	}
-	var m struct{ Version string }
-	if err := json.Unmarshal(out, &m); err != nil {
-		return "", err
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := apiClient.Do(req)
+	if err != nil {
+		return err
 	}
-	if v, ok := parseVersion(m.Version); !ok || v.pre {
-		return "", fmt.Errorf("no release found (latest is %q)", m.Version)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GitHub answered %s for %s", resp.Status, path)
 	}
-	return m.Version, nil
+	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(into)
 }
 
-// newer returns the release to offer, or "" when the running one is the
-// newest.
-func newer(ctx context.Context) (string, error) {
+// latestRelease is the repository's latest published release: not a
+// draft, not a pre-release, and named vX.Y.Z.
+func latestRelease(ctx context.Context) (string, error) {
+	var r struct {
+		Tag        string `json:"tag_name"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+	}
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/releases/latest", &r); err != nil {
+		return "", err
+	}
+	if v, ok := parseVersion(r.Tag); !ok || v.pre || r.Draft || r.Prerelease {
+		return "", fmt.Errorf("the latest release %q is not a plain release", r.Tag)
+	}
+	return r.Tag, nil
+}
+
+// vetRelease checks a release before it is offered or installed: its
+// commit is on main and passed CI. It reports whether learnsvc changed
+// since the running version.
+func vetRelease(ctx context.Context, cur, tag string) (changed bool, err error) {
+	var onMain struct {
+		Status string `json:"status"`
+	}
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/compare/main..."+tag, &onMain); err != nil {
+		return false, err
+	}
+	if onMain.Status != "behind" && onMain.Status != "identical" {
+		return false, fmt.Errorf("%s is not on main (%q)", tag, onMain.Status)
+	}
+	var checks struct {
+		Runs []struct {
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+		} `json:"check_runs"`
+	}
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/commits/"+tag+"/check-runs?check_name=ci-passed&per_page=100", &checks); err != nil {
+		return false, err
+	}
+	passed := false
+	for _, r := range checks.Runs {
+		if r.Name == "ci-passed" && r.Status == "completed" {
+			if r.Conclusion != "success" {
+				return false, fmt.Errorf("%s has a failed CI run", tag)
+			}
+			passed = true
+		}
+	}
+	if !passed {
+		return false, fmt.Errorf("%s has no passed CI run", tag)
+	}
+	if _, ok := parseVersion(cur); !ok {
+		return true, nil
+	}
+	var diff struct {
+		Files []struct {
+			Name string `json:"filename"`
+		} `json:"files"`
+	}
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/compare/"+cur+"..."+tag+"?per_page=300", &diff); err != nil {
+		return false, err
+	}
+	return touchesLearnsvc(len(diff.Files) >= 300, func(yield func(string) bool) {
+		for _, f := range diff.Files {
+			if !yield(f.Name) {
+				return
+			}
+		}
+	}), nil
+}
+
+// touchesLearnsvc is true when any changed file is learnsvc's, or when
+// the list was cut short and so cannot rule it out.
+func touchesLearnsvc(truncated bool, files func(func(string) bool)) bool {
+	if truncated {
+		return true
+	}
+	for f := range files {
+		for _, p := range learnsvcFiles {
+			if f == p || (strings.HasSuffix(p, "/") && strings.HasPrefix(f, p)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// newer returns the release to offer, or "" when there is none.
+func newer(ctx context.Context, cur string) (string, error) {
 	latest, err := latestRelease(ctx)
 	if err != nil {
 		return "", err
 	}
-	cur, ok := parseVersion(version())
 	lv, _ := parseVersion(latest)
-	if ok && !cur.less(lv) {
+	if c, ok := parseVersion(cur); ok && !c.less(lv) {
 		return "", nil
+	}
+	changed, err := vetRelease(ctx, cur, latest)
+	if err != nil || !changed {
+		return "", err
 	}
 	return latest, nil
 }
 
-// helperCheck runs daily: it leaves the version on offer for the owner
-// page, which shows it with its release notes and an Update button.
+// helperCheck runs daily: it records the version on offer in a root-owned
+// file that the owner page shows with its release notes and an Update
+// button.
 func helperCheck(log *slog.Logger) error {
 	syncLatch()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	os.MkdirAll(buildDir, 0o700)
-	v, err := newer(ctx)
+	v, err := newer(ctx, version())
 	if err != nil {
 		return err
 	}
-	state, err := openState()
-	if err != nil {
-		return err
-	}
-	defer state.Close()
 	if v == "" {
-		state.Remove("offered")
+		os.Remove(offeredRoot)
 		return nil
 	}
 	log.Info("update on offer", "version", v)
-	return writeOwned(state, "offered", []byte(v+"\n"))
+	return writeRoot(offeredRoot, []byte(v+"\n"), 0o644)
 }
 
-// update builds the newest release from source through the Go module
-// proxy, checked against the Go checksum database (the Go toolchain the
-// module asks for is fetched and checked the same way, by Ubuntu's go),
-// installs it, and rolls back to the previous binary and the database as
-// it was, held in memory, if the new one does not answer its health check
-// within a minute.
+// readOffered reads the root-owned offered version.
+func readOffered() (string, error) {
+	fi, err := os.Lstat(offeredRoot)
+	if err != nil {
+		return "", err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !fi.Mode().IsRegular() || !ok || st.Uid != 0 || fi.Size() > 64 {
+		return "", errors.New("the offered-version file is not root's own")
+	}
+	b, err := os.ReadFile(offeredRoot)
+	if err != nil {
+		return "", err
+	}
+	v := strings.TrimSpace(string(b))
+	if p, ok := parseVersion(v); !ok || p.pre {
+		return "", fmt.Errorf("the offered version %q is not a release", v)
+	}
+	return v, nil
+}
+
+// writeRoot writes a root-owned file: temporary file, sync, rename.
+func writeRoot(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// update builds the offered release from source through the Go module
+// proxy, checked against the Go checksum database, and installs it.
+//
+// Before the new binary runs, the database and the old binary are copied
+// to root-only files and a "pending" mark is written, so a reboot or a
+// crash at any later point is rolled back at the next boot (helper
+// recover). While the new version is checked, the service refuses every
+// change, so a rollback loses nothing (S-07).
 func update(log *slog.Logger) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	os.MkdirAll(buildDir, 0o700)
-	v, err := newer(ctx)
-	if err != nil || v == "" {
-		note(fmt.Sprintf("An update was asked for, but there is nothing newer to install (%v).", err))
+	cur := version()
+	v, err := readOffered()
+	if err == nil {
+		if lv, _ := parseVersion(v); func() bool { c, ok := parseVersion(cur); return ok && !c.less(lv) }() {
+			err = fmt.Errorf("%s is not newer than %s", v, cur)
+		}
+	}
+	if err == nil {
+		_, err = vetRelease(ctx, cur, v)
+	}
+	if err != nil {
+		note("An update was asked for, but nothing was installed: " + err.Error())
 		return run("systemctl", "restart", "learnsvc.service")
 	}
+	os.MkdirAll(buildDir, 0o700)
 	bin := filepath.Join(buildDir, "bin")
 	os.RemoveAll(bin)
 	cmd := exec.CommandContext(ctx, "/usr/bin/go", "install", modPath+"/cmd/learnsvc@"+v)
@@ -424,8 +598,7 @@ func update(log *slog.Logger) error {
 	}
 	state, err := openState()
 	if err != nil {
-		run("systemctl", "start", "learnsvc.service")
-		return err
+		return errors.Join(err, run("systemctl", "start", "learnsvc.service"))
 	}
 	defer state.Close()
 	// A clean stop checkpoints the write-ahead log away. If one is left,
@@ -434,57 +607,161 @@ func update(log *slog.Logger) error {
 		note("An update to " + v + " was skipped: the database did not close cleanly. Try again later.")
 		return run("systemctl", "start", "learnsvc.service")
 	}
-	db, err := readOwned(state, "learn.db", maxDB)
+	err = saveForRollback(state, cur, v)
 	if err == nil {
-		err = copyFile(binPath, binPath+".prev")
+		err = writeOwned(state, holdName, nil)
 	}
 	if err == nil {
 		err = copyFile(filepath.Join(bin, "learnsvc"), binPath)
 	}
 	if err != nil {
-		note("Installing " + v + " failed before it started; nothing changed.")
-		return errors.Join(err, run("systemctl", "start", "learnsvc.service"))
+		note("Installing " + v + " failed before it started; staying on " + cur + ".")
+		return errors.Join(err, rollBack(state))
 	}
-	note("Updated to " + v + ".")
 	if err := run("systemctl", "start", "learnsvc.service"); err == nil && healthy(v) {
+		state.Remove(holdName)
+		clearRollback()
+		note("Updated to " + v + ".")
 		log.Info("updated", "version", v)
+		// Restart once more so the service mails the note now.
+		return run("systemctl", "restart", "learnsvc.service")
+	}
+	log.Error("update failed its health check; rolling back", "version", v)
+	err = rollBack(state)
+	if err == nil {
+		note("Update to " + v + " failed its health check and was rolled back to " + cur + ".")
+		return run("systemctl", "restart", "learnsvc.service")
+	}
+	return err
+}
+
+// saveForRollback keeps what a rollback needs in a root-only folder: the
+// database, the old binary, and last the mark that an update is under way.
+func saveForRollback(state *os.Root, from, to string) error {
+	clearRollback()
+	db, err := readOwned(state, "learn.db", maxDB)
+	if err != nil {
+		return err
+	}
+	if err := writeRoot(filepath.Join(rollbackDir, "learn.db"), db, 0o600); err != nil {
+		return err
+	}
+	if err := copyFile(binPath, filepath.Join(rollbackDir, "learnsvc")); err != nil {
+		return err
+	}
+	return writeRoot(filepath.Join(rollbackDir, "pending"), []byte(from+" "+to+"\n"), 0o600)
+}
+
+// clearRollback empties the rollback folder, the mark first.
+func clearRollback() {
+	for _, f := range []string{"pending", "learn.db", "learnsvc", "learn.db.tmp", "learnsvc.tmp", "pending.tmp"} {
+		os.Remove(filepath.Join(rollbackDir, f))
+	}
+}
+
+// helperFailed leaves a note that a server job failed; systemd starts it
+// through OnFailure= (S-08).
+func helperFailed(unit string) error {
+	if !validUnit(unit) {
+		return errors.New("not a unit name")
+	}
+	note("The server job " + unit + " failed at " + time.Now().UTC().Format("2006-01-02 15:04 UTC") + ".")
+	return nil
+}
+
+func validUnit(u string) bool {
+	if u == "" || len(u) > 100 {
+		return false
+	}
+	for _, c := range u {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_.@:", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// rollBack puts the saved binary and database back and always tries to
+// start the service again. With nothing saved it only restarts it.
+func rollBack(state *os.Root) error {
+	run("systemctl", "stop", "learnsvc.service")
+	var err error
+	if _, perr := os.Lstat(filepath.Join(rollbackDir, "pending")); perr == nil {
+		err = copyFile(filepath.Join(rollbackDir, "learnsvc"), binPath)
+		if err == nil {
+			var db []byte
+			db, err = os.ReadFile(filepath.Join(rollbackDir, "learn.db"))
+			if err == nil {
+				for _, suffix := range []string{"-wal", "-shm"} {
+					state.Remove("learn.db" + suffix)
+				}
+				err = writeOwned(state, "learn.db", db)
+			}
+		}
+		if err == nil {
+			clearRollback()
+		}
+	}
+	state.Remove(holdName)
+	if err != nil {
+		note("A rollback failed: " + err.Error() + ". The saved copy is kept in " + rollbackDir + ".")
+	}
+	return errors.Join(err, run("systemctl", "start", "learnsvc.service"))
+}
+
+// helperRecover runs at boot before the service: an update that a reboot
+// or a crash interrupted is rolled back.
+func helperRecover() error {
+	if os.Geteuid() != 0 {
+		return errors.New("the helper runs as root")
+	}
+	state, err := openState()
+	if err != nil {
+		return err
+	}
+	defer state.Close()
+	b, err := os.ReadFile(filepath.Join(rollbackDir, "pending"))
+	if errors.Is(err, os.ErrNotExist) {
+		state.Remove(holdName)
+		clearRollback()
 		return nil
 	}
-
-	log.Error("update failed its health check; rolling back", "version", v)
-	run("systemctl", "stop", "learnsvc.service")
-	if err := copyFile(binPath+".prev", binPath); err != nil {
+	if err != nil {
 		return err
 	}
-	for _, suffix := range []string{"-wal", "-shm"} {
-		state.Remove("learn.db" + suffix)
+	from, to, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
+	err = rollBack(state)
+	if err == nil {
+		note("An update to " + to + " was interrupted and was rolled back to " + from + ".")
 	}
-	if err := writeOwned(state, "learn.db", db); err != nil {
-		return err
-	}
-	note("Update to " + v + " failed its health check and was rolled back to " + version() + ".")
-	return run("systemctl", "start", "learnsvc.service")
+	return err
 }
 
 func healthy(v string) bool {
 	c := &http.Client{Timeout: 5 * time.Second}
 	for range 30 {
 		time.Sleep(2 * time.Second)
-		resp, err := c.Get("http://" + listen + "/v1/health")
-		if err != nil {
-			continue
-		}
-		var h struct {
-			OK      bool   `json:"ok"`
-			Version string `json:"version"`
-		}
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&h)
-		resp.Body.Close()
-		if err == nil && h.OK && h.Version == v {
+		if healthOnce(c, "http://"+listen+"/v1/health", v) {
 			return true
 		}
 	}
 	return false
+}
+
+// healthOnce asks the service once: it must answer as version v and pass
+// its self-test.
+func healthOnce(c *http.Client, url, v string) bool {
+	resp, err := c.Get(url)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var h struct {
+		OK      bool   `json:"ok"`
+		Version string `json:"version"`
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&h)
+	return err == nil && resp.StatusCode == http.StatusOK && h.OK && h.Version == v
 }
 
 // copyFile installs a root-owned executable: write, sync, rename.

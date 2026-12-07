@@ -27,7 +27,7 @@ type Store struct {
 
 const schema = `
 CREATE TABLE IF NOT EXISTS addresses (
-	id INTEGER PRIMARY KEY,
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	lookup BLOB NOT NULL UNIQUE,
 	enc BLOB NOT NULL,
 	verified_at INTEGER NOT NULL DEFAULT 0,
@@ -189,4 +189,48 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 		}
 		return nil
 	})
+}
+
+var errSelfTestDone = errors.New("learnsvc: self-test rolled back")
+
+// SelfTest does a sign-up's database and key work in a transaction that
+// is always rolled back, and opens the stored mail password if there is
+// one. The root helper's health check after an update asks for it, so a
+// release that can open its port but not its data is rolled back (S-07).
+func (s *Store) SelfTest(ctx context.Context, k *Keys, now time.Time) error {
+	const addr = "self-test@learn.invalid"
+	lookup := k.LookupOf(addr)
+	enc, err := k.SealEmail(addr, lookup)
+	if err != nil {
+		return err
+	}
+	err = s.Tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO addresses (lookup, enc, created_at, last_used) VALUES (?, ?, ?, ?)`, lookup, enc, now.Unix(), now.Unix())
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		var back []byte
+		if err := tx.QueryRowContext(ctx, `SELECT enc FROM addresses WHERE id = ?`, id).Scan(&back); err != nil {
+			return err
+		}
+		if got, err := k.OpenEmail(back, lookup); err != nil || got != addr {
+			return errors.Join(err, errors.New("learnsvc: self-test address did not read back"))
+		}
+		return errSelfTestDone
+	})
+	if !errors.Is(err, errSelfTestDone) {
+		return err
+	}
+	if enc, ok, err := s.GetState(ctx, "mail_password"); err != nil {
+		return err
+	} else if ok {
+		if _, err := k.OpenSecret("mail_password", enc); err != nil {
+			return fmt.Errorf("learnsvc: the mail password does not open: %w", err)
+		}
+	}
+	return nil
 }

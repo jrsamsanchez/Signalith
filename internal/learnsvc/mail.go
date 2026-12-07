@@ -18,6 +18,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -211,20 +212,20 @@ func (m *Mailer) Run(ctx context.Context) {
 // Drain sends up to max due mails and returns how many went.
 func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
 	n := m.now().Unix()
-	rows, err := m.Store.db.QueryContext(ctx, `SELECT id, kind, address_id, payload, attempts FROM mail_queue WHERE next_try <= ? ORDER BY id LIMIT ?`, n, max)
+	rows, err := m.Store.db.QueryContext(ctx, `SELECT id, kind, address_id, payload, attempts, created FROM mail_queue WHERE next_try <= ? ORDER BY id LIMIT ?`, n, max)
 	if err != nil {
 		return 0, err
 	}
 	type item struct {
-		id, addr int64
-		kind     string
-		payload  []byte
-		attempts int
+		id, addr, created int64
+		kind              string
+		payload           []byte
+		attempts          int
 	}
 	var items []item
 	for rows.Next() {
 		var it item
-		if err := rows.Scan(&it.id, &it.kind, &it.addr, &it.payload, &it.attempts); err != nil {
+		if err := rows.Scan(&it.id, &it.kind, &it.addr, &it.payload, &it.attempts, &it.created); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -238,6 +239,7 @@ func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
 			err = m.Sender.Send(ctx, msg)
 		}
 		var perm PermanentError
+		owner := it.addr == 0 && it.kind == "owner"
 		switch {
 		case err == nil:
 			sent++
@@ -245,8 +247,19 @@ func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
 			if err == nil {
 				err = m.Store.SetState(ctx, "mail_ok_at", []byte(fmt.Sprint(m.now().Unix())))
 			}
-		case errors.As(err, &perm) || it.attempts >= 8 || errors.Is(err, errGone):
-			m.Log.Warn("mail dropped", "kind", it.kind, "err", err)
+		case owner:
+			// Owner mail (alerts, backups) is never dropped: after a day of
+			// quick retries it is tried daily, and the owner page and the
+			// digest show how many are waiting (O-04).
+			wait := int64(30) << min(it.attempts, 8)
+			if it.attempts >= 8 {
+				wait = 86400
+			}
+			m.Log.Warn("owner mail failed; will retry", "in_s", wait, "smtp", smtpCode(err))
+			_, err = m.Store.db.ExecContext(ctx, `UPDATE mail_queue SET attempts = attempts + 1, next_try = ? WHERE id = ?`, n+wait, it.id)
+		case errors.As(err, &perm) || it.attempts >= 8 || errors.Is(err, errGone) || (it.kind == "verify" && n-it.created > int64(verifyTTL/time.Second)):
+			// A learner mail whose link has died is not worth sending.
+			m.Log.Warn("mail dropped", "kind", it.kind, "smtp", smtpCode(err))
 			m.Store.Tx(ctx, func(tx *sql.Tx) error {
 				if it.addr != 0 && errors.As(err, &perm) {
 					tx.Exec(`UPDATE addresses SET refusals = refusals + 1 WHERE id = ?`, it.addr)
@@ -257,7 +270,7 @@ func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
 			err = nil
 		default:
 			wait := int64(30) << it.attempts
-			m.Log.Warn("mail failed; will retry", "kind", it.kind, "in_s", wait, "err", err)
+			m.Log.Warn("mail failed; will retry", "kind", it.kind, "in_s", wait, "smtp", smtpCode(err))
 			_, err = m.Store.db.ExecContext(ctx, `UPDATE mail_queue SET attempts = attempts + 1, next_try = ? WHERE id = ?`, n+wait, it.id)
 		}
 		if err != nil {
@@ -328,4 +341,20 @@ func ownerFooter(base, pause string) string {
 		return ""
 	}
 	return "\n\n--\nPause new sign-ups (this link can only pause): " + base + "/owner/pause/#t=" + pause + "\n"
+}
+
+// smtpCode is all that is logged about a send failure: a mail server's
+// reply text can quote the recipient's address (P-08).
+func smtpCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var te *textproto.Error
+	if errors.As(err, &te) {
+		return strconv.Itoa(te.Code)
+	}
+	if errors.Is(err, errGone) {
+		return "gone"
+	}
+	return "no reply"
 }

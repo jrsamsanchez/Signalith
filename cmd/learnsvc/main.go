@@ -1,6 +1,8 @@
 // Copyright 2026 The Signalith authors
 // SPDX-License-Identifier: Apache-2.0
 
+//go:build linux
+
 // Command learnsvc runs the email gate for the Signalith Fundamentals
 // course on learn.signalith.io: sign-up with a verified address, the owner
 // page, backups and alerts. See docs/learn-service.md.
@@ -9,7 +11,8 @@
 //	learnsvc init-keys             first boot, root: make the data keys
 //	learnsvc setup new-code        root, console only: a setup code on tty1
 //	learnsvc setup reset           root, console only: drop lost passkeys
-//	learnsvc helper run|check      root: updates and restores on request
+//	learnsvc helper run|check|recover  root: updates and restores on request
+//	learnsvc relock                root, timer: lock root again after a repair
 package main
 
 import (
@@ -34,10 +37,16 @@ import (
 
 // Fixed places on the server; cloud-init and the systemd units use the
 // same paths.
+var (
+	stateDir = "/var/lib/learnsvc"
+	binPath  = "/usr/local/bin/learnsvc"
+	// latchFile is root's own record that setup finished once. The
+	// service cannot remove it; only a fresh server is without it.
+	latchFile = "/etc/learnsvc/setup-done"
+)
+
 const (
-	stateDir  = "/var/lib/learnsvc"
 	credsDir  = "/etc/learnsvc/creds"
-	binPath   = "/usr/local/bin/learnsvc"
 	listen    = "127.0.0.1:8475"
 	origin    = "https://learn.signalith.io"
 	rpID      = "learn.signalith.io"
@@ -48,9 +57,6 @@ const (
 	// The setup code is shown through agetty's /run/issue.d (tmpfs), so it
 	// is never written to disk.
 	issueFile = "/run/issue.d/learnsvc-setup.issue"
-	// latchFile is root's own record that setup finished once. The
-	// service cannot remove it; only a fresh server is without it.
-	latchFile = "/etc/learnsvc/setup-done"
 )
 
 func dbPath() string { return filepath.Join(stateDir, "learn.db") }
@@ -59,7 +65,6 @@ func dbPath() string { return filepath.Join(stateDir, "learn.db") }
 // restore bundle never reaches the disk.
 func requestsDir() string    { return "/run/learnsvc/requests" }
 func codeFile() string       { return filepath.Join(stateDir, "setup-code") }
-func offeredFile() string    { return filepath.Join(stateDir, "offered") }
 func restoredFile() string   { return filepath.Join(stateDir, "restored") }
 func helperNoteFile() string { return filepath.Join(stateDir, "helper-note") }
 
@@ -104,9 +109,18 @@ func main() {
 			err = helperRun(log)
 		case "check":
 			err = helperCheck(log)
+		case "recover":
+			err = helperRecover()
+		case "failed":
+			if len(os.Args) < 4 {
+				usage()
+			}
+			err = helperFailed(os.Args[3])
 		default:
 			usage()
 		}
+	case "relock":
+		err = relock(time.Now())
 	case "version":
 		fmt.Println(version())
 	default:
@@ -119,7 +133,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: learnsvc serve | init-keys | setup new-code | setup reset | helper run | helper check | version")
+	fmt.Fprintln(os.Stderr, "usage: learnsvc serve | init-keys | setup new-code | setup reset | helper run | helper check | helper recover | relock | version")
 	os.Exit(2)
 }
 
@@ -160,8 +174,8 @@ func serve(log *slog.Logger) error {
 	// owner alert, so updates and rollbacks are never silent.
 	if b, err := os.ReadFile(helperNoteFile()); err == nil {
 		note := strings.TrimSpace(string(b))
-		if len(note) > 300 {
-			note = note[:300]
+		if len(note) > 1000 {
+			note = note[:1000]
 		}
 		if err := learnsvc.Note(ctx, st, keys, time.Now(), "helper", note); err != nil {
 			return err
@@ -172,7 +186,7 @@ func serve(log *slog.Logger) error {
 	hash, _ := os.ReadFile(cloudInit)
 	owner := &learnsvc.Owner{Store: st, Keys: keys, RPID: rpID, Origin: origin}
 	setup := &learnsvc.Setup{Store: st, Keys: keys, Owner: owner, CodeFile: codeFile(), Requests: requestsDir(), CloudInitHash: strings.TrimSpace(string(hash))}
-	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredFile(), Log: log}
+	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredRoot, UpgradeStamp: "/var/lib/apt/periodic/upgrade-stamp", Log: log}
 	mailer := &learnsvc.Mailer{
 		Store: st, Keys: keys, BaseURL: origin, Log: log,
 		Owner: st.OwnerAddress,
@@ -181,7 +195,7 @@ func serve(log *slog.Logger) error {
 			Password: func(ctx context.Context) (string, error) { return st.MailPassword(ctx, keys) },
 		},
 	}
-	srv := &learnsvc.Server{Gate: &learnsvc.Gate{Store: st, Keys: keys}, Owner: owner, Setup: setup, Jobs: jobs, Origin: origin, Requests: requestsDir(), Version: version(), Log: log}
+	srv := &learnsvc.Server{Gate: &learnsvc.Gate{Store: st, Keys: keys}, Owner: owner, Setup: setup, Jobs: jobs, Origin: origin, Requests: requestsDir(), Version: version(), Log: log, Hold: filepath.Join(stateDir, holdName)}
 	if err := os.MkdirAll(jobs.TmpDir, 0o700); err != nil {
 		return err
 	}
@@ -343,4 +357,59 @@ func resetAsService() error {
 	}
 	defer st.Close()
 	return learnsvc.ResetOwner(context.Background(), st, keys, time.Now())
+}
+
+// relockState is root's record of when root's password was first seen
+// unlocked with nobody logged in (tmpfs: a reboot starts it again).
+const relockState = "/run/learnsvc-relock"
+
+// relock runs from a timer. "Reset root password" in the Hetzner Console
+// leaves root with a password until someone locks it again (G-23, S-13).
+// Once root has been unlocked for an hour with nobody logged in on the
+// console, lock it.
+func relock(now time.Time) error {
+	if os.Geteuid() != 0 {
+		return errors.New("run as root")
+	}
+	out, err := exec.Command("passwd", "-S", "root").Output()
+	if err != nil {
+		return err
+	}
+	who, err := exec.Command("who").Output()
+	if err != nil {
+		return err
+	}
+	var since time.Time
+	if b, err := os.ReadFile(relockState); err == nil {
+		since, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	}
+	switch relockAction(string(out), string(who), since, now) {
+	case "lock":
+		os.Remove(relockState)
+		fmt.Println("root was unlocked for an hour with nobody logged in: locking it")
+		return run("passwd", "-l", "root")
+	case "watch":
+		if since.IsZero() {
+			return os.WriteFile(relockState, []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o600)
+		}
+	case "clear":
+		os.Remove(relockState)
+	}
+	return nil
+}
+
+// relockAction decides from `passwd -S root` and `who`: "clear" when root
+// is locked or someone is logged in, "lock" after an hour unlocked and
+// alone, else "watch".
+func relockAction(passwdS, who string, since, now time.Time) string {
+	if f := strings.Fields(passwdS); len(f) >= 2 && f[1] == "L" {
+		return "clear"
+	}
+	if strings.TrimSpace(who) != "" {
+		return "clear"
+	}
+	if !since.IsZero() && now.Sub(since) >= time.Hour {
+		return "lock"
+	}
+	return "watch"
 }

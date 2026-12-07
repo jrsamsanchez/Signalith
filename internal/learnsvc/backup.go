@@ -23,7 +23,7 @@ import (
 
 // MaxBackup is the largest backup a restore takes: below what a mail can
 // carry, so every backup that was mailed can be restored.
-const MaxBackup = 20 << 20
+const MaxBackup = 17 << 20 // about 23 MB once base64-encoded in a mail, under Gmail's 25 MB
 
 type backupMeta struct {
 	Created       int64  `json:"created"`
@@ -47,7 +47,12 @@ func MakeBackup(ctx context.Context, st *Store, keysDir, tmpDir string, now time
 	if err != nil || !ok {
 		return nil, errors.Join(err, errors.New("learnsvc: no backup key yet"))
 	}
-	recipient, err := age.ParseX25519Recipient(string(rcp))
+	return MakeBackupTo(ctx, st, keysDir, tmpDir, now, string(rcp))
+}
+
+// MakeBackupTo makes a backup to the given age recipient.
+func MakeBackupTo(ctx context.Context, st *Store, keysDir, tmpDir string, now time.Time, rcp string) ([]byte, error) {
+	recipient, err := age.ParseX25519Recipient(strings.TrimSpace(rcp))
 	if err != nil {
 		return nil, err
 	}

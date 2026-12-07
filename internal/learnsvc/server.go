@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,6 +46,10 @@ type Server struct {
 	Requests string // the root helper's request folder
 	Version  string
 	Log      *slog.Logger
+	// Hold, when set, names a file the root helper leaves while it checks
+	// a new version: changes are refused until it is gone, so a rollback
+	// cannot lose a sign-up or bring back a deletion (S-07).
+	Hold string
 
 	limits  *limiter
 	initOne sync.Once
@@ -63,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /v1/health", s.health)
 	mux.HandleFunc("GET /v1/pass-key", s.passKey)
+	mux.HandleFunc("GET /v1/up", s.up)
 	mux.HandleFunc("GET /v1/challenge", s.api(func(r *http.Request, _ map[string]any) (any, error) {
 		return map[string]any{"challenge": s.Gate.Challenge(), "bits": ChallengeBits}, nil
 	}))
@@ -90,6 +96,9 @@ func (s *Server) Handler() http.Handler {
 		return map[string]any{"ok": true}, s.Gate.Leave(r.Context(), str(in, "kind"), str(in, "t"))
 	}))
 	mux.HandleFunc("POST /v1/owner/pause-link", s.api(func(r *http.Request, in map[string]any) (any, error) {
+		if !s.limits.allow("pause", network(r), 10, time.Hour) {
+			return nil, ErrBusy
+		}
 		return map[string]any{"ok": true}, s.Owner.PauseByLink(r.Context(), str(in, "t"))
 	}))
 	mux.HandleFunc("POST /v1/owner/here", s.api(func(r *http.Request, in map[string]any) (any, error) {
@@ -173,7 +182,21 @@ func (s *Server) Handler() http.Handler {
 		http.SetCookie(w, &http.Cookie{Name: cookieKey, Value: "", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
-	return s.headers(s.gateBeforeSetup(mux))
+	return s.headers(s.holdDuringUpdate(s.gateBeforeSetup(mux)))
+}
+
+// holdDuringUpdate refuses every change while the helper checks an update.
+func (s *Server) holdDuringUpdate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Hold != "" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if _, err := os.Lstat(s.Hold); err == nil {
+				w.Header().Set("Retry-After", "120")
+				http.Error(w, "The server is updating. Try again in two minutes.", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // gateBeforeSetup serves only the setup page and its API until setup is
@@ -182,7 +205,7 @@ func (s *Server) gateBeforeSetup(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.Setup.Done(r.Context()) {
 			p := r.URL.Path
-			if !(strings.HasPrefix(p, "/setup/") || strings.HasPrefix(p, "/v1/setup/") || strings.HasPrefix(p, "/assets/") || p == "/v1/health") {
+			if !(strings.HasPrefix(p, "/setup/") || strings.HasPrefix(p, "/v1/setup/") || strings.HasPrefix(p, "/assets/") || p == "/v1/health" || p == "/v1/up") {
 				if p == "/" {
 					http.Redirect(w, r, "/setup/", http.StatusFound)
 					return
@@ -318,7 +341,7 @@ var errNeedHardware = errors.New("this change needs your hardware key, not the p
 
 // hardwareActions are the changes that need the hardware key itself, so a
 // synced passkey taken with a Google account cannot make them (G-09).
-var hardwareActions = map[string]bool{"backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true}
+var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true}
 
 func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	ctx := r.Context()
@@ -350,11 +373,11 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 		}
 		return ok, s.ownerAlert(ctx, "code.checked", "The recovery code was checked against the newest backup on the owner page.")
 	case "backup-key":
-		// G-13: a backup under the new key goes out at once.
-		if err := SetBackupKey(ctx, s.Owner.Store, s.Owner.Keys, time.Now(), str(in, "recipient")); err != nil {
+		// G-13, O-03: the backup under the new key is made first.
+		if err := s.Jobs.RotateBackupKey(ctx, str(in, "recipient")); err != nil {
 			return nil, ownerError(err.Error())
 		}
-		return ok, s.Jobs.Backup(ctx, true)
+		return ok, nil
 	case "add-passkey":
 		opts, tok, err := s.Owner.BeginRegister(ctx, "owner")
 		return map[string]any{"publicKey": opts, "token": tok}, err
@@ -432,10 +455,24 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		age = time.Now().Unix() - oldest
 	}
 	last, _ := strconv.ParseInt(string(okAt), 10, 64)
+	selfTest := s.Owner.Store.SelfTest(ctx, s.Owner.Keys, time.Now())
+	if selfTest != nil && s.Log != nil {
+		s.Log.Error("health self-test", "err", selfTest)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "setup_done": s.Setup.Done(ctx), "paused": paused,
+		"ok": selfTest == nil, "setup_done": s.Setup.Done(ctx), "paused": paused,
 		"mail_queue_oldest_seconds": age, "last_mail_sent": last, "version": s.Version,
 	})
+}
+
+// up is the outside watch's route (S-08, G-14): only whether the service
+// answers and mail is moving, nothing else.
+func (s *Server) up(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var oldest int64
+	s.Owner.Store.db.QueryRowContext(ctx, `SELECT coalesce(min(created), 0) FROM mail_queue`).Scan(&oldest)
+	mailOK := oldest == 0 || time.Now().Unix()-oldest < 3600
+	writeJSON(w, http.StatusOK, map[string]any{"up": true, "mail_ok": mailOK})
 }
 
 func (s *Server) passKeyInfo() map[string]any {
@@ -473,8 +510,7 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	code := r.FormValue("code")
 	err = s.Setup.Restore(r.Context(), b, code, r.FormValue("allow_older") == "yes")
-	code = strings.Repeat("x", len(code)) // the code is not kept (S2)
-	_ = code
+	r.MultipartForm = nil
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return

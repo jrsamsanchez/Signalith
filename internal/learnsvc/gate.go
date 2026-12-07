@@ -13,12 +13,16 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/bits"
 	"net/mail"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"golang.org/x/net/idna"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Limits of the gate (design section 4.3).
@@ -105,29 +109,58 @@ func leadingZeroBits(sum [32]byte) int {
 }
 
 // CleanAddress returns the bare address, or an error for anything that is
-// not one plain addr-spec (design section 4.6).
+// not one plain addr-spec (design section 4.6). Unicode is normalised to
+// NFC and the domain to its ASCII (IDNA) form, so one mailbox is one row
+// whichever way it is typed (P-06).
 func CleanAddress(s string) (string, error) {
-	s = strings.TrimSpace(s)
+	bad := errors.New("not an address")
+	s = norm.NFC.String(strings.TrimSpace(s))
 	if s == "" || len(s) > 254 {
-		return "", errors.New("not an address")
+		return "", bad
 	}
 	for _, r := range s {
-		if unicode.IsControl(r) || unicode.IsSpace(r) || r == '<' || r == '>' || r == '(' || r == ')' || r == ',' || r == ';' || r == '"' || r == '\\' {
-			return "", errors.New("not an address")
+		if !unicode.IsPrint(r) || unicode.Is(unicode.Cf, r) || unicode.IsSpace(r) || strings.ContainsRune(`<>(),;"\[]`, r) {
+			return "", bad
 		}
 	}
 	a, err := mail.ParseAddress(s)
 	if err != nil || a.Name != "" || a.Address != s {
-		return "", errors.New("not an address")
+		return "", bad
 	}
 	at := strings.LastIndexByte(s, '@')
-	if at < 1 || at == len(s)-1 || !strings.Contains(s[at+1:], ".") {
-		return "", errors.New("not an address")
+	if at < 1 || at > 64 || at == len(s)-1 {
+		return "", bad
 	}
-	// The address is kept and mailed as typed (domain lowercased); its
-	// lookup ignores case, so a learner who types it differently later
+	// Local parts are ASCII only: the mail is sent without SMTPUTF8, and
+	// look-alike forms of one mailbox cannot become two rows (P-06).
+	for i := 0; i < at; i++ {
+		if s[i] >= 0x80 {
+			return "", bad
+		}
+	}
+	domain, err := idna.Lookup.ToASCII(s[at+1:])
+	if err != nil {
+		return "", bad
+	}
+	domain = strings.ToLower(domain)
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 || len(labels[len(labels)-1]) < 2 {
+		return "", bad
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return "", bad
+		}
+		for _, c := range l {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return "", bad
+			}
+		}
+	}
+	// The address is kept and mailed as typed (domain in its ASCII form);
+	// its lookup ignores case, so a learner who types it differently later
 	// still finds their row to delete it.
-	return s[:at] + "@" + strings.ToLower(s[at+1:]), nil
+	return s[:at] + "@" + domain, nil
 }
 
 // canonical is the form an address is limited by: the tag after '+'
@@ -205,17 +238,26 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 	// A silent refusal still commits: the challenge stays spent and the
 	// network count stays counted, so one solved challenge cannot be
 	// replayed against an address limit for free.
-	silent := false
+	silent, busy := false, false
 	err = g.Store.Tx(ctx, func(tx *sql.Tx) error {
 		err := g.sendTx(tx, kind, addr, updates, ch, solution, now, lookup, canonKey, domainKey, netKey)
-		if err == errSilent {
+		switch err {
+		case errSilent:
 			silent = true
+			return nil
+		case ErrBusy:
+			// Committed as well: the challenge is spent and the network
+			// counted, so a busy answer cannot be probed for free (P-01).
+			busy = true
 			return nil
 		}
 		return err
 	})
 	if silent {
 		return nil
+	}
+	if busy && err == nil {
+		return ErrBusy
 	}
 	return err
 }
@@ -226,8 +268,11 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if err := g.checkChallenge(tx, ch, solution); err != nil {
 			return err
 		}
-		// Limits that say nothing about the address get an honest answer.
+		// Every request past the challenge counts against its network,
+		// answered or not.
 		if over, err := overLimit(tx, limitCheck{"net", netKey, n - 3600, perNetworkHour}); err != nil {
+			return err
+		} else if err := logLimit(tx, n, []string{"net"}, netKey); err != nil {
 			return err
 		} else if over {
 			return ErrBusy
@@ -236,13 +281,17 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if err := tx.QueryRow(`SELECT count(CASE WHEN verified = 0 THEN 1 END), count(CASE WHEN verified = 1 THEN 1 END) FROM mail_log WHERE at > ?`, n-86400).Scan(&newToday, &verifiedToday); err != nil {
 			return err
 		}
-		// The honest service-wide limit uses only numbers that say
-		// nothing about this address (L3).
+		// Limits that say nothing about the address get an honest answer:
+		// the service-wide total (L3, P-01) and the mail domain (P-02).
 		if newToday+verifiedToday >= budgetNew+budgetVerified {
 			return ErrBusy
 		}
-		if err := logLimit(tx, n, []string{"net"}, netKey); err != nil {
-			return err
+		if !bigProvider[domainOf(addr)] {
+			if over, err := overLimit(tx, limitCheck{"domain", domainKey, n - 3600, perDomainHour}); err != nil {
+				return err
+			} else if over {
+				return ErrBusy
+			}
 		}
 		// From here on, every refusal is silent.
 		var supp int
@@ -255,7 +304,6 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 			{"addr", canonKey, n - 3600, perAddressHour},
 			{"addr", canonKey, n - 86400, perAddressDay},
 			{"unconf", canonKey, n - 7*86400, unconfirmedSilence},
-			{"domain", domainKey, n - 3600, perDomainHour},
 		} {
 			if over, err := overLimit(tx, c); err != nil {
 				return err
@@ -280,6 +328,12 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 			id, _ = res.LastInsertId()
 		case err != nil:
 			return err
+		case verified == 0 && kind == "verify":
+			// A new link restarts the day an unconfirmed row is kept for,
+			// so the sweep cannot delete it under a fresh link (P-05).
+			if _, err := tx.Exec(`UPDATE addresses SET created_at = ? WHERE id = ?`, n, id); err != nil {
+				return err
+			}
 		}
 		isVerified := 0
 		if verified > 0 {
@@ -293,18 +347,20 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if err := logLimit(tx, n, []string{"addr", "domain"}, canonKey, domainKey); err != nil {
 			return err
 		}
-		if kind == "verify" && verified == 0 {
-			if err := logLimit(tx, n, []string{"unconf"}, canonKey); err != nil {
-				return err
-			}
+		// Every mail counts as unanswered until one of its links is used,
+		// for verified addresses too, so nobody is mailed for ever (P-07).
+		if err := logLimit(tx, n, []string{"unconf"}, canonKey); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(?, ?, ?)`, id, n, isVerified); err != nil {
 			return err
 		}
-		if newToday+verifiedToday+1 == (budgetNew+budgetVerified)*8/10 {
-			if err := alert(tx, g.Keys, now, "budget.80", "Sign-up mail reached 80% of today's budget."); err != nil {
-				return err
-			}
+		used, budget, class := newToday+1, budgetNew, "new"
+		if isVerified == 1 {
+			used, budget, class = verifiedToday+1, budgetVerified, "verified"
+		}
+		if err := budgetAlert(tx, g.Keys, now, class, used, budget); err != nil {
+			return err
 		}
 		tok := ""
 		if kind == "verify" {
@@ -319,6 +375,45 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		}
 		return queueLearnerMail(tx, g.Keys, kind, id, tok, n)
 	}
+}
+
+// bigProvider lists public mail providers that the per-domain cap would
+// close for everyone; the per-address, per-network and daily limits still
+// apply to them (P-02).
+var bigProvider = map[string]bool{
+	"gmail.com": true, "googlemail.com": true, "outlook.com": true, "hotmail.com": true, "live.com": true,
+	"msn.com": true, "yahoo.com": true, "icloud.com": true, "me.com": true, "proton.me": true,
+	"protonmail.com": true, "aol.com": true, "gmx.com": true, "gmx.de": true, "web.de": true,
+	"yandex.com": true, "mail.com": true, "zoho.com": true, "fastmail.com": true,
+}
+
+func domainOf(addr string) string { return addr[strings.LastIndexByte(addr, '@')+1:] }
+
+// budgetAlert tells the owner once a day when a class of the daily mail
+// budget reaches 80% and once when it is used up (P-03).
+func budgetAlert(tx *sql.Tx, k *Keys, now time.Time, class string, used, budget int) error {
+	day := now.UTC().Format("2006-01-02")
+	for _, step := range []struct {
+		pct  int
+		text string
+	}{{80, "reached 80% of"}, {100, "used up"}} {
+		if used*100 < budget*step.pct {
+			continue
+		}
+		key := fmt.Sprintf("budget_alert_%s_%d", class, step.pct)
+		var last string
+		tx.QueryRow(`SELECT value FROM state WHERE key = ?`, key).Scan(&last)
+		if last == day {
+			continue
+		}
+		if err := setState(tx, key, []byte(day)); err != nil {
+			return err
+		}
+		if err := alert(tx, k, now, "budget."+class, fmt.Sprintf("Sign-up mail to %s addresses %s today's budget (%d).", class, step.text, budget)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Errors the pages may show.

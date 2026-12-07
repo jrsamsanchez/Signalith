@@ -197,7 +197,7 @@ func SetBackupKey(ctx context.Context, st *Store, k *Keys, now time.Time, recipi
 		if err := setState(tx, "backup_key_at", []byte(strconv.FormatInt(now.Unix(), 10))); err != nil {
 			return err
 		}
-		return alert(tx, k, now, "backup.key", "A new backup key was set. Throw the old recovery code away: older mailed backups can then no longer be opened.")
+		return alert(tx, k, now, "backup.key", "A backup key was set. Keep its recovery code on paper, away from your phone.")
 	})
 }
 

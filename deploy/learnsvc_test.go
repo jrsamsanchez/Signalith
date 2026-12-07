@@ -4,7 +4,10 @@
 package deploy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -27,7 +30,7 @@ func TestLearnServiceCloudInit(t *testing.T) {
 	}
 	s := lf(b)
 	for _, want := range []string{
-		"apt-get purge -y openssh-server",
+		"apt purge -y openssh-server",
 		"passwd -l root",
 		"policy drop;",
 		"tcp dport 443 accept",
@@ -50,22 +53,67 @@ func TestLearnServiceCloudInit(t *testing.T) {
 			t.Errorf("cloud-init.yaml lost %q", want)
 		}
 	}
-	for _, never := range []string{"ssh_authorized_keys", "\npassword:", "chpasswd", "plain_text_passwd", "tcp dport 22", "tcp dport 80 "} {
+	for _, never := range []string{"ssh_authorized_keys", "\npassword:", "chpasswd", "plain_text_passwd", "tcp dport 22"} {
 		if strings.Contains(s, never) {
 			t.Errorf("cloud-init.yaml must not contain %q", never)
 		}
 	}
-	// The Caddy key check and everything that trusts the key run in one
-	// shell that stops the server on any failure (fail closed).
-	caddy := false
-	for _, line := range strings.Split(s, "\n") {
-		if strings.Contains(line, "65760C51EDEA2017CEA2CA15155B6D79CA56EA34") {
-			caddy = strings.Contains(line, "sh -ec '") && strings.Contains(line, "gpg --dearmor") &&
-				strings.Contains(line, "apt-get install -y caddy") && strings.HasSuffix(strings.TrimSpace(line), "|| poweroff")
+	for _, want := range []string{
+		"set -eu",
+		"SETUP FAILED at step",
+		"DPkg::Lock::Timeout=300",
+		"Dpkg::Options::=--force-confold caddy",
+		"grep -c '^pub:')\" = 1",
+		`meta skuid "_apt" tcp dport 80 accept`,
+		"disable_http_challenge",
+		"StartLimitIntervalSec=0",
+		"RestartSec=5",
+		"OnFailure=learnsvc-failed@%n.service",
+		"learnsvc helper recover",
+		"learnsvc-relock.timer",
+		"NoExecPaths=/",
+		"runcmd:\n  - [/usr/local/sbin/learnsvc-firstboot]\n",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("cloud-init.yaml lost %q", want)
 		}
 	}
-	if !caddy {
-		t.Error("the Caddy key pin must sit in one sh -ec with the dearmor and install, ending in || poweroff")
+	// Everything runs from the one first-boot script, so the first
+	// failure stops setup (S-03).
+	if i := strings.Index(s, "runcmd:"); strings.Count(s[i:], "\n  - ") != 1 {
+		t.Error("runcmd must run only the first-boot script")
+	}
+	// The Caddy key is checked before anything trusts it.
+	check, dearmor := strings.Index(s, "65760C51EDEA2017CEA2CA15155B6D79CA56EA34"), strings.Index(s, "gpg --batch --yes --dearmor")
+	if check < 0 || dearmor < 0 || check > dearmor {
+		t.Error("the Caddy key must be checked before it is trusted")
+	}
+	// The release it builds is the one being cut, so the file at a tag
+	// builds that tag (S-01).
+	pin := regexp.MustCompile(`\n      LEARNSVC=(v[0-9]+\.[0-9]+\.[0-9]+)\n`).FindStringSubmatch(s)
+	compose, err := os.ReadFile("docker/docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur := regexp.MustCompile(`SIGNALITH_VERSION:-([0-9]+\.[0-9]+\.[0-9]+)\}`).FindSubmatch(compose)
+	if pin == nil || cur == nil || pin[1] != "v"+string(cur[1]) {
+		t.Errorf("deploy/learnsvc/cloud-init.yaml must build the release being cut: set LEARNSVC=v%s in the release commit (docs/releasing.md)", cur[1])
+	}
+	// Inbound stays HTTPS only.
+	if in := s[strings.Index(s, "chain input"):strings.Index(s, "chain forward")]; strings.Count(in, "tcp dport") != 1 || !strings.Contains(in, "tcp dport 443 accept") {
+		t.Error("the input chain must open port 443 only")
+	}
+	// From the first release that can build learnsvc, its notes carry the
+	// file's SHA-256, for the owner to compare with the setup page.
+	if v := "v" + string(cur[1]); v != "v0.4.5" {
+		notes, err := os.ReadFile("../.github/releases/" + string(cur[1]) + ".md")
+		sum := sha256.Sum256(b)
+		if err != nil || !strings.Contains(string(notes), hex.EncodeToString(sum[:])) {
+			t.Errorf(".github/releases/%s.md must give the learn server cloud-init SHA-256 %x (docs/releasing.md)", cur[1], sum)
+		}
+	}
+	if strings.Contains(s, "@latest") || strings.Contains(s, "LEARNSVC_COMMIT") {
+		t.Error("cloud-init.yaml must build a pinned release")
 	}
 	// The Caddyfile has no log directive: no access log of learners.
 	if strings.Contains(s, "\n        log") {

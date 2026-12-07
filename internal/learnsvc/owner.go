@@ -6,6 +6,9 @@ package learnsvc
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -99,7 +102,7 @@ func (o *Owner) sealCeremony(purpose string, sd *webauthn.SessionData) (string, 
 	if err != nil {
 		return "", err
 	}
-	enc, err := o.Keys.SealSecret("ceremony:"+purpose, b)
+	enc, err := ceremonySeal("ceremony:"+purpose, b)
 	if err != nil {
 		return "", err
 	}
@@ -112,7 +115,7 @@ func (o *Owner) openCeremony(purpose, token string) (webauthn.SessionData, error
 	if err != nil {
 		return sd, ErrPasskey
 	}
-	b, err := o.Keys.OpenSecret("ceremony:"+purpose, enc)
+	b, err := ceremonyOpen("ceremony:"+purpose, enc)
 	if err != nil {
 		return sd, ErrPasskey
 	}
@@ -427,6 +430,9 @@ func (o *Owner) Pause(ctx context.Context, reason string) error {
 
 // PauseByLink spends a mailed pause link.
 func (o *Owner) PauseByLink(ctx context.Context, tok string) error {
+	if paused, _ := (&Gate{Store: o.Store}).Paused(ctx); paused {
+		return nil // already paused: nothing more happens, nothing is mailed (O-06)
+	}
 	h := o.Keys.TokenHash("pause", tok)
 	var n int
 	o.Store.db.QueryRowContext(ctx, `SELECT count(*) FROM tokens WHERE hash = ? AND kind = 'pause' AND expires > ?`, h, o.now().Unix()).Scan(&n)
@@ -467,4 +473,33 @@ func (o *Owner) Resume(ctx context.Context) error {
 		}
 		return alert(tx, o.Keys, now, "resumed", "New sign-ups were resumed from the owner page.")
 	})
+}
+
+// Ceremony tokens are sealed with a key made at start and never stored,
+// so nothing in a backup can forge one (O-07). A restart only ends
+// ceremonies in progress, which last five minutes anyway.
+var ceremonyAEAD = func() cipher.AEAD {
+	var k [32]byte
+	if _, err := rand.Read(k[:]); err != nil {
+		panic(err)
+	}
+	b, _ := aes.NewCipher(k[:])
+	g, _ := cipher.NewGCM(b)
+	return g
+}()
+
+func ceremonySeal(label string, v []byte) ([]byte, error) {
+	nonce := make([]byte, ceremonyAEAD.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return ceremonyAEAD.Seal(nonce, nonce, v, []byte(label)), nil
+}
+
+func ceremonyOpen(label string, enc []byte) ([]byte, error) {
+	ns := ceremonyAEAD.NonceSize()
+	if len(enc) < ns {
+		return nil, ErrPasskey
+	}
+	return ceremonyAEAD.Open(nil, enc[:ns], enc[ns:], []byte(label))
 }

@@ -41,35 +41,55 @@ Console.
   the data keys, to a backup key whose private half exists only as the owner's
   recovery code. The server keeps the last seven and mails one to the owner each
   Sunday and after any deletion. The server cannot open its own backups.
-- **Updates.** The owner page offers an update when a newer Signalith release exists.
-  Pressing it (with the hardware key) asks a small root helper to build that release
-  from source through the Go module proxy, checked against the Go checksum database,
-  and install it. If the new version does not answer within a minute, the helper
-  puts the previous version and database back. Either way the owner gets a mail.
-  Ubuntu's security updates install themselves each night. Note what this means: a
-  release tag on the Signalith repository, plus the owner's tap on Install, runs
-  that release's code as root on the server. Guard the GitHub account accordingly.
+- **Updates.** Once a day a small root helper looks at the repository's latest
+  published release. It offers it on the owner page only if the release's commit is
+  on `main`, passed CI, and changed `learnsvc` since the running version. Pressing
+  **Install** (with the hardware key) builds exactly that release from source through
+  the Go module proxy, checked against the Go checksum database. Before the new
+  version starts, the helper copies the database and the old program to a root-only
+  folder; while the new version is checked, the service refuses every change. If the
+  new version does not answer as itself and pass a self-test within a minute, or the
+  server restarts in the middle, the old version and database come back. Either way
+  the owner gets a mail.
+  Note what this means: a published release on the Signalith repository, plus the
+  owner's tap on Install, runs that release's code as root on the server. Guard the
+  GitHub account accordingly. A release signature checked by the server is not built
+  yet.
+- **Operating system.** Ubuntu's security updates install themselves each night, and
+  the server restarts at 04:40 UTC when one needs it. Caddy updates from Caddy's own
+  signed package repository, which therefore is trusted with the server too. The
+  daily digest warns when the last successful package update is over three days old,
+  and a failed update or helper job mails the owner.
 - **Events.** Every owner-visible event is kept in a hash-chained log, so a gap or an
   edit shows.
 
 ## Building the server
 
-1. In the Hetzner Console, create a server: Ubuntu 24.04, the smallest shared-CPU
+The first release that can build the server is the one after 0.4.5.
+
+1. In the Hetzner Console, make a **new project** just for this server. Do not
+   create an API token in it, and do not attach it to any other server's network.
+2. In that project, under **Primary IPs**, create an IPv4 and an IPv6 address in the
+   location you will use (Germany). Point `learn.signalith.io`'s A record at the IPv4
+   and its AAAA record at the IPv6, and wait until the names resolve. Caddy fetches
+   the certificate as soon as the server is up, so the names must be right first.
+3. Create the server with those two addresses: Ubuntu 24.04, the smallest shared-CPU
    type with 4 GB of memory, no SSH key, backups and snapshots **off** (the
    program's own encrypted backups replace them).
-2. Paste [`deploy/learnsvc/cloud-init.yaml`](https://github.com/jrsamsanchez/Signalith/blob/main/deploy/learnsvc/cloud-init.yaml)
-   into **Cloud config**.
-3. Point `learn.signalith.io`'s A record at the server's address.
-4. After about ten minutes, open the server's **Console**. The login screen shows a
-   setup code (press Enter if the screen is blank).
-5. On `https://learn.signalith.io/setup/`, type the code, then follow the page: your
+4. Open the release's page on GitHub and its file
+   `deploy/learnsvc/cloud-init.yaml` **at that release's tag** (not on `main`), and
+   paste it whole into **Cloud config**. The release notes give the file's SHA-256.
+5. After about fifteen minutes, open the server's **Console**. The login screen shows
+   a setup code (press Enter if the screen is blank). If it says **SETUP FAILED at
+   step N** instead, nothing was started: delete the server and build a new one.
+6. On `https://learn.signalith.io/setup/`, type the code, then follow the page: your
    own email address, the mail account's app password, two passkeys (one the
    hardware key), and the backup key. The backup key's recovery code is shown
    once: write it down on paper and keep it away from the phone.
-6. Press **Finish**. The setup page closes for good, and the course sign-up opens.
+7. Press **Finish**. The setup page closes for good, and the course sign-up opens.
 
 The setup page shows the SHA-256 of the cloud config the server was built from.
-It must match `sha256sum deploy/learnsvc/cloud-init.yaml` for the release you used.
+It must match the one in the release notes of the release you used.
 
 ## Runbook
 
@@ -77,13 +97,15 @@ It must match `sha256sum deploy/learnsvc/cloud-init.yaml` for the release you us
 mail. New sign-ups stop at once. Then sign in on the owner page with your hardware
 key and look at the event log.
 
-**You lost your phone.** Sign in with the hardware key on another device, remove the
-phone's passkey, and add a new one.
+**You lost your phone.** Sign in with the hardware key on another device, **add** a
+new passkey first, and only then remove the phone's. The owner page never lets the
+passkeys drop below two.
 
 **You lost every passkey.** In the Hetzner Console, use **Reset root password** for
 the server, open its **Console**, log in as root, and run `learnsvc setup reset`
 (type `RESET`). This removes the passkeys and puts a new setup code on the login
-screen, and locks root's password again; you are mailed about it. Log out, then
+screen, and locks root's password again; you are mailed about it. (If you stop
+before that, root is locked again by itself an hour after the last console logout.) Log out, then
 register two passkeys on the setup page and press Finish. Losing only the hardware
 key is handled the same way: it can never be removed or replaced from the owner page.
 
