@@ -1,0 +1,22 @@
+{"log": "gw=nw-vpn-01 event=login result=success user=a.rivera src=192.0.2.31 method=password+otp"}
+{"log": "gw=nw-vpn-01 event=login result=success user=b.cole src=192.0.2.44 method=password+otp"}
+{"log": "gw=nw-vpn-01 event=login result=success user=h.ito src=192.0.2.58 method=password+otp"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=d.kim src=192.0.2.47 method=password+otp reason=bad_otp"}
+{"log": "gw=nw-vpn-01 event=login result=success user=d.kim src=192.0.2.47 method=password+otp"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=a.rivera src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=b.cole src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=c.osei src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=e.novak src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=f.ahmed src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=g.lund src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=m.chen src=198.51.100.77 method=password reason=bad_password"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=admin src=203.0.113.14 method=password reason=unknown_user"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=admin src=203.0.113.14 method=password reason=unknown_user"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=admin src=203.0.113.14 method=password reason=unknown_user"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=admin src=203.0.113.14 method=password reason=unknown_user"}
+{"log": "gw=nw-vpn-01 event=login result=success user=s.patel src=192.0.2.61 method=password+otp"}
+{"log": "gw=nw-vpn-01 event=login result=failure user=m.chen src=198.51.100.77 method=password reason=otp_not_enrolled"}
+{"log": "gw=nw-vpn-01 event=login result=success user=m.chen src=198.51.100.77 method=password note=legacy_profile_no_otp"}
+{"log": "gw=nw-vpn-01 event=session result=start user=m.chen src=198.51.100.77 method=password assigned_ip=10.20.0.18"}
+{"log": "gw=nw-vpn-01 event=login result=success user=g.lund src=192.0.2.72 method=password+otp"}
+{"log": "gw=nw-vpn-01 event=session result=end user=a.rivera src=192.0.2.31 method=password+otp bytes_out=48211"}

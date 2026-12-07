@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Module 2: Bring in your data · Signalith Fundamentals</title>
+<meta name="description" content="Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.">
+<meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://signalith.io/learn/bring-in-data/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://signalith.io/learn/bring-in-data/">
+<meta property="og:title" content="Module 2: Bring in your data · Signalith Fundamentals">
+<meta property="og:description" content="Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.">
+<meta property="og:image" content="https://signalith.io/assets/og.jpg">
+<meta property="og:site_name" content="Signalith">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="author" content="Samuel Sanchez Jr.">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../../assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="../../assets/learn.css">
+<script src="../../assets/theme.js"></script>
+</head>
+<body data-module="m2">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<!-- Icons: Lucide (https://lucide.dev), ISC License. -->
+<symbol id="logo-lockup" viewBox="6 2 156.53 28"><path fill="currentColor" d="M6 4.5A2.5 2.5 0 0 1 8.5 2H22A4 4 0 0 1 26 6V6H16A6 6 0 0 0 10 12A6 6 0 0 0 16 18A2 2 0 0 1 18 20A2 2 0 0 1 16 22H6Z"/><path style="fill:var(--brand-signal)" d="M26 27.5A2.5 2.5 0 0 1 23.5 30H10A4 4 0 0 1 6 26V26H16A6 6 0 0 0 22 20A6 6 0 0 0 16 14A2 2 0 0 1 14 12A2 2 0 0 1 16 10H26Z"/><g transform="translate(42.196 23.594) scale(0.014493)"><path fill="currentColor" d="M673 23Q500 23 372 -31Q245 -85 173 -188Q101 -291 95 -438H358Q365 -360 407 -308Q449 -256 518 -231Q587 -205 671 -205Q759 -205 826 -232Q894 -259 932 -308Q970 -356 970 -420Q970 -478 937 -516Q903 -554 842 -581Q782 -607 701 -627L532 -671Q345 -719 241 -816Q136 -913 136 -1071Q136 -1203 207 -1302Q278 -1401 401 -1455Q524 -1510 680 -1510Q839 -1510 959 -1455Q1079 -1400 1146 -1303Q1214 -1206 1217 -1082H958Q948 -1178 872 -1230Q797 -1283 676 -1283Q592 -1283 532 -1258Q471 -1232 438 -1188Q406 -1144 406 -1087Q406 -1025 444 -985Q483 -945 541 -921Q600 -897 660 -882L799 -846Q882 -826 960 -793Q1038 -760 1101 -709Q1163 -659 1200 -587Q1237 -515 1237 -418Q1237 -287 1170 -188Q1103 -88 977 -32Q851 23 673 23Z M1429 0V-1118H1689V0Z M2406 442Q2272 442 2172 408Q2073 374 2010 315Q1946 257 1918 183L2139 104Q2156 135 2187 168Q2219 201 2272 223Q2324 244 2405 244Q2526 244 2599 188Q2672 131 2672 11V-200H2650Q2631 -160 2594 -117Q2557 -75 2494 -46Q2432 -17 2335 -17Q2207 -17 2102 -77Q1998 -138 1936 -259Q1875 -380 1875 -562Q1875 -746 1937 -873Q1999 -1000 2104 -1066Q2208 -1132 2337 -1132Q2436 -1132 2500 -1099Q2564 -1066 2602 -1019Q2640 -973 2660 -933H2674V-1118H2929V3Q2929 152 2861 250Q2793 347 2675 395Q2557 442 2406 442ZM2408 -222Q2493 -222 2552 -263Q2611 -303 2642 -380Q2673 -457 2673 -564Q2673 -670 2643 -750Q2612 -829 2553 -874Q2494 -918 2408 -918Q2320 -918 2261 -872Q2201 -825 2171 -746Q2141 -666 2141 -564Q2141 -461 2172 -384Q2202 -307 2261 -264Q2321 -222 2408 -222Z M3424 -655V0H3164V-1118H3410L3414 -842H3394Q3440 -987 3531 -1059Q3622 -1132 3759 -1132Q3874 -1132 3960 -1083Q4046 -1034 4094 -940Q4141 -846 4141 -711V0H3882V-671Q3882 -783 3823 -847Q3765 -911 3663 -911Q3594 -911 3540 -881Q3486 -851 3455 -794Q3424 -736 3424 -655Z M4689 23Q4582 23 4497 -15Q4412 -54 4363 -129Q4314 -204 4314 -314Q4314 -409 4349 -471Q4385 -533 4446 -570Q4506 -607 4582 -626Q4659 -645 4740 -653Q4838 -664 4898 -672Q4959 -680 4988 -698Q5016 -716 5016 -754V-759Q5016 -814 4994 -852Q4972 -891 4929 -911Q4885 -932 4821 -932Q4756 -932 4709 -912Q4661 -892 4631 -860Q4601 -828 4587 -791L4346 -840Q4379 -939 4448 -1004Q4517 -1068 4613 -1100Q4709 -1132 4820 -1132Q4899 -1132 4979 -1113Q5060 -1095 5127 -1051Q5194 -1007 5235 -933Q5276 -859 5276 -747V0H5028V-154H5017Q4993 -107 4949 -66Q4905 -26 4840 -1Q4776 23 4689 23ZM4755 -170Q4836 -170 4895 -202Q4953 -234 4986 -286Q5018 -339 5018 -401V-533Q5005 -523 4975 -514Q4945 -505 4907 -498Q4869 -491 4833 -486Q4797 -481 4771 -478Q4713 -470 4666 -452Q4619 -434 4592 -401Q4566 -369 4566 -317Q4566 -269 4590 -236Q4615 -204 4658 -187Q4700 -170 4755 -170Z M5771 -1490V0H5511V-1490Z M6006 0V-1118H6266V0Z M7018 -1118V-914H6383V-1118ZM6542 -1384H6802V-315Q6802 -254 6828 -226Q6854 -197 6914 -197Q6931 -197 6960 -202Q6990 -206 7008 -210L7049 -9Q7006 4 6961 10Q6917 15 6875 15Q6714 15 6628 -65Q6542 -145 6542 -293Z M7447 -655V0H7187V-1490H7443V-842H7417Q7463 -987 7554 -1059Q7646 -1132 7782 -1132Q7898 -1132 7984 -1083Q8070 -1034 8118 -940Q8165 -846 8165 -711V0H7905V-671Q7905 -783 7846 -847Q7788 -911 7686 -911Q7617 -911 7563 -881Q7509 -851 7478 -794Q7447 -736 7447 -655Z M1559 -1276Q1497 -1276 1452 -1318Q1408 -1360 1408 -1418Q1408 -1478 1452 -1520Q1497 -1561 1559 -1561Q1622 -1561 1666 -1520Q1711 -1478 1711 -1419Q1711 -1360 1666 -1318Q1622 -1276 1559 -1276Z"/><path style="fill:var(--brand-cyan)" d="M6136 -1276Q6074 -1276 6030 -1318Q5985 -1360 5985 -1418Q5985 -1478 6030 -1520Q6074 -1561 6136 -1561Q6199 -1561 6244 -1520Q6288 -1478 6288 -1419Q6288 -1360 6244 -1318Q6199 -1276 6136 -1276Z"/></g></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-crosshair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M22 12h-4"/><path d="M6 12H2"/><path d="M12 6V2"/><path d="M12 22v-4"/></symbol>
+<symbol id="i-briefcase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></symbol>
+<symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+<symbol id="i-award" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-cap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+</svg>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" data-nav>
+  <div class="wrap nav__in">
+    <a class="nav__brand" href="../../" aria-label="Signalith home"><svg viewBox="0 0 156.53 28" width="123" height="22" aria-hidden="true"><use href="#logo-lockup"/></svg></a>
+    <nav class="nav__links" aria-label="Main">
+      <a href="https://demo.signalith.io">Demo</a>
+      <a href="../../#features">Features</a>
+      <a href="../../learn/" aria-current="page">Learn</a>
+      <a href="../../#start">Get started</a>
+      <a href="../../docs/">Docs</a>
+    </nav>
+    <div class="nav__end">
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark theme" title="Switch theme"><svg class="icon when-light" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon when-dark" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <a class="btn btn--ghost btn--sm nav__gh nav__sponsor" href="https://github.com/sponsors/jrsamsanchez"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Sponsor</a>
+      <a class="btn btn--ghost btn--sm nav__gh" href="https://github.com/jrsamsanchez/Signalith"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+      <button class="icon-btn nav__menu" type="button" data-menu aria-expanded="false" aria-controls="mobile-nav" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+  <nav class="nav__mobile" id="mobile-nav" aria-label="Menu" hidden>
+    <a href="https://demo.signalith.io">Demo</a>
+    <a href="../../#features">Features</a>
+    <a href="../../learn/" aria-current="page">Learn</a>
+    <a href="../../#start">Get started</a>
+    <a href="../../docs/">Docs</a>
+    <a href="https://github.com/jrsamsanchez/Signalith">GitHub</a>
+    <a href="https://github.com/sponsors/jrsamsanchez">Sponsor</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="mhead">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 2 of 6</span></nav>
+    <h1>Bring in your data</h1>
+    <p class="mhead__lede">A SIEM only sees what reaches it. Install the Signalith Agent, send syslog the safe way, teach Signalith a log it has never seen, and learn to notice when a source goes quiet.</p>
+    <div class="chips-row">
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 1.5 hours</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 7 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
+    </div>
+    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+  </div>
+</section>
+
+<div class="wrap mbody">
+  <aside class="toc" aria-label="In this module">
+    <p>In this module</p>
+    <ol>
+        <li><a href="#ways">2.1 How events get in</a></li>
+        <li><a href="#agent">2.2 Install the Signalith Agent</a></li>
+        <li><a href="#syslog">2.3 Syslog, safely</a></li>
+        <li><a href="#custom">2.4 A log Signalith does not know</a></li>
+        <li><a href="#health">2.5 Is it still sending?</a></li>
+        <li><a href="#lab">Lab</a></li>
+        <li><a href="#knowledge">Knowledge check</a></li>
+    </ol>
+  </aside>
+  <div>
+    <details class="toc toc--phone"><summary>In this module</summary><ol>
+        <li><a href="#ways">2.1 How events get in</a></li>
+        <li><a href="#agent">2.2 Install the Signalith Agent</a></li>
+        <li><a href="#syslog">2.3 Syslog, safely</a></li>
+        <li><a href="#custom">2.4 A log Signalith does not know</a></li>
+        <li><a href="#health">2.5 Is it still sending?</a></li>
+        <li><a href="#lab">Lab</a></li>
+        <li><a href="#knowledge">Knowledge check</a></li>
+    </ol></details>
+
+    <article class="lesson" id="ways">
+      <p class="lesson__no">Lesson 2.1</p>
+      <h2>How events get in</h2>
+      <p>Signalith takes events from several kinds of senders, and sorts each into a <b>data model</b> with common field names, so one search or detection covers every source of the same kind: a failed sign-in is <code>action=failure</code> whether it came from Windows, Linux or a VPN.</p>
+      <ul>
+        <li><b>The Signalith Agent</b>, one line per Windows, Linux or Mac computer. It runs Fluent Bit and osquery for you, with nothing to configure by hand.</li>
+        <li><b>Syslog</b> from firewalls, switches and appliances, over TLS by default.</li>
+        <li><b>Anything else</b>: OpenTelemetry, tools built for an HTTP event collector, cloud audit logs, network sensors, or a script that posts JSON lines.</li>
+      </ul>
+      <p>All of them send to the <b>agent port</b>, 7779, not to the web port, 9000. The agent port serves no web page and no API, only what senders need. That lets you open 7779 to every computer on the network while keeping 9000, where people sign in and change settings, open only to the people who need it.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> Every sender proves who it is with a token, and each agent trades its install token for a key of its own the first time it connects. A stolen laptop can be cut off by itself, and an event that claims to come from another computer is marked as a mismatch.</div></div>
+    </article>
+
+    <article class="lesson" id="agent">
+      <p class="lesson__no">Lesson 2.2</p>
+      <h2>Install the Signalith Agent</h2>
+      <p>Use a second computer or a virtual machine if you have one: it is closer to the real thing. The computer running Docker works too. On a Mac the agent runs osquery only, so prefer a Linux or Windows machine for this lesson.</p>
+      <ol class="steps">
+        <li><p>Open <b>Add data</b> and pick <b>Signalith Agent</b>. Under <b>Agents send to</b>, enter the address the other computer reaches Signalith at, such as <code>https://192.168.1.20:7779</code>. Not <code>localhost</code>: on the other computer, localhost is that computer. Signalith adds the address to its certificate, so the agent can check it.</p></li>
+        <li><p>Let port 7779 through this computer&rsquo;s firewall.</p></li>
+        <li><p>Pick the system, keep <b>Also install osquery</b> ticked, and select <b>Copy</b>. Paste the line on the other computer: in a terminal with <code>sudo</code> on Linux, or in PowerShell opened with <b>Run as administrator</b> on Windows.</p></li>
+        <li><p>Within a minute the computer shows on <b>Endpoints</b>, and its events in <b>Search</b>.</p></li>
+      </ol>
+      <p>Read the line before you run it; it is worth understanding. It downloads the install script and checks its SHA-256 before running it. It checks Signalith&rsquo;s certificate authority against a hash in the line before it sends the token. And it hands the token over on standard input, never as a command-line argument, so other users cannot see it in the process list.</p>
+    </article>
+
+    <article class="lesson" id="syslog">
+      <p class="lesson__no">Lesson 2.3</p>
+      <h2>Syslog, safely</h2>
+      <p>Many devices cannot run an agent and send syslog instead. A new Signalith takes syslog <b>over TLS on port 6514 only</b>. Plain syslog over UDP and TCP 514 is off, because it is unencrypted and anyone who can reach the port can send fake events.</p>
+      <p>When a device can only send plain syslog, turn it on knowingly: <b>Add data &gt; Syslog</b> has <b>Turn on plain syslog</b>, which warns you first, and <b>Allowed senders</b> limits who may use it. The same card has copy-ready setups for rsyslog, syslog-ng and common firewalls, and a test message to send and watch arrive.</p>
+    </article>
+
+    <article class="lesson" id="custom">
+      <p class="lesson__no">Lesson 2.4</p>
+      <h2>A log Signalith does not know</h2>
+      <p>Sooner or later you will meet a log with no built-in parser: an in-house application, an odd appliance, a CSV export. <b>Add data &gt; Any other log</b> reads a sample and suggests a <b>parser</b>: the format, the event time, a data model, and which fields mean a data model field. Every change previews at once, and <b>Detections that can use it</b> shows which detections could run on it.</p>
+      <p>Read the suggestion critically. A parser decides what the detections see: a field mapped to the wrong name, or an action word left untranslated, and a detection that should fire stays silent. If you ask an AI model to improve it, Signalith masks credentials in the sample first, but you still check every mapping before you save.</p>
+    </article>
+
+    <article class="lesson" id="health">
+      <p class="lesson__no">Lesson 2.5</p>
+      <h2>Is it still sending?</h2>
+      <p>A detection cannot fire on data that never arrives, and attackers know it: stopping a log agent is a classic first move. The <b>Data sources</b> page (under <b>Data</b>) lists every host and source type that sent in the last seven days, with its status: <b>Sending</b> in the last 15 minutes, <b>Quiet</b> after that, and <b>Stopped</b> after two hours. It also compares the last hour with a usual hour and flags a sharp rise or drop. <b>Needs a look</b> shows only the sources that changed.</p>
+      <p>The built-in detection <b>Data source stopped sending</b> raises a finding when a source that sent all day stops. Silence is a signal too.</p>
+    </article>
+
+    <section class="lab" id="lab" aria-labelledby="lab-h">
+      <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: three ways in, and one blind spot</h2></div>
+      <p>Tick each task as you finish it. Keep the sample data from module 1 loaded.</p>
+      <ol class="tasks">
+        <li class="task"><label><input type="checkbox" id="m2-t1"><div><b>Agents send to an address other computers can reach</b><span>Not localhost. The certificate check on the other computer passes.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t2"><div><b>One computer runs the Signalith Agent</b><span>It shows on Endpoints, and its events are in Search.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t3"><div><b>A syslog test message arrived over TLS</b><span>Sent from the Syslog card on Add data, with plain syslog still off.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t4"><div><b>You made and saved a parser named <code>northwind-vpn</code></b><span>From the sample in <a href='../files/northwind-vpn.log' download>northwind-vpn.log</a>, an export from a fictional VPN gateway. Check every mapping before you save.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t5"><div><b>You sent the export into Signalith with a token of its own</b><span>Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href='../files/northwind-vpn.jsonl' download>northwind-vpn.jsonl</a>, then run these in that folder (on Windows, in Git Bash) and paste the token when it waits:</span><div class="code"><pre><code>umask 077
+curl -fsSk -o ca.pem https://localhost:7779/api/tls/ca.pem
+printf 'Authorization: Bearer %s\n' "$(head -n1)" &gt; auth.txt
+curl -fsS --cacert ca.pem -H @auth.txt -H "X-Signalith-Tag: custom.northwind-vpn" \
+  --data-binary @northwind-vpn.jsonl https://localhost:7779/api/ingest
+rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t6"><div><b>You blinded Signalith on purpose, and saw it notice</b><span>Stop the agent (<code>sudo systemctl stop signalith-agent</code>, or <code>Stop-Service SignalithAgent</code> on Windows). After 15 minutes, find the computer marked <b>Quiet</b> under <b>Needs a look</b> on Data sources. Then start it again.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t7"><div><b>You revoked the <code>course-script</code> token</b><span>A token you no longer need is a key left in a door.</span></div></label></li>
+      </ol>
+      <div class="answers">
+        <h3>Investigation: the Northwind VPN export</h3>
+        <p>Answer from what Signalith shows you once the export is in. You will need Search; module 3 goes deeper, but a search for your parser&rsquo;s sourcetype and the field list beside the results are enough here.</p>
+        <div class="ans" data-answer="m2-a1" data-hash="16617cb660086b40803d4ba19534762c3abbcb7a6a2ab581dbe97258e2e7c33a">
+          <label for="in-m2-a1">1. Which data model did you store the export in?</label>
+          <div class="ans__row"><input id="in-m2-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a data model"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m2-a2" data-hash="b91eca37bf5082930932b36ba5ca2d57206d1d88e07949779a18b234adafb11d">
+          <label for="in-m2-a2">2. How many failed sign-ins does the export hold?</label>
+          <div class="ans__row"><input id="in-m2-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m2-a3" data-hash="4ab94cdb0ffa3dce3855e86484376c6442ad605748962a55cbfbb155c83dd042">
+          <label for="in-m2-a3">3. Which source address tried the most different accounts?</label>
+          <div class="ans__row"><input id="in-m2-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m2-a4" data-hash="53e04412d5814fe428637b631aa60bd68bf151db58c9886a0a257d79b73b9f0f">
+          <label for="in-m2-a4">4. Which account did that address get into?</label>
+          <div class="ans__row"><input id="in-m2-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m2-a5" data-hash="53c17972bd6e6cd62e00d3c9c0aaa7634938e74e4289643799647d7672fbb467">
+          <label for="in-m2-a5">5. Which internal address did the VPN give that session?</label>
+          <div class="ans__row"><input id="in-m2-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
+      <p class="lesson__no">Knowledge check</p>
+      <h2 id="kc-h">Six questions, all six to pass</h2>
+      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <div class="quiz" data-quiz>
+        <fieldset class="q" data-q="m2-q1" data-key="8325d7c539e921277cfdc01e4d0ec11705c9e14162efdde43ab3b1a87f2892a6">
+          <legend>You install the agent on a laptop and enter <code>https://localhost:7779</code> under <b>Agents send to</b>. The line runs, but no events arrive. Why?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q1" value="a"><span>The agent port only takes events from the server itself.</span></label>
+            <label><input type="radio" name="q1" value="b"><span>On the laptop, localhost is the laptop, so the agent sends to itself; it needs an address the laptop can reach Signalith at.</span></label>
+            <label><input type="radio" name="q1" value="c"><span>Agents only work after a restart of Signalith.</span></label>
+            <label><input type="radio" name="q1" value="d"><span>Port 7779 is for syslog, not agents.</span></label>
+          </div>
+          <p class="q__why" hidden>Every computer reads <code>localhost</code> as itself. Agents need the server&rsquo;s address as they see it, such as its network IP or name, and Signalith adds that address to its certificate so the agent can check it.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m2-q2" data-key="ae84b34ca66d80c9d26d1782213d2e6192e3ad412cabeb4be5395bbf41696fff">
+          <legend>Why do agents send to their own port (7779) instead of the web port (9000)?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q2" value="a"><span>It is faster, because it skips HTTPS.</span></label>
+            <label><input type="radio" name="q2" value="b"><span>So agent traffic and the web app can be firewalled apart: the agent port serves no web page and no API, only what agents need.</span></label>
+            <label><input type="radio" name="q2" value="c"><span>Because Fluent Bit cannot use port 9000.</span></label>
+            <label><input type="radio" name="q2" value="d"><span>So agents can send without a token.</span></label>
+          </div>
+          <p class="q__why" hidden>Separating agent traffic from admin traffic means you can open 7779 to every computer while keeping 9000, where people sign in and change settings, open only to the people who need it.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m2-q3" data-key="8c43e1ee910f3affa92b7be4b0e192bd45f188dabfa1f71acbad23e186ea9c5c">
+          <legend>Fifty web servers share one install line, and one is compromised. Which statement is true?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q3" value="a"><span>You must revoke the shared token, cutting off all fifty.</span></label>
+            <label><input type="radio" name="q3" value="b"><span>The compromised server can send events in any other server&rsquo;s name.</span></label>
+            <label><input type="radio" name="q3" value="c"><span>Each computer traded the line&rsquo;s token for a key of its own, so it can be cut off by itself and cannot report as another computer.</span></label>
+            <label><input type="radio" name="q3" value="d"><span>Tokens cannot be revoked, only expire.</span></label>
+          </div>
+          <p class="q__why" hidden>On first contact the agent swaps the shared token for a key of its own. One computer can then be cut off alone, and an event claiming to come from a different host is marked as a mismatch.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m2-q4" data-key="3fee2497b2f6f85864376563ad02665f9c8b29ea535709511453d5c03a2106c6">
+          <legend>A firewall can only send plain syslog over UDP. What should you do?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q4" value="a"><span>Turn on plain syslog and limit Allowed senders to the firewall&rsquo;s address, knowing the events are unencrypted and can be forged by anyone who can reach the port.</span></label>
+            <label><input type="radio" name="q4" value="b"><span>Nothing: plain syslog is on by default.</span></label>
+            <label><input type="radio" name="q4" value="c"><span>Send it to the agent port instead.</span></label>
+            <label><input type="radio" name="q4" value="d"><span>Turn on plain syslog and open UDP 514 to the internet so it always arrives.</span></label>
+          </div>
+          <p class="q__why" hidden>Plain syslog is off by default because it is unencrypted and unauthenticated. When a device can do nothing else, turn it on knowingly and narrow who may send.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m2-q5" data-key="cb036e36c85cedb719c51536d6220e06fe8bf46f00b449026a5ad2b8c980a010">
+          <legend>A custom log line has no time in it. When is the event placed on the timeline?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q5" value="a"><span>At midnight of the day it arrives.</span></label>
+            <label><input type="radio" name="q5" value="b"><span>It is dropped, because every event needs a time.</span></label>
+            <label><input type="radio" name="q5" value="c"><span>At the time it arrives in Signalith.</span></label>
+            <label><input type="radio" name="q5" value="d"><span>At the time the parser was saved.</span></label>
+          </div>
+          <p class="q__why" hidden>Without an event time, Signalith stamps the event when it arrives. That is fine for a test, but for real logs map the time field, or a late batch will look like it happened now.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m2-q6" data-key="5a0666ebe57ee9190837769c404b9a45e330662f933cef397c64556cce4053d6">
+          <legend>On the Data sources page, a firewall that normally sends all day shows <b>80% below usual</b>. What is the most useful first step?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q6" value="a"><span>Ignore it until it says Stopped.</span></label>
+            <label><input type="radio" name="q6" value="b"><span>Delete the source and add it again.</span></label>
+            <label><input type="radio" name="q6" value="c"><span>Open the source, compare its events per hour with the past week, and check the sender, because a detection cannot fire on data that never arrives.</span></label>
+            <label><input type="radio" name="q6" value="d"><span>Lower the Quiet data source after setting so it stops showing.</span></label>
+          </div>
+          <p class="q__why" hidden>A source that drops sharply is a blind spot in the making, whether from a broken sender, a full disk or an attacker. Catch it while it is a drop, not after it has gone silent.</p>
+        </fieldset>
+        <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
+      </div>
+    </section>
+
+    <div class="next">
+      <div><p>Next</p><h3>Module 3: Search like an analyst</h3><span>Ask in plain English, then read and rewrite the query it makes. Module 3 is in the works.</span></div>
+      <a class="btn btn--soft" href="../#outline">Course outline<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot__in">
+    <div class="foot__brand">
+      <svg viewBox="0 0 156.53 28" width="112" height="20" aria-hidden="true"><use href="#logo-lockup"/></svg>
+      <p>An open-source personal project by <a class="foot__me" href="https://www.linkedin.com/in/samuel-sanchez-ab2ab3124" rel="noopener me" title="Samuel Sanchez Jr. on LinkedIn">Samuel Sanchez Jr.</a>, <a href="../../docs/built-with-ai/">written with AI</a></p>
+    </div>
+    <nav class="foot__links" aria-label="Footer">
+      <a href="../../">Home</a>
+      <a href="../../learn/">Signalith Fundamentals</a>
+      <a href="../../docs/">Documentation</a>
+      <a href="../../docs/query-language/">Query language</a>
+      <a href="https://demo.signalith.io">Live demo</a>
+      <a href="https://github.com/jrsamsanchez/Signalith">GitHub</a>
+      <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
+      <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
+    </nav>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+  </div>
+</footer>
+
+<script src="../../assets/site.js" defer></script>
+<script src="../../assets/learn.js" defer></script>
+<script data-goatcounter="https://signalith.goatcounter.com/count" async src="../../assets/vendor/goatcounter-count.js" integrity="sha384-ibA+WLRCY3W4rrf/Qi6Z02iu3FWDJOW41oKXAKzGUka17bnDTswba03X3emshpZS"></script>
+</body>
+</html>
