@@ -58,8 +58,9 @@ tab, so fix those before you tag.
    and `docker-compose.server.yml`. The Release workflow refuses a tag whose quick start
    names another version, so someone who checks out the tag runs that release. In the
    same commit, set `LEARNSVC=v<version>` in `deploy/learnsvc/cloud-init.yaml` and add a
-   line to the release notes with that file's SHA-256 (`sha256sum
-   deploy/learnsvc/cloud-init.yaml`): the [course sign-up server](learn-service.md) is
+   line to the release notes with that file's SHA-256, worded
+   `Course sign-up server cloud config (deploy/learnsvc/cloud-init.yaml) SHA-256: <hash>`
+   (`sha256sum deploy/learnsvc/cloud-init.yaml`, after setting `LEARNSVC`): the [course sign-up server](learn-service.md) is
    built from the file at the tag, and its owner compares the hash on a phone. A test
    fails until both are set. Merge it
    and wait for CI on `main` to pass. Until the tag's image is published, which takes

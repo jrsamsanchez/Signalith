@@ -97,7 +97,7 @@ func TestLearnServiceCloudInit(t *testing.T) {
 	}
 	cur := regexp.MustCompile(`SIGNALITH_VERSION:-([0-9]+\.[0-9]+\.[0-9]+)\}`).FindSubmatch(compose)
 	if pin == nil || cur == nil || pin[1] != "v"+string(cur[1]) {
-		t.Errorf("deploy/learnsvc/cloud-init.yaml must build the release being cut: set LEARNSVC=v%s in the release commit (docs/releasing.md)", cur[1])
+		t.Errorf("in the release commit, set the line \"      LEARNSVC=v%s\" in deploy/learnsvc/cloud-init.yaml (docs/releasing.md), then add its SHA-256 to the release notes", cur[1])
 	}
 	// Inbound stays HTTPS only.
 	if in := s[strings.Index(s, "chain input"):strings.Index(s, "chain forward")]; strings.Count(in, "tcp dport") != 1 || !strings.Contains(in, "tcp dport 443 accept") {
@@ -109,7 +109,7 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		notes, err := os.ReadFile("../.github/releases/" + string(cur[1]) + ".md")
 		sum := sha256.Sum256(b)
 		if err != nil || !strings.Contains(string(notes), hex.EncodeToString(sum[:])) {
-			t.Errorf(".github/releases/%s.md must give the learn server cloud-init SHA-256 %x (docs/releasing.md)", cur[1], sum)
+			t.Errorf("add this line to .github/releases/%s.md (docs/releasing.md): \"Course sign-up server cloud config (deploy/learnsvc/cloud-init.yaml) SHA-256: %x\"", cur[1], sum)
 		}
 	}
 	if strings.Contains(s, "@latest") || strings.Contains(s, "LEARNSVC_COMMIT") {
