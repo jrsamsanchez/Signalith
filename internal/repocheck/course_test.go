@@ -115,7 +115,7 @@ func TestCourseAnswersMatchTheDetections(t *testing.T) {
 			accepts("m1-a1", m)
 		}
 	}
-	accepts("m4-a1", get("endpoint-shadow-copy-delete").MITRE[0])
+	accepts("m4-a1", get("endpoint-shadow-copy-delete").Severity)
 	if m := regexp.MustCompile(`users\s*>=\s*(\d+)`).FindStringSubmatch(get("auth-password-spray").Query); m == nil {
 		t.Error("auth-password-spray: no users >= N in its query")
 	} else {
@@ -167,17 +167,138 @@ func TestCourseVPNExportAnswers(t *testing.T) {
 			tunnel = f["tunnel_ip"]
 		}
 	}
-	for qid, v := range map[string]string{"m2-a1": src, "m2-a2": strconv.Itoa(most), "m2-a3": user, "m2-a4": tunnel} {
+	// The near miss: the address with the most accounts after the sprayer.
+	near := 0
+	for p, us := range failed {
+		if p != src && len(us) > near {
+			near = len(us)
+		}
+	}
+	for qid, v := range map[string]string{"m2-a1": src, "m2-a2": strconv.Itoa(near), "m2-a3": user, "m2-a4": tunnel} {
 		if !slices.Contains(answers[qid].Accepted, v) {
 			t.Errorf("%s: the export gives %q, the course accepts %q", qid, v, answers[qid].Accepted)
 		}
 	}
-	// Only the spray reaches the spray rule's threshold, and nothing reaches
-	// the brute force rules' ten tries, so one detection fires on it.
-	for p, us := range failed {
-		if p != src && len(us) >= 5 {
-			t.Errorf("%s also fails against %d accounts", p, len(us))
+	// Exactly one detection must fire on the export, or question 5 has two
+	// answers. The whole file lands at one arrival time, so every line counts
+	// in the same window. Thresholds are read from the rules, with a margin.
+	threshold := func(id, re string) int {
+		d, err := detect.Builtin()
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, x := range d {
+			if x.ID == id {
+				if m := regexp.MustCompile(re).FindStringSubmatch(x.Query); m != nil {
+					n, _ := strconv.Atoi(m[1])
+					return n
+				}
+			}
+		}
+		t.Fatalf("%s: no threshold %s in its query", id, re)
+		return 0
+	}
+	spray := threshold("auth-password-spray", `users\s*>=\s*(\d+)`)
+	brute := threshold("auth-brute-force", `count\s*>=\s*(\d+)`)
+	both := threshold("auth-brute-force-success", `count\s*>=\s*(\d+)`)
+	if len(failed[src]) < spray {
+		t.Errorf("the sprayer fails against %d accounts, below the spray rule's %d", len(failed[src]), spray)
+	}
+	for p, us := range failed {
+		if p != src && len(us) >= spray {
+			t.Errorf("%s fails against %d accounts, which the spray rule's %d also catches", p, len(us), spray)
+		}
+	}
+	perSrc := map[string]int{}
+	perPair := map[string]int{}
+	for _, f := range lines {
+		if f["event"] != "auth" {
+			continue
+		}
+		if f["status"] == "failed" {
+			perSrc[f["peer"]]++
+		}
+		perPair[f["peer"]+" "+f["principal"]]++
+	}
+	for p, n := range perSrc {
+		if n > brute-2 {
+			t.Errorf("%s has %d failures, within two of the brute force rule's %d", p, n, brute)
+		}
+	}
+	for k, n := range perPair {
+		if n > both-2 {
+			t.Errorf("%s has %d sign-ins, within two of the successful brute force rule's %d", k, n, both)
+		}
+	}
+	// The lab says to delete the last line to resend: it must not be one an
+	// answer comes from.
+	last := lines[len(lines)-1]
+	if last["peer"] == src || last["principal"] == user || failed[last["peer"]] != nil && len(failed[last["peer"]]) == near {
+		t.Errorf("the export's last line is one the answers use: %v", last)
+	}
+}
+
+// TestCourseProductFacts: answers that name a field or an audit message
+// still exist in the product, so a rename fails here and not for learners.
+func TestCourseProductFacts(t *testing.T) {
+	answers := courseAnswers(t)
+	read := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join("..", "..", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if !strings.Contains(read("internal/ingest/fields.go"), `"device_time"`) || !slices.Contains(answers["m2-a6"].Accepted, "device_time") {
+		t.Error("m2-a6: device_time is no longer the field for an old event's own time")
+	}
+	users := read("internal/api/users.go") + read("internal/api/mfa.go")
+	for qid, msg := range map[string]string{"m6-a1": "password changed", "m6-a2": "two-step sign-in turned on", "m6-a3": "user disabled"} {
+		if !strings.Contains(users, `s.audit(r, "`+msg+`"`) {
+			t.Errorf("%s: no audit line %q in the product", qid, msg)
+		}
+		if !slices.Contains(answers[qid].Accepted, msg) {
+			t.Errorf("%s: the course does not accept %q", qid, msg)
+		}
+	}
+	if !regexp.MustCompile(`s\.audit\(r, "user disabled", "user", name, "source", users\.SourceBuiltin, "sessions_ended"`).MatchString(users) ||
+		!slices.Contains(answers["m6-a4"].Accepted, "sessions_ended") {
+		t.Error("m6-a4: turning the built-in admin off no longer writes sessions_ended")
+	}
+}
+
+// TestCourseSigmaFile: the rule handed out in module 4 converts, and does not
+// hold the answer to the question about the built-in rule.
+func TestCourseSigmaFile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "site", "learn", "files", "shadow-copies.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := detect.ConvertSigma(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Detection == nil || r.Detection.Query == "" || !strings.Contains(r.Detection.Query, "Endpoint") {
+		t.Fatalf("shadow-copies.yml converts to %+v", r.Detection)
+	}
+	if slices.Contains(courseAnswers(t)["m4-a1"].Accepted, strings.ToLower(r.Detection.Severity)) {
+		t.Errorf("shadow-copies.yml has the severity module 4 question 1 asks about (%s)", r.Detection.Severity)
+	}
+}
+
+// TestCourseAnswerRulesAgree: the page's JavaScript and the build's Python
+// canonicalise typed answers the same way.
+func TestCourseAnswerRulesAgree(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("node is needed to check the course's answer rules")
+		}
+		t.Skip("node not installed")
+	}
+	cmd := exec.Command(node, filepath.Join("..", "..", "tools", "learn", "normcheck.mjs"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 
@@ -188,6 +309,9 @@ func TestCoursePagesAreBuilt(t *testing.T) {
 	}
 	py, err := exec.LookPath("python3")
 	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("python3 is needed to check the course pages are built")
+		}
 		t.Skip("python3 not installed")
 	}
 	cmd := exec.Command(py, "-I", filepath.Join("..", "..", "tools", "learn", "build.py"), "--check")

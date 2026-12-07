@@ -44,7 +44,15 @@ func TestCourseLabAnswersMatchTheSample(t *testing.T) {
 	} {
 		t.Run(c.now.Format(time.RFC3339)+"-"+string(c.size), func(t *testing.T) {
 			d := Generate(Options{Now: c.now, Size: c.size})
-			for qid, got := range courseFacts(t, d) {
+			facts := courseFacts(t, d)
+			// Every question answered from the sample must be worked out here.
+			for _, qid := range []string{"m1-a2", "m1-a3", "m1-a4", "m1-a5", "m3-a1", "m3-a2", "m3-a3", "m3-a4", "m3-a5", "m3-a6",
+				"m4-a3", "m4-a4", "m4-a6", "m5-a1", "m5-a2", "m5-a3", "m5-a4"} {
+				if _, ok := facts[qid]; !ok {
+					t.Errorf("%s: not worked out from the sample", qid)
+				}
+			}
+			for qid, got := range facts {
 				a, ok := answers[qid]
 				if !ok {
 					t.Errorf("%s: no such question in answers.json", qid)
@@ -126,7 +134,12 @@ func courseFacts(t *testing.T, d *Data) map[string]string {
 	// Module 3: the SSH attack on db-01 and the DNS burst.
 	auth := func(e ev) bool { return e.m == "Authentication" && str(e.f, "src") == "203.0.113.45" }
 	fails := find("SSH failures", func(e ev) bool { return auth(e) && str(e.f, "action") == "failure" && lower(e.f, "dest") == "db-01" })
-	r["m3-a1"] = fmt.Sprint(len(fails))
+	rootIn := find("root sign-in", func(e ev) bool {
+		return auth(e) && str(e.f, "action") == "success" && lower(e.f, "dest") == "db-01" && lower(e.f, "user") == "root"
+	})[0]
+	if m := regexp.MustCompile(`port (\d+)`).FindStringSubmatch(str(rootIn.f, "message")); m != nil {
+		r["m3-a1"] = m[1]
+	}
 	invalid := map[string]bool{}
 	for _, e := range fails {
 		if strings.Contains(str(e.f, "message"), "invalid user") {
@@ -136,19 +149,11 @@ func courseFacts(t *testing.T, d *Data) map[string]string {
 	r["m3-a2"] = fmt.Sprint(len(invalid))
 	ok := find("SSH success", func(e ev) bool { return auth(e) && str(e.f, "action") == "success" })
 	r["m3-a3"] = fmt.Sprint(int(ok[0].t.Sub(fails[0].t).Seconds()))
-	count := map[string]int{}
-	for _, e := range all {
-		if e.m == "Authentication" && str(e.f, "action") == "failure" {
-			count[short(str(e.f, "user"))]++
-		}
-	}
-	top, n := "", 0
-	for u, c := range count {
-		if c > n || (c == n && u < top) {
-			top, n = u, c
-		}
-	}
-	r["m3-a4"] = top
+	sudo := find("sudo failures on db-01", func(e ev) bool {
+		return e.m == "Authentication" && lower(e.f, "app") == "sudo" && str(e.f, "action") == "failure" &&
+			lower(e.f, "dest") == "db-01" && strings.Contains(lower(e.f, "src_user")+lower(e.f, "user"), "bob.okafor")
+	})
+	r["m3-a4"] = fmt.Sprint(len(sudo))
 	var ip string
 	for _, e := range all {
 		if lower(e.f, "host") == "eng-ws-02" && str(e.f, "src") != "" && str(e.f, "src") != "-" {
@@ -199,7 +204,9 @@ func courseFacts(t *testing.T, d *Data) map[string]string {
 		return e.m == "Change" && str(e.f, "object") == "svc-helpdesk" && str(e.f, "action") == "created"
 	})[0]
 	added := find("svc-helpdesk made admin", func(e ev) bool {
-		return e.m == "Change" && strings.HasPrefix(str(e.f, "member"), "CN=svc-helpdesk,")
+		// The lesson's query keeps only these groups.
+		admin := map[string]bool{"domain admins": true, "enterprise admins": true, "administrators": true}
+		return e.m == "Change" && strings.HasPrefix(str(e.f, "member"), "CN=svc-helpdesk,") && admin[lower(e.f, "object")]
 	})[0]
 	r["m4-a6"] = fmt.Sprint(int(added.t.Sub(created.t).Seconds()))
 

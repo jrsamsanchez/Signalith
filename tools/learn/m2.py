@@ -15,7 +15,7 @@ SEND_PS = ('$t = Read-Host -AsSecureString "Token"\n'
            '[IO.File]::WriteAllText("$PWD\\auth.txt", "Authorization: Bearer " +\n'
            '  [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")\n'
            '[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)\n'
-           'curl.exe -fsS --cacert "$env:USERPROFILE\\Downloads\\signalith-ca.crt" -H "@auth.txt" `\n'
+           'curl.exe -fsS --ssl-no-revoke --cacert "$env:USERPROFILE\\Downloads\\signalith-ca.crt" -H "@auth.txt" `\n'
            '  -H "X-Signalith-Tag: custom.northwind-vpn" `\n'
            '  --data-binary "@northwind-vpn.jsonl" https://localhost:7779/api/ingest\n'
            'Remove-Item auth.txt')
@@ -41,7 +41,7 @@ L2 = '\n'.join([
         '<p>Open <b>Add data</b> and pick <b>Signalith Agent</b>. Under <b>Agents send to</b>, enter the address the other computer reaches Signalith at, such as <code>https://192.168.1.20:7779</code>. Not <code>localhost</code>: on the other computer, localhost is that computer, and the line would fail at once. Signalith adds the address to its certificate, so the agent can check it.</p>',
         '<p>Let port 7779 through this computer&rsquo;s firewall. On Windows, in PowerShell opened with <b>Run as administrator</b>:</p>\n'
         + code('New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort 7779 -Action Allow', 'Copy the Windows firewall command')
-        + '<p>On Linux, <code>sudo ufw allow 7779/tcp</code> (Ubuntu, Debian) or <code>sudo firewall-cmd --add-port=7779/tcp --permanent</code> then <code>sudo firewall-cmd --reload</code> (Red Hat family). On a Mac, Docker Desktop asks for permission the first time.</p>',
+        + '<p>On a Mac, if the firewall is on (<b>System Settings &gt; Network &gt; Firewall</b>), allow incoming connections for Docker. On Linux with Docker Engine there is nothing to open: Docker publishes 7779 past <code>ufw</code> and <code>firewall-cmd</code>, which is also why those cannot close it (lesson 1.4). On a Linux package install, <code>sudo ufw allow 7779/tcp</code> (Ubuntu, Debian) or <code>sudo firewall-cmd --add-port=7779/tcp --permanent</code> then <code>sudo firewall-cmd --reload</code> (Red Hat family).</p>',
         '<p>Pick the system, keep <b>Also install osquery</b> ticked, and select <b>Copy</b>. The line holds a token, so treat it as a secret: do not paste it in a chat or a ticket. Run it on the other computer: in a terminal with <code>sudo</code> on Linux, or in PowerShell opened with <b>Run as administrator</b> on Windows. It ends with a plain message saying it is sending, or stops at the first problem and says which.</p>',
         '<p>Within a minute the computer shows on <b>Endpoints</b>, and its events in <b>Search</b>.</p>',
     ]),
@@ -69,8 +69,8 @@ L4 = '\n'.join([
     p('Every event has an <b>event time</b>, from the log, and an arrival. They differ more than you would think: an agent that was offline sends a day late, a device clock drifts, a log is exported weeks later. Three rules to know:'),
     ul(['A time with no zone is read as UTC. A device writing local time without saying so shifts every event by hours, silently.',
         'A line with no time at all takes the time it arrives.',
-        'An event that says it is older than <b>Oldest event time</b> (7 days by default) is filed under the time it arrived, with its own time kept in <code>device_time</code>, so a wrong clock or a forged date cannot scatter events across the past. Search <code>device_time=*</code> to find them.']),
-    p('Once events are stored, they keep the fields they had: fixing the parser later does not change them. And Signalith de-duplicates: send the same batch twice and the reply counts the second copy under <code>duplicates</code>, storing nothing new, so a sender that retries after a network error never doubles your data. Save the parser <b>before</b> you send.'),
+        'An event that says it is older than <b>Oldest event time</b> (7 days by default) is filed under the time it arrived, with its own time kept in a field of its own, so a wrong clock or a forged date cannot scatter events across the past. Open such an event to see which field.']),
+    p('Once events are stored, they keep the fields they had: fixing the parser later does not change them. And Signalith de-duplicates: send the same batch twice and the reply counts the second copy under <code>duplicates</code>, storing nothing new, so a sender that retries after a network error never doubles your data. That holds while the copy goes to the same daily index: a batch filed under its arrival time and sent again on a later day is stored again. Save the parser <b>before</b> you send.'),
 ])
 
 L5 = '\n'.join([
@@ -81,40 +81,40 @@ L5 = '\n'.join([
 
 QUIZ = [
     ('q1', 'You install the agent on a laptop with <code>https://localhost:7779</code> under <b>Agents send to</b>. The install line stops with a connection error. Why?',
-     ['On the laptop, localhost is the laptop itself, so the line looks for Signalith there and finds nothing.',
-      'The agent port only answers the computer Signalith runs on until you add the laptop as an endpoint.',
-      'Port 7779 is for syslog over TLS; agents send to the web port, 9000, like a browser would.',
-      'The laptop&rsquo;s firewall blocks outbound HTTPS until the agent has been installed and trusted.'], 0,
+     ['On the laptop, localhost is the laptop itself, so nothing answers there.',
+      'The agent port only answers the computer Signalith runs on, until you add the laptop as an endpoint first.',
+      'Port 7779 is for syslog; agents use 9000.',
+      'The laptop&rsquo;s firewall blocks the install line.'], 0,
      'Every computer reads <code>localhost</code> as itself. Agents need the server&rsquo;s address as they see it, such as its network IP or name, and Signalith adds that address to its certificate so the agent can check it. The Add data page warns when you enter localhost.'),
-    ('q2', 'Your firewall sends syslog over TLS to 6514. An attacker on the same network wants to plant fake firewall events. What stands in the way?',
-     ['Only the source address check: TLS encrypts the stream, but the device proves itself with no certificate or token.',
-      'The firewall&rsquo;s certificate, which Signalith checks before it accepts a single line on 6514.',
-      'An agent token, which every syslog device must send in its first line over TLS.',
-      'Nothing at all, because syslog over TLS accepts events from any address on the internet.'], 0,
-     'Syslog over TLS gives privacy, not identity. Allowed senders narrows who may send, and the host firewall is the real control on Docker Desktop. A SIEM analyst should weigh syslog with that in mind.'),
+    ('q2', 'Your firewall sends syslog over TLS to 6514, and you have listed it under <b>Allowed senders</b>. An attacker on the same network wants to plant fake firewall events. What stands in the way?',
+     ['Only the source address check: TLS encrypts the stream, but the device proves itself with no certificate or token at all.',
+      'The firewall&rsquo;s own certificate, which Signalith checks before it accepts a single line on port 6514.',
+      'An agent token, which every syslog device has to send in the first line of each TLS connection.',
+      'TLS itself, because only a device holding Signalith&rsquo;s private key can open a TLS connection.'], 0,
+     'Syslog over TLS gives privacy, not identity. Allowed senders narrows who may send, by address, and the host firewall is the other control. Without an Allowed senders list, any private address may send. A SIEM analyst should weigh syslog with that in mind.'),
     ('q3', 'Fifty web servers were set up from one install line, and one is compromised. Which statement is true?',
-     ['Each computer swapped the line&rsquo;s token for a key of its own, so it can be cut off by itself and cannot report as another.',
-      'You must revoke the line&rsquo;s token, which cuts off all fifty until each is set up again.',
-      'The compromised server can send events in any of the other forty-nine servers&rsquo; names.',
-      'Revoking any token takes effect only after Signalith restarts and every agent reconnects.'], 0,
-     'On first contact the agent swaps the shared install token for a key of its own. One computer can then be cut off alone, and an event claiming to come from a different host is marked as a mismatch.'),
-    ('q4', 'A VPN export says <code>ts=2026-11-03 09:14:22</code>, and the gateway logs in New York time. What does Signalith store?',
-     ['09:14:22 UTC: a time with no zone is read as UTC, so every event sits five hours early.',
+     ['Each has its own key, so you can cut off that one alone.',
+      'Revoke the line&rsquo;s token, cutting off all fifty.',
+      'Its events in any other server&rsquo;s name are stored as that server&rsquo;s, with nothing to show it.',
+      'Nothing: one token means one identity.'], 0,
+     'On first contact the agent swaps the shared install token for a key of its own. One computer can then be cut off alone. An event it sends claiming a different host is stored, but marked <code>(host mismatch)</code>.'),
+    ('q4', 'A VPN gateway that logs in New York time writes <code>ts=09:14:22</code> with today&rsquo;s date and no zone, and it sends as it logs. What does Signalith store?',
+     ['09:14:22 UTC, so every event sits five hours early.',
       '09:14:22 New York time, because Signalith reads the zone from the server&rsquo;s own settings.',
       '09:14:22 in the zone of the browser that saved the parser, which the parser remembers.',
-      'The time the batch arrived, because Signalith never trusts a time that has no zone.'], 0,
+      'The time each line arrived, because Signalith never uses a time that has no zone in it.'], 0,
      'A time with no zone is read as UTC. A real gateway should be set to write UTC or an offset; until it is, every event from it is off by hours, which breaks timelines and any rule about working hours.'),
-    ('q5', 'You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again. The reply says <code>duplicates</code> for every line. What now?',
-     ['Nothing new was stored; the old events keep their fields. Search them as they are, or send a changed file.',
-      'The second send replaced the first, so the stored events now have the new fields.',
-      'Signalith stored a second copy with the new fields, so every count is now doubled.',
-      'The parser change failed to save, which is what the <code>duplicates</code> count is warning you about.'], 0,
-     'Each record&rsquo;s ID comes from the sender, the tag and the batch, so a re-sent batch is recognised and skipped. Stored events keep the fields they had. That protects against retries; it is also why the parser must be right before the first send.'),
+    ('q5', 'You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again the same day. The reply says <code>duplicates</code> for every line. What now?',
+     ['Nothing new was stored; the old events keep their old fields.',
+      'The second send replaced the first.',
+      'Signalith stored a second copy with the new fields, so every count is now doubled until retention.',
+      'The parser change failed to save.'], 0,
+     'Each record&rsquo;s ID comes from the sender, the tag and the batch, so a re-sent batch is recognised and skipped while it goes to the same daily index. Stored events keep the fields they had. That protects against retries; it is also why the parser must be right before the first send.'),
     ('q6', 'On Data sources, a domain controller&rsquo;s Windows events show <b>Stopped</b> while its osquery row still says <b>Sending</b>. Most useful first step?',
-     ['Check the log collector on that server and who touched it: logging was stopped while the computer is clearly up.',
-      'Nothing: osquery is still reporting, so the server is covered and the alert will clear by itself.',
-      'Restart Signalith, because a computer cannot be sending and stopped at the same time.',
-      'Raise Quiet data source after on Settings so the row goes back to Quiet.'], 0,
+     ['Find out who stopped logging on a server that is clearly up.',
+      'Nothing: osquery still covers it.',
+      'Raise <b>Quiet data source after</b> on Settings, so a quiet log source is not marked Stopped so soon.',
+      'Reinstall the agent there.'], 0,
      'A host can be half blind. On a domain controller, Windows logs stopping while the machine is up is exactly what an attacker covering their tracks looks like, and every sign-in detection for the domain goes quiet with it.'),
 ]
 
@@ -131,25 +131,26 @@ make_module(
         ('One computer runs the Signalith Agent', 'The install line finished without an error, the computer shows on Endpoints, and its events are in Search.'),
         ('A syslog test message arrived over TLS', 'Run the test command the Syslog card on Add data gives you, with plain syslog still off, and watch it arrive on the card.'),
         ('You made and saved a parser named <code>northwind-vpn</code>, and caught what the suggestion got wrong',
-         'Download <a href="../files/northwind-vpn.log" download>northwind-vpn.log</a>, a week of logs from a fictional VPN gateway, and give it to <b>Any other log</b>. The suggestion is confident and wrong in several places. Before you save, every field that means a user, a source address, an outcome or a sign-in method must be stored under the data model&rsquo;s name, in the right data model.'),
+         'Download <a href="../files/northwind-vpn.log" download>northwind-vpn.log</a>, five days of logs from a fictional VPN gateway (its own address pool, 10.200.0.0/24, has nothing to do with the sample company), and give it to <b>Any other log</b>. The suggestion is confident and wrong in several places. Before you save, every field that means a user, a source address, an outcome or a sign-in method must be stored under the data model&rsquo;s name, in the right data model.'),
         ('You sent the export into Signalith with a token of its own',
-         'Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href="../files/northwind-vpn.jsonl" download>northwind-vpn.jsonl</a> (the same lines, one per JSON record), then in that folder run one of these and paste the token when it waits. They use the certificate you checked in module 1 and never put the token on a command line. The reply counts what was stored; <code>duplicates</code> means a batch was already there.',
+         'Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href="../files/northwind-vpn.jsonl" download>northwind-vpn.jsonl</a> (the same lines, one per JSON record), then in that folder run one of these and paste the token when it waits. They use the certificate you checked in module 1 and never put the token on a command line. On Windows, <code>--ssl-no-revoke</code> tells <code>curl.exe</code> not to look for a revocation list, which a private certificate authority such as Signalith&rsquo;s does not publish; the certificate itself is still checked. The reply counts what was stored; <code>duplicates</code> means a batch was already there.',
          '<p class="task__sub">Windows PowerShell:</p>' + code(SEND_PS, 'Copy the PowerShell commands that send the export')
          + '<p class="task__sub">macOS, Linux or Git Bash:</p>' + code(SEND_SH, 'Copy the shell commands that send the export')),
         ('You blinded Signalith on purpose, and saw it notice',
-         'On <b>Settings &gt; Search</b>, set <b>Quiet data source after</b> to <code>10m</code>. Stop the agent: <code>sudo systemctl stop signalith-agent signalith-osquery</code> on Linux, or <code>Stop-Service SignalithAgent</code> in PowerShell as administrator on Windows. Within 15 minutes the computer&rsquo;s rows show <b>Stopped</b> under <b>Needs a look</b>. (The detection <b>Data source stopped sending</b> fires only for a source that sent all day, so a computer added today will not raise it.) Then start them again (<code>systemctl start</code>, <code>Start-Service</code>) and clear the setting.'),
-        ('You revoked the <code>course-script</code> token', 'A token you no longer need is a key left in a door. Revoke it under Agent tokens and check the security check agrees.'),
+         'On <b>Settings &gt; Search</b>, set <b>Quiet data source after</b> to <code>10m</code>. Stop the agent: <code>sudo systemctl stop signalith-agent signalith-osquery</code> on Linux, <code>Stop-Service SignalithAgent</code> in PowerShell as administrator on Windows, or <code>sudo launchctl bootout system/io.signalith.agent</code> on a Mac. A row shows <b>Sending</b> for 15 minutes after its last event whatever the setting, so after about 15 minutes the computer&rsquo;s rows show <b>Stopped</b> under <b>Needs a look</b>. (The detection <b>Data source stopped sending</b> fires only for a source that sent all day, so a computer added today will not raise it.) Then start them again with <code>sudo systemctl start signalith-agent signalith-osquery</code>, <code>Start-Service SignalithAgent</code> or <code>sudo launchctl bootstrap system /Library/LaunchDaemons/io.signalith.agent.plist</code>, and clear the setting.'),
+        ('You revoked the <code>course-script</code> token', 'Do this once you have answered the lab questions below. A token you no longer need is a key left in a door. Revoke it under Agent tokens and check the security check agrees.'),
     ],
     'the Northwind VPN export',
-    'Answer from what Signalith shows you once the export is in. You will need <b>Search</b>: search <code>sourcetype=custom:northwind-vpn</code> (or the sourcetype your parser shows), set the range to <b>Last 30 days</b>, and use the field list beside the results. Module 3 goes deeper. If your parser was wrong when you sent, these cannot be answered: fix it, then send the file again with one line removed, so it is a new batch.',
+    'Answer from what Signalith shows you once the export is in. You will need <b>Search</b>: search <code>sourcetype=custom:northwind-vpn</code> (or the sourcetype your parser shows), set the range to <b>Last 30 days</b>, and use the field list beside the results. Module 3 goes deeper. If your parser was wrong when you sent, these cannot be answered: fix it, delete the file&rsquo;s last line (no question uses it) so it is a new batch, and send it again with the same token.',
     [
         ('One address tried many different accounts, one sign-in each. Which address?', 'ip', ['198.51.100.77'], 'an IP address'),
-        ('How many different accounts did it try?', 'number', ['9'], 'a number'),
+        ('Another address tried a few accounts and gave up before the spray rule&rsquo;s threshold. How many different accounts did it try?', 'number', ['4'], 'a number'),
         ('Which account did it get into?', 'account', ['m.chen'], 'an account name'),
         ('Which address inside the VPN was that session given?', 'ip', ['10.200.0.18'], 'an IP address'),
-        ('Your parsed export raised a high-severity finding within minutes. What is the ID of the detection that raised it?', 'text', ['auth-password-spray', 'password spray'], 'a detection ID'),
+        ('Your parsed export raised a high-severity finding within minutes. What is the ID of the detection that raised it?', 'text', ['auth-password-spray'], 'a detection ID, such as auth-example-rule'),
         ('The export is from early November, yet its events sit at the time you sent them. In which field did Signalith keep the gateway&rsquo;s own time?', 'word', ['device_time'], 'a field name'),
     ],
     QUIZ,
     ('search', 'Module 3: Search like an analyst', 'Ask in plain English, then read and rewrite the query it makes.'),
-    'Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know and catch its mistakes, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.')
+    'Install the Signalith Agent, send syslog over TLS, write a parser for a log Signalith does not know and catch its mistakes, and notice when a source goes quiet. Module 2 of the free Signalith Fundamentals course.',
+    hint='Check that the parser maps the fields you need, then look at the events again.')

@@ -96,7 +96,7 @@
     <p class="mhead__lede">A SIEM holds the record of everything, which makes it a target. Give people only the access they need, know who did what, keep backups you have actually restored, look after the keys, and upgrade without losing anything.</p>
     <div class="chips-row">
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>2 to 3 hours</span>
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 10 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 10 tasks and 4 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
     <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
@@ -154,7 +154,7 @@
     <article class="lesson" id="audit">
       <p class="lesson__no">Lesson 6.3</p>
       <h2>Know who did what</h2>
-      <p>Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. On a server of its own they are in the server&rsquo;s log, marked <code>audit=true</code>. When the server keeps its audit records in OpenSearch, which a server shares with others, the <b>Audit</b> tab of <b>Settings</b> searches them, and <b>Check integrity</b> proves no line in a range was changed or removed.</p>
+      <p>Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. On a server of its own they are in the server&rsquo;s log, marked <code>audit=true</code>. When several Signalith servers work as one cluster, they keep their audit records in OpenSearch so each can see them all; then the <b>Audit</b> tab of <b>Settings</b> searches them, and <b>Check integrity</b> proves no line in a range was changed or removed.</p>
       <p>A sign-in line looks like this, and every field means something:</p>
 <div class="code"><pre><code>level=INFO msg="signed in" audit=true user=amira role=analyst source=local client=192.0.2.14 method=session mfa=app</code></pre><button class="copy" type="button" aria-label="Copy the example audit line"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
       <p>The container&rsquo;s log is not a safe place to keep these: it is capped in size, every search adds a line, and Docker deletes it when the container is recreated, as an upgrade does. For a real install, send the server&rsquo;s log somewhere an attacker in Signalith cannot reach. And turn on <b>audit alerts</b> (on <b>Settings &gt; Notifications</b>) for the lines that matter most, such as the built-in admin signing in, lockouts, and changes to users and settings, so you hear about them as they happen.</p>
@@ -211,48 +211,43 @@
         <li class="task"><label><input type="checkbox" id="m6-t5"><div><b>You found your own actions in the audit lines</b><span>If <b>Settings</b> has an <b>Audit</b> tab on your install, use it and run <b>Check integrity</b>. If not, read the server log: <code>docker compose -f deploy/docker/docker-compose.yml logs signalith | grep 'audit=true'</code> (PowerShell: <code>Select-String 'audit=true'</code> in place of <code>grep</code>; on a Linux package, <code>sudo journalctl -u signalith | grep 'audit=true'</code>). Find the Analyst&rsquo;s <code>signed in</code> line and the line written when you turned the built-in admin off.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m6-t6"><div><b>You turned on audit alerts and re-ran the security check</b><span>On <b>Settings &gt; Notifications</b>, turn on the audit alert for the built-in admin signing in. Then open the security check from module 1 and compare: what changed, and what is still open?</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m6-t7"><div><b>You set a retention policy and read what it would delete</b><span>On <b>Data retention</b>, open one category and lower how long it is kept. Read what the dialog says saving would delete, then cancel.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t8"><div><b>You took a backup of both halves</b><span>Run these in the Signalith folder (they work in PowerShell too). Put <code>signalith-backup.master-key.zip</code> in a password manager or another drive, apart from the rest.</span><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh create
+        <li class="task"><label><input type="checkbox" id="m6-t8"><div><b>You took a backup of both halves</b><span>Run these in the Signalith folder (they work in PowerShell too). Put <code>signalith-backup.master-key.zip</code> in a password manager or another drive, apart from the rest.</span></div></label><div class="task__body"><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh create
 docker compose -f deploy/docker/docker-compose.yml exec signalith signalith backup -o /var/lib/signalith/signalith-backup.zip
 docker compose -f deploy/docker/docker-compose.yml cp signalith:/var/lib/signalith/signalith-backup.zip .
 docker compose -f deploy/docker/docker-compose.yml cp signalith:/var/lib/signalith/signalith-backup.master-key.zip .
 docker compose -f deploy/docker/docker-compose.yml exec signalith rm /var/lib/signalith/signalith-backup.zip /var/lib/signalith/signalith-backup.master-key.zip
-docker compose -f deploy/docker/docker-compose.yml cp opensearch:/usr/share/opensearch/snapshots ./opensearch-snapshots</code></pre><button class="copy" type="button" aria-label="Copy the backup commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></label></li>
+docker compose -f deploy/docker/docker-compose.yml cp opensearch:/usr/share/opensearch/snapshots ./opensearch-snapshots</code></pre><button class="copy" type="button" aria-label="Copy the backup commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></li>
         <li class="task"><label><input type="checkbox" id="m6-t9"><div><b>You changed something the backup does not have</b><span>Add a note to your module 5 case saying <i>written after the backup</i>, and create a user named <code>restore-test</code>. After the restore, both should be gone.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t10"><div><b>You restored it, and proved what came back and what did not</b><span>Check the zip, the key file and the snapshots folder are there and not empty first. Then, with <code>&lt;name&gt;</code> from the list command:</span><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml stop signalith
+        <li class="task"><label><input type="checkbox" id="m6-t10"><div><b>You restored it, and proved what came back and what did not</b><span>Check the zip, the key file and the snapshots folder are there and not empty first. Then, with <code>&lt;name&gt;</code> from the list command:</span></div></label><div class="task__body"><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml stop signalith
 docker compose -f deploy/docker/docker-compose.yml cp ./opensearch-snapshots/. opensearch:/usr/share/opensearch/snapshots/
 docker compose -f deploy/docker/docker-compose.yml exec -u 0 opensearch chown -R 1000:1000 /usr/share/opensearch/snapshots
 docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh list
 docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh restore &lt;name&gt;
 docker compose -f deploy/docker/docker-compose.yml run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER -v "${PWD}:/backup" signalith restore -yes -master-key /backup/signalith-backup.master-key.zip /backup/signalith-backup.zip
 docker compose -f deploy/docker/docker-compose.yml up -d
-docker compose -f deploy/docker/docker-compose.yml exec signalith signalith cluster accept-restore -yes</code></pre><button class="copy" type="button" aria-label="Copy the restore commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">Sign in. Your case is there without the late note, <code>restore-test</code> is gone, Health shows nothing red. If your install keeps its audit records in OpenSearch (it has the Audit tab), run <code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith audit verify</code>: it reports the audit lines lost since the snapshot. The knowledge check asks why that is expected.</p></div></label></li>
+docker compose -f deploy/docker/docker-compose.yml exec signalith signalith cluster accept-restore -yes</code></pre><button class="copy" type="button" aria-label="Copy the restore commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">Sign in. Your case is there without the late note, <code>restore-test</code> is gone, Health shows nothing red. If your install keeps its audit records in OpenSearch (it has the Audit tab), run <code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith audit verify</code>: it reports the audit lines lost since the snapshot. The knowledge check asks why that is expected.</p></div></li>
       </ol>
-      <div class="answers">
+      <div class="answers" data-hint="Go back to what your own install shows: the audit lines, the files and the command output.">
         <h3>Lab questions: what the lab produced</h3>
-        <p>Every answer comes from your install after the lab, not from the lessons.</p>
-        <div class="ans" data-answer="m6-a1" data-kind="word" data-hash="319381f531366fbefcbf9df49306e90d6918994fbd90e4a7671a494f6b0b93db">
-          <label for="in-m6-a1">1. On the Analyst&rsquo;s <code>signed in</code> audit line, what is the value of <code>role</code>?</label>
-          <div class="ans__row"><input id="in-m6-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a value"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <p>Every answer is in your own install&rsquo;s audit lines from the tasks above, which the lessons do not print. Lesson 6.3 says where to read them.</p>
+        <div class="ans" data-answer="m6-a1" data-kind="text" data-hash="a1ebd1dc9294fc28b2d1b43806067e271419fb6ec32f1af015108323f00ce050">
+          <label for="in-m6-a1">1. When the Analyst chose its own password at its first sign-in, which audit message was written?</label>
+          <div class="ans__row"><input id="in-m6-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a message, in its words"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m6-a2" data-kind="word" data-hash="16364dfc28c33d59b4cd9b5755ff47236963b439dd4465e90000bab174442dab,75a28f8f78a8ef1df2ee511eb9ff265c31b0d7071a11dadacc03827402ec0905">
-          <label for="in-m6-a2">2. On that line, what is the value of <code>mfa</code>?</label>
-          <div class="ans__row"><input id="in-m6-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a value"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m6-a2" data-kind="text" data-hash="903775ff7d0e62c1e481ce94e4419f50150cf4a11255e8bf74f41c5632d17a10">
+          <label for="in-m6-a2">2. When the Analyst set up two-step sign-in, which audit message was written?</label>
+          <div class="ans__row"><input id="in-m6-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a message, in its words"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
         <div class="ans" data-answer="m6-a3" data-kind="text" data-hash="9079c4196b604909b8964b7044b1ae8db8b4515f2cd4966dd684aa4415444df8">
           <label for="in-m6-a3">3. Which audit message was written when you turned the built-in admin off?</label>
-          <div class="ans__row"><input id="in-m6-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a message"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <div class="ans__row"><input id="in-m6-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a message, in its words"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m6-a4" data-kind="file" data-hash="b6677ad3e7d44787fcbd03ed42959db881977abbf7b82b6412d3fc625be4e9ed">
-          <label for="in-m6-a4">4. Which file did <code>signalith backup</code> write the master key to?</label>
-          <div class="ans__row"><input id="in-m6-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a file name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
-          <p class="verdict" role="status" aria-live="polite"></p>
-        </div>
-        <div class="ans" data-answer="m6-a5" data-kind="text" data-hash="6463949f0243aa1ed28fe3e69c3d7d50324f1e7059eba5ef303384bc274f1d20,f47213f0f150d70290e79653aae5a97f8e2ec1513e2a643824be757ff8b2e236,64951b385508f8c435e42b3163f5be5e26fc52b70970894312a420bf1121a094,e6c434aa12dfaf4bd7701a532b5ea3e2953b6ea4c3bd8ea4d60614a97736b7fe">
-          <label for="in-m6-a5">5. Which <code>signalith cluster</code> command told the restored server that the older shared settings are wanted?</label>
-          <div class="ans__row"><input id="in-m6-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a command"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m6-a4" data-kind="word" data-hash="50f5d8ebc7844eb2b47fe3f1e0eb6b83f7996bff78e76109fe86769e4f341b92">
+          <label for="in-m6-a4">4. That line also counts the sign-in sessions the change closed. What is that field called?</label>
+          <div class="ans__row"><input id="in-m6-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a field name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
       </div>
@@ -261,68 +256,68 @@ docker compose -f deploy/docker/docker-compose.yml exec signalith signalith clus
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
-      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m6-q1" data-key="2f9e615d34125a8b96b6d46738fcee6f4651c9ef60d53e9d4f52b7facfa20642">
+        <fieldset class="q" data-q="m6-q1" data-key="2f9e615d34125a8b96b6d46738fcee6f4651c9ef60d53e9d4f52b7facfa20642" aria-describedby="m6-q1-why">
           <legend>A new team lead wants to see the dashboards and read findings, and will never triage. Which role?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m6-q1" value="a"><span>No account: share the dashboards with them as exported PDF reports instead.</span></label>
+            <label><input type="radio" name="m6-q1" value="a"><span>Analyst, with a note to move them to Viewer if they never triage.</span></label>
             <label><input type="radio" name="m6-q1" value="b"><span>Viewer: they can search and read everything they need, and change nothing.</span></label>
-            <label><input type="radio" name="m6-q1" value="c"><span>Analyst, so they can comment on findings if they ever want to.</span></label>
-            <label><input type="radio" name="m6-q1" value="d"><span>Admin, so they never have to ask anyone for access to a page.</span></label>
+            <label><input type="radio" name="m6-q1" value="c"><span>Analyst, so that they can comment on findings if they ever want to.</span></label>
+            <label><input type="radio" name="m6-q1" value="d"><span>Admin, so that they never have to ask anyone for access to a page.</span></label>
           </div>
-          <p class="q__why" hidden>Least privilege limits what a phished or careless account can do. A Viewer can read findings and dashboards; the extra rights of an Analyst would only widen what a stolen session could change.</p>
+          <p class="q__why" id="m6-q1-why" hidden>Least privilege limits what a phished or careless account can do. A Viewer can read findings and dashboards; the extra rights of an Analyst would only widen what a stolen session could change.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q2" data-key="4990418d27e6d10532260c8bab85b7ce69316cd37cd2a0e515713dac8ad04678">
+        <fieldset class="q" data-q="m6-q2" data-key="4990418d27e6d10532260c8bab85b7ce69316cd37cd2a0e515713dac8ad04678" aria-describedby="m6-q2-why">
           <legend>The built-in admin is off, and your only other local admin has lost their phone with the authenticator on it. What gets you back in?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m6-q2" value="a"><span><code>signalith passwd</code> on the server, then a restart: it turns the built-in admin on again with a new password.</span></label>
-            <label><input type="radio" name="m6-q2" value="b"><span>Nothing: with the built-in admin off and the phone gone, the install must be rebuilt.</span></label>
-            <label><input type="radio" name="m6-q2" value="c"><span>Asking an Analyst to turn the built-in admin back on from the Users page.</span></label>
-            <label><input type="radio" name="m6-q2" value="d"><span>Signing in as the built-in admin with its first password, which still works while it is off.</span></label>
+            <label><input type="radio" name="m6-q2" value="a"><span><code>signalith passwd</code> on the server, then a restart, turns the built-in admin back on.</span></label>
+            <label><input type="radio" name="m6-q2" value="b"><span>Nothing: with the built-in admin off and the phone gone, the install has to be rebuilt from a backup.</span></label>
+            <label><input type="radio" name="m6-q2" value="c"><span>Ask an Analyst to turn it back on.</span></label>
+            <label><input type="radio" name="m6-q2" value="d"><span>Signing in as the built-in admin with its first password, which keeps working while the account is off.</span></label>
           </div>
-          <p class="q__why" hidden>Whoever can run commands on the server can always get in, by design. Recovery codes would have been the easier way; the server command is the break-glass. Analysts cannot change users.</p>
+          <p class="q__why" id="m6-q2-why" hidden>It turns the built-in admin on again with a new password. Whoever can run commands on the server can always get in, by design. Recovery codes would have been the easier way; the server command is the break-glass. Analysts cannot change users.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q3" data-key="b73878e688b7402e167e5bd8be5dfa7685eed72e09a4b89cb870355e5f1b877e">
+        <fieldset class="q" data-q="m6-q3" data-key="b73878e688b7402e167e5bd8be5dfa7685eed72e09a4b89cb870355e5f1b877e" aria-describedby="m6-q3-why">
           <legend>You took a volume copy backup and put the five <code>.tar.gz</code> files on a USB drive. What is true about the master key?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m6-q3" value="a"><span>It is not in any of the files, because Signalith never writes the master key to a volume.</span></label>
-            <label><input type="radio" name="m6-q3" value="b"><span>It does not matter, because a restore makes a new master key automatically.</span></label>
-            <label><input type="radio" name="m6-q3" value="c"><span>It is in <code>signalith-backup.master-key.zip</code> next to the other files on the drive.</span></label>
-            <label><input type="radio" name="m6-q3" value="d"><span>It is inside the <code>signalith-data</code> copy, so the drive must be guarded like the key itself.</span></label>
+            <label><input type="radio" name="m6-q3" value="a"><span>It is in none of the files.</span></label>
+            <label><input type="radio" name="m6-q3" value="b"><span>A restore makes a new one anyway.</span></label>
+            <label><input type="radio" name="m6-q3" value="c"><span>It is in <code>signalith-backup.master-key.zip</code>, next to the other files on the drive.</span></label>
+            <label><input type="radio" name="m6-q3" value="d"><span>It is in the <code>signalith-data</code> copy: guard the drive like the key.</span></label>
           </div>
-          <p class="q__why" hidden>The volume copy is the whole state folder, keys included. Only <code>signalith backup</code> writes the master key to a file of its own that you can keep apart.</p>
+          <p class="q__why" id="m6-q3-why" hidden>The volume copy is the whole state folder, keys included. Only <code>signalith backup</code> writes the master key to a file of its own that you can keep apart.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q4" data-key="068677145fae147931d54ee9a1e5f312e51181f750d2f3146523a517233dbdcf">
+        <fieldset class="q" data-q="m6-q4" data-key="068677145fae147931d54ee9a1e5f312e51181f750d2f3146523a517233dbdcf" aria-describedby="m6-q4-why">
           <legend>You restore yesterday&rsquo;s backup, and <code>signalith audit verify</code> reports audit lines lost since the snapshot. Tampering?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m6-q4" value="a"><span>Tampering: <code>audit verify</code> only reports lost lines when someone edited the log.</span></label>
-            <label><input type="radio" name="m6-q4" value="b"><span>A sign the restore failed, so restore again from an older backup until it reports nothing.</span></label>
-            <label><input type="radio" name="m6-q4" value="c"><span>Expected: lines written after the snapshot are not in it. Check that the gap matches the snapshot&rsquo;s time, and note it.</span></label>
-            <label><input type="radio" name="m6-q4" value="d"><span>Nothing to note, since audit lines are not part of a backup at all.</span></label>
+            <label><input type="radio" name="m6-q4" value="a"><span>Tampering: <code>audit verify</code> only reports lost lines when someone has edited the log file.</span></label>
+            <label><input type="radio" name="m6-q4" value="b"><span>A sign the restore failed, so restore again from an older backup until verify reports nothing lost.</span></label>
+            <label><input type="radio" name="m6-q4" value="c"><span>Expected, if the gap starts at the snapshot&rsquo;s time. Note it.</span></label>
+            <label><input type="radio" name="m6-q4" value="d"><span>Nothing to note, since audit lines are never part of a backup and verify always reports a gap.</span></label>
           </div>
-          <p class="q__why" hidden>A restore goes back to the moment of the snapshot, so the audit trail after it is missing by design, and verify says so instead of pretending. Lost lines at any other time would deserve a hard look.</p>
+          <p class="q__why" id="m6-q4-why" hidden>A restore goes back to the moment of the snapshot, so the audit trail after it is missing by design, and verify says so instead of pretending. Lost lines at any other time would deserve a hard look.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q5" data-key="849d5de323a3f028f9d9525e549e72037ed0ca618a1fb9842e7c1acd124fc070">
+        <fieldset class="q" data-q="m6-q5" data-key="849d5de323a3f028f9d9525e549e72037ed0ca618a1fb9842e7c1acd124fc070" aria-describedby="m6-q5-why">
           <legend>An admin who made an API token for a reporting script leaves, and you turn their account off. What happens to the script?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m6-q5" value="a"><span>It stops at once, because tokens are signed by the account that made them.</span></label>
-            <label><input type="radio" name="m6-q5" value="b"><span>It keeps working: API tokens are accounts of their own. Revoke the token if it should stop.</span></label>
-            <label><input type="radio" name="m6-q5" value="c"><span>It keeps working for 30 days, then stops when the token&rsquo;s owner is deleted.</span></label>
-            <label><input type="radio" name="m6-q5" value="d"><span>It stops, but only after Signalith restarts and reloads its users.</span></label>
+            <label><input type="radio" name="m6-q5" value="a"><span>It stops at once, because each token is signed by the account that made it and checked on every call.</span></label>
+            <label><input type="radio" name="m6-q5" value="b"><span>It keeps working: the token is an account of its own until you revoke it.</span></label>
+            <label><input type="radio" name="m6-q5" value="c"><span>It keeps working for 30 days, then stops when the account that made the token is finally deleted.</span></label>
+            <label><input type="radio" name="m6-q5" value="d"><span>It stops after the next restart.</span></label>
           </div>
-          <p class="q__why" hidden>Turning off an admin who made tokens that still work writes an audit record naming them, so you can decide. Offboarding a person includes their tokens.</p>
+          <p class="q__why" id="m6-q5-why" hidden>API tokens are accounts of their own. Turning off an admin who made tokens that still work writes an audit record naming them, so you can decide. Offboarding a person includes their tokens.</p>
         </fieldset>
-        <fieldset class="q" data-q="m6-q6" data-key="a813b186d3797c39d279db5f4d0d5ed6df09a1bc948516d386c729ca5c1e6e58">
+        <fieldset class="q" data-q="m6-q6" data-key="a813b186d3797c39d279db5f4d0d5ed6df09a1bc948516d386c729ca5c1e6e58" aria-describedby="m6-q6-why">
           <legend>Before running <code>git pull</code> to upgrade the quick start, what should you have done?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m6-q6" value="a"><span>Read the release notes and backed up both halves, so a failed upgrade is a restore.</span></label>
-            <label><input type="radio" name="m6-q6" value="b"><span>Run <code>docker compose down -v</code>, so the new version starts from a clean slate.</span></label>
-            <label><input type="radio" name="m6-q6" value="c"><span>Removed the sample data, because upgrades refuse to run while it is loaded.</span></label>
-            <label><input type="radio" name="m6-q6" value="d"><span>Turned two-step sign-in off, because upgrades reset the authenticator enrolments.</span></label>
+            <label><input type="radio" name="m6-q6" value="a"><span>Read the release notes, and backed up both halves so a failed upgrade is a restore.</span></label>
+            <label><input type="radio" name="m6-q6" value="b"><span>Run <code>docker compose down -v</code>, so that the new version starts from a clean slate.</span></label>
+            <label><input type="radio" name="m6-q6" value="c"><span>Removed the sample data first.</span></label>
+            <label><input type="radio" name="m6-q6" value="d"><span>Turned two-step sign-in off.</span></label>
           </div>
-          <p class="q__why" hidden>Release notes say what changes and what to do first; a backup of both halves means anything that goes wrong can be undone. <code>down -v</code> would delete every volume.</p>
+          <p class="q__why" id="m6-q6-why" hidden>Release notes say what changes and what to do first; a backup of both halves means anything that goes wrong can be undone with a restore. <code>down -v</code> would delete every volume.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>

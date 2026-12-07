@@ -38,7 +38,7 @@
   },
   "m2-a2": {
     "accepted": [
-      "9"
+      "4"
     ],
     "kind": "number"
   },
@@ -56,8 +56,7 @@
   },
   "m2-a5": {
     "accepted": [
-      "auth-password-spray",
-      "password spray"
+      "auth-password-spray"
     ],
     "kind": "text"
   },
@@ -69,7 +68,7 @@
   },
   "m3-a1": {
     "accepted": [
-      "16"
+      "52001"
     ],
     "kind": "number"
   },
@@ -87,9 +86,9 @@
   },
   "m3-a4": {
     "accepted": [
-      "bob.okafor"
+      "3"
     ],
-    "kind": "account"
+    "kind": "number"
   },
   "m3-a5": {
     "accepted": [
@@ -111,9 +110,9 @@
   },
   "m4-a1": {
     "accepted": [
-      "t1490"
+      "critical"
     ],
-    "kind": "technique"
+    "kind": "word"
   },
   "m4-a2": {
     "accepted": [
@@ -178,16 +177,15 @@
   },
   "m6-a1": {
     "accepted": [
-      "analyst"
+      "password changed"
     ],
-    "kind": "word"
+    "kind": "text"
   },
   "m6-a2": {
     "accepted": [
-      "app",
-      "passkey"
+      "two-step sign-in turned on"
     ],
-    "kind": "word"
+    "kind": "text"
   },
   "m6-a3": {
     "accepted": [
@@ -197,17 +195,8 @@
   },
   "m6-a4": {
     "accepted": [
-      "signalith-backup.master-key.zip"
+      "sessions_ended"
     ],
-    "kind": "file"
-  },
-  "m6-a5": {
-    "accepted": [
-      "accept-restore",
-      "signalith cluster accept-restore",
-      "cluster accept-restore",
-      "signalith cluster accept-restore -yes"
-    ],
-    "kind": "text"
+    "kind": "word"
   }
 }

@@ -141,8 +141,11 @@ def steps(items):
 
 
 def task(tid, title, detail, extra=''):
+    # Only the title and the short detail sit in the label; commands and
+    # notes go after it, so selecting text in them does not tick the task.
+    body = f'<div class="task__body">{extra}</div>' if extra else ''
     return (f'        <li class="task"><label><input type="checkbox" id="{tid}"><div><b>{title}</b>'
-            f'<span>{detail}</span>{extra}</div></label></li>')
+            f'<span>{detail}</span></div></label>{body}</li>')
 
 
 def ans(qid, label, kind, accepted, placeholder):
@@ -170,6 +173,20 @@ def make_quiz(prefix, qs):
     Options are written with the right one anywhere; the build moves it so the
     right answers of a module are spread evenly over a to d, with no pattern
     a learner could lean on."""
+    # The right option must not give itself away by its length: across a
+    # module it may be the longest at most twice and the shortest at most
+    # twice (prose questions; options of code are left as they are).
+    def plain(t):
+        return len(re.sub(r'&[a-z]+;', ' ', re.sub(r'<[^>]+>', '', t)))
+    longest = shortest = 0
+    for qid, _, opts, right, _ in qs:
+        lens = [plain(o) for o in opts]
+        if min(lens) < 40:
+            continue
+        longest += lens[right] >= max(lens)
+        shortest += lens[right] <= min(lens)
+    if longest > 2 or shortest > 2:
+        raise ValueError(f'{prefix}: the right option is the longest in {longest} and the shortest in {shortest} questions; at most 2 each')
     rnd = random.Random(f'{SALT}:{prefix}')
     slots = []
     while len(slots) < len(qs):
@@ -187,12 +204,12 @@ def make_quiz(prefix, qs):
         o = '\n'.join(f'            <label><input type="radio" name="{prefix}-{qid}" value="{letters[i]}"><span>{t}</span></label>'
                       for i, t in enumerate(order))
         key = digest(f'{prefix}-{qid}', letters[slot])
-        out.append(f'''        <fieldset class="q" data-q="{prefix}-{qid}" data-key="{key}">
+        out.append(f'''        <fieldset class="q" data-q="{prefix}-{qid}" data-key="{key}" aria-describedby="{prefix}-{qid}-why">
           <legend>{text}</legend>
           <div class="q__opts">
 {o}
           </div>
-          <p class="q__why" hidden>{whytext}</p>
+          <p class="q__why" id="{prefix}-{qid}-why" hidden>{whytext}</p>
         </fieldset>''')
     return '\n'.join(out)
 
@@ -308,7 +325,7 @@ def lesson(id_, no, title, body):
 
 
 def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, tasks, ans_title, ans_intro,
-                answers, quiz, nxt, desc):
+                answers, quiz, nxt, desc, hint='Go back to the evidence and look again.'):
     """lessons: (id, title, html). tasks: (title, detail[, extra]).
     answers: (question, kind, accepted, placeholder). nxt: (slug, title, text) or None."""
     mid = f'm{num}'
@@ -364,7 +381,7 @@ def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, 
       <ol class="tasks">
 {tasks_html}
       </ol>
-      <div class="answers">
+      <div class="answers" data-hint="{hint}">
         <h3>Lab questions: {ans_title}</h3>
         <p>{ans_intro}</p>
 {ans_html}
@@ -374,7 +391,7 @@ def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, 
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">{len(quiz)} questions, all {len(quiz)} to pass</h2>
-      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       {NOSCRIPT}
       <div class="quiz" data-quiz>
 {make_quiz(mid, quiz)}

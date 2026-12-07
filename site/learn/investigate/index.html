@@ -207,7 +207,7 @@
         <li class="task"><label><input type="checkbox" id="m5-t7"><div><b>You ran a harmless response action from the case</b><span>As admin, add a webhook action to an address you control. Sign in as an analyst (or stay admin), run it from the case with a reason, and find its entry on the case timeline. Then write the contain-or-watch decision for <code>file-01</code> in one paragraph.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m5-t8"><div><b>You closed the case and exported its report</b><span>Close each finding with its own disposition, not one for all. Export the report, check it, then change one character in a copy and check that too.</span></div></label></li>
       </ol>
-      <div class="answers">
+      <div class="answers" data-hint="Check that the time range covers the whole sample (Last 30 days), then go back to the evidence.">
         <h3>Lab questions: the file server</h3>
         <p>Answer from your case and the evidence you pinned. Several answers sit outside the shadow copy finding itself.</p>
         <div class="ans" data-answer="m5-a1" data-kind="account" data-hash="437485a3dd0f2c20b6a58296284cf60125836256040b223c957528bef76b6a7a">
@@ -241,68 +241,68 @@
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
-      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m5-q1" data-key="bb9a75f174e3dfef29529e375cea9773f852cbd0091de333145dc1e967a2ea9c">
+        <fieldset class="q" data-q="m5-q1" data-key="bb9a75f174e3dfef29529e375cea9773f852cbd0091de333145dc1e967a2ea9c" aria-describedby="m5-q1-why">
           <legend>Your security team runs a phishing simulation, and a user clicks the link. The phishing detection fires on the real click. Which disposition?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q1" value="a"><span>False positive: no real attacker was involved, so the rule fired on something it should not have.</span></label>
-            <label><input type="radio" name="m5-q1" value="b"><span>Undetermined: a simulation cannot be judged until the security team reports back.</span></label>
-            <label><input type="radio" name="m5-q1" value="c"><span>Benign true positive: the click really happened and the rule saw it, but it was planned and harmless.</span></label>
-            <label><input type="radio" name="m5-q1" value="d"><span>True positive: a click on a phishing link is always an incident, planned or not.</span></label>
+            <label><input type="radio" name="m5-q1" value="b"><span>Undetermined, until the team reports back.</span></label>
+            <label><input type="radio" name="m5-q1" value="c"><span>Benign true positive: the click was real and the rule saw it, but it was planned and harmless.</span></label>
+            <label><input type="radio" name="m5-q1" value="d"><span>True positive: a click is always an incident.</span></label>
           </div>
-          <p class="q__why" hidden>The rule did its job on something that really happened. False positive is for a rule that fired when what it describes did not happen; calling this one wrong would teach people to distrust a working rule.</p>
+          <p class="q__why" id="m5-q1-why" hidden>The rule did its job on something that really happened. False positive is for a rule that fired when what it describes did not happen; calling this one wrong would teach people to distrust a working rule.</p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q2" data-key="f062356be195d2d1344011353793cb0448941230d6b4dabb3cf3675252e76f35">
+        <fieldset class="q" data-q="m5-q2" data-key="f062356be195d2d1344011353793cb0448941230d6b4dabb3cf3675252e76f35" aria-describedby="m5-q2-why">
           <legend>You open an investigation from the storyline of the shadow copy finding on <code>file-01</code>. The case now also holds a finding that the agent on <code>file-01</code> went silent the day before. What do you do?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m5-q2" value="a"><span>Close it as a false positive, since it was not part of the attack.</span></label>
-            <label><input type="radio" name="m5-q2" value="b"><span>Check it against the attacker&rsquo;s account and time window; if it does not fit, note why and remove it from the case.</span></label>
-            <label><input type="radio" name="m5-q2" value="c"><span>Keep it: anything on the same host within the storyline&rsquo;s window belongs to the incident.</span></label>
-            <label><input type="radio" name="m5-q2" value="d"><span>Delete the storyline and build the case by hand, since storylines add unrelated findings.</span></label>
+            <label><input type="radio" name="m5-q2" value="a"><span>Close it as a false positive straight away, since an agent going silent is not part of an attack.</span></label>
+            <label><input type="radio" name="m5-q2" value="b"><span>Test it against the attacker&rsquo;s account and window; if it does not fit, note why and remove it.</span></label>
+            <label><input type="radio" name="m5-q2" value="c"><span>Keep it: anything on the same host within the storyline&rsquo;s time window belongs to the incident.</span></label>
+            <label><input type="radio" name="m5-q2" value="d"><span>Delete the storyline and build the case by hand, since storylines pull in findings that do not belong.</span></label>
           </div>
-          <p class="q__why" hidden>The storyline gathers by entity and time, generously. Scoping is your job: same account, same source host, inside the attacker&rsquo;s window. A silent agent the day before might be the attacker, or a reboot; decide on the evidence and write down which.</p>
+          <p class="q__why" id="m5-q2-why" hidden>The storyline gathers by entity and time, generously. Scoping is your job: same account, same source host, inside the attacker&rsquo;s window. A silent agent the day before might be the attacker, or a reboot; decide on the evidence and write down which.</p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q3" data-key="0692398074edda843fa1d810b89268cb87a73b5bda170c28ea4e8e6851619ded">
+        <fieldset class="q" data-q="m5-q3" data-key="0692398074edda843fa1d810b89268cb87a73b5bda170c28ea4e8e6851619ded" aria-describedby="m5-q3-why">
           <legend>A colleague&rsquo;s case report lists the finding <i>Shadow copies deleted on file-01</i>, but not the <code>vssadmin</code> command line. What was missed?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m5-q3" value="a"><span>Command lines are always masked in exported reports to protect personal data.</span></label>
-            <label><input type="radio" name="m5-q3" value="b"><span>The report was exported by a Viewer, and Viewers&rsquo; reports leave out command lines.</span></label>
-            <label><input type="radio" name="m5-q3" value="c"><span>The finding was closed before the export, which removes its evidence from reports.</span></label>
-            <label><input type="radio" name="m5-q3" value="d"><span>The event was not pinned to the case timeline: reports list findings without their raw events.</span></label>
+            <label><input type="radio" name="m5-q3" value="a"><span>Command lines are always masked in exported reports, to protect any personal data they may hold.</span></label>
+            <label><input type="radio" name="m5-q3" value="b"><span>The report was exported by a Viewer, and reports exported by Viewers leave the command lines out.</span></label>
+            <label><input type="radio" name="m5-q3" value="c"><span>The finding was closed before the export, and closing a finding removes its evidence from reports.</span></label>
+            <label><input type="radio" name="m5-q3" value="d"><span>The event was not pinned to the case timeline.</span></label>
           </div>
-          <p class="q__why" hidden>Linked findings appear in a report without their raw event. Pin the events that prove the story, and they go into the report whole, each with a SHA-256 the case checks.</p>
+          <p class="q__why" id="m5-q3-why" hidden>Linked findings appear in a report without their raw event. Pin the events that prove the story, and they go into the report whole, each with a SHA-256 the case checks.</p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q4" data-key="347d1f025e484cc136f080dd6fe761be5798fd91bbf390a49f2486de11547738">
+        <fieldset class="q" data-q="m5-q4" data-key="347d1f025e484cc136f080dd6fe761be5798fd91bbf390a49f2486de11547738" aria-describedby="m5-q4-why">
           <legend>Threat intel matches <code>198.51.100.23</code> in a DNS answer for one of your workstations. What does that establish?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m5-q4" value="a"><span>A feed lists the address; it is a lead to check against what the workstation did, since addresses change hands.</span></label>
-            <label><input type="radio" name="m5-q4" value="b"><span>The workstation is compromised, because feeds only list addresses confirmed as attackers.</span></label>
-            <label><input type="radio" name="m5-q4" value="c"><span>Nothing useful, because intel matches on DNS answers are too noisy to act on.</span></label>
-            <label><input type="radio" name="m5-q4" value="d"><span>The user visited the address on purpose, because a DNS answer means a page was opened.</span></label>
+            <label><input type="radio" name="m5-q4" value="a"><span>A feed lists the address: a lead to check against what the workstation did, since addresses change hands.</span></label>
+            <label><input type="radio" name="m5-q4" value="b"><span>The workstation is compromised, because feeds list only addresses that are confirmed attackers.</span></label>
+            <label><input type="radio" name="m5-q4" value="c"><span>Nothing worth acting on, because intel matches on DNS answers are too noisy to follow up one by one.</span></label>
+            <label><input type="radio" name="m5-q4" value="d"><span>The user visited the address on purpose, because a DNS answer means that a web page was opened.</span></label>
           </div>
-          <p class="q__why" hidden>Intel raises the question; your evidence answers it. In the sample, that address is where a generated domain resolved after a burst of failed lookups, which is far stronger evidence than the listing itself.</p>
+          <p class="q__why" id="m5-q4-why" hidden>Intel raises the question; your evidence answers it, since addresses change hands. In the sample, that address is where a generated domain resolved after a burst of failed lookups, which is far stronger evidence than the listing itself.</p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q5" data-key="821cf9d54940620d5b362ebba2668906c494ebc04af5fbf496aa9231aa3b1820">
+        <fieldset class="q" data-q="m5-q5" data-key="821cf9d54940620d5b362ebba2668906c494ebc04af5fbf496aa9231aa3b1820" aria-describedby="m5-q5-why">
           <legend>At 02:40 you find shadow copies deleted on the finance file server and an antivirus exclusion added minutes before. The server owner is asleep. Contain or watch?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m5-q5" value="a"><span>Do neither until the case is fully scoped, so you do not act on partial evidence.</span></label>
-            <label><input type="radio" name="m5-q5" value="b"><span>Watch, because containing would tell the attacker they have been seen.</span></label>
-            <label><input type="radio" name="m5-q5" value="c"><span>Contain now and record why: encryption is the likely next step and it cannot be undone.</span></label>
+            <label><input type="radio" name="m5-q5" value="a"><span>Do neither until the case is fully scoped, so that you do not act on partial evidence.</span></label>
+            <label><input type="radio" name="m5-q5" value="b"><span>Watch, because containing now would tell the attacker they have been seen and push them to hurry.</span></label>
+            <label><input type="radio" name="m5-q5" value="c"><span>Contain now and record why: encryption is the likely next step, and it cannot be undone.</span></label>
             <label><input type="radio" name="m5-q5" value="d"><span>Watch until morning to see what else the attacker does, then contain with the owner&rsquo;s agreement.</span></label>
           </div>
-          <p class="q__why" hidden>Deleting shadow copies is the last step before encryption. When the next move destroys something you cannot get back, contain first, record the decision and its reason, and tell the owner when they wake.</p>
+          <p class="q__why" id="m5-q5-why" hidden>Deleting shadow copies is the last step before encryption. When the next move destroys something you cannot get back, contain first, record the decision and its reason, and tell the owner when they wake.</p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q6" data-key="755220c71e731402281ab1c1c19b5dd9b9682c1f706bcdf084f03b6921b7e10e">
+        <fieldset class="q" data-q="m5-q6" data-key="755220c71e731402281ab1c1c19b5dd9b9682c1f706bcdf084f03b6921b7e10e" aria-describedby="m5-q6-why">
           <legend>Someone sends you a case report by e-mail and says Signalith produced it. How do you check?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m5-q6" value="a"><span>Ask the sender for the case ID, and check that a case with that ID exists.</span></label>
-            <label><input type="radio" name="m5-q6" value="b"><span>Open <b>Check a report</b> and give it the file: it verifies Signalith&rsquo;s signature over the report data.</span></label>
-            <label><input type="radio" name="m5-q6" value="c"><span>Compare the report&rsquo;s own SHA-256, printed on it, with a SHA-256 of the file you received.</span></label>
-            <label><input type="radio" name="m5-q6" value="d"><span>Open the report page: it runs a script that checks itself against the server.</span></label>
+            <label><input type="radio" name="m5-q6" value="a"><span>Check that its case ID exists.</span></label>
+            <label><input type="radio" name="m5-q6" value="b"><span>Give the file to <b>Check a report</b>, which verifies Signalith&rsquo;s signature over it.</span></label>
+            <label><input type="radio" name="m5-q6" value="c"><span>Compare the SHA-256 printed on the report with a SHA-256 you compute over the file you received.</span></label>
+            <label><input type="radio" name="m5-q6" value="d"><span>Open it: the page checks itself.</span></label>
           </div>
-          <p class="q__why" hidden>Reports are signed with the server&rsquo;s report key. A hash printed on the report can be recomputed by whoever changed it; a signature cannot. The report page runs no scripts at all.</p>
+          <p class="q__why" id="m5-q6-why" hidden>Reports are signed with the server&rsquo;s report key. A hash printed on the report can be recomputed by whoever changed it; a signature cannot. The report page runs no scripts at all.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>

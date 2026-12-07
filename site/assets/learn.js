@@ -140,7 +140,10 @@
     const kind = own(norm, box.dataset.kind || '') ? box.dataset.kind : 'text';
     const earlier = () => Boolean(ms.ans && ms.ans[id]);
     const say = (text, cls) => { out.textContent = text; out.className = `verdict${cls ? ` ${cls}` : ''}`; };
+    const hintAt = box.closest('[data-hint]');
+    const hint = (hintAt && hintAt.dataset.hint) || 'Go back to the evidence and look again.';
     const check = async () => {
+      if (kind === 'number' && input.value.trim() && !/[0-9\uFF10-\uFF19]/.test(input.value)) { say('Type the number in digits, such as 12.', 'is-wrong'); return; }
       const v = norm[kind](input.value);
       if (!v) { say('', ''); return; }
       if (!subtle) { say(NO_CHECK, 'is-wrong'); return; }
@@ -154,7 +157,7 @@
       } else if (earlier()) {
         say('Not that one, though you answered this correctly before. The step stays done.', 'is-wrong');
       } else {
-        say('Not quite. Check that your time range covers the whole sample (Last 30 days), then go back to the evidence.', 'is-wrong');
+        say(`Not quite. ${hint}`, 'is-wrong');
       }
     };
     btn.addEventListener('click', check);
@@ -162,12 +165,41 @@
     if (earlier()) say('Answered correctly earlier.', 'is-right');
   });
 
-  // Knowledge check: a failed attempt shows only the score, never which
-  // answers were wrong, so it cannot be passed by trying each option in turn.
+  // Knowledge check: a failed attempt says only "not yet", never how many or
+  // which answers were wrong, the options are shuffled on every load and
+  // after every failed attempt, and Check rests for a minute after a fail.
+  // That makes changing one answer at a time a slow way to pass. It is a
+  // self-check all the same: the key is in the page for anyone set on it.
   // A pass marks every answer and shows why it is right.
   if (quiz) {
     const qs = [...quiz.querySelectorAll('.q')];
     const score = quiz.querySelector('[data-score]');
+    const checkBtn = quiz.querySelector('[data-check]');
+    const REST = 60;
+    const shuffle = () => {
+      qs.forEach((q) => {
+        const box = q.querySelector('.q__opts');
+        const labels = [...box.children];
+        for (let i = labels.length - 1; i > 0; i -= 1) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [labels[i], labels[j]] = [labels[j], labels[i]];
+        }
+        labels.forEach((l) => box.appendChild(l));
+      });
+    };
+    shuffle();
+    const rest = () => {
+      let left = REST;
+      checkBtn.disabled = true;
+      const base = checkBtn.textContent;
+      const tick = () => {
+        if (left <= 0) { checkBtn.disabled = false; checkBtn.textContent = base; return; }
+        checkBtn.textContent = `Check again in ${left}s`;
+        left -= 1;
+        setTimeout(tick, 1000);
+      };
+      tick();
+    };
     const clear = () => {
       qs.forEach((q) => {
         q.classList.remove('is-answered');
@@ -191,7 +223,7 @@
         q.querySelector('.q__why').hidden = false;
       });
     };
-    quiz.querySelector('[data-check]').addEventListener('click', async () => {
+    checkBtn.addEventListener('click', async () => {
       clear();
       const unanswered = qs.filter((q) => !q.querySelector('input:checked')).length;
       if (unanswered) { score.textContent = `Answer every question first (${unanswered} left).`; return; }
@@ -205,11 +237,13 @@
       } catch (_) { score.textContent = NO_CHECK; return; }
       if (right === qs.length) {
         markPassed();
-        score.textContent = `${right} of ${qs.length}. All correct: this check is passed. Read why each answer is right below it.`;
+        score.textContent = `All ${qs.length} correct: this check is passed. Read why each answer is right below it.`;
         ms.quiz = true;
         paintProgress(true);
       } else {
-        score.textContent = `${right} of ${qs.length}. You need all ${qs.length}. This check does not say which were wrong: go back to the lessons, then try again.`;
+        score.textContent = `Not yet: you need all ${qs.length} right. This check does not say how many or which were wrong. The options have been reshuffled; go back to the lessons, then try again in a minute.`;
+        shuffle();
+        rest();
       }
     });
     quiz.querySelector('[data-reset]').addEventListener('click', () => {

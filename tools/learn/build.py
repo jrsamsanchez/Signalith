@@ -29,7 +29,27 @@ def outputs():
     files['site/learn/files/northwind-vpn.log'] = '\n'.join(lines) + '\n'
     files['site/learn/files/northwind-vpn.jsonl'] = ''.join(json.dumps({'log': l}) + '\n' for l in lines)
     files['tools/learn/answers.json'] = json.dumps(learnlib.ANSWERS, indent=2, sort_keys=True) + '\n'
+    files['tools/learn/norm_cases.json'] = json.dumps(norm_cases(), indent=1, ensure_ascii=False) + '\n'
     return files
+
+
+# Typed answers, in the forms people really type, with what the Python rules
+# make of each. normcheck.mjs runs the page's JavaScript rules over the same
+# inputs, so the two cannot drift apart unnoticed.
+NORM_INPUTS = [
+    '16', '16.', '16 failures', 'count=16', '１６', '1,024', 'nine', '90.0', '-3',
+    'bob.okafor', 'CORP\\bob.okafor', 'bob.okafor@corp.example', 'user=bob.okafor', '\u201cbob.okafor\u201d.',
+    'ws-fin-07', 'ws-fin-07.corp.example', '\\\\ws-fin-07', 'https://ws-fin-07', '192.0.2.26',
+    'kqzvtrwplmnxab.example.', 'http://kqzvtrwplmnxab.example/x', '198.51.100.23:443', 'src=198.51.100.23',
+    'T1003.001', 't1003.001 LSASS Memory', 'T1003', 'technique T1490',
+    'C:\\ProgramData\\SyncSvc\\', 'C:/ProgramData/SyncSvc', 'c:\\windows\\system32\\powershell.exe', 'powershell.exe',
+    'Q3-forecast.xlsx', 'role=analyst', 'an analyst', 'sessions_ended', 'user disabled', '"Password changed"',
+    'two-step sign-in turned on', 'device_time', 'device_time=*', 'auth-password-spray', 'Get-BackupJob', '  ', '',
+]
+
+
+def norm_cases():
+    return [{'kind': k, 'input': v, 'want': learnlib.NORM[k](v)} for k in sorted(learnlib.NORM) for v in NORM_INPUTS]
 
 
 def main():

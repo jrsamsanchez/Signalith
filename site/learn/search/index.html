@@ -203,7 +203,7 @@
     <section class="lab" id="lab" aria-labelledby="lab-h">
       <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: answer with queries</h2></div>
       <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
-      <p>Set the time picker to <b>Last 30 days</b>: it covers the whole sample however long ago you loaded it. Use Ask if you like, but every answer below should come from a query you can read and explain. Several need things the lessons only pointed at: the field list, a pivot from a name to an address, the raw text of an event.</p>
+      <p>Set the time picker to <b>Last 30 days</b>: it covers the whole sample for about three weeks after you load it (past that, load it again). Use Ask if you like, but every answer below should come from a query you can read and explain. Several need things the lessons only pointed at: the field list, a pivot from a name to an address, the raw text of an event.</p>
       <ol class="tasks">
         <li class="task"><label><input type="checkbox" id="m3-t1"><div><b>You asked in plain English, then rewrote the query by hand</b><span>Ask <i>top 10 users with failed logins this week</i>. Read what <code>@w</code> did, then write the query yourself so it covers the last 30 days, without the Ask box.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m3-t2"><div><b>You read Explain for one of your queries</b><span>Find the OpenSearch request it runs and match each part to your query. Do the same for a bare word search.</span></div></label></li>
@@ -211,16 +211,16 @@
         <li class="task"><label><input type="checkbox" id="m3-t4"><div><b>You saved a search named <code>Failed sign-ins by source</code>, and put it on a dashboard</b><span>It counts failed sign-ins and distinct accounts by source address, leaving out <code>src=-</code>.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m3-t5"><div><b>You followed a workstation from its name into network data</b><span>Find the address of <code>eng-ws-02</code>, then search that address with no data model and count its events by <code>datamodel</code> and <code>sourcetype</code>.</span></div></label></li>
       </ol>
-      <div class="answers">
+      <div class="answers" data-hint="Check that the time range covers the whole sample (Last 30 days), then go back to the evidence.">
         <h3>Lab questions: what the queries say</h3>
-        <p>Every answer is a value or a count from the sample. No finding title holds them: you will need <code>stats</code>, the raw text, and the right field.</p>
-        <div class="ans" data-answer="m3-a1" data-kind="number" data-hash="ce25c993270e21d4f5a916f42b340a872d332e17ebb60230c1eb6d411ea22bed">
-          <label for="in-m3-a1">1. How many failed SSH sign-ins did <code>203.0.113.45</code> make against <code>db-01</code>?</label>
-          <div class="ans__row"><input id="in-m3-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <p>Every answer is a value or a count from the sample. No finding answers these for you: you will need <code>stats</code>, the raw text, and the right field.</p>
+        <div class="ans" data-answer="m3-a1" data-kind="number" data-hash="ef3154d21140646020e5f217546e3bbc35df650a8a82da504dcf61e70bebdcbc">
+          <label for="in-m3-a1">1. <code>203.0.113.45</code> attacked <code>db-01</code> over SSH and later signed in as <code>root</code>. From which source port did that <code>root</code> sign-in come? (Read the raw text.)</label>
+          <div class="ans__row"><input id="in-m3-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a port number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
         <div class="ans" data-answer="m3-a2" data-kind="number" data-hash="24fd51f5240dbba4f3c874aabe103d6a0c834d6d7e35556c7fc4e236e8c3177b">
-          <label for="in-m3-a2">2. How many of the accounts it tried do not exist on <code>db-01</code> at all? (Read the raw text of the failures.)</label>
+          <label for="in-m3-a2">2. For how many different accounts did sshd write <code>invalid user</code> in those failures? (Read the raw text.)</label>
           <div class="ans__row"><input id="in-m3-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
@@ -229,9 +229,9 @@
           <div class="ans__row"><input id="in-m3-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number of seconds"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m3-a4" data-kind="account" data-hash="d00241d35a0d18d56d0692b24229c32d936374631594065bcc3045df8caab1f1">
-          <label for="in-m3-a4">4. Across the whole sample, which account has the most failed sign-ins?</label>
-          <div class="ans__row"><input id="in-m3-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+        <div class="ans" data-answer="m3-a4" data-kind="number" data-hash="db666f548ca4231bfa062c7ac10edcd6fe1c26ae82048d0e2681124d1c909cc4">
+          <label for="in-m3-a4">4. Once in, the attacker tried <code>sudo</code> on <code>db-01</code>. How many times did it fail for <code>bob.okafor</code>?</label>
+          <div class="ans__row"><input id="in-m3-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
         <div class="ans" data-answer="m3-a5" data-kind="domain" data-hash="b23fcb6d8e6c73920846510920cd5fe73b1e34c83b9379cf0c3db0ab43d995f3">
@@ -255,20 +255,20 @@
     <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
       <p class="lesson__no">Knowledge check</p>
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
-      <p>Most questions are situations, not definitions. A failed attempt shows only your score, not which answers were wrong, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
+      <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
       <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m3-q1" data-key="a307f6d2a09d3911613016cebc485566bb6fa0af29499c09215bc9c09db9bbba">
+        <fieldset class="q" data-q="m3-q1" data-key="a307f6d2a09d3911613016cebc485566bb6fa0af29499c09215bc9c09db9bbba" aria-describedby="m3-q1-why">
           <legend>An analyst types <i>failed logins this week</i> into Ask at 9 a.m. on a Monday, with the time picker on Last 30 days. The SSH attack happened last Thursday. Does the result include it?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m3-q1" value="a"><span>No: Ask only searches the last 24 hours unless the question gives a number of days.</span></label>
-            <label><input type="radio" name="m3-q1" value="b"><span>Yes: &ldquo;this week&rdquo; always means the last seven days counted back from now.</span></label>
-            <label><input type="radio" name="m3-q1" value="c"><span>No: Ask wrote <code>earliest=@w</code>, the start of this week (Sunday), and a time in the query overrides the picker.</span></label>
-            <label><input type="radio" name="m3-q1" value="d"><span>Yes: the time picker&rsquo;s Last 30 days decides the range, whatever the query says.</span></label>
+            <label><input type="radio" name="m3-q1" value="a"><span>No: Ask searches only the last 24 hours.</span></label>
+            <label><input type="radio" name="m3-q1" value="b"><span>Yes: &ldquo;this week&rdquo; always means the last seven days, counted back from the moment you ask.</span></label>
+            <label><input type="radio" name="m3-q1" value="c"><span>No: the query says <code>earliest=@w</code>, which beats the picker.</span></label>
+            <label><input type="radio" name="m3-q1" value="d"><span>Yes: the picker decides the range.</span></label>
           </div>
-          <p class="q__why" hidden>Weeks start on Sunday, so on a Monday morning <code>@w</code> covers a day and a half. Read the query Ask writes; ask for <i>the last 7 days</i> when that is what you mean.</p>
+          <p class="q__why" id="m3-q1-why" hidden>Weeks start on Sunday, so on a Monday morning <code>@w</code> covers a day and a half, and a time in the query overrides the picker. Read the query Ask writes; ask for <i>the last 7 days</i> when that is what you mean.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q2" data-key="5cbf554a59c4388af524a2221c8090f291a8cd3be8dda7df258e01109d444038">
+        <fieldset class="q" data-q="m3-q2" data-key="5cbf554a59c4388af524a2221c8090f291a8cd3be8dda7df258e01109d444038" aria-describedby="m3-q2-why">
           <legend>You count failed sign-ins per user and want to leave out the service account <code>svc-scan</code>. Some events have no <code>user</code> field. Which filter keeps the events that have no user?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m3-q2" value="a"><span><code>user!=svc-scan</code></span></label>
@@ -276,19 +276,19 @@
             <label><input type="radio" name="m3-q2" value="c"><span><code>user=* user!=svc-scan</code></span></label>
             <label><input type="radio" name="m3-q2" value="d"><span><code>where user!="svc-scan"</code></span></label>
           </div>
-          <p class="q__why" hidden><code>NOT user=svc-scan</code> keeps everything that is not that account, including events with no user. <code>user!=svc-scan</code> needs the field to be there. Neither is wrong; choosing without knowing changes your counts.</p>
+          <p class="q__why" id="m3-q2-why" hidden><code>NOT user=svc-scan</code> keeps everything that is not that account, including events with no user. <code>user!=svc-scan</code> needs the field to be there. Neither is wrong; choosing without knowing changes your counts.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q3" data-key="8747bb87131f8877eaf5394a8716531710e900d389939fc54014698cb5bc996f">
+        <fieldset class="q" data-q="m3-q3" data-key="8747bb87131f8877eaf5394a8716531710e900d389939fc54014698cb5bc996f" aria-describedby="m3-q3-why">
           <legend>You need every event from the day before yesterday, and nothing from yesterday or today. Which range?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m3-q3" value="a"><span><code>earliest=-48h latest=-24h</code></span></label>
+            <label><input type="radio" name="m3-q3" value="a"><span><code>earliest=-48h@h latest=-24h@h</code></span></label>
             <label><input type="radio" name="m3-q3" value="b"><span><code>earliest=-2d latest=-1d</code></span></label>
             <label><input type="radio" name="m3-q3" value="c"><span><code>earliest=-2d@d latest=@d</code></span></label>
             <label><input type="radio" name="m3-q3" value="d"><span><code>earliest=-2d@d latest=-1d@d</code></span></label>
           </div>
-          <p class="q__why" hidden><code>-2d@d</code> snaps back to midnight at the start of the day before yesterday, and <code>-1d@d</code> to midnight at the start of yesterday. The end is not included. Without <code>@d</code> the range is a sliding 24 hours that cuts across two days.</p>
+          <p class="q__why" id="m3-q3-why" hidden><code>-2d@d</code> snaps back to midnight at the start of the day before yesterday, and <code>-1d@d</code> to midnight at the start of yesterday. The end is not included. Without <code>@d</code> the range is a sliding 24 hours that cuts across two days.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q4" data-key="6bcf21d54bdbd16af1485076f52872338f9baaa3acd27e1b1b06284e92357c1f">
+        <fieldset class="q" data-q="m3-q4" data-key="6bcf21d54bdbd16af1485076f52872338f9baaa3acd27e1b1b06284e92357c1f" aria-describedby="m3-q4-why">
           <legend>You remember only that the tool&rsquo;s name had <i>dump</i> in it. It was <code>procdump64.exe</code>. Which search finds it?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m3-q4" value="a"><span><code>*dump*</code></span></label>
@@ -296,27 +296,27 @@
             <label><input type="radio" name="m3-q4" value="c"><span><code>procdump</code></span></label>
             <label><input type="radio" name="m3-q4" value="d"><span><code>dump</code></span></label>
           </div>
-          <p class="q__why" hidden>A bare word, quoted or not, matches a whole word or the start of a dotted name: <code>procdump64</code> would find it, but <code>procdump</code> and <code>dump</code> are text inside a word. Only a wildcard reaches inside, at some cost in speed.</p>
+          <p class="q__why" id="m3-q4-why" hidden>A bare word, quoted or not, matches a whole word or the start of a dotted name: <code>procdump64</code> would find it, but <code>procdump</code> and <code>dump</code> are text inside a word. Only a wildcard reaches inside, at some cost in speed.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q5" data-key="62e74e059a9a9baa57ca5ee5d1d069b3a8ebb135c7b58deb98c4b7bbf8a0c2b0">
+        <fieldset class="q" data-q="m3-q5" data-key="62e74e059a9a9baa57ca5ee5d1d069b3a8ebb135c7b58deb98c4b7bbf8a0c2b0" aria-describedby="m3-q5-why">
           <legend>This rule should catch spraying: <code>... | stats dc(user) as users, count by src | where users &gt;= 5 OR count &gt;= 20 AND src!="-"</code>. Rows with <code>src</code> of <code>-</code> still appear. Why?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m3-q5" value="a"><span>The <code>-</code> value is stored as an empty field, so <code>src!="-"</code> never matches anything.</span></label>
-            <label><input type="radio" name="m3-q5" value="b"><span><code>where</code> runs before <code>stats</code>, so it cannot see the field <code>src</code> at all.</span></label>
-            <label><input type="radio" name="m3-q5" value="c"><span>In <code>where</code>, AND binds tighter than OR, so it reads <code>users &gt;= 5 OR (count &gt;= 20 AND src!="-")</code>.</span></label>
-            <label><input type="radio" name="m3-q5" value="d"><span>In <code>where</code>, OR binds tighter than AND, exactly as it does in the search before the pipe.</span></label>
+            <label><input type="radio" name="m3-q5" value="a"><span>The <code>-</code> value is stored as an empty field, so the test <code>src!="-"</code> never matches anything.</span></label>
+            <label><input type="radio" name="m3-q5" value="b"><span><code>where</code> cannot see <code>src</code>.</span></label>
+            <label><input type="radio" name="m3-q5" value="c"><span>In <code>where</code>, AND binds tighter than OR, as in most languages.</span></label>
+            <label><input type="radio" name="m3-q5" value="d"><span>In <code>where</code>, OR binds tighter than AND, exactly as it does in the search before the first pipe.</span></label>
           </div>
-          <p class="q__why" hidden>Search and <code>where</code> have opposite precedence. Brackets make the intent plain: <code>where (users &gt;= 5 OR count &gt;= 20) AND src!="-"</code>, or better, filter <code>src</code> in the search itself.</p>
+          <p class="q__why" id="m3-q5-why" hidden>It reads <code>users &gt;= 5 OR (count &gt;= 20 AND src!="-")</code>. Search and <code>where</code> have opposite precedence. Brackets make the intent plain: <code>where (users &gt;= 5 OR count &gt;= 20) AND src!="-"</code>, or better, filter <code>src</code> in the search itself.</p>
         </fieldset>
-        <fieldset class="q" data-q="m3-q6" data-key="31b30ab5711e24b238cb15327da169b3d3796be96c89463aaf94b47acf6c175c">
+        <fieldset class="q" data-q="m3-q6" data-key="31b30ab5711e24b238cb15327da169b3d3796be96c89463aaf94b47acf6c175c" aria-describedby="m3-q6-why">
           <legend>The DNS server&rsquo;s logs show 40 lookups of a bad domain from 192.0.2.61. Your Windows events never mention that address. What is your next step?</legend>
           <div class="q__opts">
-            <label><input type="radio" name="m3-q6" value="a"><span>Find which host has 192.0.2.61, from <code>src</code> on its own events or the Assets &amp; identities page, and follow that host.</span></label>
+            <label><input type="radio" name="m3-q6" value="a"><span>Find which host has 192.0.2.61, from <code>src</code> on its own events or the Assets &amp; identities page, then follow that host.</span></label>
             <label><input type="radio" name="m3-q6" value="b"><span>Search Windows events for the domain name, since Windows logs every DNS lookup a computer makes.</span></label>
-            <label><input type="radio" name="m3-q6" value="c"><span>Raise a case against the DNS server, since it is the host the events came from.</span></label>
-            <label><input type="radio" name="m3-q6" value="d"><span>Nothing: DNS logs do not say which computer asked, so the lookups cannot be traced.</span></label>
+            <label><input type="radio" name="m3-q6" value="c"><span>Block the domain at the DNS server first, since finding the computer can wait until it is contained.</span></label>
+            <label><input type="radio" name="m3-q6" value="d"><span>Nothing more: DNS server logs do not say which computer asked, so the lookups cannot be traced back.</span></label>
           </div>
-          <p class="q__why" hidden>Network data knows addresses; endpoint data knows names. Turning one into the other is the pivot that joins the two halves of most investigations.</p>
+          <p class="q__why" id="m3-q6-why" hidden>Network data knows addresses; endpoint data knows names. <code>src</code> on a host&rsquo;s own events, or the Assets &amp; identities page, turns one into the other. That pivot joins the two halves of most investigations.</p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
