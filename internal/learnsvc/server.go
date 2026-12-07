@@ -111,7 +111,7 @@ func (s *Server) Handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /v1/setup/begin", s.api(func(r *http.Request, in map[string]any) (any, error) {
 		if !s.limits.allow("setup", network(r), 5, time.Minute) {
-			return nil, errors.New("too many tries; wait a minute")
+			return nil, ownerError("Too many tries. Wait a minute and type the code again.")
 		}
 		sess, err := s.Setup.Begin(r.Context(), str(in, "code"))
 		return map[string]any{"session": sess}, err
@@ -434,6 +434,7 @@ func (s *Server) ownerStatus(r *http.Request, in map[string]any) (any, error) {
 		"counts": c, "passkeys": keys, "paused": string(paused), "backup_recipient": string(rcp),
 		"backup_key_at": string(keyAt), "version": s.Version, "offered": s.Jobs.offered(),
 		"event_head": head, "events": entries, "pass_key": s.passKeyInfo(),
+		"owner_mail_waiting": OwnerMailWaiting(ctx, s.Owner.Store),
 	}, nil
 }
 

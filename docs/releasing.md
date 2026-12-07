@@ -62,7 +62,10 @@ tab, so fix those before you tag.
    `Course sign-up server cloud config (deploy/learnsvc/cloud-init.yaml) SHA-256: <hash>`
    (`sha256sum deploy/learnsvc/cloud-init.yaml`, after setting `LEARNSVC`): the [course sign-up server](learn-service.md) is
    built from the file at the tag, and its owner compares the hash on a phone. A test
-   fails until both are set. Merge it
+   fails until both are set, so a change to that file between releases waits for the
+   next release commit. After the tag exists, check that the Go module proxy holds
+   that commit: `go list -m -json github.com/jrsamsanchez/signalith@v<version>` must
+   show `"Hash"` equal to the tag's commit; if not, do not build a server from it. Merge it
    and wait for CI on `main` to pass. Until the tag's image is published, which takes
    about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
    soon after merging.

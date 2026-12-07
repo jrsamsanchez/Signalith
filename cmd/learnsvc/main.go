@@ -170,23 +170,10 @@ func serve(log *slog.Logger) error {
 		}
 		os.Remove(restoredFile())
 	}
-	// The root helper leaves a line about what it did; it becomes an
-	// owner alert, so updates and rollbacks are never silent.
-	if b, err := os.ReadFile(helperNoteFile()); err == nil {
-		note := strings.TrimSpace(string(b))
-		if len(note) > 1000 {
-			note = note[:1000]
-		}
-		if err := learnsvc.Note(ctx, st, keys, time.Now(), "helper", note); err != nil {
-			return err
-		}
-		os.Remove(helperNoteFile())
-	}
-
 	hash, _ := os.ReadFile(cloudInit)
 	owner := &learnsvc.Owner{Store: st, Keys: keys, RPID: rpID, Origin: origin}
 	setup := &learnsvc.Setup{Store: st, Keys: keys, Owner: owner, CodeFile: codeFile(), Requests: requestsDir(), CloudInitHash: strings.TrimSpace(string(hash))}
-	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredRoot, UpgradeStamp: "/var/lib/apt/periodic/upgrade-stamp", Log: log}
+	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredRoot, UpgradeStamp: "/var/lib/apt/periodic/upgrade-stamp", UpdateStamp: "/var/lib/apt/periodic/update-stamp", NoteFile: helperNoteFile(), Log: log}
 	mailer := &learnsvc.Mailer{
 		Store: st, Keys: keys, BaseURL: origin, Log: log,
 		Owner: st.OwnerAddress,

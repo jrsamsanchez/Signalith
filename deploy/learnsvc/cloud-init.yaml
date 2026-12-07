@@ -312,6 +312,9 @@ write_files:
       Unattended-Upgrade::Automatic-Reboot "true";
       Unattended-Upgrade::Automatic-Reboot-Time "04:40";
       Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      // A mirror that cannot be reached fails the update, so its stamp
+      // stays old and the owner's digest warns (R-06).
+      APT::Update::Error-Mode "any";
   # Every first-boot step in one script that stops at the first failure
   # and says where on the console login screen (S-03).
   - path: /usr/local/sbin/learnsvc-firstboot
@@ -346,7 +349,8 @@ write_files:
       next "check Caddy's signing key"
       curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o /run/caddy.key
       test "$(gpg --show-keys --with-colons /run/caddy.key | grep -c '^pub:')" = 1
-      gpg --show-keys --with-colons /run/caddy.key | grep -qx 'fpr:::::::::65760C51EDEA2017CEA2CA15155B6D79CA56EA34:'
+      # The pinned fingerprint must be the primary key's own, not a subkey's.
+      test "$(gpg --show-keys --with-colons /run/caddy.key | awk -F: '$1=="pub"{p=1;next} p&&$1=="fpr"{print $10;p=0}')" = 65760C51EDEA2017CEA2CA15155B6D79CA56EA34
       next "install Caddy"
       gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg /run/caddy.key
       echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy-stable.list

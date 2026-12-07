@@ -98,7 +98,7 @@ func TestJobsDoWhatIsDue(t *testing.T) {
 			body = m.Body
 		}
 	}
-	for _, want := range []string{"PAUSED", "v0.4.7 is available", "90-day change", "check your recovery code", "waited over an hour", "could not be sent yet", "no mail has been sent for three days", "last successful package update", "I'm here"} {
+	for _, want := range []string{"PAUSED", "v0.4.7 is available", "90-day change", "check your recovery code", "waited over an hour", "could not be sent yet", "no mail has been sent for three days", "last successful package", "I'm here"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("digest lacks %q:\n%s", want, body)
 		}

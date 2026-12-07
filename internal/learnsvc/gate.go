@@ -293,6 +293,12 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 				return ErrBusy
 			}
 		}
+		// The domain counts the request, not the mail: a count that grew
+		// only when a mail went out would tell a stored address from an
+		// unknown one (R-04).
+		if err := logLimit(tx, n, []string{"domain"}, domainKey); err != nil {
+			return err
+		}
 		// From here on, every refusal is silent.
 		var supp int
 		if err := tx.QueryRow(`SELECT count(*) FROM suppressed WHERE lookup = ?`, lookup).Scan(&supp); err != nil {
@@ -313,6 +319,20 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		}
 		var id, verified int64
 		err := tx.QueryRow(`SELECT id, verified_at FROM addresses WHERE lookup = ?`, lookup).Scan(&id, &verified)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// The class budgets are checked before anything is stored, so an
+		// address is not kept when nothing is mailed (R-11).
+		isVerified := 0
+		if err == nil && verified > 0 {
+			isVerified = 1
+			if verifiedToday >= budgetVerified {
+				return errSilent
+			}
+		} else if newToday >= budgetNew {
+			return errSilent
+		}
 		switch {
 		case errors.Is(err, sql.ErrNoRows) && kind == "leave":
 			return errSilent
@@ -326,8 +346,6 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 				return err
 			}
 			id, _ = res.LastInsertId()
-		case err != nil:
-			return err
 		case verified == 0 && kind == "verify":
 			// A new link restarts the day an unconfirmed row is kept for,
 			// so the sweep cannot delete it under a fresh link (P-05).
@@ -335,16 +353,7 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 				return err
 			}
 		}
-		isVerified := 0
-		if verified > 0 {
-			isVerified = 1
-			if verifiedToday >= budgetVerified {
-				return errSilent
-			}
-		} else if newToday >= budgetNew {
-			return errSilent
-		}
-		if err := logLimit(tx, n, []string{"addr", "domain"}, canonKey, domainKey); err != nil {
+		if err := logLimit(tx, n, []string{"addr"}, canonKey); err != nil {
 			return err
 		}
 		// Every mail counts as unanswered until one of its links is used,

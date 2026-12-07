@@ -404,11 +404,42 @@ func latestRelease(ctx context.Context) (string, error) {
 // vetRelease checks a release before it is offered or installed: its
 // commit is on main and passed CI. It reports whether learnsvc changed
 // since the running version.
-func vetRelease(ctx context.Context, cur, tag string) (changed bool, err error) {
+//
+// Everything is checked against the tag's commit, resolved once, and
+// sha is that commit: the caller must build only a module version whose
+// Go proxy origin is that same commit (R-01).
+func vetRelease(ctx context.Context, cur, tag string) (sha string, changed bool, err error) {
+	var commit struct {
+		SHA string `json:"sha"`
+	}
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/commits/"+tag, &commit); err != nil {
+		return "", false, err
+	}
+	if !validSHA(commit.SHA) {
+		return "", false, fmt.Errorf("GitHub gave no commit for %s", tag)
+	}
+	sha = commit.SHA
+	changed, err = vetCommit(ctx, cur, tag, sha)
+	return sha, changed, err
+}
+
+func validSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func vetCommit(ctx context.Context, cur, tag, sha string) (changed bool, err error) {
 	var onMain struct {
 		Status string `json:"status"`
 	}
-	if err := getJSON(ctx, "/repos/"+githubRepo+"/compare/main..."+tag, &onMain); err != nil {
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/compare/main..."+sha, &onMain); err != nil {
 		return false, err
 	}
 	if onMain.Status != "behind" && onMain.Status != "identical" {
@@ -424,7 +455,7 @@ func vetRelease(ctx context.Context, cur, tag string) (changed bool, err error) 
 			} `json:"app"`
 		} `json:"check_runs"`
 	}
-	if err := getJSON(ctx, "/repos/"+githubRepo+"/commits/"+tag+"/check-runs?check_name=ci-passed&per_page=100", &checks); err != nil {
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/commits/"+sha+"/check-runs?check_name=ci-passed&per_page=100", &checks); err != nil {
 		return false, err
 	}
 	passed := false
@@ -449,7 +480,7 @@ func vetRelease(ctx context.Context, cur, tag string) (changed bool, err error) 
 			Name string `json:"filename"`
 		} `json:"files"`
 	}
-	if err := getJSON(ctx, "/repos/"+githubRepo+"/compare/"+cur+"..."+tag+"?per_page=300", &diff); err != nil {
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/compare/"+cur+"..."+sha+"?per_page=300", &diff); err != nil {
 		return false, err
 	}
 	return touchesLearnsvc(len(diff.Files) >= 300, func(yield func(string) bool) {
@@ -477,6 +508,40 @@ func touchesLearnsvc(truncated bool, files func(func(string) bool)) bool {
 	return false
 }
 
+// proxyOrigin asks the Go tool which commit the module proxy holds for a
+// version (a variable so tests can answer).
+var proxyOrigin = func(ctx context.Context, version string) (string, error) {
+	os.MkdirAll(buildDir, 0o700)
+	cmd := exec.CommandContext(ctx, "/usr/bin/go", "list", "-m", "-json", modPath+"@"+version)
+	cmd.Env = goEnv()
+	cmd.Dir = buildDir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("go list: %w", err)
+	}
+	var m struct {
+		Origin struct{ Hash string }
+	}
+	if err := json.Unmarshal(out, &m); err != nil {
+		return "", err
+	}
+	return m.Origin.Hash, nil
+}
+
+// sameOrigin refuses a version whose copy on the Go module proxy is not
+// the commit GitHub vetted: someone who can push tags could otherwise get
+// their own commit cached under a version and then move the tag (R-01).
+func sameOrigin(ctx context.Context, version, sha string) error {
+	got, err := proxyOrigin(ctx, version)
+	if err != nil {
+		return err
+	}
+	if got != sha {
+		return fmt.Errorf("the Go module proxy holds commit %.12s for %s, but the release is commit %.12s; not installing", got, version, sha)
+	}
+	return nil
+}
+
 // newer returns the release to offer, or "" when there is none.
 func newer(ctx context.Context, cur string) (string, error) {
 	latest, err := latestRelease(ctx)
@@ -487,8 +552,11 @@ func newer(ctx context.Context, cur string) (string, error) {
 	if c, ok := parseVersion(cur); ok && !c.less(lv) {
 		return "", nil
 	}
-	changed, err := vetRelease(ctx, cur, latest)
+	sha, changed, err := vetRelease(ctx, cur, latest)
 	if err != nil || !changed {
+		return "", err
+	}
+	if err := sameOrigin(ctx, latest, sha); err != nil {
 		return "", err
 	}
 	return latest, nil
@@ -577,8 +645,12 @@ func update(log *slog.Logger) error {
 			err = fmt.Errorf("%s is not newer than %s", v, cur)
 		}
 	}
+	var sha string
 	if err == nil {
-		_, err = vetRelease(ctx, cur, v)
+		sha, _, err = vetRelease(ctx, cur, v)
+	}
+	if err == nil {
+		err = sameOrigin(ctx, v, sha)
 	}
 	if err != nil {
 		note("An update was asked for, but nothing was installed: " + err.Error())

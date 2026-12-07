@@ -107,7 +107,9 @@ func TestLearnServiceCloudInit(t *testing.T) {
 	// file's SHA-256, for the owner to compare with the setup page.
 	if v := "v" + string(cur[1]); v != "v0.4.5" {
 		notes, err := os.ReadFile("../.github/releases/" + string(cur[1]) + ".md")
-		sum := sha256.Sum256(b)
+		// Hashed with LF line ends whatever the checkout did (.gitattributes
+		// pins the file to LF too), as pasted into the server (R-02).
+		sum := sha256.Sum256([]byte(s))
 		if err != nil || !strings.Contains(string(notes), hex.EncodeToString(sum[:])) {
 			t.Errorf("add this line to .github/releases/%s.md (docs/releasing.md): \"Course sign-up server cloud config (deploy/learnsvc/cloud-init.yaml) SHA-256: %x\"", cur[1], sum)
 		}

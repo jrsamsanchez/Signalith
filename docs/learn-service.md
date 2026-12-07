@@ -5,7 +5,7 @@ description: How the Signalith Fundamentals sign-up server works, how it is buil
 # Course sign-up service
 
 `learn.signalith.io` runs the sign-up for the free
-[Signalith Fundamentals](https://signalith.io/learn/) course: a learner types an
+Signalith Fundamentals course (signalith.io/learn): a learner types an
 email address, confirms it from a mail, and gets a signed course pass. It is a small
 Go program, `learnsvc` (`cmd/learnsvc`, `internal/learnsvc`), on one server. What it
 keeps about learners is on the [Privacy](privacy.md#signalith-fundamentals) page.
@@ -43,7 +43,8 @@ Console.
   Sunday and after any deletion. The server cannot open its own backups.
 - **Updates.** Once a day a small root helper looks at the repository's latest
   published release. It offers it on the owner page only if the release's commit is
-  on `main`, passed CI, and changed `learnsvc` since the running version. Pressing
+  on `main`, passed CI, and changed `learnsvc` since the running version, and only if
+the Go module proxy's copy of that version is the same commit. Pressing
   **Install** (with the hardware key) builds exactly that release from source through
   the Go module proxy, checked against the Go checksum database. Before the new
   version starts, the helper copies the database and the old program to a root-only
@@ -92,6 +93,12 @@ The setup page shows the SHA-256 of the cloud config the server was built from.
 It must match the one in the release notes of the release you used.
 
 ## Runbook
+
+**The daily digest did not arrive.** Nothing watches the server from outside yet, so
+a missing digest (it comes at 13:00 UTC) is the sign that the server or its mail is
+down. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
+(restart it in the Hetzner Console); `"mail_ok":false` means mail is stuck (check the
+mail account's app password on the owner page).
 
 **A mail says something happened that you did not do.** Press the pause link in that
 mail. New sign-ups stop at once. Then sign in on the owner page with your hardware

@@ -295,11 +295,13 @@ func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed 
 		owner := m.Owner(ctx)
 		msg := Message{To: owner, Subject: p.Subject, Body: p.Body + ownerFooter(m.BaseURL, p.Pause)}
 		if p.File != "" {
-			b, err := os.ReadFile(p.File)
-			if err != nil {
-				return Message{}, PermanentError{err}
+			// A backup pruned while the mail waited is sent without it,
+			// so the mail is not retried for ever (R-10).
+			if b, err := os.ReadFile(p.File); err == nil {
+				msg.Attach, msg.AttachName = b, filepath.Base(p.File)
+			} else {
+				msg.Body = "(The backup file of this mail was replaced by newer backups while the mail waited to be sent, so it is not attached. Use \"Backup now\" on the owner page for a fresh one.)\n\n" + msg.Body
 			}
-			msg.Attach, msg.AttachName = b, filepath.Base(p.File)
 		}
 		if owner == "" {
 			return Message{}, errors.New("learnsvc: no owner address yet")

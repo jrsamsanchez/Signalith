@@ -35,10 +35,15 @@ type Jobs struct {
 	TmpDir     string
 	Version    string
 	UpdateFile string // written by the root helper: the version on offer
-	// UpgradeStamp is the file unattended upgrades touch after a run.
+	// UpgradeStamp and UpdateStamp are the files apt's daily run touches
+	// after an upgrade and after a package list update.
 	UpgradeStamp string
-	Log          *slog.Logger
-	Now          func() time.Time
+	UpdateStamp  string
+	// NoteFile is where the root helper leaves lines for the owner; each
+	// tick mails and removes them (R-07).
+	NoteFile string
+	Log      *slog.Logger
+	Now      func() time.Time
 }
 
 func (j *Jobs) now() time.Time {
@@ -87,6 +92,9 @@ func (j *Jobs) Tick(ctx context.Context) error {
 	if err := j.Store.Sweep(ctx, now); err != nil {
 		return err
 	}
+	if err := j.mailNote(ctx, now); err != nil {
+		return err
+	}
 	if !j.setupDone(ctx) {
 		return nil
 	}
@@ -116,6 +124,28 @@ func (j *Jobs) Tick(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// mailNote turns the helper's note into an owner alert, so updates,
+// rollbacks and failed jobs are never silent.
+func (j *Jobs) mailNote(ctx context.Context, now time.Time) error {
+	if j.NoteFile == "" {
+		return nil
+	}
+	b, err := os.ReadFile(j.NoteFile)
+	if err != nil {
+		return nil
+	}
+	note := strings.TrimSpace(string(b))
+	if len(note) > 1000 {
+		note = note[:1000]
+	}
+	if note != "" {
+		if err := Note(ctx, j.Store, j.Keys, now, "helper", note); err != nil {
+			return err
+		}
+	}
+	return os.Remove(j.NoteFile)
 }
 
 func (j *Jobs) setupDone(ctx context.Context) bool {
@@ -207,8 +237,8 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	if lastSent > 0 && now.Unix()-lastSent > 3*86400 {
 		b.WriteString("\nWARNING: no mail has been sent for three days.\n")
 	}
-	if at := j.upgradeStamp(); !at.IsZero() && now.Sub(at) > 3*24*time.Hour {
-		fmt.Fprintf(&b, "\nWARNING: the server's last successful package update was %s.\n", at.UTC().Format("2 January"))
+	if w := j.packageWarning(ctx, now); w != "" {
+		b.WriteString("\nWARNING: " + w + "\n")
 	}
 	fmt.Fprintf(&b, "\nEvent log: %d entries, head %s\nCompare the head with yesterday's digest if anything looks wrong.\n", entries, head)
 	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
@@ -254,16 +284,29 @@ func OwnerMailWaiting(ctx context.Context, st *Store) int {
 	return n
 }
 
-// upgradeStamp is when unattended upgrades last finished (S-04).
-func (j *Jobs) upgradeStamp() time.Time {
-	if j.UpgradeStamp == "" {
-		return time.Time{}
+// packageWarning says when the server's own updates look stuck (S-04,
+// R-06). apt refreshes its package lists with errors counted (cloud-init
+// sets APT::Update::Error-Mode "any"), so a blocked mirror leaves the
+// update stamp old. A stamp that never appeared counts once setup is three
+// days old.
+func (j *Jobs) packageWarning(ctx context.Context, now time.Time) string {
+	if j.UpgradeStamp == "" && j.UpdateStamp == "" {
+		return ""
 	}
-	fi, err := os.Stat(j.UpgradeStamp)
-	if err != nil {
-		return time.Time{}
+	setupAt := time.Unix(j.stateInt(ctx, "setup_done"), 0)
+	for _, f := range []struct{ path, what string }{{j.UpdateStamp, "package list update"}, {j.UpgradeStamp, "package upgrade run"}} {
+		if f.path == "" {
+			continue
+		}
+		fi, err := os.Stat(f.path)
+		switch {
+		case err != nil && now.Sub(setupAt) > 3*24*time.Hour:
+			return "the server has no record of a successful " + f.what + "."
+		case err == nil && now.Sub(fi.ModTime()) > 3*24*time.Hour:
+			return fmt.Sprintf("the server's last successful %s was %s.", f.what, fi.ModTime().UTC().Format("2 January"))
+		}
 	}
-	return fi.ModTime()
+	return ""
 }
 
 // RotateBackupKey makes a backup under the new key first and only then

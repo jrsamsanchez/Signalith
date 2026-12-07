@@ -9,7 +9,9 @@ package learnsvc
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -198,7 +200,13 @@ var errSelfTestDone = errors.New("learnsvc: self-test rolled back")
 // one. The root helper's health check after an update asks for it, so a
 // release that can open its port but not its data is rolled back (S-07).
 func (s *Store) SelfTest(ctx context.Context, k *Keys, now time.Time) error {
-	const addr = "self-test@learn.invalid"
+	// A fresh random address each time: a fixed one could be signed up
+	// by anyone and fail every health check (R-03).
+	var rnd [16]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return err
+	}
+	addr := "self-test-" + hex.EncodeToString(rnd[:]) + "@learn.invalid"
 	lookup := k.LookupOf(addr)
 	enc, err := k.SealEmail(addr, lookup)
 	if err != nil {

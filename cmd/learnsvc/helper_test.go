@@ -19,6 +19,13 @@ import (
 	"time"
 )
 
+// fakeProxy makes the Go proxy's origin for every version be sha.
+func fakeProxy(t *testing.T, sha string) {
+	old := proxyOrigin
+	proxyOrigin = func(context.Context, string) (string, error) { return sha, nil }
+	t.Cleanup(func() { proxyOrigin = old })
+}
+
 // fakeGitHub answers the API paths the helper reads from a table.
 func fakeGitHub(t *testing.T, answers map[string]string) {
 	t.Helper()
@@ -42,12 +49,15 @@ func fakeGitHub(t *testing.T, answers map[string]string) {
 
 const repoAPI = "/repos/jrsamsanchez/Signalith"
 
+const relSHA = "0123456789abcdef0123456789abcdef01234567"
+
 func goodRelease(files string) map[string]string {
 	return map[string]string{
-		repoAPI + "/releases/latest":                                             `{"tag_name":"v0.4.7","draft":false,"prerelease":false}`,
-		repoAPI + "/compare/main...v0.4.7":                                       `{"status":"behind"}`,
-		repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100": `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
-		repoAPI + "/compare/v0.4.6...v0.4.7?per_page=300":                        `{"files":[` + files + `]}`,
+		repoAPI + "/commits/v0.4.7":           `{"sha":"` + relSHA + `"}`,
+		repoAPI + "/releases/latest":          `{"tag_name":"v0.4.7","draft":false,"prerelease":false}`,
+		repoAPI + "/compare/main..." + relSHA: `{"status":"behind"}`,
+		repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100": `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
+		repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300":                        `{"files":[` + files + `]}`,
 	}
 }
 
@@ -57,6 +67,7 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 	ctx := context.Background()
 	learn := `{"filename":"docs/x.md"},{"filename":"internal/learnsvc/gate.go"}`
 	fakeGitHub(t, goodRelease(learn))
+	fakeProxy(t, relSHA)
 	if v, err := newer(ctx, "v0.4.6"); err != nil || v != "v0.4.7" {
 		t.Fatalf("good release: %q %v", v, err)
 	}
@@ -70,6 +81,13 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 		t.Fatalf("from a build without a version: %q %v", v, err)
 	}
 
+	// The proxy holds another commit under the version: refused (R-01).
+	fakeProxy(t, strings.Repeat("f", 40))
+	if v, err := newer(ctx, "v0.4.6"); err == nil || !strings.Contains(err.Error(), "not installing") {
+		t.Fatalf("a moved tag was offered: %q %v", v, err)
+	}
+	fakeProxy(t, relSHA)
+
 	fakeGitHub(t, goodRelease(`{"filename":"docs/x.md"},{"filename":"go.modx"}`))
 	if v, err := newer(ctx, "v0.4.6"); err != nil || v != "" {
 		t.Fatalf("a release that does not touch learnsvc was offered: %q %v", v, err)
@@ -78,11 +96,12 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 	for name, change := range map[string][2]string{
 		"draft":      {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7","draft":true}`},
 		"pre":        {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7-rc.1"}`},
-		"off main":   {repoAPI + "/compare/main...v0.4.7", `{"status":"diverged"}`},
-		"red":        {repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"failure"}]}`},
-		"other app":  {repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"someone-else"}}]}`},
-		"no ci":      {repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"in_progress"}]}`},
-		"no answer":  {repoAPI + "/compare/v0.4.6...v0.4.7?per_page=300", ""},
+		"off main":   {repoAPI + "/compare/main..." + relSHA, `{"status":"diverged"}`},
+		"red":        {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"failure"}]}`},
+		"other app":  {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"someone-else"}}]}`},
+		"no ci":      {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"in_progress"}]}`},
+		"no commit":  {repoAPI + "/commits/v0.4.7", `{"sha":"main"}`},
+		"no answer":  {repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300", ""},
 		"bad answer": {repoAPI + "/releases/latest", `{`},
 	} {
 		a := goodRelease(learn)
@@ -249,6 +268,7 @@ func TestOfferedVersionFile(t *testing.T) {
 		t.Skip("needs root to own the file")
 	}
 	fakeGitHub(t, goodRelease(`{"filename":"go.sum"}`))
+	fakeProxy(t, relSHA)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if err := helperCheck(log); err != nil {
 		t.Fatal(err)

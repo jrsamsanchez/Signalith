@@ -301,7 +301,8 @@
           li.append(b);
           return li;
         }));
-        $('o-meta').textContent = `Version ${status.version}. Event log: ${status.events} entries, head ${status.event_head.slice(0, 16)}…`;
+        $('o-meta').textContent = `Version ${status.version}. Event log: ${status.events} entries, head ${status.event_head.slice(0, 16)}…` +
+          (status.owner_mail_waiting > 0 ? ` ${status.owner_mail_waiting} mail(s) to you could not be sent yet and are retried daily.` : '');
       };
       $('signin').addEventListener('click', () => busy($('signin'), async () => {
         const a = await assertion('signin');
