@@ -18,7 +18,10 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = 'signalith-fundamentals'
 DC = 'docker compose -f deploy/docker/docker-compose.yml'
-CHECKED_VERSION = '0.4.5'
+# The release the answers were last checked against: the quick start's
+# default image, read at build time, so the page never names an unreleased one.
+CHECKED_VERSION = re.search(r'signalith:\$\{SIGNALITH_VERSION:-([0-9.]+)\}',
+                            open(os.path.join(HERE, '..', '..', 'deploy', 'docker', 'docker-compose.yml')).read()).group(1)
 # The labs need this release or later: its sample data has the event order
 # module 5 relies on. A repository test holds the course back until the
 # quick start runs it.
@@ -64,6 +67,13 @@ def _drop_field(v):
     return re.sub(r'^["\']|["\']$', '', v)
 
 
+def _word(v):
+    # A field name is the token with an underscore in it, wherever it stands
+    # ("device_time=*", "the device_time field"); else the first word.
+    m = re.search(r'[a-z0-9.]*_[a-z0-9_.]*', v)
+    return m.group(0) if m else _drop_field(v).split(' ')[0]
+
+
 def _number(v):
     s = re.sub(r'(\d),(?=\d{3}\b)', r'\1', _base(v))
     m = re.search(r'-?\d+(\.\d+)?', s)
@@ -94,7 +104,7 @@ NORM = {
     'technique': _technique,
     'path': _path,
     'file': lambda v: _path(v).split('\\')[-1],
-    'word': lambda v: _drop_field(_base(v)).split(' ')[0],
+    'word': lambda v: _word(_base(v)),
 }
 
 ANSWERS = {}  # qid -> {"kind", "accepted"}, written to answers.json for the repository's tests
@@ -174,9 +184,11 @@ def ans(qid, label, kind, accepted, placeholder):
 # ------------------------------------------------------------------ knowledge checks
 
 def seal(seed, text):
-    """XOR text with a SHA-256 counter stream from seed. Only someone who
-    knows the right answers can rebuild the seed, so the explanations (which
-    name the right answers) are not readable in the page source."""
+    """XOR text with a SHA-256 counter stream from seed. The seed is built
+    from the right answers, so the explanations (which name them) cannot be
+    read in the page source. It stops reading, not a script: with 4**n
+    combinations, a script finds the key in milliseconds. A self-check only;
+    never use this for anything graded."""
     data = text.encode()
     stream = b''
     i = 0

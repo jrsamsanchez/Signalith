@@ -8,7 +8,7 @@ CORRELATE = ('datamodel=Change (object_category=user action=created)\n'
              '      object IN ("Domain Admins", "Enterprise Admins", Administrators))\n'
              '| eval account=if(object_category="user", object,\n'
              '    replace(member, "^CN=([^,]+),.*$", "\\1"))\n'
-             '| transaction dest, account maxspan=10m\n'
+             '| transaction dest, account maxspan=10m startswith=(object_category="user")\n'
              '| where eventcount &gt;= 2')
 
 L1 = '\n'.join([
@@ -65,7 +65,7 @@ L5 = '\n'.join([
     '      <h3>When one event is not enough</h3>',
     p('Some behaviour is two events together: an account created, then added to an admin group minutes later. Either alone is routine; together they are a classic way to keep access. <code>transaction</code> groups events that share field values within a time span:'),
     code(CORRELATE, 'Copy the correlation query'),
-    p('The two events name the account differently (<code>object</code> on the creation, a directory path in <code>member</code> on the group change), so <code>eval</code> makes one <code>account</code> field from both. Each transaction carries <code>duration</code>, the seconds from first event to last, and <code>eventcount</code>. The group list keeps it to admin groups: without it, every new hire added to an ordinary group inside ten minutes would raise it, and the sample would never show you, because its new hires join no group. Never fix a rule like this by naming last week&rsquo;s account: a rule that matches <code>svc-helpdesk</code> catches one attacker, once.'),
+    p('The two events name the account differently (<code>object</code> on the creation, a directory path in <code>member</code> on the group change), so <code>eval</code> makes one <code>account</code> field from both. Each transaction carries <code>duration</code>, the seconds from first event to last, and <code>eventcount</code>. <code>startswith</code> makes a transaction begin with the creation, so an old account added to two admin groups does not read as a new one. The group list keeps it to admin groups, and is a start, not a complete list: the built-in rule <b>Account added to a privileged group</b> watches more, such as Schema Admins, Backup Operators, <code>sudo</code> and <code>wheel</code>. without it, every new hire added to an ordinary group inside ten minutes would raise it, and the sample would never show you, because its new hires join no group. Never fix a rule like this by naming last week&rsquo;s account: a rule that matches <code>svc-helpdesk</code> catches one attacker, once.'),
     note('<b>Late events and missed runs.</b> Signalith re-runs a slot whose events arrived late (up to a day) and catches up after an outage, so a rule is not blind for the minutes a server was down. Events more than a day late are stored but raise nothing; Backtest shows what they would have raised. See <a href="../../docs/detections/#schedules-and-missed-runs">Schedules and missed runs</a>.'),
     '      <h3>Who gets told</h3>',
     p('A finding nobody sees at 3 a.m. is a finding nobody acts on. <b>Settings &gt; Notifications</b> sends findings to Slack, Teams, e-mail or a webhook by rule: from which detections, from what urgency up, and again if nobody picks one up in time. Rules skip sample data unless you tick <b>Include sample data</b>. See <a href="../../docs/notifications/">Notifications</a>.'),

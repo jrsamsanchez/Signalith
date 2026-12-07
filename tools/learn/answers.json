@@ -172,7 +172,8 @@
   "m5-a5": {
     "accepted": [
       "endpoint-encoded-powershell",
-      "network-cleartext-credentials"
+      "network-cleartext-credentials",
+      "agent-silent"
     ],
     "kind": "text"
   },

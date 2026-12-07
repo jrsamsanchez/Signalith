@@ -269,6 +269,10 @@ func TestCourseProductFacts(t *testing.T) {
 		!slices.Contains(answers["m6-a4"].Accepted, "sessions_ended") {
 		t.Error("m6-a4: turning the built-in admin off no longer writes sessions_ended")
 	}
+	if !strings.Contains(read("internal/search/compile.go"), `const StoredRawField = "message"`) ||
+		!slices.Contains(answers["m3-a7"].Accepted, "message") {
+		t.Error("m3-a7: a bare word no longer searches the message field")
+	}
 	if !strings.Contains(read("internal/api/tokens.go"), `return http.StatusUnauthorized, "token_revoked"`) ||
 		!slices.Contains(answers["m6-a5"].Accepted, "401") {
 		t.Error("m6-a5: a revoked agent token is no longer refused with 401")

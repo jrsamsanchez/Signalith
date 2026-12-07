@@ -2177,7 +2177,7 @@
  {
   "kind": "word",
   "input": "device_time=*",
-  "want": "*"
+  "want": "device_time"
  },
  {
   "kind": "word",

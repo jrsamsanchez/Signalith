@@ -112,7 +112,7 @@
 .lab__head { display: flex; align-items: center; gap: 14px; }
 .lab__head h2 { margin: 0; font-size: clamp(22px, 2.6vw, 28px); letter-spacing: -0.03em; }
 .lab > p { margin-top: 12px; font-size: 16px; color: var(--text-2); }
-.tasks { display: grid; gap: 10px; margin: 22px 0 0; padding: 0; list-style: none; }
+.tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 22px 0 0; padding: 0; list-style: none; }
 .task { border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line); background: var(--canvas); }
 .task label { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding: 16px 18px; cursor: pointer; }
 .task input { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; margin: 1px 0 0; border-radius: 6px; box-shadow: inset 0 0 0 1.5px var(--line-2); background: var(--sheet); cursor: pointer; display: grid; place-items: center; }

@@ -154,7 +154,7 @@
       <ol class="steps">
         <li><p>Open <b>Add data</b> and pick <b>Signalith Agent</b>. Under <b>Agents send to</b>, enter the address the other computer reaches Signalith at, such as <code>https://192.168.1.20:7779</code>. Not <code>localhost</code>: on the other computer, localhost is that computer, and the line would fail at once. Signalith adds the address to its certificate, so the agent can check it.</p></li>
         <li><p>Let port 7779 through this computer&rsquo;s firewall. On Windows, in PowerShell opened with <b>Run as administrator</b>:</p>
-<div class="code"><pre><code>New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort 7779 -Action Allow</code></pre><button class="copy" type="button" aria-label="Copy the Windows firewall command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p>On a Mac, if the firewall is on (<b>System Settings &gt; Network &gt; Firewall</b>), allow incoming connections for Docker. On Linux with Docker Engine there is nothing to open: Docker publishes 7779 past <code>ufw</code> and <code>firewall-cmd</code>, which is also why those cannot close it (lesson 1.4). On a Linux package install, <code>sudo ufw allow 7779/tcp</code> (Ubuntu, Debian) or <code>sudo firewall-cmd --add-port=7779/tcp --permanent</code> then <code>sudo firewall-cmd --reload</code> (Red Hat family).</p></li>
+<div class="code"><pre><code>New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort 7779 -Profile Private -Action Allow</code></pre><button class="copy" type="button" aria-label="Copy the Windows firewall command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p>On a Mac, if the firewall is on (<b>System Settings &gt; Network &gt; Firewall</b>), allow incoming connections for Docker. On Linux with Docker Engine there is nothing to open: Docker publishes 7779 past <code>ufw</code> and <code>firewall-cmd</code>, which is also why those cannot close it (lesson 1.4). On a Linux package install, <code>sudo ufw allow 7779/tcp</code> (Ubuntu, Debian) or <code>sudo firewall-cmd --add-port=7779/tcp --permanent</code> then <code>sudo firewall-cmd --reload</code> (Red Hat family).</p></li>
         <li><p>Pick the system, keep <b>Also install osquery</b> ticked, and select <b>Copy</b>. The line holds a token, so treat it as a secret: do not paste it in a chat or a ticket. Run it on the other computer: in a terminal with <code>sudo</code> on Linux, or in PowerShell opened with <b>Run as administrator</b> on Windows. It ends with a plain message saying it is sending, or stops at the first problem and says which.</p></li>
         <li><p>Within a minute the computer shows on <b>Endpoints</b>, and its events in <b>Search</b>.</p></li>
       </ol>
@@ -210,9 +210,10 @@
       <ol class="tasks">
         <li class="task"><label><input type="checkbox" id="m2-t1"><div><b>Agents send to an address other computers can reach</b><span>Not localhost. Port 7779 is open in this computer&rsquo;s firewall.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m2-t2"><div><b>One computer runs the Signalith Agent</b><span>The install line finished without an error, the computer shows on Endpoints, and its events are in Search.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t3"><div><b>A syslog test message arrived over TLS</b><span>Run the test command the Syslog card on Add data gives you, with plain syslog still off, and watch it arrive on the card.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m2-t3"><div><b>A syslog test message arrived over TLS</b><span>Run the test command the Syslog card on Add data gives you, on the Signalith computer, with plain syslog still off, and watch it arrive on the card. If you bound 6514 to <code>127.0.0.1</code> in module 1, change the address in the command to <code>localhost</code> first; the card warns about localhost because a real device needs the network address, which does not matter for this test.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m2-t4"><div><b>You made and saved a parser named <code>northwind-vpn</code>, and caught what the suggestion got wrong</b><span>Download <a href="../files/northwind-vpn.log" download>northwind-vpn.log</a>, five days of logs from a fictional VPN gateway (its own address pool, 10.200.0.0/24, has nothing to do with the sample company), and give it to <b>Any other log</b>. The suggestion is confident and wrong in several places. Before you save, every field that means a user, a source address, an outcome or a sign-in method must be stored under the data model&rsquo;s name, in the right data model.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m2-t5"><div><b>You sent the export into Signalith with a token of its own</b><span>Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href="../files/northwind-vpn.jsonl" download>northwind-vpn.jsonl</a> (the same lines, one per JSON record), then in that folder run one of these and paste the token when it waits. They use the certificate you checked in module 1 and never put the token on a command line. On Windows, <code>--ssl-no-revoke</code> tells <code>curl.exe</code> not to look for a revocation list, which a private certificate authority such as Signalith&rsquo;s does not publish; the certificate itself is still checked. The reply counts what was stored; <code>duplicates</code> means a batch was already there.</span></div></label><div class="task__body"><p class="task__sub">Windows PowerShell:</p><div class="code"><pre><code>$t = Read-Host -AsSecureString "Token"
+        <li class="task"><label><input type="checkbox" id="m2-t5"><div><b>You sent the export into Signalith with a token of its own</b><span>Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href="../files/northwind-vpn.jsonl" download>northwind-vpn.jsonl</a> (the same lines, one per JSON record), then in that folder run one of these and paste the token when it waits. They use the certificate you checked in module 1 and never put the token on a command line. On Windows, <code>--ssl-no-revoke</code> tells <code>curl.exe</code> not to look for a revocation list, which a private certificate authority such as Signalith&rsquo;s does not publish; the certificate itself is still checked. The reply counts what was stored; <code>duplicates</code> means a batch was already there.</span></div></label><div class="task__body"><p class="task__sub">Windows PowerShell:</p><div class="code"><pre><code>&amp; {
+$t = Read-Host -AsSecureString "Token"
 $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)
 [IO.File]::WriteAllText("$PWD\auth.txt", "Authorization: Bearer " +
   [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")
@@ -220,7 +221,8 @@ $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)
 curl.exe -fsS --ssl-no-revoke --cacert "$env:USERPROFILE\Downloads\signalith-ca.crt" -H "@auth.txt" `
   -H "X-Signalith-Tag: custom.northwind-vpn" `
   --data-binary "@northwind-vpn.jsonl" https://localhost:7779/api/ingest
-Remove-Item auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the PowerShell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">macOS, Linux or Git Bash:</p><div class="code"><pre><code>umask 077
+Remove-Item auth.txt
+}</code></pre><button class="copy" type="button" aria-label="Copy the PowerShell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">macOS, Linux or Git Bash:</p><div class="code"><pre><code>umask 077
 printf 'Authorization: Bearer %s\n' "$(head -n1)" &gt; auth.txt
 curl -fsS --cacert ~/Downloads/signalith-ca.crt -H @auth.txt \
   -H "X-Signalith-Tag: custom.northwind-vpn" \
@@ -243,7 +245,7 @@ rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the 
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
         <div class="ans" data-answer="m2-a3" data-kind="account" data-hash="534e863f5e44e3964557b06596ee1baf2fc4377afcea506f62c112ab28d9adc5">
-          <label for="in-m2-a3">3. Which account did it get into?</label>
+          <label for="in-m2-a3">3. Which account did the address from question 1 get into?</label>
           <div class="ans__row"><input id="in-m2-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
@@ -292,12 +294,12 @@ rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the 
           <p class="q__why" id="m2-q2-why" hidden></p>
         </fieldset>
         <fieldset class="q" data-q="m2-q3" aria-describedby="m2-q3-why">
-          <legend>Fifty web servers were set up from one install line, and one is compromised. Which statement is true?</legend>
+          <legend>Fifty web servers were set up from one install line, and one is compromised. What can you do about it?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m2-q3" value="a"><span>Nothing: one token means one identity.</span></label>
-            <label><input type="radio" name="m2-q3" value="b"><span>Revoke the line&rsquo;s token, cutting off all fifty.</span></label>
-            <label><input type="radio" name="m2-q3" value="c"><span>Its events in any other server&rsquo;s name are stored as that server&rsquo;s, with nothing to show it.</span></label>
-            <label><input type="radio" name="m2-q3" value="d"><span>Each has its own key, so you can cut off that one alone.</span></label>
+            <label><input type="radio" name="m2-q3" value="b"><span>Only revoke the line&rsquo;s token, which cuts off all fifty.</span></label>
+            <label><input type="radio" name="m2-q3" value="c"><span>Nothing about its fake events: those in another server&rsquo;s name are stored as that server&rsquo;s, with nothing to show it.</span></label>
+            <label><input type="radio" name="m2-q3" value="d"><span>Cut off that one alone: each has its own key.</span></label>
           </div>
           <p class="q__why" id="m2-q3-why" hidden></p>
         </fieldset>
@@ -312,7 +314,7 @@ rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the 
           <p class="q__why" id="m2-q4-why" hidden></p>
         </fieldset>
         <fieldset class="q" data-q="m2-q5" aria-describedby="m2-q5-why">
-          <legend>You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again the same day. The reply says <code>duplicates</code> for every line. What now?</legend>
+          <legend>You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again the same day. The reply says <code>duplicates</code> for every line. What happened?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m2-q5" value="a"><span>Nothing new was stored; the old events keep their old fields.</span></label>
             <label><input type="radio" name="m2-q5" value="b"><span>Signalith stored a second copy with the new fields, so every count is now doubled until retention.</span></label>

@@ -10,7 +10,8 @@ SEND_SH = ('umask 077\n'
            '  --data-binary @northwind-vpn.jsonl https://localhost:7779/api/ingest\n'
            'rm auth.txt')
 
-SEND_PS = ('$t = Read-Host -AsSecureString "Token"\n'
+SEND_PS = ('&amp; {\n'
+           '$t = Read-Host -AsSecureString "Token"\n'
            '$b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)\n'
            '[IO.File]::WriteAllText("$PWD\\auth.txt", "Authorization: Bearer " +\n'
            '  [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")\n'
@@ -18,7 +19,8 @@ SEND_PS = ('$t = Read-Host -AsSecureString "Token"\n'
            'curl.exe -fsS --ssl-no-revoke --cacert "$env:USERPROFILE\\Downloads\\signalith-ca.crt" -H "@auth.txt" `\n'
            '  -H "X-Signalith-Tag: custom.northwind-vpn" `\n'
            '  --data-binary "@northwind-vpn.jsonl" https://localhost:7779/api/ingest\n'
-           'Remove-Item auth.txt')
+           'Remove-Item auth.txt\n'
+           '}')
 
 L1 = '\n'.join([
     p('Signalith takes events from several kinds of senders and sorts each into a <b>data model</b>, so one search or detection covers every source of the same kind. Senders differ in the port they use and, more importantly, in how they prove who they are:'),
@@ -40,7 +42,7 @@ L2 = '\n'.join([
     steps([
         '<p>Open <b>Add data</b> and pick <b>Signalith Agent</b>. Under <b>Agents send to</b>, enter the address the other computer reaches Signalith at, such as <code>https://192.168.1.20:7779</code>. Not <code>localhost</code>: on the other computer, localhost is that computer, and the line would fail at once. Signalith adds the address to its certificate, so the agent can check it.</p>',
         '<p>Let port 7779 through this computer&rsquo;s firewall. On Windows, in PowerShell opened with <b>Run as administrator</b>:</p>\n'
-        + code('New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort 7779 -Action Allow', 'Copy the Windows firewall command')
+        + code('New-NetFirewallRule -DisplayName "Signalith agents" -Direction Inbound -Protocol TCP -LocalPort 7779 -Profile Private -Action Allow', 'Copy the Windows firewall command')
         + '<p>On a Mac, if the firewall is on (<b>System Settings &gt; Network &gt; Firewall</b>), allow incoming connections for Docker. On Linux with Docker Engine there is nothing to open: Docker publishes 7779 past <code>ufw</code> and <code>firewall-cmd</code>, which is also why those cannot close it (lesson 1.4). On a Linux package install, <code>sudo ufw allow 7779/tcp</code> (Ubuntu, Debian) or <code>sudo firewall-cmd --add-port=7779/tcp --permanent</code> then <code>sudo firewall-cmd --reload</code> (Red Hat family).</p>',
         '<p>Pick the system, keep <b>Also install osquery</b> ticked, and select <b>Copy</b>. The line holds a token, so treat it as a secret: do not paste it in a chat or a ticket. Run it on the other computer: in a terminal with <code>sudo</code> on Linux, or in PowerShell opened with <b>Run as administrator</b> on Windows. It ends with a plain message saying it is sending, or stops at the first problem and says which.</p>',
         '<p>Within a minute the computer shows on <b>Endpoints</b>, and its events in <b>Search</b>.</p>',
@@ -92,10 +94,10 @@ QUIZ = [
       'An agent token, which every syslog device has to send in the first line of each TLS connection.',
       'TLS itself, because only a device holding Signalith&rsquo;s private key can open a TLS connection.'], 0,
      'Syslog over TLS gives privacy, not identity. Allowed senders narrows who may send, by address, and the host firewall is the other control. Without an Allowed senders list, any private address may send. A SIEM analyst should weigh syslog with that in mind.'),
-    ('q3', 'Fifty web servers were set up from one install line, and one is compromised. Which statement is true?',
-     ['Each has its own key, so you can cut off that one alone.',
-      'Revoke the line&rsquo;s token, cutting off all fifty.',
-      'Its events in any other server&rsquo;s name are stored as that server&rsquo;s, with nothing to show it.',
+    ('q3', 'Fifty web servers were set up from one install line, and one is compromised. What can you do about it?',
+     ['Cut off that one alone: each has its own key.',
+      'Only revoke the line&rsquo;s token, which cuts off all fifty.',
+      'Nothing about its fake events: those in another server&rsquo;s name are stored as that server&rsquo;s, with nothing to show it.',
       'Nothing: one token means one identity.'], 0,
      'On first contact the agent swaps the shared install token for a key of its own. One computer can then be cut off alone. An event it sends claiming a different host is stored, but marked <code>(host mismatch)</code>.'),
     ('q4', 'A VPN gateway that logs in New York time writes <code>ts=09:14:22</code> with today&rsquo;s date and no zone, and it sends as it logs. What does Signalith store?',
@@ -104,7 +106,7 @@ QUIZ = [
       '09:14:22 in the zone of the browser that saved the parser, which the parser remembers.',
       'The time each line arrived, because Signalith never uses a time that has no zone in it.'], 0,
      'A time with no zone is read as UTC. A real gateway should be set to write UTC or an offset; until it is, every event from it is off by hours, which breaks timelines and any rule about working hours.'),
-    ('q5', 'You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again the same day. The reply says <code>duplicates</code> for every line. What now?',
+    ('q5', 'You sent an export, then noticed the parser mapped <code>peer</code> to nothing. You fix the parser and send the same file again the same day. The reply says <code>duplicates</code> for every line. What happened?',
      ['Nothing new was stored; the old events keep their old fields.',
       'The second send replaced the first.',
       'Signalith stored a second copy with the new fields, so every count is now doubled until retention.',
@@ -129,7 +131,7 @@ make_module(
     [
         ('Agents send to an address other computers can reach', 'Not localhost. Port 7779 is open in this computer&rsquo;s firewall.'),
         ('One computer runs the Signalith Agent', 'The install line finished without an error, the computer shows on Endpoints, and its events are in Search.'),
-        ('A syslog test message arrived over TLS', 'Run the test command the Syslog card on Add data gives you, with plain syslog still off, and watch it arrive on the card.'),
+        ('A syslog test message arrived over TLS', 'Run the test command the Syslog card on Add data gives you, on the Signalith computer, with plain syslog still off, and watch it arrive on the card. If you bound 6514 to <code>127.0.0.1</code> in module 1, change the address in the command to <code>localhost</code> first; the card warns about localhost because a real device needs the network address, which does not matter for this test.'),
         ('You made and saved a parser named <code>northwind-vpn</code>, and caught what the suggestion got wrong',
          'Download <a href="../files/northwind-vpn.log" download>northwind-vpn.log</a>, five days of logs from a fictional VPN gateway (its own address pool, 10.200.0.0/24, has nothing to do with the sample company), and give it to <b>Any other log</b>. The suggestion is confident and wrong in several places. Before you save, every field that means a user, a source address, an outcome or a sign-in method must be stored under the data model&rsquo;s name, in the right data model.'),
         ('You sent the export into Signalith with a token of its own',
@@ -145,7 +147,7 @@ make_module(
     [
         ('One address tried many different accounts, one sign-in each. Which address?', 'ip', ['198.51.100.77'], 'an IP address'),
         ('Another address tried a few accounts and gave up before the spray rule&rsquo;s threshold. How many different accounts did it try?', 'number', ['4'], 'a number'),
-        ('Which account did it get into?', 'account', ['m.chen'], 'an account name'),
+        ('Which account did the address from question 1 get into?', 'account', ['m.chen'], 'an account name'),
         ('Which address inside the VPN was that session given?', 'ip', ['10.200.0.18'], 'an IP address'),
         ('Your parsed export raised a high-severity finding within minutes. What is the ID of the detection that raised it?', 'text', ['auth-password-spray'], 'a detection ID, such as auth-example-rule'),
         ('The export is from early November, yet its events sit at the time you sent them. In which field did Signalith keep the gateway&rsquo;s own time?', 'word', ['device_time'], 'a field name'),

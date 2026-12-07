@@ -85,7 +85,11 @@
     },
     path: (v) => dropField(base(v)).replace(/\//g, '\\').replace(/\\+$/, ''),
     file: (v) => dropField(base(v)).replace(/\//g, '\\').replace(/\\+$/, '').split('\\').pop(),
-    word: (v) => dropField(base(v)).split(' ')[0],
+    word: (v) => {
+      const b = base(v);
+      const m = b.match(/[a-z0-9.]*_[a-z0-9_.]*/);
+      return m ? m[0] : dropField(b).split(' ')[0];
+    },
   };
 
   let subtle = null;
