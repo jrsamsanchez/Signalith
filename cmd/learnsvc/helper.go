@@ -375,6 +375,9 @@ func getJSON(ctx context.Context, path string, into any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return fmt.Errorf("GitHub's rate limit for unsigned requests (60 an hour per server) was reached (%s); the next daily check tries again", resp.Status)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GitHub answered %s for %s", resp.Status, path)
 	}
@@ -416,6 +419,9 @@ func vetRelease(ctx context.Context, cur, tag string) (changed bool, err error) 
 			Name       string `json:"name"`
 			Status     string `json:"status"`
 			Conclusion string `json:"conclusion"`
+			App        struct {
+				Slug string `json:"slug"`
+			} `json:"app"`
 		} `json:"check_runs"`
 	}
 	if err := getJSON(ctx, "/repos/"+githubRepo+"/commits/"+tag+"/check-runs?check_name=ci-passed&per_page=100", &checks); err != nil {
@@ -423,7 +429,9 @@ func vetRelease(ctx context.Context, cur, tag string) (changed bool, err error) 
 	}
 	passed := false
 	for _, r := range checks.Runs {
-		if r.Name == "ci-passed" && r.Status == "completed" {
+		// Only GitHub Actions' own run counts: another app with checks
+		// access could post a run with the same name.
+		if r.Name == "ci-passed" && r.App.Slug == "github-actions" && r.Status == "completed" {
 			if r.Conclusion != "success" {
 				return false, fmt.Errorf("%s has a failed CI run", tag)
 			}

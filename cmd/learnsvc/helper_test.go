@@ -46,7 +46,7 @@ func goodRelease(files string) map[string]string {
 	return map[string]string{
 		repoAPI + "/releases/latest":                                             `{"tag_name":"v0.4.7","draft":false,"prerelease":false}`,
 		repoAPI + "/compare/main...v0.4.7":                                       `{"status":"behind"}`,
-		repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100": `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success"}]}`,
+		repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100": `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
 		repoAPI + "/compare/v0.4.6...v0.4.7?per_page=300":                        `{"files":[` + files + `]}`,
 	}
 }
@@ -80,6 +80,7 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 		"pre":        {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7-rc.1"}`},
 		"off main":   {repoAPI + "/compare/main...v0.4.7", `{"status":"diverged"}`},
 		"red":        {repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"failure"}]}`},
+		"other app":  {repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"someone-else"}}]}`},
 		"no ci":      {repoAPI + "/commits/v0.4.7/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"in_progress"}]}`},
 		"no answer":  {repoAPI + "/compare/v0.4.6...v0.4.7?per_page=300", ""},
 		"bad answer": {repoAPI + "/releases/latest", `{`},
