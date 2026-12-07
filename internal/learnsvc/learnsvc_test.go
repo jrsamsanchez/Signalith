@@ -139,12 +139,12 @@ func TestEnrolVerifyLeave(t *testing.T) {
 		t.Fatal("verification mail not sent")
 	}
 	m := r.sender.last(t)
-	if m.To != "Ada.Lovelace@example.org" {
-		t.Fatalf("mail went to %q; the domain is lowercased, the local part kept", m.To)
+	if m.To != "ada.lovelace@example.org" {
+		t.Fatalf("mail went to %q; the whole address is lowercased", m.To)
 	}
 	tok := tokenIn(t, m.Body, "/verify/#t=")
 	addr, err := r.gate.PeekVerify(ctx, tok)
-	if err != nil || addr != "Ada.Lovelace@example.org" {
+	if err != nil || addr != "ada.lovelace@example.org" {
 		t.Fatalf("peek = %q, %v", addr, err)
 	}
 	pass, err := r.gate.Verify(ctx, tok)
@@ -220,6 +220,27 @@ func TestEnrolLimitsAreSilentPerAddressAndHonestPerNetwork(t *testing.T) {
 	}
 }
 
+// A silent refusal must still spend the challenge and count the network,
+// or one solved challenge could be replayed against a limit for free.
+func TestSilentRefusalStillSpendsTheChallenge(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if err := r.enrol(t, "one@example.org", "198.51.100.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	ch := r.gate.Challenge()
+	sol := solve(t, ch)
+	if err := r.gate.Enrol(ctx, "one@example.org", false, ch, sol, []byte("198.51.100.0/24")); err != nil {
+		t.Fatalf("per-address limit must be silent: %v", err)
+	}
+	var spent, netRows int
+	r.st.db.QueryRow(`SELECT count(*) FROM spent`).Scan(&spent)
+	r.st.db.QueryRow(`SELECT count(*) FROM limit_log WHERE kind = 'net'`).Scan(&netRows)
+	if spent != 2 || netRows != 2 {
+		t.Fatalf("after a silent refusal: %d spent challenges, %d network rows; want 2 and 2", spent, netRows)
+	}
+}
+
 func TestChallengeCannotBeReusedOrForged(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
@@ -261,7 +282,7 @@ func TestCleanAddress(t *testing.T) {
 			t.Errorf("CleanAddress(%q) accepted", bad)
 		}
 	}
-	if got, err := CleanAddress(" Ada@EXAMPLE.org "); err != nil || got != "Ada@example.org" {
+	if got, err := CleanAddress(" Ada@EXAMPLE.org "); err != nil || got != "ada@example.org" {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
@@ -373,5 +394,101 @@ func TestServerRefusesCrossSiteAndHidesEverythingBeforeSetup(t *testing.T) {
 	}
 	if err := srv.Setup.Finish(context.Background()); err == nil {
 		t.Fatal("setup finished without passkeys")
+	}
+}
+
+// TestSignUpEndToEndOverHTTP walks a learner through the real routes over
+// a real socket, as the pages do: challenge, proof-of-work, enrol, the
+// mail, peek, confirm, the pass, then delete from the mailed link.
+func TestSignUpEndToEndOverHTTP(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	o := &Owner{Store: r.st, Keys: r.keys, RPID: "127.0.0.1", Origin: "https://learn.example"}
+	srv := &Server{Gate: r.gate, Owner: o, Setup: &Setup{Store: r.st, Keys: r.keys, Owner: o, CodeFile: filepath.Join(r.dir, "code")},
+		Jobs: &Jobs{Store: r.st, Keys: r.keys}, Origin: "https://learn.example", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := r.st.SetState(ctx, "setup_done", []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	call := func(method, path string, in any) (int, map[string]any) {
+		t.Helper()
+		var body io.Reader
+		if in != nil {
+			b, _ := json.Marshal(in)
+			body = bytes.NewReader(b)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, body)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://learn.example")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if cc := resp.Header.Get("Cache-Control"); strings.HasPrefix(path, "/v1/") && !strings.Contains(cc, "no-store") {
+			t.Errorf("%s %s: Cache-Control %q", method, path, cc)
+		}
+		out := map[string]any{}
+		json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+
+	if code, _ := call("GET", "/start/", nil); code != http.StatusOK {
+		t.Fatalf("start page: %d", code)
+	}
+	code, ch := call("GET", "/v1/challenge", nil)
+	if code != http.StatusOK {
+		t.Fatalf("challenge: %d", code)
+	}
+	chal := ch["challenge"].(string)
+	in := map[string]any{"email": "Learner@Example.org", "updates": true, "challenge": chal, "solution": solve(t, chal)}
+	if code, out := call("POST", "/v1/enrol", in); code != http.StatusOK {
+		t.Fatalf("enrol: %d %v", code, out)
+	}
+	// A replayed challenge gets the same constant answer, but no mail.
+	call("POST", "/v1/enrol", in)
+	if n := r.drain(t); n != 1 {
+		t.Fatalf("%d mails sent; want 1", n)
+	}
+	m := r.sender.last(t)
+	if m.To != "learner@example.org" {
+		t.Fatalf("mail went to %q", m.To)
+	}
+	tok := tokenIn(t, m.Body, "/verify/#t=")
+	del := tokenIn(t, m.Body, "/leave/#delete=")
+
+	if code, out := call("POST", "/v1/verify/peek", map[string]any{"t": tok}); code != http.StatusOK || out["email"] != "learner@example.org" {
+		t.Fatalf("peek: %d %v", code, out)
+	}
+	code, out := call("POST", "/v1/verify", map[string]any{"t": tok})
+	if code != http.StatusOK || out["pass"] == "" {
+		t.Fatalf("verify: %d %v", code, out)
+	}
+	if code, _ := call("POST", "/v1/verify", map[string]any{"t": tok}); code == http.StatusOK {
+		t.Fatal("a confirmation link worked twice")
+	}
+	c, _ := r.st.Counts(ctx)
+	if c.Verified != 1 || c.Updates != 1 {
+		t.Fatalf("counts after confirm: %+v", c)
+	}
+	if code, out := call("GET", "/v1/pass-key", nil); code != http.StatusOK || out["kid"] != r.keys.PassKeyID() {
+		t.Fatalf("pass key: %d %v", code, out)
+	}
+	if code, _ := call("GET", "/v1/health", nil); code != http.StatusOK {
+		t.Fatalf("health from the server itself: %d", code)
+	}
+
+	if code, out := call("POST", "/v1/leave", map[string]any{"kind": "delete", "t": del}); code != http.StatusOK {
+		t.Fatalf("delete: %d %v", code, out)
+	}
+	c, _ = r.st.Counts(ctx)
+	if c.Verified != 0 || c.Deleted != 1 {
+		t.Fatalf("counts after delete: %+v", c)
+	}
+	var left int
+	r.st.db.QueryRow(`SELECT count(*) FROM addresses`).Scan(&left)
+	if left != 0 {
+		t.Fatalf("%d address rows left after delete", left)
 	}
 }

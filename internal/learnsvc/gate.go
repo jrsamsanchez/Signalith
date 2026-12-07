@@ -124,7 +124,10 @@ func CleanAddress(s string) (string, error) {
 	if at < 1 || at == len(s)-1 || !strings.Contains(s[at+1:], ".") {
 		return "", errors.New("not an address")
 	}
-	return s[:at] + "@" + strings.ToLower(s[at+1:]), nil
+	// The whole address is lowercased: mailboxes ignore case in practice,
+	// and a learner who types it differently must still find their row to
+	// delete it.
+	return strings.ToLower(s), nil
 }
 
 // canonical is the form an address is limited by: the tag after '+'
@@ -194,13 +197,32 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 		return ErrBadAddress
 	}
 	now := g.now()
-	n := now.Unix()
 	lookup := g.Keys.LookupOf(addr)
 	local, domain := canonical(addr)
 	canonKey := mac(g.Keys.Lookup[:], "canonical", local+"@"+domain)
 	domainKey := mac(g.Keys.Lookup[:], "domain", domain)
 	netKey := mac(g.Keys.Token[:], "net", string(network))
+	// A silent refusal still commits: the challenge stays spent and the
+	// network count stays counted, so one solved challenge cannot be
+	// replayed against an address limit for free.
+	silent := false
 	err = g.Store.Tx(ctx, func(tx *sql.Tx) error {
+		err := g.sendTx(tx, kind, addr, updates, ch, solution, now, lookup, canonKey, domainKey, netKey)
+		if err == errSilent {
+			silent = true
+			return nil
+		}
+		return err
+	})
+	if silent {
+		return nil
+	}
+	return err
+}
+
+func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution string, now time.Time, lookup, canonKey, domainKey, netKey []byte) error {
+	n := now.Unix()
+	{
 		if err := g.checkChallenge(tx, ch, solution); err != nil {
 			return err
 		}
@@ -219,8 +241,10 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 		}
 		// From here on, every refusal is silent.
 		var supp int
-		if err := tx.QueryRow(`SELECT count(*) FROM suppressed WHERE lookup = ?`, lookup).Scan(&supp); err != nil || supp > 0 {
-			return errors.Join(err, errSilent)
+		if err := tx.QueryRow(`SELECT count(*) FROM suppressed WHERE lookup = ?`, lookup).Scan(&supp); err != nil {
+			return err
+		} else if supp > 0 {
+			return errSilent
 		}
 		for _, c := range []limitCheck{
 			{"addr", canonKey, n - 3600, perAddressHour},
@@ -228,8 +252,10 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 			{"unconf", canonKey, n - 7*86400, unconfirmedSilence},
 			{"domain", domainKey, n - 3600, perDomainHour},
 		} {
-			if over, err := overLimit(tx, c); err != nil || over {
-				return errors.Join(err, errSilent)
+			if over, err := overLimit(tx, c); err != nil {
+				return err
+			} else if over {
+				return errSilent
 			}
 		}
 		var id, verified int64
@@ -287,11 +313,7 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 			}
 		}
 		return queueLearnerMail(tx, g.Keys, kind, id, tok, n)
-	})
-	if errors.Is(err, errSilent) {
-		return nil
 	}
-	return err
 }
 
 // Errors the pages may show.
