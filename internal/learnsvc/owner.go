@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -192,6 +193,23 @@ func (o *Owner) FinishRegister(ctx context.Context, purpose, token, name string,
 		if _, err := tx.Exec(`INSERT INTO passkeys(id, name, cred, created) VALUES(?, ?, ?, ?)`, cred.ID, name, b, now.Unix()); err != nil {
 			return err
 		}
+		// The first passkey that says it cannot be synced becomes THE
+		// hardware key: high-impact actions are pinned to this credential
+		// ID, not to any credential claiming the flag (the flags are the
+		// authenticator's own word). It is replaced only through
+		// `learnsvc setup reset` at the console.
+		var pinned int
+		if err := tx.QueryRow(`SELECT count(*) FROM state WHERE key = 'hardware_cred'`).Scan(&pinned); err != nil {
+			return err
+		}
+		if pinned == 0 && !cred.Flags.BackupEligible && !cred.Flags.BackupState {
+			if err := setState(tx, "hardware_cred", cred.ID); err != nil {
+				return err
+			}
+			if err := event(tx, now, "passkey.hardware", "\""+name+"\" is the hardware key (AAGUID "+hex.EncodeToString(cred.Authenticator.AAGUID)+")."); err != nil {
+				return err
+			}
+		}
 		return alert(tx, o.Keys, now, "passkey.added", "A passkey named \""+name+"\" was added to the owner page.")
 	})
 }
@@ -269,9 +287,8 @@ func (o *Owner) FinishAssert(ctx context.Context, purpose, token string, answer 
 	now := o.now()
 	cred, verr := wa.ValidateLogin(ownerUser{creds}, sd, parsed)
 	if verr == nil {
-		// A hardware key is a passkey that cannot be synced: the
-		// authenticator says it is not backup eligible (G-09).
-		hardware = !cred.Flags.BackupEligible
+		// Only the pinned hardware key counts as the hardware key (G-09).
+		hardware = o.isHardware(ctx, cred.ID)
 	}
 	return hardware, o.Store.Tx(ctx, func(tx *sql.Tx) error {
 		if verr != nil || !parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
@@ -287,6 +304,12 @@ func (o *Owner) FinishAssert(ctx context.Context, purpose, token string, answer 
 		_, err := tx.Exec(`UPDATE passkeys SET cred = ? WHERE id = ?`, b, cred.ID)
 		return err
 	})
+}
+
+// isHardware reports whether id is the pinned hardware key.
+func (o *Owner) isHardware(ctx context.Context, id []byte) bool {
+	pinned, ok, _ := o.Store.GetState(ctx, "hardware_cred")
+	return ok && len(pinned) > 0 && bytes.Equal(pinned, id)
 }
 
 func (o *Owner) resting(ctx context.Context) error {
@@ -345,6 +368,12 @@ func (o *Owner) RemovePasskey(ctx context.Context, name string) error {
 		}
 		if n <= MinPasskeys {
 			return fmt.Errorf("keep at least %d passkeys: add the new one first", MinPasskeys)
+		}
+		var pinned []byte
+		tx.QueryRow(`SELECT value FROM state WHERE key = 'hardware_cred'`).Scan(&pinned)
+		var id []byte
+		if err := tx.QueryRow(`SELECT id FROM passkeys WHERE name = ?`, name).Scan(&id); err == nil && len(pinned) > 0 && bytes.Equal(id, pinned) {
+			return errors.New("the hardware key cannot be removed here; if it is lost, use `learnsvc setup reset` at the server console")
 		}
 		res, err := tx.Exec(`DELETE FROM passkeys WHERE name = ?`, name)
 		if err != nil {

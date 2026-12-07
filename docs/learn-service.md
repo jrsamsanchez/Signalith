@@ -81,8 +81,9 @@ phone's passkey, and add a new one.
 **You lost every passkey.** In the Hetzner Console, use **Reset root password** for
 the server, open its **Console**, log in as root, and run `learnsvc setup reset`
 (type `RESET`). This removes the passkeys and puts a new setup code on the login
-screen; you are mailed about it. Register two passkeys on the setup page, press
-Finish, then run `passwd -l root` and log out.
+screen, and locks root's password again; you are mailed about it. Log out, then
+register two passkeys on the setup page and press Finish. Losing only the hardware
+key is handled the same way: it can never be removed or replaced from the owner page.
 
 **The server is gone.** Build a new one as above. On its setup page, choose
 **Restore**, pick the newest backup mail's attachment, and type the recovery code.

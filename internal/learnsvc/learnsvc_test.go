@@ -139,12 +139,12 @@ func TestEnrolVerifyLeave(t *testing.T) {
 		t.Fatal("verification mail not sent")
 	}
 	m := r.sender.last(t)
-	if m.To != "ada.lovelace@example.org" {
-		t.Fatalf("mail went to %q; the whole address is lowercased", m.To)
+	if m.To != "Ada.Lovelace@example.org" {
+		t.Fatalf("mail went to %q; the address is mailed as typed, domain lowercased", m.To)
 	}
 	tok := tokenIn(t, m.Body, "/verify/#t=")
 	addr, err := r.gate.PeekVerify(ctx, tok)
-	if err != nil || addr != "ada.lovelace@example.org" {
+	if err != nil || addr != "Ada.Lovelace@example.org" {
 		t.Fatalf("peek = %q, %v", addr, err)
 	}
 	pass, err := r.gate.Verify(ctx, tok)
@@ -282,7 +282,7 @@ func TestCleanAddress(t *testing.T) {
 			t.Errorf("CleanAddress(%q) accepted", bad)
 		}
 	}
-	if got, err := CleanAddress(" Ada@EXAMPLE.org "); err != nil || got != "ada@example.org" {
+	if got, err := CleanAddress(" Ada@EXAMPLE.org "); err != nil || got != "Ada@example.org" {
 		t.Errorf("got %q, %v", got, err)
 	}
 }
@@ -452,13 +452,13 @@ func TestSignUpEndToEndOverHTTP(t *testing.T) {
 		t.Fatalf("%d mails sent; want 1", n)
 	}
 	m := r.sender.last(t)
-	if m.To != "learner@example.org" {
+	if m.To != "Learner@example.org" {
 		t.Fatalf("mail went to %q", m.To)
 	}
 	tok := tokenIn(t, m.Body, "/verify/#t=")
 	del := tokenIn(t, m.Body, "/leave/#delete=")
 
-	if code, out := call("POST", "/v1/verify/peek", map[string]any{"t": tok}); code != http.StatusOK || out["email"] != "learner@example.org" {
+	if code, out := call("POST", "/v1/verify/peek", map[string]any{"t": tok}); code != http.StatusOK || out["email"] != "Learner@example.org" {
 		t.Fatalf("peek: %d %v", code, out)
 	}
 	code, out := call("POST", "/v1/verify", map[string]any{"t": tok})
@@ -490,5 +490,48 @@ func TestSignUpEndToEndOverHTTP(t *testing.T) {
 	r.st.db.QueryRow(`SELECT count(*) FROM addresses`).Scan(&left)
 	if left != 0 {
 		t.Fatalf("%d address rows left after delete", left)
+	}
+}
+
+// An address is mailed as typed, but found whatever case is typed later.
+func TestAddressCaseFindsTheSameRow(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if err := r.enrol(t, "Mixed.Case@Example.org", "192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	r.drain(t)
+	if to := r.sender.last(t).To; to != "Mixed.Case@example.org" {
+		t.Fatalf("mailed %q; want the address as typed", to)
+	}
+	r.now = r.now.Add(2 * time.Hour)
+	if err := r.enrol(t, "mixed.case@example.org", "192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := r.st.Counts(ctx); c.Unverified != 1 {
+		t.Fatalf("counts %+v: another case made a second row", c)
+	}
+	r.drain(t)
+	r.now = r.now.Add(2 * time.Hour)
+	ch := r.gate.Challenge()
+	if err := r.gate.RequestLeave(ctx, "MIXED.CASE@EXAMPLE.ORG", ch, solve(t, ch), []byte("192.0.2.0/24")); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.drain(t); n != 1 || !strings.Contains(r.sender.last(t).Body, "/leave/#delete=") {
+		t.Fatalf("leave request in another case sent %d mails", n)
+	}
+}
+
+// Only the pinned hardware key counts as one, whatever another
+// credential's flags claim.
+func TestHardwareIsOnePinnedCredential(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	o := &Owner{Store: r.st, Keys: r.keys}
+	if err := r.st.SetState(ctx, "hardware_cred", []byte("key-1")); err != nil {
+		t.Fatal(err)
+	}
+	if !o.isHardware(ctx, []byte("key-1")) || o.isHardware(ctx, []byte("key-2")) || o.isHardware(ctx, nil) {
+		t.Fatal("hardware check is not pinned to one credential")
 	}
 }

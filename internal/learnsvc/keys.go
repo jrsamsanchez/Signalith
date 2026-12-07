@@ -99,7 +99,10 @@ func mac(key []byte, parts ...string) []byte {
 
 // LookupOf is an address's lookup value: equal addresses, equal values,
 // and nothing that turns back into the address without the key.
-func (k *Keys) LookupOf(addr string) []byte { return mac(k.Lookup[:], "address", addr) }
+// The lookup ignores case: one row per mailbox, whatever case is typed.
+func (k *Keys) LookupOf(addr string) []byte {
+	return mac(k.Lookup[:], "address", strings.ToLower(addr))
+}
 
 // TokenHash is what is stored for a one-time token of a kind.
 func (k *Keys) TokenHash(kind, token string) []byte { return mac(k.Token[:], "token", kind, token) }

@@ -212,7 +212,7 @@ func writeFile(path string, b []byte, mode os.FileMode) error {
 // passkeys again and makes a new backup key before anything else (G-24).
 func AfterRestore(ctx context.Context, st *Store, k *Keys, now time.Time) error {
 	return st.Tx(ctx, func(tx *sql.Tx) error {
-		for _, q := range []string{`DELETE FROM passkeys`, `DELETE FROM sessions`, `DELETE FROM state WHERE key IN ('setup_done', 'setup_session', 'backup_recipient', 'backup_key_at')`} {
+		for _, q := range []string{`DELETE FROM passkeys`, `DELETE FROM sessions`, `DELETE FROM state WHERE key IN ('setup_done', 'setup_session', 'backup_recipient', 'backup_key_at', 'hardware_cred')`} {
 			if _, err := tx.Exec(q); err != nil {
 				return err
 			}

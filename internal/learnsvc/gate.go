@@ -124,10 +124,10 @@ func CleanAddress(s string) (string, error) {
 	if at < 1 || at == len(s)-1 || !strings.Contains(s[at+1:], ".") {
 		return "", errors.New("not an address")
 	}
-	// The whole address is lowercased: mailboxes ignore case in practice,
-	// and a learner who types it differently must still find their row to
-	// delete it.
-	return strings.ToLower(s), nil
+	// The address is kept and mailed as typed (domain lowercased); its
+	// lookup ignores case, so a learner who types it differently later
+	// still finds their row to delete it.
+	return s[:at] + "@" + strings.ToLower(s[at+1:]), nil
 }
 
 // canonical is the form an address is limited by: the tag after '+'

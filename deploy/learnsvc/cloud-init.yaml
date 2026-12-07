@@ -88,9 +88,6 @@ write_files:
         }
         reverse_proxy 127.0.0.1:8475
       }
-  - path: /etc/tmpfiles.d/learnsvc.conf
-    content: |
-      d /var/lib/learnsvc/requests 0700 learnsvc learnsvc -
   - path: /etc/systemd/system/learnsvc.service
     content: |
       [Unit]
@@ -104,6 +101,11 @@ write_files:
       Restart=on-failure
       StateDirectory=learnsvc
       StateDirectoryMode=0700
+      # Update and restore requests live on tmpfs: an opened restore
+      # bundle never reaches the disk.
+      RuntimeDirectory=learnsvc
+      RuntimeDirectoryMode=0700
+      RuntimeDirectoryPreserve=yes
       UMask=0077
       LoadCredentialEncrypted=lookup.key:/etc/learnsvc/creds/lookup.key.cred
       LoadCredentialEncrypted=email.key:/etc/learnsvc/creds/email.key.cred
@@ -144,8 +146,8 @@ write_files:
       [Unit]
       Description=Watch for learnsvc update and restore requests
       [Path]
-      PathExists=/var/lib/learnsvc/requests/update
-      PathExists=/var/lib/learnsvc/requests/restore
+      PathExists=/run/learnsvc/requests/update
+      PathExists=/run/learnsvc/requests/restore
       [Install]
       WantedBy=multi-user.target
   - path: /etc/systemd/system/learnsvc-helper.service
@@ -233,7 +235,6 @@ runcmd:
   - mkdir -p -m 0755 /etc/learnsvc /etc/issue.d
   - sh -c 'sha256sum /var/lib/cloud/instance/user-data.txt | cut -d" " -f1 > /etc/learnsvc/cloud-init.sha256'
   - chmod 0644 /etc/learnsvc/cloud-init.sha256
-  - systemd-tmpfiles --create /etc/tmpfiles.d/learnsvc.conf
   - /usr/local/bin/learnsvc init-keys
   - systemctl daemon-reload
   - systemctl enable --now learnsvc.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer

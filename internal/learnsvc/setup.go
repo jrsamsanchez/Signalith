@@ -141,7 +141,7 @@ func (s *Setup) Status(ctx context.Context) SetupStatus {
 	if creds, _, err := s.Owner.Passkeys(ctx); err == nil {
 		st.Passkeys = len(creds)
 		for _, c := range creds {
-			if !c.Flags.BackupEligible {
+			if s.Owner.isHardware(ctx, c.ID) {
 				st.Hardware++
 			}
 		}

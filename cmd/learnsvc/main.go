@@ -49,8 +49,11 @@ const (
 	issueFile = "/etc/issue.d/learnsvc-setup.issue"
 )
 
-func dbPath() string         { return filepath.Join(stateDir, "learn.db") }
-func requestsDir() string    { return filepath.Join(stateDir, "requests") }
+func dbPath() string { return filepath.Join(stateDir, "learn.db") }
+
+// The request folder is on tmpfs (systemd RuntimeDirectory), so an opened
+// restore bundle never reaches the disk.
+func requestsDir() string    { return "/run/learnsvc/requests" }
 func codeFile() string       { return filepath.Join(stateDir, "setup-code") }
 func offeredFile() string    { return filepath.Join(stateDir, "offered") }
 func restoredFile() string   { return filepath.Join(stateDir, "restored") }
@@ -225,6 +228,9 @@ func newCode() error {
 			}
 		}
 	}
+	if err := rootLockedAndNoSSH(); err != nil {
+		return fmt.Errorf("no setup code: %w", err)
+	}
 	code := randomCode()
 	if err := writeOwned(codeFile(), []byte(learnsvc.CodeLine(code, time.Now()))); err != nil {
 		return err
@@ -239,6 +245,21 @@ func newCode() error {
 	}
 	exec.Command("agetty", "--reload").Run()
 	fmt.Println("A new setup code is on the server's console login screen.")
+	return nil
+}
+
+// rootLockedAndNoSSH checks what cloud-init promised before any setup
+// code is shown: root's password is locked (after Hetzner's own step that
+// may have set one) and nothing listens for SSH.
+func rootLockedAndNoSSH() error {
+	out, err := exec.Command("passwd", "-S", "root").Output()
+	if f := strings.Fields(string(out)); err != nil || len(f) < 2 || f[1] != "L" {
+		return errors.New("root's password is not locked; run `passwd -l root` first")
+	}
+	out, err = exec.Command("ss", "-Hltn", "sport = :22").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "" {
+		return errors.New("something is listening on port 22; remove openssh-server first")
+	}
 	return nil
 }
 
@@ -282,6 +303,11 @@ func resetOwner() error {
 		binPath, "setup", "reset-as-service")
 	if err == nil {
 		os.Remove(filepath.Join(stateDir, "setup-done"))
+		// The console login used for this rescue had to unlock root:
+		// lock it again before a new code is shown (G-23).
+		err = run("passwd", "-l", "root")
+	}
+	if err == nil {
 		err = newCode()
 	}
 	if serr := run("systemctl", "start", "learnsvc.service"); err == nil {

@@ -99,7 +99,7 @@ func (s *Server) Handler() http.Handler {
 		return map[string]any{"done": s.Setup.Done(r.Context()), "cloud_init_sha256": s.Setup.CloudInitHash}, nil
 	}))
 	mux.HandleFunc("POST /v1/setup/begin", s.api(func(r *http.Request, in map[string]any) (any, error) {
-		if !s.limits.allow("setup", network(r), 5, time.Minute) || !s.limits.allow("setup", nil, 30, time.Hour) {
+		if !s.limits.allow("setup", network(r), 5, time.Minute) {
 			return nil, errors.New("too many tries; wait a minute")
 		}
 		sess, err := s.Setup.Begin(r.Context(), str(in, "code"))
@@ -428,7 +428,8 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBackup+64<<10)
-	if err := r.ParseMultipartForm(1 << 20); err != nil {
+	// Whole upload in memory: even the encrypted file never touches disk.
+	if err := r.ParseMultipartForm(MaxBackup + 64<<10); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "the upload could not be read (largest backup: 20 MB)"})
 		return
 	}

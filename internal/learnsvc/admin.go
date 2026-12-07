@@ -21,7 +21,7 @@ func Note(ctx context.Context, st *Store, k *Keys, now time.Time, kind, text str
 // is mailed at once (design section 6.4).
 func ResetOwner(ctx context.Context, st *Store, k *Keys, now time.Time) error {
 	return st.Tx(ctx, func(tx *sql.Tx) error {
-		for _, q := range []string{`DELETE FROM passkeys`, `DELETE FROM sessions`, `DELETE FROM state WHERE key IN ('setup_done', 'setup_session')`} {
+		for _, q := range []string{`DELETE FROM passkeys`, `DELETE FROM sessions`, `DELETE FROM state WHERE key IN ('setup_done', 'setup_session', 'hardware_cred')`} {
 			if _, err := tx.Exec(q); err != nil {
 				return err
 			}
