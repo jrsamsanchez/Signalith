@@ -34,11 +34,6 @@ Ideas and requests are welcome as
 :   Installs outside the lab running for 30 days, and a published false-positive rate
     for the starter rule set on a real network.
 
-**The next release**
-:   Finished and waiting for the next release: a TLS 1.3 only setting, and cluster keys
-    sealed with hybrid post-quantum encryption (see
-    [Post-quantum protection](post-quantum.md)).
-
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a
@@ -118,6 +113,12 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.4.4**
+
+- Cluster keys sealed with hybrid post-quantum encryption, a TLS 1.3 only setting (see
+  [Post-quantum protection](post-quantum.md)), and two-step sign-in set-up that works
+  behind a load balancer.
 
 **Released in 0.4.3**
 

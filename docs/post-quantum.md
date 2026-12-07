@@ -11,10 +11,10 @@ parts of Signalith are protected against that and which are not yet.
 | What | Protection | Post-quantum? |
 | --- | --- | --- |
 | Web page, API, agent port, syslog over TLS (key exchange) | Hybrid X25519MLKEM768 over TLS 1.3, with clients that offer it | Yes, on TLS 1.3 |
-| The same connections over TLS 1.2 | ECDHE (X25519 or P-256) | No: choose [TLS 1.3 only](#tls-13-only) (from the release after 0.4.3) |
+| The same connections over TLS 1.2 | ECDHE (X25519 or P-256) | No: choose [TLS 1.3 only](#tls-13-only) (from 0.4.4) |
 | Signalith to OpenSearch, and between OpenSearch nodes | X25519 or P-256 over TLS 1.3 | No: OpenSearch's Java does not offer ML-KEM yet |
 | Certificates (who a server is) | ECDSA P-256 (Signalith), RSA 3072 (OpenSearch) | No: see [Certificates](#certificates) |
-| Cluster key sharing and join answers | Hybrid MLKEM768-X25519 (HPKE), AES-256-GCM, from the release after 0.4.3 | Yes, see [Cluster key sharing](#cluster-key-sharing) |
+| Cluster key sharing and join answers | Hybrid MLKEM768-X25519 (HPKE), AES-256-GCM, from 0.4.4 | Yes, see [Cluster key sharing](#cluster-key-sharing) |
 | Stored passwords, keys and archives | AES-256-GCM | Yes |
 | Release and content signatures | Ed25519 and Sigstore | No |
 
@@ -41,9 +41,6 @@ the agent runs on Windows (4.0.3) and on Linux (the computer's OpenSSL) has not 
 measured; assume classical until it is.
 
 ### TLS 1.3 only
-
-!!! note "Arriving with the next release"
-    The TLS 1.3 only setting is on `main` and comes with the release after 0.4.3.
 
 TLS 1.2 has no post-quantum key exchange. To refuse it, set **Oldest TLS version** to
 **TLS 1.3 only** on the **HTTPS** card of the **Settings** page, or in `signalith.yaml`:
@@ -87,9 +84,9 @@ them.
 
 ## Cluster key sharing
 
-!!! note "Arriving with the next release"
-    Post-quantum sealing of cluster keys is on `main` and comes with the release after
-    0.4.3. 0.4.3 and earlier seal them with X25519 alone.
+!!! note "New in 0.4.4"
+    Post-quantum sealing of cluster keys came with 0.4.4. 0.4.3 and earlier seal them
+    with X25519 alone. After upgrading every server, rotate the cluster key once.
 
 When a server joins a [cluster](cluster-cli.md), or the cluster key is rotated, the
 cluster key is sealed to each server's node key, and the sealed copies travel through
