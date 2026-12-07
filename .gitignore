@@ -8,3 +8,5 @@
 
 # Windows resources, made at build time by go-winres (packages.yml)
 cmd/signalith/rsrc_*.syso
+__pycache__/
+*.pyc
