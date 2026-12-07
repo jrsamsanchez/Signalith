@@ -43,7 +43,7 @@ Signalith is an independent project, not affiliated with, endorsed by or sponsor
 
 ## Learn
 
-- [Signalith Fundamentals](https://signalith.io/learn/): a free, hands-on course in six modules with labs on your own install and a practical final; module 1 (install, secure sign-in, sample data) is available now
+- [Signalith Fundamentals](https://signalith.io/learn/): a free, hands-on course in six modules (install and secure sign-in, bringing in data, search, detections, investigation and response, running it safely), each with a lab on your own install; a practical final and badge are planned
 
 ## Choosing a SIEM
 

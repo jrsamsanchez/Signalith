@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Module 3: Search like an analyst · Signalith Fundamentals</title>
+<meta name="description" content="Ask in plain English, then read and rewrite the query. Filter, count, chart and pivot across data models. Module 3 of the free Signalith Fundamentals course.">
+<meta name="theme-color" content="#F6F7FB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070A12" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://signalith.io/learn/search/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://signalith.io/learn/search/">
+<meta property="og:title" content="Module 3: Search like an analyst · Signalith Fundamentals">
+<meta property="og:description" content="Ask in plain English, then read and rewrite the query. Filter, count, chart and pivot across data models. Module 3 of the free Signalith Fundamentals course.">
+<meta property="og:image" content="https://signalith.io/assets/og.jpg">
+<meta property="og:site_name" content="Signalith">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="author" content="Samuel Sanchez Jr.">
+<link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="../../assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="../../assets/learn.css">
+<script src="../../assets/theme.js"></script>
+</head>
+<body data-module="m3">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<!-- Icons: Lucide (https://lucide.dev), ISC License. -->
+<symbol id="logo-lockup" viewBox="6 2 156.53 28"><path fill="currentColor" d="M6 4.5A2.5 2.5 0 0 1 8.5 2H22A4 4 0 0 1 26 6V6H16A6 6 0 0 0 10 12A6 6 0 0 0 16 18A2 2 0 0 1 18 20A2 2 0 0 1 16 22H6Z"/><path style="fill:var(--brand-signal)" d="M26 27.5A2.5 2.5 0 0 1 23.5 30H10A4 4 0 0 1 6 26V26H16A6 6 0 0 0 22 20A6 6 0 0 0 16 14A2 2 0 0 1 14 12A2 2 0 0 1 16 10H26Z"/><g transform="translate(42.196 23.594) scale(0.014493)"><path fill="currentColor" d="M673 23Q500 23 372 -31Q245 -85 173 -188Q101 -291 95 -438H358Q365 -360 407 -308Q449 -256 518 -231Q587 -205 671 -205Q759 -205 826 -232Q894 -259 932 -308Q970 -356 970 -420Q970 -478 937 -516Q903 -554 842 -581Q782 -607 701 -627L532 -671Q345 -719 241 -816Q136 -913 136 -1071Q136 -1203 207 -1302Q278 -1401 401 -1455Q524 -1510 680 -1510Q839 -1510 959 -1455Q1079 -1400 1146 -1303Q1214 -1206 1217 -1082H958Q948 -1178 872 -1230Q797 -1283 676 -1283Q592 -1283 532 -1258Q471 -1232 438 -1188Q406 -1144 406 -1087Q406 -1025 444 -985Q483 -945 541 -921Q600 -897 660 -882L799 -846Q882 -826 960 -793Q1038 -760 1101 -709Q1163 -659 1200 -587Q1237 -515 1237 -418Q1237 -287 1170 -188Q1103 -88 977 -32Q851 23 673 23Z M1429 0V-1118H1689V0Z M2406 442Q2272 442 2172 408Q2073 374 2010 315Q1946 257 1918 183L2139 104Q2156 135 2187 168Q2219 201 2272 223Q2324 244 2405 244Q2526 244 2599 188Q2672 131 2672 11V-200H2650Q2631 -160 2594 -117Q2557 -75 2494 -46Q2432 -17 2335 -17Q2207 -17 2102 -77Q1998 -138 1936 -259Q1875 -380 1875 -562Q1875 -746 1937 -873Q1999 -1000 2104 -1066Q2208 -1132 2337 -1132Q2436 -1132 2500 -1099Q2564 -1066 2602 -1019Q2640 -973 2660 -933H2674V-1118H2929V3Q2929 152 2861 250Q2793 347 2675 395Q2557 442 2406 442ZM2408 -222Q2493 -222 2552 -263Q2611 -303 2642 -380Q2673 -457 2673 -564Q2673 -670 2643 -750Q2612 -829 2553 -874Q2494 -918 2408 -918Q2320 -918 2261 -872Q2201 -825 2171 -746Q2141 -666 2141 -564Q2141 -461 2172 -384Q2202 -307 2261 -264Q2321 -222 2408 -222Z M3424 -655V0H3164V-1118H3410L3414 -842H3394Q3440 -987 3531 -1059Q3622 -1132 3759 -1132Q3874 -1132 3960 -1083Q4046 -1034 4094 -940Q4141 -846 4141 -711V0H3882V-671Q3882 -783 3823 -847Q3765 -911 3663 -911Q3594 -911 3540 -881Q3486 -851 3455 -794Q3424 -736 3424 -655Z M4689 23Q4582 23 4497 -15Q4412 -54 4363 -129Q4314 -204 4314 -314Q4314 -409 4349 -471Q4385 -533 4446 -570Q4506 -607 4582 -626Q4659 -645 4740 -653Q4838 -664 4898 -672Q4959 -680 4988 -698Q5016 -716 5016 -754V-759Q5016 -814 4994 -852Q4972 -891 4929 -911Q4885 -932 4821 -932Q4756 -932 4709 -912Q4661 -892 4631 -860Q4601 -828 4587 -791L4346 -840Q4379 -939 4448 -1004Q4517 -1068 4613 -1100Q4709 -1132 4820 -1132Q4899 -1132 4979 -1113Q5060 -1095 5127 -1051Q5194 -1007 5235 -933Q5276 -859 5276 -747V0H5028V-154H5017Q4993 -107 4949 -66Q4905 -26 4840 -1Q4776 23 4689 23ZM4755 -170Q4836 -170 4895 -202Q4953 -234 4986 -286Q5018 -339 5018 -401V-533Q5005 -523 4975 -514Q4945 -505 4907 -498Q4869 -491 4833 -486Q4797 -481 4771 -478Q4713 -470 4666 -452Q4619 -434 4592 -401Q4566 -369 4566 -317Q4566 -269 4590 -236Q4615 -204 4658 -187Q4700 -170 4755 -170Z M5771 -1490V0H5511V-1490Z M6006 0V-1118H6266V0Z M7018 -1118V-914H6383V-1118ZM6542 -1384H6802V-315Q6802 -254 6828 -226Q6854 -197 6914 -197Q6931 -197 6960 -202Q6990 -206 7008 -210L7049 -9Q7006 4 6961 10Q6917 15 6875 15Q6714 15 6628 -65Q6542 -145 6542 -293Z M7447 -655V0H7187V-1490H7443V-842H7417Q7463 -987 7554 -1059Q7646 -1132 7782 -1132Q7898 -1132 7984 -1083Q8070 -1034 8118 -940Q8165 -846 8165 -711V0H7905V-671Q7905 -783 7846 -847Q7788 -911 7686 -911Q7617 -911 7563 -881Q7509 -851 7478 -794Q7447 -736 7447 -655Z M1559 -1276Q1497 -1276 1452 -1318Q1408 -1360 1408 -1418Q1408 -1478 1452 -1520Q1497 -1561 1559 -1561Q1622 -1561 1666 -1520Q1711 -1478 1711 -1419Q1711 -1360 1666 -1318Q1622 -1276 1559 -1276Z"/><path style="fill:var(--brand-cyan)" d="M6136 -1276Q6074 -1276 6030 -1318Q5985 -1360 5985 -1418Q5985 -1478 6030 -1520Q6074 -1561 6136 -1561Q6199 -1561 6244 -1520Q6288 -1478 6288 -1419Q6288 -1360 6244 -1318Q6199 -1276 6136 -1276Z"/></g></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-crosshair" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M22 12h-4"/><path d="M6 12H2"/><path d="M12 6V2"/><path d="M12 22v-4"/></symbol>
+<symbol id="i-briefcase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></symbol>
+<symbol id="i-database" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+<symbol id="i-award" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-cap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+</svg>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" data-nav>
+  <div class="wrap nav__in">
+    <a class="nav__brand" href="../../" aria-label="Signalith home"><svg viewBox="0 0 156.53 28" width="123" height="22" aria-hidden="true"><use href="#logo-lockup"/></svg></a>
+    <nav class="nav__links" aria-label="Main">
+      <a href="https://demo.signalith.io">Demo</a>
+      <a href="../../#features">Features</a>
+      <a href="../../learn/" aria-current="page">Learn</a>
+      <a href="../../#start">Get started</a>
+      <a href="../../docs/">Docs</a>
+    </nav>
+    <div class="nav__end">
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark theme" title="Switch theme"><svg class="icon when-light" aria-hidden="true"><use href="#i-moon"/></svg><svg class="icon when-dark" aria-hidden="true"><use href="#i-sun"/></svg></button>
+      <a class="btn btn--ghost btn--sm nav__gh nav__sponsor" href="https://github.com/sponsors/jrsamsanchez"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg>Sponsor</a>
+      <a class="btn btn--ghost btn--sm nav__gh" href="https://github.com/jrsamsanchez/Signalith"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+      <button class="icon-btn nav__menu" type="button" data-menu aria-expanded="false" aria-controls="mobile-nav" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    </div>
+  </div>
+  <nav class="nav__mobile" id="mobile-nav" aria-label="Menu" hidden>
+    <a href="https://demo.signalith.io">Demo</a>
+    <a href="../../#features">Features</a>
+    <a href="../../learn/" aria-current="page">Learn</a>
+    <a href="../../#start">Get started</a>
+    <a href="../../docs/">Docs</a>
+    <a href="https://github.com/jrsamsanchez/Signalith">GitHub</a>
+    <a href="https://github.com/sponsors/jrsamsanchez">Sponsor</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="mhead">
+  <div class="wrap">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 3 of 6</span></nav>
+    <h1>Search like an analyst</h1>
+    <p class="mhead__lede">Ask a question in plain English, then read and rewrite the query it makes. Filter, count, chart and pivot until the data answers you, and keep what you will need again.</p>
+    <div class="chips-row">
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>About 2 hours</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 5 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
+    </div>
+    <div class="progress" data-progress><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
+  </div>
+</section>
+
+<div class="wrap mbody">
+  <aside class="toc" aria-label="In this module">
+    <p>In this module</p>
+    <ol>
+        <li><a href="#ask">3.1 Ask, then read the query</a></li>
+        <li><a href="#shape">3.2 The shape of a query</a></li>
+        <li><a href="#count">3.3 Count, chart and explain</a></li>
+        <li><a href="#pivot">3.4 Pivot from one clue to the next</a></li>
+        <li><a href="#keep">3.5 Keep what works</a></li>
+        <li><a href="#lab">Lab</a></li>
+        <li><a href="#knowledge">Knowledge check</a></li>
+    </ol>
+  </aside>
+  <div>
+    <details class="toc toc--phone"><summary>In this module</summary><ol>
+        <li><a href="#ask">3.1 Ask, then read the query</a></li>
+        <li><a href="#shape">3.2 The shape of a query</a></li>
+        <li><a href="#count">3.3 Count, chart and explain</a></li>
+        <li><a href="#pivot">3.4 Pivot from one clue to the next</a></li>
+        <li><a href="#keep">3.5 Keep what works</a></li>
+        <li><a href="#lab">Lab</a></li>
+        <li><a href="#knowledge">Knowledge check</a></li>
+    </ol></details>
+
+    <article class="lesson" id="ask">
+      <p class="lesson__no">Lesson 3.1</p>
+      <h2>Ask, then read the query</h2>
+      <p>Above the query box on <b>Search</b> is a box for questions in plain English, such as <i>top 10 users with failed logins this week</i>. Signalith writes the query, runs it, and lists how it read each phrase. Words it did not understand are listed, never guessed at, and a question less than 80% understood is shown with its query but not run until you check it.</p>
+      <p>Use it as a teacher, not a crutch. The answer is only as good as the query, and the query is right there: read it, and change it. By the end of this module you should be able to write the query faster than you can type the question.</p>
+    </article>
+
+    <article class="lesson" id="shape">
+      <p class="lesson__no">Lesson 3.2</p>
+      <h2>The shape of a query</h2>
+      <p>A query is a <b>search</b> that picks events, then <b>commands</b>, each after a <code>|</code>, that reshape them:</p>
+<div class="code"><pre><code>datamodel=Authentication action=failure
+| stats count, dc(user) as users by src
+| where count &gt; 20
+| sort -count</code></pre><button class="copy" type="button" aria-label="Copy the example query"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+      <ul>
+        <li><code>datamodel=Authentication</code> picks one data model; leave it out to search everything.</li>
+        <li><code>field=value</code> matches exactly, ignoring case; <code>field=val*</code> takes wildcards; <code>src=192.0.2.0/24</code> takes an address range.</li>
+        <li>A bare <code>word</code> searches the raw event text. <code>NOT</code>, <code>OR</code> and brackets combine terms; as in SPL, <code>OR</code> binds tighter than the implicit AND.</li>
+        <li><code>earliest=-7d@d</code> and <code>latest=now</code> set the time, overriding the time picker. <code>earliest</code> is included and <code>latest</code> is not.</li>
+      </ul>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Coming from SPL?</b> The language reads like Splunk&rsquo;s SPL but is Signalith&rsquo;s own. The <a href="../../docs/compatibility/">compatibility page</a> lists what works the same, what differs and what is missing. Signalith is an independent project, not affiliated with Splunk.</div></div>
+    </article>
+
+    <article class="lesson" id="count">
+      <p class="lesson__no">Lesson 3.3</p>
+      <h2>Count, chart and explain</h2>
+      <p>Most questions an analyst asks are counts: how many, how many different, which most, when. <code>stats</code> does the counting (<code>count</code>, <code>dc()</code> for distinct values, <code>sum()</code>, <code>avg()</code>, <code>values()</code>) <code>by</code> one or more fields. <code>where</code> filters the counted rows, <code>sort</code> orders them and <code>head</code> keeps the first few. <code>top</code> and <code>rare</code> are shortcuts, and <code>timechart</code> counts over time.</p>
+      <p><b>Explain</b> turns any query into plain-English steps and shows the OpenSearch request it runs. When a result surprises you, Explain is the first place to look: the query usually says something other than what you meant.</p>
+    </article>
+
+    <article class="lesson" id="pivot">
+      <p class="lesson__no">Lesson 3.4</p>
+      <h2>Pivot from one clue to the next</h2>
+      <p>Investigation is a chain of small questions, each answered from the last. Click a field in the sidebar for its top values, or click any cell in the results to filter to it, exclude it, count by its field, or chart it over time.</p>
+      <p>The most useful pivot is the entity: an address, a host, an account. Search for the value alone, with no data model, and you see every kind of event it appears in, from sign-ins to DNS lookups to firewall logs. Data models make that possible: a source address is <code>src</code> whether it came from Windows, Linux or a network sensor.</p>
+      <div class="callout callout--why"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg><div><b>Why it matters.</b> Attackers rarely trip one perfect alert. They leave a little in many places: a failed sign-in here, an odd lookup there. The analyst who can pivot quickly across data models is the one who sees the whole story.</div></div>
+    </article>
+
+    <article class="lesson" id="keep">
+      <p class="lesson__no">Lesson 3.5</p>
+      <h2>Keep what works</h2>
+      <p><b>Saved</b> in the query bar keeps a search with its time range under a name, and lists your recent searches. A search that finds something bad every time is a detection waiting to happen: <b>Save as detection</b> turns it into one, which is where module 4 begins.</p>
+    </article>
+
+    <section class="lab" id="lab" aria-labelledby="lab-h">
+      <div class="lab__head"><span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg></span><h2 id="lab-h">Lab: answer with queries</h2></div>
+      <p>Set the time picker to the last 7 days: the sample spans a week. Use Ask if you like, but every answer below should come from a query you can read and explain.</p>
+      <ol class="tasks">
+        <li class="task"><label><input type="checkbox" id="m3-t1"><div><b>You asked a question in plain English and rewrote its query by hand</b><span>Ask <i>top 10 users with failed logins this week</i>, read the phrase list, then write the same query yourself without the Ask box.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t2"><div><b>You read Explain for one of your queries</b><span>Find the OpenSearch request it runs and match each part to your query.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t3"><div><b>You charted failed sign-ins per hour for the week</b><span>And found the hour where they spike.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t4"><div><b>You saved a search named <code>Failed sign-ins by source</code></b><span>It counts failed sign-ins and distinct accounts by source address.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m3-t5"><div><b>You pivoted on one address across every data model</b><span>Search <code>203.0.113.45</code> with no data model, then count its events by <code>sourcetype</code>.</span></div></label></li>
+      </ol>
+      <div class="answers">
+        <h3>Investigation: what the queries say</h3>
+        <p>Every answer is a value or a count from the sample week. None of them is in a finding title: you will need <code>stats</code>.</p>
+        <div class="ans" data-answer="m3-a1" data-hash="ce25c993270e21d4f5a916f42b340a872d332e17ebb60230c1eb6d411ea22bed">
+          <label for="in-m3-a1">1. How many failed SSH sign-ins did <code>203.0.113.45</code> make against <code>db-01</code>?</label>
+          <div class="ans__row"><input id="in-m3-a1" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m3-a2" data-hash="8cc4d1a0b787564333239f41e57f4435ad5ea8ce71108c338a6011b7d755eb00">
+          <label for="in-m3-a2">2. How many different accounts did it try?</label>
+          <div class="ans__row"><input id="in-m3-a2" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a number"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m3-a3" data-hash="6b425443e4a1c3360842ca8b99f1d6f2588033b46a6b9ec821018eb1d377b22e">
+          <label for="in-m3-a3">3. Across the whole week, which account has the most failed sign-ins?</label>
+          <div class="ans__row"><input id="in-m3-a3" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an account name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m3-a4" data-hash="ef748031a57b6ffb540dce286d48e6f97a1b1bc954e75a12918d0f1a33fd73de">
+          <label for="in-m3-a4">4. The workstation <code>eng-ws-02</code> looked up dozens of domain names that do not exist. Which one finally resolved?</label>
+          <div class="ans__row"><input id="in-m3-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a domain name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+        <div class="ans" data-answer="m3-a5" data-hash="84470ce25d7f1dda89592ba1dad9a5bccdc0d052cdd0857635ef8d97428c7cec">
+          <label for="in-m3-a5">5. To which address did that name resolve?</label>
+          <div class="ans__row"><input id="in-m3-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="an IP address"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
+          <p class="verdict" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="lesson" id="knowledge" aria-labelledby="kc-h" style="margin-top:56px">
+      <p class="lesson__no">Knowledge check</p>
+      <h2 id="kc-h">6 questions, all 6 to pass</h2>
+      <p>Wrong answers are marked but not explained. Go back to the lessons, then try again.</p>
+      <div class="quiz" data-quiz>
+        <fieldset class="q" data-q="m3-q1" data-key="89895aec0d62488926dc9c01a00553a0e17bedb16047d34b8bf2d7b05ebe838f">
+          <legend>What does <code>datamodel=Web status=500 OR status=503</code> match?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q1" value="a"><span>Web events with status 500, plus every event of any kind with status 503.</span></label>
+            <label><input type="radio" name="q1" value="b"><span>Web events whose status is 500 or 503.</span></label>
+            <label><input type="radio" name="q1" value="c"><span>Nothing: OR needs brackets.</span></label>
+            <label><input type="radio" name="q1" value="d"><span>Web events with both statuses at once.</span></label>
+          </div>
+          <p class="q__why" hidden>OR binds tighter than the implicit AND, so this reads as <code>datamodel=Web AND (status=500 OR status=503)</code>. When in doubt, add brackets: a reader should not have to know the rule.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m3-q2" data-key="5cbf554a59c4388af524a2221c8090f291a8cd3be8dda7df258e01109d444038">
+          <legend>Which search also returns events that have no <code>user</code> field at all?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q2" value="a"><span><code>user!=root</code></span></label>
+            <label><input type="radio" name="q2" value="b"><span><code>NOT user=root</code></span></label>
+            <label><input type="radio" name="q2" value="c"><span>Both.</span></label>
+            <label><input type="radio" name="q2" value="d"><span>Neither.</span></label>
+          </div>
+          <p class="q__why" hidden><code>user!=root</code> needs the field to exist with another value. <code>NOT user=root</code> keeps everything that is not root, including events with no user. Choose on purpose: it changes counts.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m3-q3" data-key="15a22a6d3504558fd7c7dc2a57a4a7cb061d2cd4c340dddcebb3dd73648e7b38">
+          <legend>Which time range is all of yesterday and none of today?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q3" value="a"><span><code>earliest=-1d latest=now</code></span></label>
+            <label><input type="radio" name="q3" value="b"><span><code>earliest=-1d@d latest=@d</code></span></label>
+            <label><input type="radio" name="q3" value="c"><span><code>earliest=-24h</code></span></label>
+            <label><input type="radio" name="q3" value="d"><span><code>earliest=@d latest=+1d@d</code></span></label>
+          </div>
+          <p class="q__why" hidden><code>-1d@d</code> snaps back to the start of yesterday, and <code>@d</code> is the start of today. The start is included and the end is not, so nothing from today slips in.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m3-q4" data-key="51bd96d7bda3217013d4a8640bbd2c0a051f4b72ff59efd48be1814a048e194d">
+          <legend>You need the number of different accounts each source address failed against. Which command?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q4" value="a"><span><code>stats count by src, user</code></span></label>
+            <label><input type="radio" name="q4" value="b"><span><code>top user by src</code></span></label>
+            <label><input type="radio" name="q4" value="c"><span><code>stats dc(user) as accounts by src</code></span></label>
+            <label><input type="radio" name="q4" value="d"><span><code>stats values(src) by user</code></span></label>
+          </div>
+          <p class="q__why" hidden><code>dc()</code> counts distinct values. That one number per source is what tells a password spray (many accounts) from a brute force (one account, many tries).</p>
+        </fieldset>
+        <fieldset class="q" data-q="m3-q5" data-key="f8e4a3383aea6fe9dd94ab6e894c27df28731ff9948f4106eb28dbec4f98f61b">
+          <legend>A search for the word <code>katz</code> finds nothing, though <code>mimikatz.exe</code> ran. Why?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q5" value="a"><span>Word search matches whole words or the start of a name, not text inside a word; use <code>*katz*</code>.</span></label>
+            <label><input type="radio" name="q5" value="b"><span>Word search is case-sensitive.</span></label>
+            <label><input type="radio" name="q5" value="c"><span>Process names are not searchable.</span></label>
+            <label><input type="radio" name="q5" value="d"><span>The event is too old.</span></label>
+          </div>
+          <p class="q__why" hidden>A bare word matches a whole word or the start of a dotted name, so <code>mimikatz</code> finds <code>mimikatz.exe</code> but <code>katz</code> does not. Wildcards reach inside words, at some cost in speed.</p>
+        </fieldset>
+        <fieldset class="q" data-q="m3-q6" data-key="2e2b55436de4aa55345a2fe5e85918aad168c3d87ea63fb24332e05317d49edd">
+          <legend>The Ask box shows a query but does not run it. What happened?</legend>
+          <div class="q__opts">
+            <label><input type="radio" name="q6" value="a"><span>The AI model is offline.</span></label>
+            <label><input type="radio" name="q6" value="b"><span>Less than 80% of the question was understood, so you are asked to check the query first.</span></label>
+            <label><input type="radio" name="q6" value="c"><span>Analysts cannot run questions.</span></label>
+            <label><input type="radio" name="q6" value="d"><span>The question was too long.</span></label>
+          </div>
+          <p class="q__why" hidden>Rather than run a half-understood question and show a confident wrong answer, Signalith lists the words it did not understand and waits for you to check the query.</p>
+        </fieldset>
+        <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
+      </div>
+    </section>
+
+    <div class="next">
+      <div><p>Next</p><h3>Module 4: Detections that hold up</h3><span>Turn a search into a detection you can trust.</span></div>
+      <a class="btn btn--primary" href="../detections/">Start module 4<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot__in">
+    <div class="foot__brand">
+      <svg viewBox="0 0 156.53 28" width="112" height="20" aria-hidden="true"><use href="#logo-lockup"/></svg>
+      <p>An open-source personal project by <a class="foot__me" href="https://www.linkedin.com/in/samuel-sanchez-ab2ab3124" rel="noopener me" title="Samuel Sanchez Jr. on LinkedIn">Samuel Sanchez Jr.</a>, <a href="../../docs/built-with-ai/">written with AI</a></p>
+    </div>
+    <nav class="foot__links" aria-label="Footer">
+      <a href="../../">Home</a>
+      <a href="../../learn/">Signalith Fundamentals</a>
+      <a href="../../docs/">Documentation</a>
+      <a href="../../docs/query-language/">Query language</a>
+      <a href="https://demo.signalith.io">Live demo</a>
+      <a href="https://github.com/jrsamsanchez/Signalith">GitHub</a>
+      <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
+      <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
+    </nav>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author's employer or of Anthropic. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+  </div>
+</footer>
+
+<script src="../../assets/site.js" defer></script>
+<script src="../../assets/learn.js" defer></script>
+<script data-goatcounter="https://signalith.goatcounter.com/count" async src="../../assets/vendor/goatcounter-count.js" integrity="sha384-ibA+WLRCY3W4rrf/Qi6Z02iu3FWDJOW41oKXAKzGUka17bnDTswba03X3emshpZS"></script>
+</body>
+</html>
