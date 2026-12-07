@@ -55,7 +55,9 @@ tab, so fix those before you tag.
 1. In one pull request (the release commit), write `.github/releases/<version>.md`, saying
    what's new and what to do before upgrading, and move the Docker quick start to the
    new version: set `${SIGNALITH_VERSION:-<version>}` in `deploy/docker/docker-compose.yml`
-   and `docker-compose.server.yml`. The Release workflow refuses a tag whose quick start
+   and `docker-compose.server.yml`, then run `python3 tools/learn/build.py` (the course
+   pages name the release they were checked against, read from that file, and a test
+   fails until they are rebuilt). The Release workflow refuses a tag whose quick start
    names another version, so someone who checks out the tag runs that release. Merge it
    and wait for CI on `main` to pass. Until the tag's image is published, which takes
    about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
