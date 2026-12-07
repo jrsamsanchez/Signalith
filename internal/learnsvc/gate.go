@@ -236,6 +236,11 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if err := tx.QueryRow(`SELECT count(CASE WHEN verified = 0 THEN 1 END), count(CASE WHEN verified = 1 THEN 1 END) FROM mail_log WHERE at > ?`, n-86400).Scan(&newToday, &verifiedToday); err != nil {
 			return err
 		}
+		// The honest service-wide limit uses only numbers that say
+		// nothing about this address (L3).
+		if newToday+verifiedToday >= budgetNew+budgetVerified {
+			return ErrBusy
+		}
 		if err := logLimit(tx, n, []string{"net"}, netKey); err != nil {
 			return err
 		}
@@ -280,10 +285,10 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if verified > 0 {
 			isVerified = 1
 			if verifiedToday >= budgetVerified {
-				return ErrBusy
+				return errSilent
 			}
 		} else if newToday >= budgetNew {
-			return ErrBusy
+			return errSilent
 		}
 		if err := logLimit(tx, n, []string{"addr", "domain"}, canonKey, domainKey); err != nil {
 			return err

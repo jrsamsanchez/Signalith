@@ -4,6 +4,8 @@
 package learnsvc
 
 import (
+	"container/list"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"database/sql"
@@ -146,6 +148,9 @@ func (s *Server) Handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /v1/owner/signin", func(w http.ResponseWriter, r *http.Request) {
 		s.api(func(r *http.Request, in map[string]any) (any, error) {
+			if !s.limits.allow("signin", network(r), 10, time.Minute) {
+				return nil, ErrBusy
+			}
 			sess, err := s.Owner.SignIn(r.Context(), str(in, "token"), raw(in, "credential"))
 			if err != nil {
 				return nil, err
@@ -318,6 +323,9 @@ var hardwareActions = map[string]bool{"backup-key": true, "add-passkey": true, "
 func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	ctx := r.Context()
 	action := str(in, "action")
+	if !s.limits.allow("action", network(r), 20, time.Minute) {
+		return nil, ErrBusy
+	}
 	hw, err := s.Owner.FinishAssert(ctx, "action:"+action, str(in, "token"), raw(in, "credential"))
 	if err != nil {
 		return nil, err
@@ -332,9 +340,15 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	case "resume":
 		return ok, s.Owner.Resume(ctx)
 	case "backup-now":
+		if err := s.ownerAlert(ctx, "backup.now", "A backup was asked for from the owner page; it is on its way by mail."); err != nil {
+			return nil, err
+		}
 		return ok, s.Jobs.Backup(ctx, true)
 	case "code-checked":
-		return ok, s.Owner.Store.SetState(ctx, "code_checked_at", []byte(fmt.Sprint(time.Now().Unix())))
+		if err := s.Owner.Store.SetState(ctx, "code_checked_at", []byte(fmt.Sprint(time.Now().Unix()))); err != nil {
+			return nil, err
+		}
+		return ok, s.ownerAlert(ctx, "code.checked", "The recovery code was checked against the newest backup on the owner page.")
 	case "backup-key":
 		// G-13: a backup under the new key goes out at once.
 		if err := SetBackupKey(ctx, s.Owner.Store, s.Owner.Keys, time.Now(), str(in, "recipient")); err != nil {
@@ -345,7 +359,14 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 		opts, tok, err := s.Owner.BeginRegister(ctx, "owner")
 		return map[string]any{"publicKey": opts, "token": tok}, err
 	case "remove-passkey":
-		return ok, s.Owner.RemovePasskey(ctx, str(in, "name"))
+		id, err := unb64(str(in, "id"))
+		if err != nil {
+			return nil, ownerError("no such passkey")
+		}
+		if err := s.Owner.RemovePasskey(ctx, id); err != nil {
+			return nil, ownerError(err.Error())
+		}
+		return ok, nil
 	case "mail-password":
 		return ok, s.Setup.SetMailPassword(ctx, str(in, "password"))
 	case "install":
@@ -359,6 +380,10 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	return nil, ownerError("unknown action")
 }
 
+func (s *Server) ownerAlert(ctx context.Context, kind, text string) error {
+	return s.Owner.Store.Tx(ctx, func(tx *sql.Tx) error { return alert(tx, s.Owner.Keys, time.Now(), kind, text) })
+}
+
 func (s *Server) ownerStatus(r *http.Request, in map[string]any) (any, error) {
 	ctx := r.Context()
 	c, err := s.Owner.Store.Counts(ctx)
@@ -370,12 +395,13 @@ func (s *Server) ownerStatus(r *http.Request, in map[string]any) (any, error) {
 		return nil, err
 	}
 	type pk struct {
+		ID       string `json:"id"`
 		Name     string `json:"name"`
 		Hardware bool   `json:"hardware"`
 	}
 	var keys []pk
 	for i, c := range creds {
-		keys = append(keys, pk{names[i], !c.Flags.BackupEligible})
+		keys = append(keys, pk{b64(c.ID), names[i], s.Owner.isHardware(ctx, c.ID)})
 	}
 	paused, _, _ := s.Owner.Store.GetState(ctx, "paused")
 	rcp, _, _ := s.Owner.Store.GetState(ctx, "backup_recipient")
@@ -508,30 +534,51 @@ func network(r *http.Request) []byte {
 // limiter is a small in-memory rate limiter for routes that cost a lookup
 // but store nothing.
 type limiter struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
+	mu    sync.Mutex
+	hits  map[string]*list.Element
+	order *list.List // least recently used at the front
 }
 
-func newLimiter() *limiter { return &limiter{hits: map[string][]time.Time{}} }
+type limiterEntry struct {
+	key  string
+	hits []time.Time
+}
+
+// limiterMax bounds the memory; past it the least recently used key is
+// dropped, never the whole table, so nobody can reset the limits by
+// spraying new keys (L9).
+const limiterMax = 100000
+
+func newLimiter() *limiter { return &limiter{hits: map[string]*list.Element{}, order: list.New()} }
 
 func (l *limiter) allow(kind string, key []byte, max int, per time.Duration) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
 	k := kind + "|" + string(key)
-	keep := l.hits[k][:0]
-	for _, t := range l.hits[k] {
+	el, ok := l.hits[k]
+	if !ok {
+		el = l.order.PushBack(&limiterEntry{key: k})
+		l.hits[k] = el
+		for l.order.Len() > limiterMax {
+			old := l.order.Front()
+			l.order.Remove(old)
+			delete(l.hits, old.Value.(*limiterEntry).key)
+		}
+	} else {
+		l.order.MoveToBack(el)
+	}
+	e := el.Value.(*limiterEntry)
+	keep := e.hits[:0]
+	for _, t := range e.hits {
 		if now.Sub(t) < per {
 			keep = append(keep, t)
 		}
 	}
 	if len(keep) >= max {
-		l.hits[k] = keep
+		e.hits = keep
 		return false
 	}
-	l.hits[k] = append(keep, now)
-	if len(l.hits) > 100000 {
-		l.hits = map[string][]time.Time{}
-	}
+	e.hits = append(keep, now)
 	return true
 }

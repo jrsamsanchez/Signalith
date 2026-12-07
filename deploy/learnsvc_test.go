@@ -41,6 +41,10 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		"65760C51EDEA2017CEA2CA15155B6D79CA56EA34",
 		"GOSUMDB=sum.golang.org",
 		"learnsvc init-keys",
+		"RuntimeDirectory=learnsvc",
+		"ConditionPathExists=!/etc/learnsvc/setup-done",
+		"systemctl mask serial-getty@ttyS0.service",
+		"SystemMaxUse=",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("cloud-init.yaml lost %q", want)
@@ -50,6 +54,18 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		if strings.Contains(s, never) {
 			t.Errorf("cloud-init.yaml must not contain %q", never)
 		}
+	}
+	// The Caddy key check and everything that trusts the key run in one
+	// shell that stops the server on any failure (fail closed).
+	caddy := false
+	for _, line := range strings.Split(s, "\n") {
+		if strings.Contains(line, "65760C51EDEA2017CEA2CA15155B6D79CA56EA34") {
+			caddy = strings.Contains(line, "sh -ec '") && strings.Contains(line, "gpg --dearmor") &&
+				strings.Contains(line, "apt-get install -y caddy") && strings.HasSuffix(strings.TrimSpace(line), "|| poweroff")
+		}
+	}
+	if !caddy {
+		t.Error("the Caddy key pin must sit in one sh -ec with the dearmor and install, ending in || poweroff")
 	}
 	// The Caddyfile has no log directive: no access log of learners.
 	if strings.Contains(s, "\n        log") {

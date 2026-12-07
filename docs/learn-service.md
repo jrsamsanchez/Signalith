@@ -46,7 +46,9 @@ Console.
   from source through the Go module proxy, checked against the Go checksum database,
   and install it. If the new version does not answer within a minute, the helper
   puts the previous version and database back. Either way the owner gets a mail.
-  Ubuntu's security updates install themselves each night.
+  Ubuntu's security updates install themselves each night. Note what this means: a
+  release tag on the Signalith repository, plus the owner's tap on Install, runs
+  that release's code as root on the server. Guard the GitHub account accordingly.
 - **Events.** Every owner-visible event is kept in a hash-chained log, so a gap or an
   edit shows.
 
@@ -85,11 +87,18 @@ screen, and locks root's password again; you are mailed about it. Log out, then
 register two passkeys on the setup page and press Finish. Losing only the hardware
 key is handled the same way: it can never be removed or replaced from the owner page.
 
-**The server is gone.** Build a new one as above. On its setup page, choose
+**The server is gone.** Build a new one as above. Restore works only on a server
+that has never finished setup. On its setup page, choose
 **Restore**, pick the newest backup mail's attachment, and type the recovery code.
 The server restarts with the old list and keys; register two passkeys and make a new
 backup key, since the old ones are not restored. A deletion from the last day
 before the loss may come back with the backup.
+
+**The server may have been broken into.** Pause sign-ups with the link in any alert,
+then delete the server in the Hetzner Console. Build a new one and do **not** restore
+a backup: a backup carries the same data keys, which an intruder may have copied.
+Learners sign up again on the new server. (Restoring onto fresh keys is not built
+yet.)
 
 **Restore drill.** Twice a year, the owner page reminds you to check that the
 recovery code still opens the newest backup. Build a throwaway server, restore onto

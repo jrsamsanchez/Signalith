@@ -535,3 +535,57 @@ func TestHardwareIsOnePinnedCredential(t *testing.T) {
 		t.Fatal("hardware check is not pinned to one credential")
 	}
 }
+
+// The honest "busy" answer for the daily budget depends only on totals,
+// never on whether the address is known or confirmed (L3).
+func TestBudgetAnswerSaysNothingAboutTheAddress(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if err := r.enrol(t, "known@example.org", "192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	r.drain(t)
+	tok := tokenIn(t, r.sender.last(t).Body, "/verify/#t=")
+	if _, err := r.gate.Verify(ctx, tok); err != nil {
+		t.Fatal(err)
+	}
+	r.now = r.now.Add(2 * time.Hour)
+	// Fill only the new-address budget: both kinds of caller hear the same.
+	for i := 0; i < budgetNew; i++ {
+		r.st.db.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(0, ?, 0)`, r.now.Unix()-60)
+	}
+	known := r.enrol(t, "known@example.org", "198.51.100.0/24")
+	unknown := r.enrol(t, "stranger@example.net", "203.0.113.0/24")
+	if known != nil || unknown != nil {
+		t.Fatalf("part-full budget: known %v, unknown %v; both must get the constant reply", known, unknown)
+	}
+	for i := 0; i < budgetVerified; i++ {
+		r.st.db.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(0, ?, 1)`, r.now.Unix()-60)
+	}
+	known = r.enrol(t, "known@example.org", "198.51.100.0/24")
+	unknown = r.enrol(t, "other@example.net", "203.0.113.0/24")
+	if !errors.Is(known, ErrBusy) || !errors.Is(unknown, ErrBusy) {
+		t.Fatalf("full budget: known %v, unknown %v; both must be busy", known, unknown)
+	}
+}
+
+// The limiter drops its least recently used keys, never all of them (L9).
+func TestLimiterEvictsOldestNotEverything(t *testing.T) {
+	l := newLimiter()
+	if !l.allow("x", []byte("victim"), 1, time.Hour) || l.allow("x", []byte("victim"), 1, time.Hour) {
+		t.Fatal("limit of one not kept")
+	}
+	for i := 0; i < limiterMax-10; i++ {
+		l.allow("x", []byte(strconv.Itoa(i)), 1, time.Hour)
+	}
+	l.allow("x", []byte("victim"), 1, time.Hour) // touched: now recent
+	for i := 0; i < 100; i++ {
+		l.allow("y", []byte(strconv.Itoa(i)), 1, time.Hour)
+	}
+	if l.allow("x", []byte("victim"), 1, time.Hour) {
+		t.Fatal("a flood of new keys reset a recently used limit")
+	}
+	if l.order.Len() > limiterMax {
+		t.Fatalf("limiter holds %d keys", l.order.Len())
+	}
+}

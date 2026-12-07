@@ -285,18 +285,34 @@ func (o *Owner) FinishAssert(ctx context.Context, purpose, token string, answer 
 		return false, err
 	}
 	now := o.now()
+	// The library checks the signature; user verification is checked here,
+	// so a validly signed assertion without it can be told apart from a
+	// forged one. Only validly signed failures count towards the owner
+	// lockout: credential IDs are public in allowCredentials, so counting
+	// forged assertions would let a stranger lock the owner out (S4).
+	sd.UserVerification = protocol.VerificationPreferred
 	cred, verr := wa.ValidateLogin(ownerUser{creds}, sd, parsed)
-	if verr == nil {
-		// Only the pinned hardware key counts as the hardware key (G-09).
-		hardware = o.isHardware(ctx, cred.ID)
+	if verr != nil {
+		return false, ErrPasskey
 	}
-	return hardware, o.Store.Tx(ctx, func(tx *sql.Tx) error {
-		if verr != nil || !parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
+	uv := parsed.Response.AuthenticatorData.Flags.HasUserVerified()
+	if !uv || cred.Authenticator.CloneWarning {
+		// Its own transaction, so the count is kept although the sign-in
+		// fails; a clone warning also alerts and saves nothing (L1, L2).
+		o.Store.Tx(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.Exec(`INSERT INTO owner_fails(at) VALUES(?)`, now.Unix()); err != nil {
 				return err
 			}
-			return ErrPasskey
-		}
+			if cred.Authenticator.CloneWarning {
+				return alert(tx, o.Keys, now, "passkey.clone", "A passkey's signature counter went backwards, which can mean it was copied. The sign-in was refused. If you did not just restore a device, remove that passkey.")
+			}
+			return nil
+		})
+		return false, ErrPasskey
+	}
+	// Only the pinned hardware key counts as the hardware key (G-09).
+	hardware = o.isHardware(ctx, cred.ID)
+	return hardware, o.Store.Tx(ctx, func(tx *sql.Tx) error {
 		if err := spendChallenge(tx, o.Keys, sd.Challenge, now); err != nil {
 			return err
 		}
@@ -359,7 +375,7 @@ func (o *Owner) SignOut(ctx context.Context, sess string) {
 }
 
 // RemovePasskey removes one, never going below two.
-func (o *Owner) RemovePasskey(ctx context.Context, name string) error {
+func (o *Owner) RemovePasskey(ctx context.Context, id []byte) error {
 	now := o.now()
 	return o.Store.Tx(ctx, func(tx *sql.Tx) error {
 		var n int
@@ -371,16 +387,22 @@ func (o *Owner) RemovePasskey(ctx context.Context, name string) error {
 		}
 		var pinned []byte
 		tx.QueryRow(`SELECT value FROM state WHERE key = 'hardware_cred'`).Scan(&pinned)
-		var id []byte
-		if err := tx.QueryRow(`SELECT id FROM passkeys WHERE name = ?`, name).Scan(&id); err == nil && len(pinned) > 0 && bytes.Equal(id, pinned) {
+		if len(pinned) > 0 && bytes.Equal(id, pinned) {
 			return errors.New("the hardware key cannot be removed here; if it is lost, use `learnsvc setup reset` at the server console")
 		}
-		res, err := tx.Exec(`DELETE FROM passkeys WHERE name = ?`, name)
+		var name string
+		if err := tx.QueryRow(`SELECT name FROM passkeys WHERE id = ?`, id).Scan(&name); err != nil {
+			return errors.New("no such passkey")
+		}
+		res, err := tx.Exec(`DELETE FROM passkeys WHERE id = ?`, id)
 		if err != nil {
 			return err
 		}
 		if k, _ := res.RowsAffected(); k == 0 {
-			return errors.New("no passkey by that name")
+			return errors.New("no such passkey")
+		}
+		if err := tx.QueryRow(`SELECT count(*) FROM passkeys`).Scan(&n); err != nil || n < MinPasskeys {
+			return errors.Join(err, fmt.Errorf("keep at least %d passkeys", MinPasskeys))
 		}
 		return alert(tx, o.Keys, now, "passkey.removed", "The passkey \""+name+"\" was removed from the owner page.")
 	})

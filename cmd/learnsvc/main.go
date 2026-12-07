@@ -18,7 +18,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -46,7 +45,12 @@ const (
 	mailUser  = "learn@signalith.io"
 	modPath   = "github.com/jrsamsanchez/signalith"
 	cloudInit = "/etc/learnsvc/cloud-init.sha256"
-	issueFile = "/etc/issue.d/learnsvc-setup.issue"
+	// The setup code is shown through agetty's /run/issue.d (tmpfs), so it
+	// is never written to disk.
+	issueFile = "/run/issue.d/learnsvc-setup.issue"
+	// latchFile is root's own record that setup finished once. The
+	// service cannot remove it; only a fresh server is without it.
+	latchFile = "/etc/learnsvc/setup-done"
 )
 
 func dbPath() string { return filepath.Join(stateDir, "learn.db") }
@@ -168,7 +172,7 @@ func serve(log *slog.Logger) error {
 	hash, _ := os.ReadFile(cloudInit)
 	owner := &learnsvc.Owner{Store: st, Keys: keys, RPID: rpID, Origin: origin}
 	setup := &learnsvc.Setup{Store: st, Keys: keys, Owner: owner, CodeFile: codeFile(), Requests: requestsDir(), CloudInitHash: strings.TrimSpace(string(hash))}
-	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: filepath.Join(stateDir, "tmp"), Version: version(), UpdateFile: offeredFile(), Log: log}
+	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredFile(), Log: log}
 	mailer := &learnsvc.Mailer{
 		Store: st, Keys: keys, BaseURL: origin, Log: log,
 		Owner: st.OwnerAddress,
@@ -211,32 +215,41 @@ func serve(log *slog.Logger) error {
 // A timer runs it hourly until setup is finished, with -if-needed, so a
 // working code is always on the console for the owner to read in the
 // Hetzner Console; nobody needs a shell for setup.
-func newCode() error {
+func newCode() error { return showCode(false) }
+
+// showCode makes and shows a code; afterReset is true only when `setup
+// reset` asks, which is the one way past root's setup-done latch.
+func showCode(afterReset bool) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run as root from the server console")
 	}
-	if _, err := os.Lstat(filepath.Join(stateDir, "setup-done")); err == nil {
+	syncLatch()
+	if _, err := os.Lstat(latchFile); err == nil && !afterReset {
 		os.Remove(issueFile)
 		return errors.New("setup is finished; use `learnsvc setup reset` only if every owner passkey is lost")
 	}
+	state, err := openState()
+	if err != nil {
+		return err
+	}
+	defer state.Close()
 	if len(os.Args) > 3 && os.Args[3] == "-if-needed" {
-		if f, err := os.OpenFile(codeFile(), os.O_RDONLY|syscall.O_NOFOLLOW, 0); err == nil {
-			line, _ := io.ReadAll(io.LimitReader(f, 200))
-			f.Close()
-			if time.Until(learnsvc.CodeExpiry(line)) > time.Hour {
-				return nil
-			}
+		if line, err := readOwned(state, "setup-code", 200); err == nil && time.Until(learnsvc.CodeExpiry(line)) > time.Hour {
+			return nil
 		}
 	}
 	if err := rootLockedAndNoSSH(); err != nil {
 		return fmt.Errorf("no setup code: %w", err)
 	}
 	code := randomCode()
-	if err := writeOwned(codeFile(), []byte(learnsvc.CodeLine(code, time.Now()))); err != nil {
+	if err := writeOwned(state, "setup-code", []byte(learnsvc.CodeLine(code, time.Now()))); err != nil {
 		return err
 	}
 	until := time.Now().Add(learnsvc.CodeLifetime).UTC().Format("2006-01-02 15:04 UTC")
 	issue := fmt.Sprintf("\nSignalith learn setup code (works until %s):\n\n    %s\n\nType it on https://learn.signalith.io/setup/\n\n", until, code)
+	if err := os.MkdirAll(filepath.Dir(issueFile), 0o755); err != nil {
+		return err
+	}
 	if err := os.WriteFile(issueFile+".tmp", []byte(issue), 0o600); err != nil {
 		return err
 	}
@@ -263,15 +276,15 @@ func rootLockedAndNoSSH() error {
 	return nil
 }
 
-// randomCode is 20 characters from a 32-letter alphabet without look-alike
-// letters (100 bits), shown in groups of five.
+// randomCode is 28 characters from a 32-letter alphabet without look-alike
+// letters (140 bits), shown in groups of four.
 func randomCode() string {
-	const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" + "L"
-	b := make([]byte, 20)
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 28)
 	rand.Read(b)
 	var out strings.Builder
 	for i, c := range b {
-		if i > 0 && i%5 == 0 {
+		if i > 0 && i%4 == 0 {
 			out.WriteByte('-')
 		}
 		out.WriteByte(alphabet[int(c)%32])
@@ -302,13 +315,16 @@ func resetOwner() error {
 		"--property=LoadCredentialEncrypted=pass.key:"+credsDir+"/pass.key.cred",
 		binPath, "setup", "reset-as-service")
 	if err == nil {
-		os.Remove(filepath.Join(stateDir, "setup-done"))
+		if state, serr := openState(); serr == nil {
+			state.Remove("setup-done")
+			state.Close()
+		}
 		// The console login used for this rescue had to unlock root:
 		// lock it again before a new code is shown (G-23).
 		err = run("passwd", "-l", "root")
 	}
 	if err == nil {
-		err = newCode()
+		err = showCode(true)
 	}
 	if serr := run("systemctl", "start", "learnsvc.service"); err == nil {
 		err = serr

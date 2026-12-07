@@ -286,11 +286,13 @@
         $('o-paused').textContent = 'New sign-ups are paused: ' + status.paused;
         $('o-install').hidden = !status.offered || status.offered === status.version;
         $('o-install').textContent = 'Install ' + status.offered + ' *';
+        $('o-notes').hidden = $('o-install').hidden;
+        if (/^v\d+\.\d+\.\d+$/.test(status.offered || '')) $('o-notes').href = 'https://github.com/jrsamsanchez/Signalith/releases/tag/' + status.offered;
         $('o-keys').replaceChildren(...(status.passkeys || []).map((k) => {
           const li = document.createElement('li');
           li.textContent = k.name + (k.hardware ? ' (hardware key)' : ' (synced passkey)') + ' ';
           const b = document.createElement('button'); b.className = 'btn btn--small btn--ghost'; b.type = 'button'; b.textContent = 'Remove *';
-          b.addEventListener('click', () => busy(b, async () => { await act('remove-passkey', { name: k.name }); await show(); say('Removed.', 'ok'); }));
+          b.addEventListener('click', () => busy(b, async () => { await act('remove-passkey', { id: k.id }); await show(); say('Removed.', 'ok'); }));
           li.append(b);
           return li;
         }));

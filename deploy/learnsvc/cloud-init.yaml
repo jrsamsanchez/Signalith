@@ -27,8 +27,8 @@ users:
     lock_passwd: true
     no_create_home: true
 write_files:
-  # Inbound: HTTPS only. Outbound: the service user may reach DNS and the
-  # mail server port only; everything else on the server may use HTTPS
+  # Inbound: HTTPS only. Outbound: the service user may reach the mail
+  # server port only; everything else on the server may use HTTPS
   # (Let's Encrypt, Ubuntu updates, the Go module proxy) and DNS.
   - path: /etc/nftables.conf
     permissions: "0644"
@@ -44,7 +44,6 @@ write_files:
           icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
           udp sport 67 udp dport 68 accept
           meta l4proto { icmp, ipv6-icmp } limit rate 10/second accept
-          tcp dport 443 ct state new limit rate over 200/second drop
           tcp dport 443 accept
         }
         chain forward {
@@ -54,11 +53,11 @@ write_files:
           type filter hook output priority 0; policy drop;
           ct state established,related accept
           oif lo accept
-          meta l4proto { icmp, ipv6-icmp } accept
+          # The service resolves names through 127.0.0.53 (on lo, above)
+          # and may open nothing but the mail port.
           meta skuid "learnsvc" tcp dport 587 accept
-          meta skuid "learnsvc" udp dport 53 accept
-          meta skuid "learnsvc" tcp dport 53 accept
           meta skuid "learnsvc" counter drop
+          meta l4proto { icmp, ipv6-icmp } accept
           udp dport { 53, 123 } accept
           tcp dport { 53, 443 } accept
           udp dport 67 accept
@@ -148,6 +147,7 @@ write_files:
       [Path]
       PathExists=/run/learnsvc/requests/update
       PathExists=/run/learnsvc/requests/restore
+      PathChanged=/var/lib/learnsvc/setup-done
       [Install]
       WantedBy=multi-user.target
   - path: /etc/systemd/system/learnsvc-helper.service
@@ -176,7 +176,7 @@ write_files:
       ProtectHome=yes
       PrivateTmp=yes
       ProtectSystem=strict
-      ReadWritePaths=/var/lib/learnsvc /etc/issue.d
+      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /run /var/cache/learnsvc-build
   - path: /etc/systemd/system/learnsvc-check.timer
     content: |
       [Unit]
@@ -193,7 +193,7 @@ write_files:
     content: |
       [Unit]
       Description=Show a learnsvc setup code on the console
-      ConditionPathExists=!/var/lib/learnsvc/setup-done
+      ConditionPathExists=!/etc/learnsvc/setup-done
       After=learnsvc.service
       [Service]
       Type=oneshot
@@ -207,6 +207,11 @@ write_files:
       OnUnitActiveSec=30min
       [Install]
       WantedBy=timers.target
+  - path: /etc/systemd/journald.conf.d/learnsvc.conf
+    content: |
+      [Journal]
+      SystemMaxUse=200M
+      MaxRetentionSec=14day
   - path: /etc/apt/apt.conf.d/52learnsvc-upgrades
     content: |
       Unattended-Upgrade::Automatic-Reboot "true";
@@ -216,23 +221,21 @@ runcmd:
   # Nobody logs in over the network: no SSH server, root locked.
   - apt-get purge -y openssh-server
   - passwd -l root
+  # Only the Hetzner Console's screen shows a login prompt.
+  - systemctl mask serial-getty@ttyS0.service
   - systemctl enable --now nftables
   - nft -f /etc/nftables.conf
-  # Caddy from its own signed repository; the signing key is checked
-  # against its published fingerprint before it is trusted.
-  - curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o /tmp/caddy.key
-  - sh -c 'gpg --show-keys --with-colons /tmp/caddy.key | grep -q "^fpr:::::::::65760C51EDEA2017CEA2CA15155B6D79CA56EA34:$"'
-  - gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg /tmp/caddy.key
-  - echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy-stable.list
-  - sh -c 'echo "Unattended-Upgrade::Origins-Pattern { \"site=dl.cloudsmith.io\"; };" > /etc/apt/apt.conf.d/53caddy-upgrades'
-  - apt-get update
-  - apt-get install -y caddy
+  # Caddy from its own signed repository. The signing key is checked
+  # against its published fingerprint in the same shell as everything
+  # that trusts it; if any step fails, the server powers off rather than
+  # run with an unchecked source.
+  - sh -ec 'curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o /tmp/caddy.key; gpg --show-keys --with-colons /tmp/caddy.key | grep -qx "fpr:::::::::65760C51EDEA2017CEA2CA15155B6D79CA56EA34:"; gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg /tmp/caddy.key; echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy-stable.list; echo "Unattended-Upgrade::Origins-Pattern { \"site=dl.cloudsmith.io\"; };" > /etc/apt/apt.conf.d/53caddy-upgrades; apt-get update; apt-get install -y caddy' || poweroff
   # learnsvc, built from a pinned commit through the Go module proxy and
   # checked against the Go checksum database; Ubuntu's go fetches the Go
   # version the module asks for and checks it the same way.
   - mkdir -p /var/cache/learnsvc-build
   - env HOME=/var/cache/learnsvc-build GOPATH=/var/cache/learnsvc-build/go GOCACHE=/var/cache/learnsvc-build/cache GOBIN=/usr/local/bin GOTOOLCHAIN=auto GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS="-mod=readonly -trimpath" CGO_ENABLED=0 go install github.com/jrsamsanchez/signalith/cmd/learnsvc@LEARNSVC_COMMIT
-  - mkdir -p -m 0755 /etc/learnsvc /etc/issue.d
+  - mkdir -p -m 0755 /etc/learnsvc
   - sh -c 'sha256sum /var/lib/cloud/instance/user-data.txt | cut -d" " -f1 > /etc/learnsvc/cloud-init.sha256'
   - chmod 0644 /etc/learnsvc/cloud-init.sha256
   - /usr/local/bin/learnsvc init-keys
