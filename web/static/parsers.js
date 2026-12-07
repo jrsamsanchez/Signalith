@@ -533,9 +533,10 @@
           el('div', { class: 'agent-file__bar' }, el('span', { class: 'agent-file__name mono' }, win ? 'C:\\Program Files\\fluent-bit\\conf\\fluent-bit.conf' : '/etc/fluent-bit/fluent-bit.conf'), el('span', { class: 'cl-grow' }), btn),
           el('pre', { class: 'cl-conf mono' }, C.input)),
         el('ol', { class: 'sl-ui-steps' },
-          el('li', {}, 'Set up the agent on the host first, from the ', el('button', { class: 'link-btn', type: 'button', onclick: () => { pickDataSource(win ? 'windows' : 'linux'); loadDataSource(); } }, win ? 'Windows' : 'Linux'), ' card, if it isn’t yet.'),
-          el('li', {}, 'Add the input above to the agent’s ', code('fluent-bit.conf'), ', next to its other ', code('[INPUT]'), ' sections.'),
-          el('li', {}, 'Restart Fluent Bit: ', code(win ? 'Restart-Service fluent-bit' : 'sudo systemctl restart fluent-bit'), '. New lines arrive within seconds.')));
+          el('li', {}, 'Set up Fluent Bit on the host first, from the ', el('button', { class: 'link-btn', type: 'button', onclick: () => { pickDataSource(win ? 'windows' : 'linux'); loadDataSource(); } }, win ? 'Windows' : 'Linux'), ' card under Computers, set up by hand, if it isn’t yet.'),
+          el('li', {}, 'Add the input above to its ', code('fluent-bit.conf'), ', next to its other ', code('[INPUT]'), ' sections.'),
+          el('li', {}, 'Restart Fluent Bit: ', code(win ? 'Restart-Service fluent-bit' : 'sudo systemctl restart fluent-bit'), '. New lines arrive within seconds.')),
+        el('p', { class: 'agent-step__text', 'data-k': 'managed-note' }, 'This is for hosts set up by hand with Fluent Bit. On a host with the Signalith Agent, the agent writes its own Fluent Bit configuration and replaces edits to it, so send this log with ', el('button', { class: 'link-btn', type: 'button', 'data-k': 'send:syslog', onclick: () => { C.send = 'syslog'; C.input = null; C.inputErr = ''; render(); } }, 'syslog'), ' or ', el('button', { class: 'link-btn', type: 'button', 'data-k': 'send:script', onclick: () => { C.send = 'script'; C.input = null; C.inputErr = ''; render(); } }, 'a script'), ' instead.'));
       }
     } else if (C.send === 'syslog') {
       const apps = p.syslog_apps || [];

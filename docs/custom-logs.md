@@ -99,9 +99,12 @@ Step 5 of the page shows how, once the parser is saved:
 
 - **Files on Linux or Windows**: enter the log files (one per line; `*` matches any part
   of a name) and select **Make the agent input**. Add the `[INPUT]` section it shows to
-  the agent's `fluent-bit.conf`, next to its other inputs, and restart Fluent Bit. Set up
-  the agent from the Linux or Windows card first if the host has none. The input sends
-  each line under the tag `custom.<parser name>`, from the end of the files onward.
+  the host's `fluent-bit.conf`, next to its other inputs, and restart Fluent Bit. This is
+  for hosts set up by hand with Fluent Bit (the Linux or Windows card under **Computers,
+  set up by hand**). The input sends each line under the tag `custom.<parser name>`, from
+  the end of the files onward. On a host with the Signalith Agent, the agent writes its
+  own Fluent Bit configuration and replaces edits to it, so send the log with syslog or a
+  script there instead.
 - **Syslog**: name the device's program under **Also read syslog from**, and point the
   device at Signalith as on the [Syslog](sending-data.md) card. A program Signalith already
   reads (sshd, sudo, firewalls and the like) keeps its built-in parser, and the host,

@@ -242,10 +242,6 @@ func (g *gen) ransomwarePrep() {
 	// access stops it changing the finance share.
 	g.defCFABlock(file, dan, `D:\Shares\Finance\Q3-forecast.xlsx`, `C:\ProgramData\SyncSvc\sync.exe`, t0.Add(-4*time.Minute))
 
-	// Lateral move: an SMB connection to the file server, then a network
-	// logon from the workstation. The SMB connection on port 445 by net.exe
-	// is matching data for network-remote-admin-port (off by default).
-
 	// Delete shadow copies (endpoint-shadow-copy-delete, critical).
 	g.sysmonProc(file, dan, `C:\Windows\System32\vssadmin.exe`,
 		`vssadmin.exe delete shadows /all /quiet`,
@@ -299,7 +295,7 @@ func (g *gen) benignLookalikes() {
 		`certutil.exe -urlcache -split -f http://repo.corp.example/tools/sysmon.zip sysmon.zip`,
 		`C:\Windows\System32\cmd.exe`, "cmd.exe", "", tf)
 
-	// A backup job runs encoded PowerShell on the file server (encoded FP).
+	// A backup job runs encoded PowerShell on the file server (a benign true positive).
 	file := g.org.host("file-01")
 	svc := NetBIOS + `\svc-backup`
 	tb := g.end.Add(-18 * time.Hour)
@@ -310,7 +306,7 @@ func (g *gen) benignLookalikes() {
 	g.story(Story{
 		ID:         "benign-lookalikes",
 		Title:      "Benign activity that looks malicious",
-		Summary:    "Two everyday admin tasks that look malicious. A backup job using encoded PowerShell on file-01 raises a finding: a false positive to practise closing as benign. IT fetching a tool with certutil on ws-it-02 only adds a little risk, the way risk-based alerting keeps such noise out of the queue.",
+		Summary:    "Two everyday admin tasks that look malicious. A backup job using encoded PowerShell on file-01 raises a finding: a benign true positive, since the rule saw what it describes but a scheduled job did it. IT fetching a tool with certutil on ws-it-02 only adds a little risk, the way risk-based alerting keeps such noise out of the queue.",
 		Detections: []string{"endpoint-lolbin-download", "endpoint-encoded-powershell"},
 	}, tb.Add(time.Minute), "ws-it-02", "file-01", bob, svc)
 	g.addRunTime(tf.Add(time.Minute))
