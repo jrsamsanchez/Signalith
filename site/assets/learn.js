@@ -94,6 +94,21 @@
     const buf = await subtle.digest('SHA-256', new TextEncoder().encode(`signalith-fundamentals:${qid}:${v}`));
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
+  // The explanations name the right answers, so the page holds them sealed
+  // with a stream only the right answers rebuild (learnlib.seal).
+  async function unseal(seed, b64) {
+    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const out = new Uint8Array(data.length);
+    const enc = new TextEncoder().encode(seed);
+    for (let i = 0; i * 32 < data.length; i += 1) {
+      const block = new Uint8Array(enc.length + 4);
+      block.set(enc);
+      new DataView(block.buffer).setUint32(enc.length, i);
+      const ks = new Uint8Array(await subtle.digest('SHA-256', block));
+      for (let j = 0; j < 32 && i * 32 + j < data.length; j += 1) out[i * 32 + j] = data[i * 32 + j] ^ ks[j];
+    }
+    return JSON.parse(new TextDecoder().decode(out));
+  }
   const NO_CHECK = 'This browser cannot check answers on this page (it needs HTTPS and a current browser). The lessons and labs still work.';
 
   // Progress: lab tasks + answer checks + passing the knowledge check -------------
@@ -169,7 +184,8 @@
   // which answers were wrong, the options are shuffled on every load and
   // after every failed attempt, and Check rests for a minute after a fail.
   // That makes changing one answer at a time a slow way to pass. It is a
-  // self-check all the same: the key is in the page for anyone set on it.
+  // self-check all the same: one key over all the answers is in the page,
+  // and a script could try every combination.
   // A pass marks every answer and shows why it is right.
   if (quiz) {
     const qs = [...quiz.querySelectorAll('.q')];
@@ -228,14 +244,16 @@
       const unanswered = qs.filter((q) => !q.querySelector('input:checked')).length;
       if (unanswered) { score.textContent = `Answer every question first (${unanswered} left).`; return; }
       if (!subtle) { score.textContent = NO_CHECK; return; }
-      let right = 0;
+      const mid = quiz.dataset.quiz;
+      const picks = qs.map((q) => q.querySelector('input:checked').value).join('');
+      let passed = false;
+      let whys = null;
       try {
-        for (const q of qs) {
-          const picked = q.querySelector('input:checked');
-          if ((await digest(q.dataset.q, picked.value)) === q.dataset.key) right += 1;
-        }
+        passed = (await digest(`${mid}-quiz`, picks)) === quiz.dataset.key;
+        if (passed) whys = await unseal(`signalith-fundamentals-why:${mid}:${picks}`, quiz.dataset.why);
       } catch (_) { score.textContent = NO_CHECK; return; }
-      if (right === qs.length) {
+      if (passed) {
+        qs.forEach((q, i) => { q.querySelector('.q__why').innerHTML = whys[i]; });
         markPassed();
         score.textContent = `All ${qs.length} correct: this check is passed. Read why each answer is right below it.`;
         ms.quiz = true;

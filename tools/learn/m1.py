@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """Module 1: Get Signalith running."""
-from learnlib import DC, code, icon, make_module, note, p, steps, table, ul, why
+from learnlib import MIN_VERSION, DC, code, icon, make_module, note, p, steps, table, ul, why
 
 FLOW = f'''      <div class="flow" aria-label="Events flow from your computers and devices to Signalith, which stores them in OpenSearch">
         <div class="flow__col">
@@ -84,6 +84,7 @@ L5 = '\n'.join([
     p('It is safe to load anywhere. The company&rsquo;s domain is <code>corp.example</code>, reserved for documentation, and every outside address comes from ranges set aside for documentation, so none can be a real machine on the internet. Every document it writes carries a hidden marker, and removing the sample deletes exactly those documents and nothing else.'),
     p('Open <b>Add data</b> (under <b>Data</b>) and choose <b>Load sample data</b>, or from the Signalith folder:'),
     code(DC + ' exec signalith signalith sample-data load', 'Copy the sample data command'),
+    note(f'<b>Version.</b> The labs need Signalith {MIN_VERSION} or later: the sample data of older versions tells module 5&rsquo;s story out of order. The version is in the menu under your name, next to <b>About Signalith</b>. If you loaded the sample on an older version, upgrade (module 6 shows how), then remove the sample data and load it again, before you start module 4.', 'i-info'),
     note('<b>The sample ages.</b> Its six days end the moment you load it, and Signalith&rsquo;s screens count back from now. Every few days you spend on the course, the start of the week slides out of a &ldquo;last 7 days&rdquo; view. So for every lab in this course, set the time range to <b>Last 30 days</b> (on Findings, <b>30d</b>). Last 30 days covers the sample for about three weeks after you load it. Reloading it later starts a fresh six days, but it also removes the sample&rsquo;s findings with your triage on them and empties your own cases of their sample findings, so reload only if you have to.', 'i-clock'),
     '      <h3>Where to look</h3>',
     p('When it finishes, open <b>Findings</b> and set it to <b>30d</b>. The queue is sorted by urgency. Investigating is mostly moving between three places:'),

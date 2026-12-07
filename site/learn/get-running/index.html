@@ -231,6 +231,7 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
       <p>It is safe to load anywhere. The company&rsquo;s domain is <code>corp.example</code>, reserved for documentation, and every outside address comes from ranges set aside for documentation, so none can be a real machine on the internet. Every document it writes carries a hidden marker, and removing the sample deletes exactly those documents and nothing else.</p>
       <p>Open <b>Add data</b> (under <b>Data</b>) and choose <b>Load sample data</b>, or from the Signalith folder:</p>
 <div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml exec signalith signalith sample-data load</code></pre><button class="copy" type="button" aria-label="Copy the sample data command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Version.</b> The labs need Signalith 0.4.5 or later: the sample data of older versions tells module 5&rsquo;s story out of order. The version is in the menu under your name, next to <b>About Signalith</b>. If you loaded the sample on an older version, upgrade (module 6 shows how), then remove the sample data and load it again, before you start module 4.</div></div>
       <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><div><b>The sample ages.</b> Its six days end the moment you load it, and Signalith&rsquo;s screens count back from now. Every few days you spend on the course, the start of the week slides out of a &ldquo;last 7 days&rdquo; view. So for every lab in this course, set the time range to <b>Last 30 days</b> (on Findings, <b>30d</b>). Last 30 days covers the sample for about three weeks after you load it. Reloading it later starts a fresh six days, but it also removes the sample&rsquo;s findings with your triage on them and empties your own cases of their sample findings, so reload only if you have to.</div></div>
       <h3>Where to look</h3>
       <p>When it finishes, open <b>Findings</b> and set it to <b>30d</b>. The queue is sorted by urgency. Investigating is mostly moving between three places:</p>
@@ -295,8 +296,8 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
       <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
-      <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m1-q1" data-key="06371dad0e0e7f4c12ff0e4958134b2322cafe974a31d9063f1ee0ce8fc0cbe6" aria-describedby="m1-q1-why">
+      <div class="quiz" data-quiz="m1" data-key="d5599c03eab1ceac1f5ef9b7a58e714086645d9585aa066834727393ff696fcb" data-why="jA54Fe4MQsNKYgdZuIMWaCcLOCSzEUMOudm+XnWfKcvyCnx1tMmgaHuM5G+KEsgAiHXXjTUcd3ZXA2tMGOGnhEnQTsELXvVGUMuQytMfGaxfa/7s9vCTrltD/x62IkNxJVHiIcFruUGiEYdhAxn3Z6/iNPwxXjAMj1SxiUokk/FqKk4eU5CTrpeovniUfcAxLg3ddyBl88keGbZhmZxcPPvZtyGapvefCtbe1fe8oUDZte+L8w8A6P6ugtUvGSY2kCKrxFbRpskKFJg8eJhfgYBJbR/2xU5lMGijX7fz1r+VSRabAcfH55WlEEbp1M8R3YRLYzqSfpb2/3U3qoWcPL5U811WgDS/e8OdxHkeVpANQgca7hqWmnY3EHUCrGyfs9a3dns2HCD2yhVpWAxo6qfG16Y5z1+F3M7DFGXoc8lIAlyXcgSvm37yINE4vFns+kmw1m8KXozehDbB5k1RHTKZiUPi+971Tky0+t1x4zyJjjwlysNgAx4pJOD6gkZ1htThPgu96SIbxG+RiTEpRtS1JvxhmWvUPhv618WncmRUmbGgFool+VL+6SuZHD2cGjNwnshnUCMr4IK0gvoWyS5LMkQg60fynfXjXlxfw65Oj/xTY5Kcx8fcYuJ107FcYVbLpJbq6ZDmtBPJ9/K8k2O+tBSbf2X38oEX4fOvQykgPwWghC+27Pepp/YHUp9z7AsZtQQsuUKbaa8dIok4f6tgLaatgt3QzeyG3gbojGtekrzAGyy+uW+Iw2y0F5Wfb1XZj7h9MKUCdeySuElGmdCfIH7X6F39BGdpXPY/VGr2D/1DmRnwQ8lLVH4yERh6FRtfU4O89iYM63pgU7sKPI9JbwX1tufK4C+wbG2AvzA38GNhtFAncJGtSB0vwLpkV7bSS36+doLQqi+MGykiIdMIcwS7OR4M7ymZK+FVwZ3zZfqo9BZvOm+cG7RJZwzzriDpYahHRIIMylO0JIcmKYKb6+WqcruGU9RcfGXE3HuYfBvyBTGRy15sHCTTmLcMeYWFkOuNiOz5cAS4Ands5I5PvZnqATvZIc5m3rTXHytW6IvoQ6u3psv37maFU7GIxje1sYUT4Bj29X5THYXD2mRvRNlQoUXB3DI41VhBIDDpRyynYuNOs+pvaOUGS+G29RDiVGlr8y4hcIovltBRlikREWB8fsvb0dUgUBqyAHR4s8Jy9FeQu3ar70ixE5utJ7EAyOHgWNB+Cechh661eVSeKmCB77qOGG/1CAWuC1uV/uMjL/jLj90rY5OCkOSNw06g0s5PChTZIpNPy1tUVGcR1hqiUUC0MloBfDNtWHLREMzseyu4kGOD1KN1UX/mEtNIPohFNoHEtdCYc/iU08559v9R6mkWGkoFLDxzqR3iPT4eDvEAPCcQStC//K7PS2bxqoHf4YqxPeXf+ON23i3Xi7yAQHb07YAGqmbYS+bQUdvutlnaA+ibQutVK/4jWtG3j9qt4qU4sXLeSI1kT2bLoWsLX+c/6f4FZEdvCRgJ/wc4fEVBGY54DIfrInfjkUHG9Ur6lMNcr9gUY/11VgjQ0xEAbkvtGbwqv7NsvQSkqIa9EA1lvDSzIQUeyf/xW5C9cJ692/bSpyvRRyA1siLgnfRciUqbfMJ58XacxkNySgWEUwypxDjlDBbGzy385j0LGeTSVNufNKAT9jkn7uluPh8VDMdeAjaFjzNG9JnrX/yqukepRTEPRqgs+LszDJoLBmBaMygVWjQ16uDRLhUJ9n2t98WlG1aq+SszUx4yesiZS54y">
+        <fieldset class="q" data-q="m1-q1" aria-describedby="m1-q1-why">
           <legend>A week after setup, a colleague runs <code>signalith initial-password</code> on your server and signs in with what it prints. What happens?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m1-q1" value="a"><span>They get in, because the generated password keeps working until it expires 30 days after the install.</span></label>
@@ -304,9 +305,9 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
             <label><input type="radio" name="m1-q1" value="c"><span>They get in, but Signalith then makes them choose a new password before they can open any page.</span></label>
             <label><input type="radio" name="m1-q1" value="d"><span>It fails: the first password stopped working once you chose your own, and the command no longer shows it.</span></label>
           </div>
-          <p class="q__why" id="m1-q1-why" hidden>Signalith makes you replace the password it generated before anything else. From then on the first one no longer works, and the command stops showing it, so a password left in a terminal history or a screenshot is useless.</p>
+          <p class="q__why" id="m1-q1-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q2" data-key="9b1536aedc0fa5f30089b5343bfc969be605b3cd174699219bc94a99e55d9dc0" aria-describedby="m1-q2-why">
+        <fieldset class="q" data-q="m1-q2" aria-describedby="m1-q2-why">
           <legend>Your browser warns that https://localhost:9000 is not private. You download the certificate from the sign-in page. What should you do before trusting it?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m1-q2" value="a"><span>Compare its SHA-256 fingerprint with the <code>ca_sha256</code> in the server&rsquo;s own log.</span></label>
@@ -314,9 +315,9 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
             <label><input type="radio" name="m1-q2" value="c"><span>Check that the file is named <code>signalith-ca.crt</code>.</span></label>
             <label><input type="radio" name="m1-q2" value="d"><span>Nothing: it came from your own server, so it must be right.</span></label>
           </div>
-          <p class="q__why" id="m1-q2-why" hidden>The warning means the connection you downloaded over is unchecked, so the file could be anyone&rsquo;s. The server&rsquo;s log is read on the server itself, not over that connection, so a matching fingerprint proves the file is Signalith&rsquo;s.</p>
+          <p class="q__why" id="m1-q2-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q3" data-key="98cec1132085f2f2173c5ea26d591911eb6490ad7c635fec67473c5b62341d73" aria-describedby="m1-q3-why">
+        <fieldset class="q" data-q="m1-q3" aria-describedby="m1-q3-why">
           <legend>The security check lists the legacy shared ingest token as accepted. On a new install, what is the right move?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m1-q3" value="a"><span>Leave it on, and keep a copy in a password manager.</span></label>
@@ -324,9 +325,9 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
             <label><input type="radio" name="m1-q3" value="c"><span><b>Stop accepting</b> it: nothing uses it, and each sender gets its own token.</span></label>
             <label><input type="radio" name="m1-q3" value="d"><span>Leave it on until the first agent connects, then stop accepting it, so the agent can enrol with it.</span></label>
           </div>
-          <p class="q__why" id="m1-q3-why" hidden>The shared token exists so agents set up before per-agent tokens keep working. A new install has none of those, so retiring it removes a secret every old-style sender would share, at no cost. Agents enrol with a token of their own from Add data.</p>
+          <p class="q__why" id="m1-q3-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q4" data-key="dc03e970b83d549e9f5c53ba3c947e8c1e8c4a56cc016167bb67b3faeddbf40e" aria-describedby="m1-q4-why">
+        <fieldset class="q" data-q="m1-q4" aria-describedby="m1-q4-why">
           <legend>You load the sample data on a server that also receives real events from your own computers, then remove it. What is removed?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m1-q4" value="a"><span>Only the findings the sample raised; its events stay where they are until retention deletes them.</span></label>
@@ -334,9 +335,9 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
             <label><input type="radio" name="m1-q4" value="c"><span>The sample&rsquo;s events, and also any of your own events that mention a <code>corp.example</code> name.</span></label>
             <label><input type="radio" name="m1-q4" value="d"><span>Every event from the six days the sample covers, real ones included, because they share the same indices.</span></label>
           </div>
-          <p class="q__why" id="m1-q4-why" hidden>The sample marks every document it writes, and Signalith strips that marker from everything agents and syslog senders send. So nobody can hide real events from detections, or get them deleted, by adding the marker, and removal touches the sample alone.</p>
+          <p class="q__why" id="m1-q4-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q5" data-key="171bdd285cba62eb2d7c76126156299659f07f8b49722c2c5661aee1757250d6" aria-describedby="m1-q5-why">
+        <fieldset class="q" data-q="m1-q5" aria-describedby="m1-q5-why">
           <legend>Ten days after loading the sample, Findings shows far fewer findings than you remember, though you deleted nothing. Most likely?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m1-q5" value="a"><span>Somebody closed them without telling you.</span></label>
@@ -344,9 +345,9 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
             <label><input type="radio" name="m1-q5" value="c"><span>The view counts back from now, and part of the sample is older than its range.</span></label>
             <label><input type="radio" name="m1-q5" value="d"><span>An update to the detections withdrew them.</span></label>
           </div>
-          <p class="q__why" id="m1-q5-why" hidden>The sample ends when you load it. A 7-day view ten days later covers only a sliver of it. Widen the range to 30 days. Reloading would lose the sample&rsquo;s findings and your triage on them.</p>
+          <p class="q__why" id="m1-q5-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m1-q6" data-key="1465a96f7d9cc06744744f2c93f7e261b1827350364967d076a24ae1419e9234" aria-describedby="m1-q6-why">
+        <fieldset class="q" data-q="m1-q6" aria-describedby="m1-q6-why">
           <legend>A network sensor event shows 192.0.2.57 sending 1.4&nbsp;GB out. No finding names a host. What is the next step?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m1-q6" value="a"><span>Search for the biggest file transfers on file servers that day, since 1.4&nbsp;GB must have come from one.</span></label>
@@ -354,7 +355,7 @@ cd Signalith</code></pre><button class="copy" type="button" aria-label="Copy the
             <label><input type="radio" name="m1-q6" value="c"><span>Nothing: without a host name it cannot be traced.</span></label>
             <label><input type="radio" name="m1-q6" value="d"><span>Find which computer has that address, from its own events or the asset list, and follow it.</span></label>
           </div>
-          <p class="q__why" id="m1-q6-why" hidden>Network sensors and firewalls know computers by address; Windows logs know them by name. Turning one into the other is a basic move in every investigation.</p>
+          <p class="q__why" id="m1-q6-why" hidden></p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>

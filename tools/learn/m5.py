@@ -9,7 +9,7 @@ L1 = '\n'.join([
         '<b>Assign to me</b> before you start, so nobody else picks it up and nobody assumes someone else has it. Assigning a new finding also moves it to <b>In progress</b>.',
         'Note what you checked as you go, in the finding&rsquo;s activity.',
         'Set <b>Pending</b> when you are waiting on someone, such as the user or the server&rsquo;s owner.',
-        'Close with a <b>disposition</b> (true positive, benign true positive, false positive or undetermined, from module 4). <b>Resolved</b> means the work is done and the finding can still be reopened by its owner team; <b>Closed</b> means it is finished.',
+        'Close with a <b>disposition</b> (true positive, benign true positive, false positive or undetermined, from module 4). Signalith treats <b>Resolved</b> and <b>Closed</b> the same: both end the work, both count as done on dashboards and in retention, and either can be reopened. Many teams use Resolved for &ldquo;fixed&rdquo; and Closed for &ldquo;nothing to fix&rdquo;; pick one convention and write it down.',
     ]),
     p('Each finding has <b>due times</b> set by its urgency, for a first response and for resolving it, so the queue shows what is late. Triage is about order: the critical finding on a domain controller before the medium one on a test box, whatever arrived first.'),
     p('Dispositions are not paperwork. They are how you, and the next analyst, learn which rules to trust and which to tune: a rule with fifty false positives a month needs work; a rule with fifty benign true positives needs an exception.'),
@@ -23,7 +23,7 @@ L2 = '\n'.join([
         '<b>The attack storyline.</b> From a finding, it follows the finding&rsquo;s users, systems and addresses from three days before to one day after, and lays the related findings and events out in time order.',
     ]),
     p('Not everything that touches the same host is the same incident. A file server shows up in half the stories of a week: backups, scans, updates. Something belongs to your incident when it shares the attacker&rsquo;s account or source host, and falls inside their time window. Everything else you note, and leave out.'),
-    p('Read times critically too. When the evidence seems out of order, such as activity on a server with no sign-in before it, that is itself a finding to write down: a log you do not have, a clock that is wrong, or an access path you have not found yet.'),
+    p('Read times critically too. When the evidence seems out of order, such as activity on a server with no sign-in before it, that is itself a finding to write down: a log you do not have, a clock that is wrong, or an access path you have not found yet. Read the details too: in the sample, the first ransomware copy on <code>file-01</code> is started by <code>explorer.exe</code> from a <code>Downloads</code> folder, under an account that signed in over the network. Ask how a network sign-in comes to have a desktop.'),
 ])
 
 L3 = '\n'.join([
@@ -52,8 +52,8 @@ L5 = '\n'.join([
         '<b>Watch</b> only when you can see everything they do, and their next step costs you nothing you cannot undo.',
         'Either way, write the decision, the reason and who agreed in the case, at the time, not afterwards.',
     ]),
-    p('Containment is not the end. A complete response goes on to remove what the attacker left (accounts, tasks, services), recover what they broke, and finish with what you learned: which detection caught it, which one should have caught it sooner, and what to change. That is the incident lifecycle in <a href="https://csrc.nist.gov/pubs/sp/800/61/r3/final">NIST SP 800-61</a>, and the case is where you record each step.'),
-    note('<b>Try a response safely.</b> A webhook action to an address you control, such as a request inspector you own or a small listener on your network, shows the whole flow (the confirm step, the password, the timeline entry, the audit line) without touching anything real. See <a href="../../docs/response-actions/#send-a-webhook">Send a webhook</a>.'),
+    p('Containment is not the end. A complete response goes on to remove what the attacker left (accounts, tasks, services), recover what they broke, and finish with what you learned: which detection caught it, which one should have caught it sooner, and what to change. That is the incident lifecycle of <a href="https://csrc.nist.gov/pubs/sp/800/61/r2/final">NIST SP 800-61 Revision 2</a>; Revision 3 (2025) folds the same work into the functions of the NIST Cybersecurity Framework 2.0. Either way, the case is where you record each step.'),
+    note('<b>Try a response safely.</b> A webhook action to an address you control shows the whole flow (the confirm step, the password, the timeline entry, the audit line) without touching anything real. The easiest target is a public request inspector: it receives the case ID, your user name and your reason, which is fine for sample data and not for a real case. A listener on your own computer needs its network address, not <code>localhost</code>: inside Docker, localhost is the Signalith container itself, and Signalith refuses its own addresses unless <b>Allow this server&rsquo;s own addresses</b> is ticked. See <a href="../../docs/response-actions/#send-a-webhook">Send a webhook</a>.'),
 ])
 
 QUIZ = [
@@ -111,8 +111,9 @@ make_module(
          'Name it for what happened. Keep the findings that share the attacker&rsquo;s account or source host inside their time window, remove the rest, and note why for each one you removed. The phishing on <code>ws-fin-07</code> is already in the sample&rsquo;s own case: decide whether to move its findings into yours or link the two cases in a note, and write down which and why.'),
         ('You pinned the evidence that matters', 'At least the shadow copy deletion, the antivirus exclusion, and the network sign-in that brought the attacker&rsquo;s account to <code>file-01</code>. The sign-in is not a finding: find it with a search.'),
         ('You checked the Risk page and a threat intel finding', 'Find the account whose risk tells this story, and one threat intel match from the same intrusion. Note in the case what each added.'),
-        ('You wrote a timeline note a stranger could follow', 'How they got in, what they did, and where they went, with times in UTC. Include anything that looks out of order and what it might mean.'),
-        ('You ran a harmless response action from the case', 'As admin, add a webhook action to an address you control. Sign in as an analyst (or stay admin), run it from the case with a reason, and find its entry on the case timeline. Then write the contain-or-watch decision for <code>file-01</code> in one paragraph.'),
+        ('You decided on the upload from <code>file-01</code>', 'That week <code>file-01</code> also sends a file named like the one the ransomware went for to an outside address, over FTP. Find it, and write in the case whether it belongs to this incident: who did it, when, to where, and whether it fits the attacker&rsquo;s account and window.'),
+        ('You wrote a timeline note a stranger could follow', 'How they got in, what they did, and where they went, with times in UTC. Include the details that do not fit, such as how the ransomware was started, and what they might mean.'),
+        ('You ran a harmless response action from the case', 'As admin, add a webhook action to an address you control. Stay signed in as admin (module 6 makes the Analyst account), run it from the case with a reason, and find its entry on the case timeline. Then write the contain-or-watch decision for <code>file-01</code> in one paragraph.'),
         ('You closed the case and exported its report', 'Close each finding with its own disposition, not one for all. Export the report, check it, then change one character in a copy and check that too.'),
     ],
     'the file server',
@@ -122,7 +123,7 @@ make_module(
         ('From which workstation did that account sign in to <code>file-01</code>?', 'host', ['ws-fin-07', '192.0.2.26'], 'a host name'),
         ('Which folder did the attacker exclude from antivirus scanning?', 'path', ['C:\\ProgramData\\SyncSvc'], 'a folder path'),
         ('Which file did controlled folder access stop the ransomware from changing?', 'file', ['Q3-forecast.xlsx'], 'a file name'),
-        ('One finding on <code>file-01</code> that week is not part of this incident, though it looks like attacker tradecraft. What is its detection&rsquo;s ID?', 'text', ['endpoint-encoded-powershell'], 'a detection ID'),
+        ('Name one finding on <code>file-01</code> that week that is not part of this incident, though it could pass for attacker activity. What is its detection&rsquo;s ID?', 'text', ['endpoint-encoded-powershell', 'network-cleartext-credentials'], 'a detection ID'),
     ],
     QUIZ,
     ('run-safely', 'Module 6: Run it safely', 'The SIEM is a target too.'),

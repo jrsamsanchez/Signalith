@@ -96,7 +96,7 @@
     <p class="mhead__lede">A finding is a question, not an answer. Triage the queue with discipline, follow the attacker from one finding to the whole incident, build a case someone else can read, and decide when to act.</p>
     <div class="chips-row">
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>2 to 3 hours</span>
-      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 8 tasks and 5 questions</span>
+      <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-flask"/></svg>Lab with 9 tasks and 5 questions</span>
       <span class="mchip"><svg class="icon" aria-hidden="true"><use href="#i-cap"/></svg>Knowledge check: 6 of 6 to pass</span>
     </div>
     <div class="progress" data-progress role="progressbar" aria-label="Your progress in this module" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress__bar"><i></i></div><span data-progress-text>0 steps done</span></div>
@@ -135,7 +135,7 @@
         <li><b>Assign to me</b> before you start, so nobody else picks it up and nobody assumes someone else has it. Assigning a new finding also moves it to <b>In progress</b>.</li>
         <li>Note what you checked as you go, in the finding&rsquo;s activity.</li>
         <li>Set <b>Pending</b> when you are waiting on someone, such as the user or the server&rsquo;s owner.</li>
-        <li>Close with a <b>disposition</b> (true positive, benign true positive, false positive or undetermined, from module 4). <b>Resolved</b> means the work is done and the finding can still be reopened by its owner team; <b>Closed</b> means it is finished.</li>
+        <li>Close with a <b>disposition</b> (true positive, benign true positive, false positive or undetermined, from module 4). Signalith treats <b>Resolved</b> and <b>Closed</b> the same: both end the work, both count as done on dashboards and in retention, and either can be reopened. Many teams use Resolved for &ldquo;fixed&rdquo; and Closed for &ldquo;nothing to fix&rdquo;; pick one convention and write it down.</li>
       </ul>
       <p>Each finding has <b>due times</b> set by its urgency, for a first response and for resolving it, so the queue shows what is late. Triage is about order: the critical finding on a domain controller before the medium one on a test box, whatever arrived first.</p>
       <p>Dispositions are not paperwork. They are how you, and the next analyst, learn which rules to trust and which to tune: a rule with fifty false positives a month needs work; a rule with fifty benign true positives needs an exception.</p>
@@ -151,7 +151,7 @@
         <li><b>The attack storyline.</b> From a finding, it follows the finding&rsquo;s users, systems and addresses from three days before to one day after, and lays the related findings and events out in time order.</li>
       </ul>
       <p>Not everything that touches the same host is the same incident. A file server shows up in half the stories of a week: backups, scans, updates. Something belongs to your incident when it shares the attacker&rsquo;s account or source host, and falls inside their time window. Everything else you note, and leave out.</p>
-      <p>Read times critically too. When the evidence seems out of order, such as activity on a server with no sign-in before it, that is itself a finding to write down: a log you do not have, a clock that is wrong, or an access path you have not found yet.</p>
+      <p>Read times critically too. When the evidence seems out of order, such as activity on a server with no sign-in before it, that is itself a finding to write down: a log you do not have, a clock that is wrong, or an access path you have not found yet. Read the details too: in the sample, the first ransomware copy on <code>file-01</code> is started by <code>explorer.exe</code> from a <code>Downloads</code> folder, under an account that signed in over the network. Ask how a network sign-in comes to have a desktop.</p>
     </article>
 
     <article class="lesson" id="case">
@@ -189,8 +189,8 @@
         <li><b>Watch</b> only when you can see everything they do, and their next step costs you nothing you cannot undo.</li>
         <li>Either way, write the decision, the reason and who agreed in the case, at the time, not afterwards.</li>
       </ul>
-      <p>Containment is not the end. A complete response goes on to remove what the attacker left (accounts, tasks, services), recover what they broke, and finish with what you learned: which detection caught it, which one should have caught it sooner, and what to change. That is the incident lifecycle in <a href="https://csrc.nist.gov/pubs/sp/800/61/r3/final">NIST SP 800-61</a>, and the case is where you record each step.</p>
-      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Try a response safely.</b> A webhook action to an address you control, such as a request inspector you own or a small listener on your network, shows the whole flow (the confirm step, the password, the timeline entry, the audit line) without touching anything real. See <a href="../../docs/response-actions/#send-a-webhook">Send a webhook</a>.</div></div>
+      <p>Containment is not the end. A complete response goes on to remove what the attacker left (accounts, tasks, services), recover what they broke, and finish with what you learned: which detection caught it, which one should have caught it sooner, and what to change. That is the incident lifecycle of <a href="https://csrc.nist.gov/pubs/sp/800/61/r2/final">NIST SP 800-61 Revision 2</a>; Revision 3 (2025) folds the same work into the functions of the NIST Cybersecurity Framework 2.0. Either way, the case is where you record each step.</p>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Try a response safely.</b> A webhook action to an address you control shows the whole flow (the confirm step, the password, the timeline entry, the audit line) without touching anything real. The easiest target is a public request inspector: it receives the case ID, your user name and your reason, which is fine for sample data and not for a real case. A listener on your own computer needs its network address, not <code>localhost</code>: inside Docker, localhost is the Signalith container itself, and Signalith refuses its own addresses unless <b>Allow this server&rsquo;s own addresses</b> is ticked. See <a href="../../docs/response-actions/#send-a-webhook">Send a webhook</a>.</div></div>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
@@ -203,9 +203,10 @@
         <li class="task"><label><input type="checkbox" id="m5-t3"><div><b>You opened a case for the incident, from the Ransomware template, and scoped it</b><span>Name it for what happened. Keep the findings that share the attacker&rsquo;s account or source host inside their time window, remove the rest, and note why for each one you removed. The phishing on <code>ws-fin-07</code> is already in the sample&rsquo;s own case: decide whether to move its findings into yours or link the two cases in a note, and write down which and why.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m5-t4"><div><b>You pinned the evidence that matters</b><span>At least the shadow copy deletion, the antivirus exclusion, and the network sign-in that brought the attacker&rsquo;s account to <code>file-01</code>. The sign-in is not a finding: find it with a search.</span></div></label></li>
         <li class="task"><label><input type="checkbox" id="m5-t5"><div><b>You checked the Risk page and a threat intel finding</b><span>Find the account whose risk tells this story, and one threat intel match from the same intrusion. Note in the case what each added.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m5-t6"><div><b>You wrote a timeline note a stranger could follow</b><span>How they got in, what they did, and where they went, with times in UTC. Include anything that looks out of order and what it might mean.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m5-t7"><div><b>You ran a harmless response action from the case</b><span>As admin, add a webhook action to an address you control. Sign in as an analyst (or stay admin), run it from the case with a reason, and find its entry on the case timeline. Then write the contain-or-watch decision for <code>file-01</code> in one paragraph.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m5-t8"><div><b>You closed the case and exported its report</b><span>Close each finding with its own disposition, not one for all. Export the report, check it, then change one character in a copy and check that too.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m5-t6"><div><b>You decided on the upload from <code>file-01</code></b><span>That week <code>file-01</code> also sends a file named like the one the ransomware went for to an outside address, over FTP. Find it, and write in the case whether it belongs to this incident: who did it, when, to where, and whether it fits the attacker&rsquo;s account and window.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m5-t7"><div><b>You wrote a timeline note a stranger could follow</b><span>How they got in, what they did, and where they went, with times in UTC. Include the details that do not fit, such as how the ransomware was started, and what they might mean.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m5-t8"><div><b>You ran a harmless response action from the case</b><span>As admin, add a webhook action to an address you control. Stay signed in as admin (module 6 makes the Analyst account), run it from the case with a reason, and find its entry on the case timeline. Then write the contain-or-watch decision for <code>file-01</code> in one paragraph.</span></div></label></li>
+        <li class="task"><label><input type="checkbox" id="m5-t9"><div><b>You closed the case and exported its report</b><span>Close each finding with its own disposition, not one for all. Export the report, check it, then change one character in a copy and check that too.</span></div></label></li>
       </ol>
       <div class="answers" data-hint="Check that the time range covers the whole sample (Last 30 days), then go back to the evidence.">
         <h3>Lab questions: the file server</h3>
@@ -230,8 +231,8 @@
           <div class="ans__row"><input id="in-m5-a4" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a file name"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
-        <div class="ans" data-answer="m5-a5" data-kind="text" data-hash="48be75b894b5633d920300566f65878af977f4e317882106e418270cfbfec9bf">
-          <label for="in-m5-a5">5. One finding on <code>file-01</code> that week is not part of this incident, though it looks like attacker tradecraft. What is its detection&rsquo;s ID?</label>
+        <div class="ans" data-answer="m5-a5" data-kind="text" data-hash="48be75b894b5633d920300566f65878af977f4e317882106e418270cfbfec9bf,b4bc1f4d277e914b6ecc1b3f700393b60f0f822e87728b77d87642ee8910caa5">
+          <label for="in-m5-a5">5. Name one finding on <code>file-01</code> that week that is not part of this incident, though it could pass for attacker activity. What is its detection&rsquo;s ID?</label>
           <div class="ans__row"><input id="in-m5-a5" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a detection ID"><button class="btn btn--soft btn--sm" type="button">Check</button></div>
           <p class="verdict" role="status" aria-live="polite"></p>
         </div>
@@ -243,8 +244,8 @@
       <h2 id="kc-h">6 questions, all 6 to pass</h2>
       <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       <noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>
-      <div class="quiz" data-quiz>
-        <fieldset class="q" data-q="m5-q1" data-key="bb9a75f174e3dfef29529e375cea9773f852cbd0091de333145dc1e967a2ea9c" aria-describedby="m5-q1-why">
+      <div class="quiz" data-quiz="m5" data-key="433efa5f2a82b16c7522097f1e4fa6de7219bd01e8502d88f8285eb4519695b6" data-why="48egvGf+kLMAtH2MZmV8XxqslU66i7aY5qdv8NU7n5rP5Uzlt94pxtbO6t2u+XezyZ+C7LDmOjERo4wHop6nxTOCx9AVvSAJpz1EDUyfkW+yjknjIzTGHjsw+HjtmOXn5YJRe8/bGpiIIw/KYXuLZu9Ipmhf37SbtTUNK05j26zGk2qKs8t2AdjskIIDfFjxhsqC+S75q8lFizOLcDSZa0ANZLsnQLtuphcAEVp5dk4wha/lbWquk9IT7sekJC4XKtmD/MPQ8K5MWn/jqaiAHkJ+dUNIln8MEb5TQcDv6HQ7F7Lx5a5uoxvxICR3tXgTPK0mPkPtpUis/XgtIN+nNSiMTdAmi8iMCJREfnoka3O4Y/NlBVSVPG2HjURCwPEln/uI9FzVC9i1i1inGOLxdziy46ymNDSBLideAPpt6ZsU0+ZuHeMf0xNleKvGn7lWe/JMxnX2LPJhD4kT4Cp8mvDEUSSZPMt7N9xOw1Dfk0cyqF3tWoO+Wl6V2pXzRQmnvUZZv77CobNV9CxXBIb19XMowqPiXvog8cC0mOzR8OliVZLicqcFUMNJaVr6u38FyebGw1TPqJOU6blEHe0WBpg+c1hVHcLVlXvUO9sFppP3J6Se25zAzFhGp8gT0Dci6CZFD6/TSI4n1H4/UofxUjmrQaZ98gPljEbkrpt1e1fWpxA5dhUHgpLddf6v0EZDT6dDf5wEljc7Cgh14by4HHjgPpDaYqi0btC4n+0dSrTD0I1ZecZKZLP0/0Ws84ez6ipy725P2gYjEmTXJtiQdFM6Fryw09LclJPvf7pZwXhgmKpGvRKa5i98y09LNSnLEU7PNwFjq3EzQ7u9TKpv5jLx+IdZhoX0IJnPeyFtTTKYI65HOA4jkchWs3EqWfAEN4csQsBp5nvy+zyrzIDBPsH0pCc6FBx3rBT06b3KiE+4LOcn2yySCCaO8AXiO+aQHoP1tVXQZevhCwFGZphxTEJsQlqwi5JzOzanrzWDlUpREnBkB+QFo86/4QW8HiBvUhktACKd7wLflUfp6WH79boy5TSEbUnHgcQzyDIjTQJI15nqsP4f92fDaHs9XC6RPrdT57GSUwmjmI1T9ZqN/6FeZMwd0Ue/8JOHDJQprvcsOo2I2TrydBzzrOG/sNEBgcR8C+0zVE9KSrQhNeUSJGq2NBg7MYmxSspkssV5vTTuBpkcdcaeKeG7EoE/mnuqWzHcpBdMGoFxM+L8SSpysZiAuWlNFA7fT0YhpWsr9q6D0ZkteBTJfxBOWiFMpqJF/tK9vof/cbKAqzKYOj9ieu5wn8WQ8qW7Kn9Is1gNlKUocUQFz7deGRbUcFrfKSQemvgTyy8kDxd9RazQwuRNnpyIKyI/rpe3fO94mszUCXstCsj1O2MrEklGHgmtK4rtqU39e+ZcKE6bQN190X46B69nlHcPNVu+HeUkb2RhSXa1GvSJXjCdJBvZ6vhlDd3BsDfVjU5FFrtfuZh2rbdHCkNeeZBkYpe6O0sodC5NTr+odj7EJhzpLYA7DGEdfFfPukS47DoFJQ1bksd+GnfOOnIwdmI5oo/MW9sCr2Z5/J3FdbSryJgsYuXXbWy5aBLiAu+Cet1Mjq0n5iHGD+V18IaHOwsYH8Bh2CmrxHXPhp8njnmuzgwiY652l5FNQR8q1BcHy1KnYsB85fu6uc8rqPYaptjKCS7c">
+        <fieldset class="q" data-q="m5-q1" aria-describedby="m5-q1-why">
           <legend>Your security team runs a phishing simulation, and a user clicks the link. The phishing detection fires on the real click. Which disposition?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q1" value="a"><span>False positive: no real attacker was involved, so the rule fired on something it should not have.</span></label>
@@ -252,9 +253,9 @@
             <label><input type="radio" name="m5-q1" value="c"><span>Benign true positive: the click was real and the rule saw it, but it was planned and harmless.</span></label>
             <label><input type="radio" name="m5-q1" value="d"><span>True positive: a click is always an incident.</span></label>
           </div>
-          <p class="q__why" id="m5-q1-why" hidden>The rule did its job on something that really happened. False positive is for a rule that fired when what it describes did not happen; calling this one wrong would teach people to distrust a working rule.</p>
+          <p class="q__why" id="m5-q1-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q2" data-key="f062356be195d2d1344011353793cb0448941230d6b4dabb3cf3675252e76f35" aria-describedby="m5-q2-why">
+        <fieldset class="q" data-q="m5-q2" aria-describedby="m5-q2-why">
           <legend>You open an investigation from the storyline of the shadow copy finding on <code>file-01</code>. The case now also holds a finding that the agent on <code>file-01</code> went silent the day before. What do you do?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q2" value="a"><span>Close it as a false positive straight away, since an agent going silent is not part of an attack.</span></label>
@@ -262,9 +263,9 @@
             <label><input type="radio" name="m5-q2" value="c"><span>Keep it: anything on the same host within the storyline&rsquo;s time window belongs to the incident.</span></label>
             <label><input type="radio" name="m5-q2" value="d"><span>Delete the storyline and build the case by hand, since storylines pull in findings that do not belong.</span></label>
           </div>
-          <p class="q__why" id="m5-q2-why" hidden>The storyline gathers by entity and time, generously. Scoping is your job: same account, same source host, inside the attacker&rsquo;s window. A silent agent the day before might be the attacker, or a reboot; decide on the evidence and write down which.</p>
+          <p class="q__why" id="m5-q2-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q3" data-key="0692398074edda843fa1d810b89268cb87a73b5bda170c28ea4e8e6851619ded" aria-describedby="m5-q3-why">
+        <fieldset class="q" data-q="m5-q3" aria-describedby="m5-q3-why">
           <legend>A colleague&rsquo;s case report lists the finding <i>Shadow copies deleted on file-01</i>, but not the <code>vssadmin</code> command line. What was missed?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q3" value="a"><span>Command lines are always masked in exported reports, to protect any personal data they may hold.</span></label>
@@ -272,9 +273,9 @@
             <label><input type="radio" name="m5-q3" value="c"><span>The finding was closed before the export, and closing a finding removes its evidence from reports.</span></label>
             <label><input type="radio" name="m5-q3" value="d"><span>The event was not pinned to the case timeline.</span></label>
           </div>
-          <p class="q__why" id="m5-q3-why" hidden>Linked findings appear in a report without their raw event. Pin the events that prove the story, and they go into the report whole, each with a SHA-256 the case checks.</p>
+          <p class="q__why" id="m5-q3-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q4" data-key="347d1f025e484cc136f080dd6fe761be5798fd91bbf390a49f2486de11547738" aria-describedby="m5-q4-why">
+        <fieldset class="q" data-q="m5-q4" aria-describedby="m5-q4-why">
           <legend>Threat intel matches <code>198.51.100.23</code> in a DNS answer for one of your workstations. What does that establish?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q4" value="a"><span>A feed lists the address: a lead to check against what the workstation did, since addresses change hands.</span></label>
@@ -282,9 +283,9 @@
             <label><input type="radio" name="m5-q4" value="c"><span>Nothing worth acting on, because intel matches on DNS answers are too noisy to follow up one by one.</span></label>
             <label><input type="radio" name="m5-q4" value="d"><span>The user visited the address on purpose, because a DNS answer means that a web page was opened.</span></label>
           </div>
-          <p class="q__why" id="m5-q4-why" hidden>Intel raises the question; your evidence answers it, since addresses change hands. In the sample, that address is where a generated domain resolved after a burst of failed lookups, which is far stronger evidence than the listing itself.</p>
+          <p class="q__why" id="m5-q4-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q5" data-key="821cf9d54940620d5b362ebba2668906c494ebc04af5fbf496aa9231aa3b1820" aria-describedby="m5-q5-why">
+        <fieldset class="q" data-q="m5-q5" aria-describedby="m5-q5-why">
           <legend>At 02:40 you find shadow copies deleted on the finance file server and an antivirus exclusion added minutes before. The server owner is asleep. Contain or watch?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q5" value="a"><span>Do neither until the case is fully scoped, so that you do not act on partial evidence.</span></label>
@@ -292,9 +293,9 @@
             <label><input type="radio" name="m5-q5" value="c"><span>Contain now and record why: encryption is the likely next step, and it cannot be undone.</span></label>
             <label><input type="radio" name="m5-q5" value="d"><span>Watch until morning to see what else the attacker does, then contain with the owner&rsquo;s agreement.</span></label>
           </div>
-          <p class="q__why" id="m5-q5-why" hidden>Deleting shadow copies is the last step before encryption. When the next move destroys something you cannot get back, contain first, record the decision and its reason, and tell the owner when they wake.</p>
+          <p class="q__why" id="m5-q5-why" hidden></p>
         </fieldset>
-        <fieldset class="q" data-q="m5-q6" data-key="755220c71e731402281ab1c1c19b5dd9b9682c1f706bcdf084f03b6921b7e10e" aria-describedby="m5-q6-why">
+        <fieldset class="q" data-q="m5-q6" aria-describedby="m5-q6-why">
           <legend>Someone sends you a case report by e-mail and says Signalith produced it. How do you check?</legend>
           <div class="q__opts">
             <label><input type="radio" name="m5-q6" value="a"><span>Check that its case ID exists.</span></label>
@@ -302,7 +303,7 @@
             <label><input type="radio" name="m5-q6" value="c"><span>Compare the SHA-256 printed on the report with a SHA-256 you compute over the file you received.</span></label>
             <label><input type="radio" name="m5-q6" value="d"><span>Open it: the page checks itself.</span></label>
           </div>
-          <p class="q__why" id="m5-q6-why" hidden>Reports are signed with the server&rsquo;s report key. A hash printed on the report can be recomputed by whoever changed it; a signature cannot. The report page runs no scripts at all.</p>
+          <p class="q__why" id="m5-q6-why" hidden></p>
         </fieldset>
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>

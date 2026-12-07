@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """The course landing page, /learn/."""
-from learnlib import CHECKED_VERSION, MEDAL, icon, page
+from learnlib import CHECKED_VERSION, MEDAL, MIN_VERSION, icon, page
 
 MODULES = [
     ('1', 'get-running', 'Get Signalith running',
@@ -104,7 +104,7 @@ def build():
     <div class="section__head">
       <p class="kicker">Course outline</p>
       <h2>Six modules, and a final to come.</h2>
-      <p class="section__lede">Take them in order: each lab builds on the install, data and work of the one before. The lab answers were last checked against Signalith {CHECKED_VERSION}, and a test in the repository checks them against the sample data on every change.</p>
+      <p class="section__lede">Take them in order: each lab builds on the install, data and work of the one before. The labs need Signalith {MIN_VERSION} or later, with the sample data loaded on it. The lab answers were last checked against Signalith {CHECKED_VERSION}, and a test in the repository checks them against the sample data on every change.</p>
     </div>
     <ol class="outline">
 {ROWS}

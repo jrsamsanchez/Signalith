@@ -37,10 +37,10 @@ L2 = '\n'.join([
 ])
 
 L3 = '\n'.join([
-    p('Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. On a server of its own they are in the server&rsquo;s log, marked <code>audit=true</code>. When several Signalith servers work as one cluster, they keep their audit records in OpenSearch so each can see them all; then the <b>Audit</b> tab of <b>Settings</b> searches them, and <b>Check integrity</b> proves no line in a range was changed or removed.'),
+    p('Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. Each line goes to the server&rsquo;s log, marked <code>audit=true</code>, and to OpenSearch, chained and signed. A server that uses OpenSearch counts as a cluster of one, so the quick start does this too, once its first start has finished setting up. The <b>Audit</b> tab of <b>Settings</b> searches the lines in OpenSearch, and <b>Check integrity</b> proves no line in a range was changed or removed.'),
     p('A sign-in line looks like this, and every field means something:'),
     code('level=INFO msg="signed in" audit=true user=amira role=analyst source=local client=192.0.2.14 method=session mfa=app', 'Copy the example audit line'),
-    p('The container&rsquo;s log is not a safe place to keep these: it is capped in size, every search adds a line, and Docker deletes it when the container is recreated, as an upgrade does. For a real install, send the server&rsquo;s log somewhere an attacker in Signalith cannot reach. And turn on <b>audit alerts</b> (on <b>Settings &gt; Notifications</b>) for the lines that matter most, such as the built-in admin signing in, lockouts, and changes to users and settings, so you hear about them as they happen.'),
+    p('Keep a second copy outside OpenSearch too. An attacker with admin rights in OpenSearch, or a restore from a backup, can take lines out of it; the server&rsquo;s log is the other witness. The container&rsquo;s log is a poor one: it is capped in size, every search adds a line, and Docker deletes it when the container is recreated, as an upgrade does. For a real install, send the server&rsquo;s log somewhere an attacker in Signalith cannot reach. And turn on <b>audit alerts</b> (on <b>Settings &gt; Notifications</b>) for the lines that matter most, such as the built-in admin signing in, lockouts, and changes to users and settings, so you hear about them as they happen.'),
     why('If an attacker gets into the SIEM, the first thing they want is to switch off the detection that would catch them and hide that they did. Audit lines, kept where an attacker cannot quietly edit them, and alerts on the ones that matter, are how you find out.'),
 ])
 
@@ -91,12 +91,12 @@ QUIZ = [
       'It is in <code>signalith-backup.master-key.zip</code>, next to the other files on the drive.',
       'A restore makes a new one anyway.'], 0,
      'The volume copy is the whole state folder, keys included. Only <code>signalith backup</code> writes the master key to a file of its own that you can keep apart.'),
-    ('q4', 'You restore yesterday&rsquo;s backup, and <code>signalith audit verify</code> reports audit lines lost since the snapshot. Tampering?',
-     ['Expected, if the gap starts at the snapshot&rsquo;s time. Note it.',
+    ('q4', 'You restore yesterday&rsquo;s backup, and <code>signalith audit verify</code> reports a signed record of audit lines lost to the restore. Tampering?',
+     ['Expected, if the lost lines fall between the snapshot and the backup. Note it.',
       'Tampering: <code>audit verify</code> only reports lost lines when someone has edited the log file.',
       'A sign the restore failed, so restore again from an older backup until verify reports nothing lost.',
       'Nothing to note, since audit lines are never part of a backup and verify always reports a gap.'], 0,
-     'A restore goes back to the moment of the snapshot, so the audit trail after it is missing by design, and verify says so instead of pretending. Lost lines at any other time would deserve a hard look.'),
+     'The snapshot and the backup are taken a little apart, and the lines written in between are not in the snapshot; the restore names them instead of pretending. Lines written after the backup are not named at all, which is why the server&rsquo;s log is kept as a second witness. A gap anywhere else would deserve a hard look.'),
     ('q5', 'An admin who made an API token for a reporting script leaves, and you turn their account off. What happens to the script?',
      ['It keeps working: the token is an account of its own until you revoke it.',
       'It stops at once, because each token is signed by the account that made it and checked on every call.',
@@ -109,6 +109,12 @@ QUIZ = [
       'Removed the sample data first.',
       'Turned two-step sign-in off.'], 0,
      'Release notes say what changes and what to do first; a backup of both halves means anything that goes wrong can be undone with a restore. <code>down -v</code> would delete every volume.'),
+    ('q7', 'On <b>Data retention</b>, you lower the firewall category from 90 days to 30 and press Save. What happens to the events from 31 to 90 days ago?',
+     ['They go in a retention run that starts as you save.',
+      'Nothing until the nightly retention run, so you can still change your mind until tomorrow morning.',
+      'They stay: a shorter policy applies only to events that arrive after you saved it.',
+      'They move to a recycle bin on the Data retention tab for 30 days.'], 0,
+     'Changes apply at once: saving starts a retention run, and the dialog listed what it would delete, archive or compact before it asked you again. Archive first if you might need them, and decide on retention before you need the data, not after.'),
 ]
 
 make_module(
@@ -126,22 +132,24 @@ make_module(
         ('You made your own admin and turned off the built-in admin', 'A local admin with two-step sign-in. Signed in as it, turn <code>signalithadmin</code> off.'),
         ('You recovered from a lock-out on purpose', 'Run the <code>signalith passwd</code> line from lesson 6.1 and restart. Sign in as <code>signalithadmin</code> to prove it is back, then, signed in as your own admin again, turn it off once more.'),
         ('You found your own actions in the audit lines',
-         'If <b>Settings</b> has an <b>Audit</b> tab on your install, use it and run <b>Check integrity</b>. If not, read the server log: <code>' + DC + ' logs signalith | grep \'audit=true\'</code> (PowerShell: <code>Select-String \'audit=true\'</code> in place of <code>grep</code>; on a Linux package, <code>sudo journalctl -u signalith | grep \'audit=true\'</code>). Find the Analyst&rsquo;s <code>signed in</code> line and the line written when you turned the built-in admin off.'),
+         'On <b>Settings &gt; Audit</b>, find the Analyst&rsquo;s first <code>signed in</code> line and the line written when you turned the built-in admin off, then run <b>Check integrity</b> over today. Then find the same two in the server&rsquo;s log, the second witness: <code>' + DC + ' logs signalith | grep \'audit=true\'</code> (PowerShell: <code>Select-String \'audit=true\'</code> in place of <code>grep</code>). If the Audit page says the records are not kept in OpenSearch yet, the log is where they are.'),
         ('You turned on audit alerts and re-ran the security check', 'On <b>Settings &gt; Notifications</b>, turn on the audit alert for the built-in admin signing in. Then open the security check from module 1 and compare: what changed, and what is still open?'),
-        ('You set a retention policy and read what it would delete', 'On <b>Data retention</b>, open one category and lower how long it is kept. Read what the dialog says saving would delete, then cancel.'),
-        ('You took a backup of both halves', 'Run these in the Signalith folder (they work in PowerShell too). Put <code>signalith-backup.master-key.zip</code> in a password manager or another drive, apart from the rest.', code(BACKUP, 'Copy the backup commands')),
+        ('You read what a retention change would delete, and did not save it', 'On <b>Data retention</b>, open one category and lower how long it is kept. Read what the dialog says saving would delete, then <b>cancel</b>: saving deletes at once, in a retention run that starts as you save. Doing this before the backup keeps the drill honest.'),
+        ('You proved a revoked token is refused', 'Make an agent token named <code>m6-revoke</code>. Run module 2&rsquo;s send line with it: the reply counts duplicates, since those lines are stored already. Revoke the token, run the same line with the same token again, and read what <code>curl</code> says.'),
+        ('You took a backup of both halves', 'First, if an <code>opensearch-snapshots</code> folder is left from an earlier try, delete it: copying into an existing folder nests the snapshots one level too deep. Then run these in the Signalith folder (they work in PowerShell too). Put <code>signalith-backup.master-key.zip</code> in a password manager or another drive, apart from the rest.', code(BACKUP, 'Copy the backup commands')),
         ('You changed something the backup does not have', 'Add a note to your module 5 case saying <i>written after the backup</i>, and create a user named <code>restore-test</code>. After the restore, both should be gone.'),
         ('You restored it, and proved what came back and what did not',
-         'Check the zip, the key file and the snapshots folder are there and not empty first. Then, with <code>&lt;name&gt;</code> from the list command:', code(RESTORE, 'Copy the restore commands')
-         + '<p class="task__sub">Sign in. Your case is there without the late note, <code>restore-test</code> is gone, Health shows nothing red. If your install keeps its audit records in OpenSearch (it has the Audit tab), run <code>' + DC + ' exec signalith signalith audit verify</code>: it reports the audit lines lost since the snapshot. The knowledge check asks why that is expected.</p>'),
+         'This restores over your only install. For a safety net, take a volume copy first (<a href="../../docs/backup/#copy-the-volumes">Copy the volumes</a> in the backup guide), which brings everything back if the drill goes wrong. Check the zip, the key file and the snapshots folder are there and not empty. Then, with <code>&lt;name&gt;</code> from the list command:', code(RESTORE, 'Copy the restore commands')
+         + '<p class="task__sub">Sign in. Your case is there without the late note, <code>restore-test</code> is gone, Health shows nothing red. Run <code>' + DC + ' exec signalith signalith audit verify</code>. A restore writes a signed <code>audit.lost</code> line naming the audit lines written between the snapshot and the backup: often none, since you ran them seconds apart. The lines for what you did after the backup, such as creating <code>restore-test</code>, are simply gone from OpenSearch, with no record there; look for them in the server&rsquo;s log, which the restore did not touch. That is why the log is the second witness.</p>'),
     ],
     'what the lab produced',
-    'Every answer is in your own install&rsquo;s audit lines from the tasks above, which the lessons do not print. Lesson 6.3 says where to read them.',
+    'Every answer is in what your own install showed during the tasks above: its audit lines and the reply to the revoked token. The lessons do not print them.',
     [
         ('When the Analyst chose its own password at its first sign-in, which audit message was written?', 'text', ['password changed'], 'a message, in its words'),
         ('When the Analyst set up two-step sign-in, which audit message was written?', 'text', ['two-step sign-in turned on'], 'a message, in its words'),
         ('Which audit message was written when you turned the built-in admin off?', 'text', ['user disabled'], 'a message, in its words'),
         ('That line also counts the sign-in sessions the change closed. What is that field called?', 'word', ['sessions_ended'], 'a field name'),
+        ('With what HTTP status code was the send with the revoked token refused?', 'number', ['401'], 'a number'),
     ],
     QUIZ,
     None,

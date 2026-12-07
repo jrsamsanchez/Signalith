@@ -7,7 +7,9 @@ The canonical forms here must match learn.js (site/assets/learn.js): the page
 hashes what the learner types after the same rules, so an accepted answer is
 written here in the form those rules produce.
 """
+import base64
 import hashlib
+import json
 import os
 import random
 import re
@@ -16,7 +18,11 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = 'signalith-fundamentals'
 DC = 'docker compose -f deploy/docker/docker-compose.yml'
-CHECKED_VERSION = '0.4.4'
+CHECKED_VERSION = '0.4.5'
+# The labs need this release or later: its sample data has the event order
+# module 5 relies on. A repository test holds the course back until the
+# quick start runs it.
+MIN_VERSION = '0.4.5'
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
        "https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; "
@@ -167,6 +173,22 @@ def ans(qid, label, kind, accepted, placeholder):
 
 # ------------------------------------------------------------------ knowledge checks
 
+def seal(seed, text):
+    """XOR text with a SHA-256 counter stream from seed. Only someone who
+    knows the right answers can rebuild the seed, so the explanations (which
+    name the right answers) are not readable in the page source."""
+    data = text.encode()
+    stream = b''
+    i = 0
+    while len(stream) < len(data):
+        stream += hashlib.sha256(seed.encode() + i.to_bytes(4, 'big')).digest()
+        i += 1
+    return base64.b64encode(bytes(a ^ b for a, b in zip(data, stream))).decode()
+
+
+QUIZ_SEAL = {}  # module prefix -> (key of all answers, sealed explanations)
+
+
 def make_quiz(prefix, qs):
     """qs: (qid, question, options, index of the right option, explanation).
 
@@ -194,6 +216,8 @@ def make_quiz(prefix, qs):
         rnd.shuffle(block)
         slots += block
     out = []
+    picks = ''
+    whys = []
     for (qid, text, opts, right, whytext), slot in zip(qs, slots):
         if len(opts) != 4:
             raise ValueError(f'{prefix}-{qid}: four options expected')
@@ -203,14 +227,19 @@ def make_quiz(prefix, qs):
         letters = 'abcd'
         o = '\n'.join(f'            <label><input type="radio" name="{prefix}-{qid}" value="{letters[i]}"><span>{t}</span></label>'
                       for i, t in enumerate(order))
-        key = digest(f'{prefix}-{qid}', letters[slot])
-        out.append(f'''        <fieldset class="q" data-q="{prefix}-{qid}" data-key="{key}" aria-describedby="{prefix}-{qid}-why">
+        picks += letters[slot]
+        whys.append(whytext)
+        out.append(f'''        <fieldset class="q" data-q="{prefix}-{qid}" aria-describedby="{prefix}-{qid}-why">
           <legend>{text}</legend>
           <div class="q__opts">
 {o}
           </div>
-          <p class="q__why" id="{prefix}-{qid}-why" hidden>{whytext}</p>
+          <p class="q__why" id="{prefix}-{qid}-why" hidden></p>
         </fieldset>''')
+    # One key over every answer of the module, in question order: no single
+    # question can be tested on its own, and a fail says nothing about which.
+    QUIZ_SEAL[prefix] = (digest(f'{prefix}-quiz', picks),
+                         seal(f'{SALT}-why:{prefix}:{picks}', json.dumps(whys)))
     return '\n'.join(out)
 
 
@@ -393,7 +422,7 @@ def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, 
       <h2 id="kc-h">{len(quiz)} questions, all {len(quiz)} to pass</h2>
       <p>Most questions are situations, not definitions. A failed attempt says only &ldquo;not yet&rdquo;, not how many or which answers were wrong; the options are shuffled again and Check rests for a minute, so go back to the lessons rather than guessing. Once you pass, each answer shows why it is right.</p>
       {NOSCRIPT}
-      <div class="quiz" data-quiz>
+      <div class="quiz" data-quiz="{mid}" data-key="{{QUIZKEY}}" data-why="{{QUIZWHY}}">
 {make_quiz(mid, quiz)}
         <div class="quiz__foot"><button class="btn btn--primary" type="button" data-check>Check my answers</button><button class="btn btn--ghost" type="button" data-reset>Start over</button><p class="quiz__score" data-score role="status" aria-live="polite"></p></div>
       </div>
@@ -403,5 +432,7 @@ def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, 
   </div>
 </div>
 '''
+    qkey, qwhy = QUIZ_SEAL[mid]
+    body = body.replace('{QUIZKEY}', qkey).replace('{QUIZWHY}', qwhy)
     page(f'learn/{slug}/index.html', f'Module {num}: {title} · Signalith Fundamentals', desc,
          f'https://signalith.io/learn/{slug}/', body, '../../', module=mid)

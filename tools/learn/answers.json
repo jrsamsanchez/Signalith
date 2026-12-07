@@ -171,7 +171,8 @@
   },
   "m5-a5": {
     "accepted": [
-      "endpoint-encoded-powershell"
+      "endpoint-encoded-powershell",
+      "network-cleartext-credentials"
     ],
     "kind": "text"
   },
@@ -198,5 +199,11 @@
       "sessions_ended"
     ],
     "kind": "word"
+  },
+  "m6-a5": {
+    "accepted": [
+      "401"
+    ],
+    "kind": "number"
   }
 }

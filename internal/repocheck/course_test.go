@@ -127,6 +127,10 @@ func TestCourseAnswersMatchTheDetections(t *testing.T) {
 	accepts("m4-a5", "endpoint-lolbin-download")
 	accepts("m2-a5", get("auth-password-spray").ID)
 	accepts("m5-a5", get("endpoint-encoded-powershell").ID)
+	if d := get("network-cleartext-credentials"); !d.Enabled || !strings.Contains(d.Query, "zeek:ftp") {
+		t.Error("network-cleartext-credentials no longer catches the FTP upload on file-01, which module 5 question 5 accepts")
+	}
+	accepts("m5-a5", "network-cleartext-credentials")
 }
 
 // TestCourseVPNExportAnswers works the module 2 answers out of the lab file.
@@ -264,6 +268,41 @@ func TestCourseProductFacts(t *testing.T) {
 	if !regexp.MustCompile(`s\.audit\(r, "user disabled", "user", name, "source", users\.SourceBuiltin, "sessions_ended"`).MatchString(users) ||
 		!slices.Contains(answers["m6-a4"].Accepted, "sessions_ended") {
 		t.Error("m6-a4: turning the built-in admin off no longer writes sessions_ended")
+	}
+	if !strings.Contains(read("internal/api/tokens.go"), `return http.StatusUnauthorized, "token_revoked"`) ||
+		!slices.Contains(answers["m6-a5"].Accepted, "401") {
+		t.Error("m6-a5: a revoked agent token is no longer refused with 401")
+	}
+}
+
+// TestCourseNeedsItsRelease holds the course back until the Docker quick
+// start runs the release the labs need (tools/learn/learnlib.py
+// MIN_VERSION): older sample data tells module 5's story out of order.
+func TestCourseNeedsItsRelease(t *testing.T) {
+	read := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join("..", "..", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	m := regexp.MustCompile(`(?m)^MIN_VERSION = '(\d+)\.(\d+)\.(\d+)'`).FindStringSubmatch(read("tools/learn/learnlib.py"))
+	if m == nil {
+		t.Fatal("no MIN_VERSION in tools/learn/learnlib.py")
+	}
+	d := regexp.MustCompile(`signalith:\$\{SIGNALITH_VERSION:-(\d+)\.(\d+)\.(\d+)\}`).FindStringSubmatch(read("deploy/docker/docker-compose.yml"))
+	if d == nil {
+		t.Fatal("no default image version in deploy/docker/docker-compose.yml")
+	}
+	for i := 1; i <= 3; i++ {
+		need, _ := strconv.Atoi(m[i])
+		has, _ := strconv.Atoi(d[i])
+		if has > need {
+			return
+		}
+		if has < need {
+			t.Fatalf("the quick start runs %s.%s.%s, but the course labs need %s.%s.%s: publish the course with or after that release", d[1], d[2], d[3], m[1], m[2], m[3])
+		}
 	}
 }
 
