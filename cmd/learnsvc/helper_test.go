@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -56,8 +57,10 @@ func goodRelease(files string) map[string]string {
 		repoAPI + "/commits/v0.4.7":           `{"sha":"` + relSHA + `"}`,
 		repoAPI + "/releases/latest":          `{"tag_name":"v0.4.7","draft":false,"prerelease":false}`,
 		repoAPI + "/compare/main..." + relSHA: `{"status":"behind"}`,
-		repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100": `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
-		repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300":                        `{"files":[` + files + `]}`,
+		repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100":               `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
+		repoAPI + "/actions/workflows/release.yml/runs?event=push&head_sha=" + relSHA + "&per_page=20": `{"workflow_runs":[{"id":7,"head_sha":"` + relSHA + `","head_branch":"v0.4.7","event":"push","path":".github/workflows/release.yml"}]}`,
+		repoAPI + "/actions/runs/7/approvals":                                                          `[{"state":"approved","environments":[{"name":"learn-release"}],"user":{"id":109085596}}]`,
+		repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300":                                      `{"files":[` + files + `]}`,
 	}
 }
 
@@ -93,16 +96,31 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 		t.Fatalf("a release that does not touch learnsvc was offered: %q %v", v, err)
 	}
 
+	// Waiting for the owner's approval: not offered, and not a failure.
+	waiting := goodRelease(learn)
+	waiting[repoAPI+"/actions/runs/7/approvals"] = `[]`
+	fakeGitHub(t, waiting)
+	if v, err := newer(ctx, "v0.4.6"); err != nil || v != "" {
+		t.Fatalf("an unapproved release: %q %v", v, err)
+	}
+	if _, _, err := vetRelease(ctx, "v0.4.6", "v0.4.7"); !errors.Is(err, errNotApproved) {
+		t.Fatalf("install of an unapproved release: %v", err)
+	}
+
 	for name, change := range map[string][2]string{
-		"draft":      {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7","draft":true}`},
-		"pre":        {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7-rc.1"}`},
-		"off main":   {repoAPI + "/compare/main..." + relSHA, `{"status":"diverged"}`},
-		"red":        {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"failure"}]}`},
-		"other app":  {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"someone-else"}}]}`},
-		"no ci":      {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"in_progress"}]}`},
-		"no commit":  {repoAPI + "/commits/v0.4.7", `{"sha":"main"}`},
-		"no answer":  {repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300", ""},
-		"bad answer": {repoAPI + "/releases/latest", `{`},
+		"draft":             {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7","draft":true}`},
+		"pre":               {repoAPI + "/releases/latest", `{"tag_name":"v0.4.7-rc.1"}`},
+		"off main":          {repoAPI + "/compare/main..." + relSHA, `{"status":"diverged"}`},
+		"red":               {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"failure"}]}`},
+		"other app":         {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"someone-else"}}]}`},
+		"no ci":             {repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100", `{"check_runs":[{"name":"ci-passed","status":"in_progress"}]}`},
+		"approved by other": {repoAPI + "/actions/runs/7/approvals", `[{"state":"approved","environments":[{"name":"learn-release"}],"user":{"id":1}}]`},
+		"other env":         {repoAPI + "/actions/runs/7/approvals", `[{"state":"approved","environments":[{"name":"release"}],"user":{"id":109085596}}]`},
+		"rejected":          {repoAPI + "/actions/runs/7/approvals", `[{"state":"rejected","environments":[{"name":"learn-release"}],"user":{"id":109085596}}]`},
+		"other run":         {repoAPI + "/actions/workflows/release.yml/runs?event=push&head_sha=" + relSHA + "&per_page=20", `{"workflow_runs":[{"id":7,"head_sha":"` + relSHA + `","head_branch":"main","event":"push","path":".github/workflows/release.yml"}]}`},
+		"no commit":         {repoAPI + "/commits/v0.4.7", `{"sha":"main"}`},
+		"no answer":         {repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300", ""},
+		"bad answer":        {repoAPI + "/releases/latest", `{`},
 	} {
 		a := goodRelease(learn)
 		if change[1] == "" {
@@ -111,8 +129,12 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 			a[change[0]] = change[1]
 		}
 		fakeGitHub(t, a)
-		if v, err := newer(ctx, "v0.4.6"); err == nil || v != "" {
+		approval := strings.HasPrefix(name, "approved") || name == "other env" || name == "rejected" || name == "other run"
+		if v, err := newer(ctx, "v0.4.6"); v != "" || (err == nil) != approval {
 			t.Errorf("%s: offered %q (%v)", name, v, err)
+		}
+		if _, _, err := vetRelease(ctx, "v0.4.6", "v0.4.7"); approval && !errors.Is(err, errNotApproved) {
+			t.Errorf("%s: install vetting gave %v", name, err)
 		}
 	}
 }

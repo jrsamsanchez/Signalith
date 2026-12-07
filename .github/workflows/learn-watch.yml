@@ -1,0 +1,49 @@
+name: Learn server watch
+# Every 15 minutes, checks from outside that the course sign-up server
+# (learn.signalith.io, docs/learn-service.md) answers and that its mail is
+# moving. A failure turns this workflow red on main, and CI alerts opens an
+# issue for it (GitHub mails the owner); the next green run closes it.
+# The server mails its own alerts, so this is the one signal that does not
+# depend on the server being up.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+# The job only reads a public URL; it may not push, comment or change settings.
+permissions: {}
+
+concurrency:
+  group: learn-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Switched on in the pull request that puts the server live.
+      WATCH: 'off'
+      URL: https://learn.signalith.io/v1/up
+    steps:
+      - name: The server answers and its mail is moving
+        run: |
+          if [ "$WATCH" != on ]; then
+            echo "The learn server watch is off until the server is live."
+            exit 0
+          fi
+          # Three tries over about two minutes, so a restart or one lost
+          # request does not page anyone.
+          for try in 1 2 3; do
+            body=$(curl -fsS --max-time 20 --proto '=https' "$URL" 2>&1) || body="no answer: $body"
+            case "$body" in *'"up":true'*)
+              case "$body" in *'"mail_ok":true'*) echo "up, mail moving"; exit 0 ;; esac ;;
+            esac
+            echo "try $try: $body"
+            [ "$try" -lt 3 ] && sleep 60
+          done
+          case "$body" in
+            *'"up":true'*) echo "::error::learn.signalith.io answers, but mail has been stuck for over an hour. See docs/learn-service.md (Runbook)." ;;
+            *) echo "::error::learn.signalith.io does not answer. See docs/learn-service.md (Runbook)." ;;
+          esac
+          exit 1

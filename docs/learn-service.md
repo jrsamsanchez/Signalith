@@ -52,10 +52,13 @@ the Go module proxy's copy of that version is the same commit. Pressing
   new version does not answer as itself and pass a self-test within a minute, or the
   server restarts in the middle, the old version and database come back. Either way
   the owner gets a mail.
-  Note what this means: a published release on the Signalith repository, plus the
-  owner's tap on Install, runs that release's code as root on the server. Guard the
-  GitHub account accordingly. A release signature checked by the server is not built
-  yet.
+  A release is offered only after the owner approved it on GitHub as well: each
+  release run ends with a `learn-approval` job that waits in the `learn-release`
+  environment, whose only reviewer is the owner. The server reads that approval from
+  GitHub and checks that the owner's own account gave it, so a token that can push
+  tags or run workflows cannot approve an update. Note what remains: the owner's
+  GitHub account, plus the owner's tap on Install, can run code as root on the
+  server. Guard the GitHub account accordingly.
 - **Operating system.** Ubuntu's security updates install themselves each night, and
   the server restarts at 04:40 UTC when one needs it. Caddy updates from Caddy's own
   signed package repository, which therefore is trusted with the server too. The
@@ -65,6 +68,12 @@ the Go module proxy's copy of that version is the same commit. Pressing
   edit shows.
 
 ## Building the server
+
+Once, before the first server, in the repository's **Settings → Environments**:
+create an environment named `learn-release`, add yourself under **Required
+reviewers**, and under **Deployment branches and tags** allow only tags matching
+`v*`. Then in `.github/workflows/learn-watch.yml` the watch is switched on (`WATCH:
+'on'`) in the pull request that puts the server live.
 
 The first release that can build the server is the one after 0.4.5.
 
@@ -94,9 +103,11 @@ It must match the one in the release notes of the release you used.
 
 ## Runbook
 
-**The daily digest did not arrive.** Nothing watches the server from outside yet, so
-a missing digest (it comes at 13:00 UTC) is the sign that the server or its mail is
-down. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
+**GitHub opened a "Red on main: Learn server watch" issue, or the daily digest did
+not arrive.** A GitHub workflow checks the server from outside every 15 minutes and
+opens that issue when it does not answer or its mail is stuck; it closes the issue
+when the server is fine again. A missing digest (it comes at 13:00 UTC) is the other
+sign. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
 (restart it in the Hetzner Console); `"mail_ok":false` means mail is stuck (check the
 mail account's app password on the owner page).
 

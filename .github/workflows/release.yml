@@ -506,3 +506,23 @@ jobs:
           case "$VERSION" in *-*) pre=--prerelease ;; esac
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag $pre \
             --title "Signalith $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+
+  # The course sign-up server (docs/learn-service.md) installs a release
+  # only after the owner approved this job, which waits in the
+  # learn-release environment (its required reviewer is the owner). The
+  # server reads the approval from GitHub and checks who gave it, so a
+  # token that can push tags or run workflows cannot approve an update
+  # for it. Everything else in the release is done before it waits.
+  learn-approval:
+    needs: publish
+    if: github.event_name == 'push' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: learn-release
+    permissions: {}
+    steps:
+      - name: Approved for the learn server
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: echo "The owner approved $TAG ($SHA) for learn.signalith.io."

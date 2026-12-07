@@ -420,8 +420,69 @@ func vetRelease(ctx context.Context, cur, tag string) (sha string, changed bool,
 	}
 	sha = commit.SHA
 	changed, err = vetCommit(ctx, cur, tag, sha)
+	if err == nil && changed {
+		err = ownerApproved(ctx, tag, sha)
+	}
 	return sha, changed, err
 }
+
+// The owner's GitHub account, and the environment whose required reviewer
+// that account is: the release run's learn-approval job waits there.
+const (
+	ownerGitHubID   = 109085596
+	learnReleaseEnv = "learn-release"
+)
+
+// ownerApproved checks that the owner, and nobody else, approved the
+// release run of this tag at this commit for the learn server. A token
+// that can push tags or run workflows cannot give that approval; only the
+// owner's own account can (S-06).
+func ownerApproved(ctx context.Context, tag, sha string) error {
+	var runs struct {
+		Runs []struct {
+			ID     int64  `json:"id"`
+			SHA    string `json:"head_sha"`
+			Branch string `json:"head_branch"`
+			Event  string `json:"event"`
+			Path   string `json:"path"`
+		} `json:"workflow_runs"`
+	}
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/actions/workflows/release.yml/runs?event=push&head_sha="+sha+"&per_page=20", &runs); err != nil {
+		return err
+	}
+	for _, r := range runs.Runs {
+		if r.SHA != sha || r.Branch != tag || r.Event != "push" || !strings.HasPrefix(r.Path, ".github/workflows/release.yml") {
+			continue
+		}
+		var approvals []struct {
+			State        string `json:"state"`
+			Environments []struct {
+				Name string `json:"name"`
+			} `json:"environments"`
+			User struct {
+				ID int64 `json:"id"`
+			} `json:"user"`
+		}
+		if err := getJSON(ctx, fmt.Sprintf("/repos/%s/actions/runs/%d/approvals", githubRepo, r.ID), &approvals); err != nil {
+			return err
+		}
+		for _, a := range approvals {
+			if a.State != "approved" || a.User.ID != ownerGitHubID {
+				continue
+			}
+			for _, e := range a.Environments {
+				if e.Name == learnReleaseEnv {
+					return nil
+				}
+			}
+		}
+	}
+	return fmt.Errorf("%s: %w", tag, errNotApproved)
+}
+
+// errNotApproved: the release waits for the owner's approval; it is not
+// offered yet, and that is not a failure of the daily check.
+var errNotApproved = errors.New("not approved for the learn server yet: approve its release run's learn-approval job on GitHub")
 
 func validSHA(s string) bool {
 	if len(s) != 40 {
@@ -553,6 +614,9 @@ func newer(ctx context.Context, cur string) (string, error) {
 		return "", nil
 	}
 	sha, changed, err := vetRelease(ctx, cur, latest)
+	if errors.Is(err, errNotApproved) {
+		return "", nil
+	}
 	if err != nil || !changed {
 		return "", err
 	}

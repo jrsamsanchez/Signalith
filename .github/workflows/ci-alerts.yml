@@ -27,6 +27,7 @@ on:
       - Greenbone OpenVAS
       - Scorecard
       - Pins
+      - Learn server watch
     types: [completed]
 
 permissions:

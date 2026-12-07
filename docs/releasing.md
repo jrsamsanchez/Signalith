@@ -65,7 +65,11 @@ tab, so fix those before you tag.
    fails until both are set, so a change to that file between releases waits for the
    next release commit. After the tag exists, check that the Go module proxy holds
    that commit: `go list -m -json github.com/jrsamsanchez/signalith@v<version>` must
-   show `"Hash"` equal to the tag's commit; if not, do not build a server from it. Merge it
+   show `"Hash"` equal to the tag's commit; if not, do not build a server from it. The
+   release run's last job, `learn-approval`, then waits for the owner's approval in the
+   `learn-release` environment; everything else is published before it. The owner
+   approves it (Review deployments, on the run's page) only for a release they made;
+   until then the learn server does not offer that release. Merge it
    and wait for CI on `main` to pass. Until the tag's image is published, which takes
    about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
    soon after merging.
