@@ -1,0 +1,240 @@
+#cloud-config
+# Builds the Signalith learn server (learn.signalith.io): the email gate for
+# the Signalith Fundamentals course. See docs/learn-service.md.
+#
+# Paste this whole file into "Cloud config" when creating an Ubuntu 24.04
+# server in the Hetzner Console. Give it no SSH key and no root password;
+# nobody logs in over the network. It holds no secrets; the data keys are
+# made on first boot and stored only as systemd encrypted credentials.
+# Compare this file's SHA-256 with the one in docs/learn-service.md
+# before pasting; the setup page shows the hash of what the server ran.
+#
+# Then point learn.signalith.io's A record at the server. Open the Hetzner
+# Console's console view: the login screen shows a setup code. Type it on
+# https://learn.signalith.io/setup/.
+ssh_pwauth: false
+disable_root: true
+package_update: true
+package_upgrade: true
+# qemu-guest-agent lets the Hetzner Console's "Reset root password" work,
+# the only way into the console if every owner passkey is lost. Anyone who
+# can use that button could already boot the server's rescue system.
+packages: [nftables, unattended-upgrades, golang-go, ca-certificates, curl, gnupg, qemu-guest-agent]
+users:
+  - name: learnsvc
+    system: true
+    shell: /usr/sbin/nologin
+    lock_passwd: true
+    no_create_home: true
+write_files:
+  # Inbound: HTTPS only. Outbound: the service user may reach DNS and the
+  # mail server port only; everything else on the server may use HTTPS
+  # (Let's Encrypt, Ubuntu updates, the Go module proxy) and DNS.
+  - path: /etc/nftables.conf
+    permissions: "0644"
+    content: |
+      #!/usr/sbin/nft -f
+      flush ruleset
+      table inet filter {
+        chain input {
+          type filter hook input priority 0; policy drop;
+          ct state established,related accept
+          ct state invalid drop
+          iif lo accept
+          icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+          udp sport 67 udp dport 68 accept
+          meta l4proto { icmp, ipv6-icmp } limit rate 10/second accept
+          tcp dport 443 ct state new limit rate over 200/second drop
+          tcp dport 443 accept
+        }
+        chain forward {
+          type filter hook forward priority 0; policy drop;
+        }
+        chain output {
+          type filter hook output priority 0; policy drop;
+          ct state established,related accept
+          oif lo accept
+          meta l4proto { icmp, ipv6-icmp } accept
+          meta skuid "learnsvc" tcp dport 587 accept
+          meta skuid "learnsvc" udp dport 53 accept
+          meta skuid "learnsvc" tcp dport 53 accept
+          meta skuid "learnsvc" counter drop
+          udp dport { 53, 123 } accept
+          tcp dport { 53, 443 } accept
+          udp dport 67 accept
+          ip6 daddr fe80::/10 accept
+          counter drop
+        }
+      }
+  - path: /etc/caddy/Caddyfile
+    permissions: "0644"
+    content: |
+      # No access log: learners' addresses and visits are not recorded.
+      {
+        admin off
+        auto_https disable_redirects
+        servers {
+          protocols h1 h2
+        }
+      }
+      learn.signalith.io {
+        header {
+          Strict-Transport-Security "max-age=63072000; includeSubDomains"
+          -Server
+        }
+        respond /v1/health 404
+        request_body {
+          max_size 22MB
+        }
+        reverse_proxy 127.0.0.1:8475
+      }
+  - path: /etc/tmpfiles.d/learnsvc.conf
+    content: |
+      d /var/lib/learnsvc/requests 0700 learnsvc learnsvc -
+  - path: /etc/systemd/system/learnsvc.service
+    content: |
+      [Unit]
+      Description=Signalith learn email gate
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      User=learnsvc
+      Group=learnsvc
+      ExecStart=/usr/local/bin/learnsvc serve
+      Restart=on-failure
+      StateDirectory=learnsvc
+      StateDirectoryMode=0700
+      UMask=0077
+      LoadCredentialEncrypted=lookup.key:/etc/learnsvc/creds/lookup.key.cred
+      LoadCredentialEncrypted=email.key:/etc/learnsvc/creds/email.key.cred
+      LoadCredentialEncrypted=token.key:/etc/learnsvc/creds/token.key.cred
+      LoadCredentialEncrypted=pass.key:/etc/learnsvc/creds/pass.key.cred
+      NoNewPrivileges=yes
+      CapabilityBoundingSet=
+      AmbientCapabilities=
+      ProtectSystem=strict
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      ProtectHostname=yes
+      ProtectProc=invisible
+      ProcSubset=pid
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+      RestrictNamespaces=yes
+      RestrictRealtime=yes
+      RestrictSUIDSGID=yes
+      LockPersonality=yes
+      MemoryDenyWriteExecute=yes
+      RemoveIPC=yes
+      SystemCallArchitectures=native
+      SystemCallFilter=@system-service
+      SystemCallFilter=~@privileged @resources
+      MemoryMax=512M
+      [Install]
+      WantedBy=multi-user.target
+  # The root helper: installs an update or a restored backup when the
+  # service asks by leaving a file in its request folder.
+  - path: /etc/systemd/system/learnsvc-helper.path
+    content: |
+      [Unit]
+      Description=Watch for learnsvc update and restore requests
+      [Path]
+      PathExists=/var/lib/learnsvc/requests/update
+      PathExists=/var/lib/learnsvc/requests/restore
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/systemd/system/learnsvc-helper.service
+    content: |
+      [Unit]
+      Description=Install a learnsvc update or restore
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/learnsvc helper run
+      NoNewPrivileges=yes
+      ProtectHome=yes
+      PrivateTmp=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectSystem=strict
+      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /usr/local/bin /var/cache/learnsvc-build /run
+  - path: /etc/systemd/system/learnsvc-check.service
+    content: |
+      [Unit]
+      Description=Look for a newer learnsvc release
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/learnsvc helper check
+      NoNewPrivileges=yes
+      ProtectHome=yes
+      PrivateTmp=yes
+      ProtectSystem=strict
+      ReadWritePaths=/var/lib/learnsvc /etc/issue.d
+  - path: /etc/systemd/system/learnsvc-check.timer
+    content: |
+      [Unit]
+      Description=Look for a newer learnsvc release every day
+      [Timer]
+      OnCalendar=*-*-* 06:17 UTC
+      RandomizedDelaySec=30m
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+  # Until setup is finished, keep a working setup code on the console's
+  # login screen (the only place it is ever shown).
+  - path: /etc/systemd/system/learnsvc-setup-code.service
+    content: |
+      [Unit]
+      Description=Show a learnsvc setup code on the console
+      ConditionPathExists=!/var/lib/learnsvc/setup-done
+      After=learnsvc.service
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/learnsvc setup new-code -if-needed
+  - path: /etc/systemd/system/learnsvc-setup-code.timer
+    content: |
+      [Unit]
+      Description=Renew the learnsvc setup code until setup is finished
+      [Timer]
+      OnBootSec=1min
+      OnUnitActiveSec=30min
+      [Install]
+      WantedBy=timers.target
+  - path: /etc/apt/apt.conf.d/52learnsvc-upgrades
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:40";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+runcmd:
+  # Nobody logs in over the network: no SSH server, root locked.
+  - apt-get purge -y openssh-server
+  - passwd -l root
+  - systemctl enable --now nftables
+  - nft -f /etc/nftables.conf
+  # Caddy from its own signed repository; the signing key is checked
+  # against its published fingerprint before it is trusted.
+  - curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key -o /tmp/caddy.key
+  - sh -c 'gpg --show-keys --with-colons /tmp/caddy.key | grep -q "^fpr:::::::::65760C51EDEA2017CEA2CA15155B6D79CA56EA34:$"'
+  - gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg /tmp/caddy.key
+  - echo "deb [signed-by=/usr/share/keyrings/caddy-stable-archive-keyring.gpg] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main" > /etc/apt/sources.list.d/caddy-stable.list
+  - sh -c 'echo "Unattended-Upgrade::Origins-Pattern { \"site=dl.cloudsmith.io\"; };" > /etc/apt/apt.conf.d/53caddy-upgrades'
+  - apt-get update
+  - apt-get install -y caddy
+  # learnsvc, built from a pinned commit through the Go module proxy and
+  # checked against the Go checksum database; Ubuntu's go fetches the Go
+  # version the module asks for and checks it the same way.
+  - mkdir -p /var/cache/learnsvc-build
+  - env HOME=/var/cache/learnsvc-build GOPATH=/var/cache/learnsvc-build/go GOCACHE=/var/cache/learnsvc-build/cache GOBIN=/usr/local/bin GOTOOLCHAIN=auto GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS="-mod=readonly -trimpath" CGO_ENABLED=0 go install github.com/jrsamsanchez/signalith/cmd/learnsvc@LEARNSVC_COMMIT
+  - mkdir -p -m 0755 /etc/learnsvc /etc/issue.d
+  - sh -c 'sha256sum /var/lib/cloud/instance/user-data.txt | cut -d" " -f1 > /etc/learnsvc/cloud-init.sha256'
+  - chmod 0644 /etc/learnsvc/cloud-init.sha256
+  - systemd-tmpfiles --create /etc/tmpfiles.d/learnsvc.conf
+  - /usr/local/bin/learnsvc init-keys
+  - systemctl daemon-reload
+  - systemctl enable --now learnsvc.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer
+  - systemctl restart caddy

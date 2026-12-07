@@ -1,0 +1,192 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Package learnsvc is the Signalith Fundamentals email gate: a small
+// service that verifies a learner's email address before the course,
+// stores the address encrypted, and lets its owner run it from a phone.
+// The design is docs/learn-service.md.
+package learnsvc
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite" // the database/sql driver "sqlite"
+)
+
+// Store is the service's SQLite database. Every write goes through one
+// connection, so a limit is checked and spent in one serialised step.
+type Store struct {
+	db *sql.DB
+	mu sync.Mutex // serialises write transactions
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS addresses (
+	id INTEGER PRIMARY KEY,
+	lookup BLOB NOT NULL UNIQUE,
+	enc BLOB NOT NULL,
+	verified_at INTEGER NOT NULL DEFAULT 0,
+	updates INTEGER NOT NULL DEFAULT 0,
+	consent_version TEXT NOT NULL DEFAULT '',
+	consent_at INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	last_used INTEGER NOT NULL,
+	unconfirmed INTEGER NOT NULL DEFAULT 0,
+	silent_until INTEGER NOT NULL DEFAULT 0,
+	refusals INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS tokens (
+	hash BLOB PRIMARY KEY,
+	kind TEXT NOT NULL,
+	address_id INTEGER NOT NULL DEFAULT 0,
+	expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mail_queue (
+	id INTEGER PRIMARY KEY,
+	kind TEXT NOT NULL,
+	address_id INTEGER NOT NULL DEFAULT 0,
+	payload BLOB NOT NULL,
+	created INTEGER NOT NULL,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	next_try INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS mail_log (
+	address_id INTEGER NOT NULL,
+	at INTEGER NOT NULL,
+	verified INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS mail_log_at ON mail_log(at);
+CREATE TABLE IF NOT EXISTS net_log (
+	net BLOB NOT NULL,
+	at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS net_log_net ON net_log(net, at);
+CREATE TABLE IF NOT EXISTS limit_log (
+	kind TEXT NOT NULL,
+	key BLOB NOT NULL,
+	at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS limit_log_key ON limit_log(kind, key, at);
+CREATE TABLE IF NOT EXISTS suppressed (lookup BLOB PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS deletions (lookup BLOB PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS spent (hash BLOB PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS passkeys (
+	id BLOB PRIMARY KEY,
+	name TEXT NOT NULL,
+	cred BLOB NOT NULL,
+	created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (hash BLOB PRIMARY KEY, expires INTEGER NOT NULL, fresh_until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS owner_fails (at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+	seq INTEGER PRIMARY KEY,
+	at INTEGER NOT NULL,
+	kind TEXT NOT NULL,
+	detail TEXT NOT NULL,
+	hash BLOB NOT NULL
+);
+`
+
+// OpenStore opens (and if needed creates) the database at path.
+func OpenStore(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=secure_delete(1)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("learnsvc: create schema: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+// Tx runs fn in one serialised write transaction.
+func (s *Store) Tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// GetState reads one state value; ok is false when it is not set.
+func (s *Store) GetState(ctx context.Context, key string) (v []byte, ok bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT value FROM state WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	return v, err == nil, err
+}
+
+func setState(tx *sql.Tx, key string, v []byte) error {
+	_, err := tx.Exec(`INSERT INTO state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, v)
+	return err
+}
+
+// SetState writes one state value.
+func (s *Store) SetState(ctx context.Context, key string, v []byte) error {
+	return s.Tx(ctx, func(tx *sql.Tx) error { return setState(tx, key, v) })
+}
+
+// Counts is what the digest reports: numbers only, never an address.
+type Counts struct {
+	Verified, Unverified, Updates, Queued, Suppressed, Deleted int
+}
+
+// Counts returns the digest numbers.
+func (s *Store) Counts(ctx context.Context) (Counts, error) {
+	var c Counts
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM addresses WHERE verified_at > 0),
+		(SELECT count(*) FROM addresses WHERE verified_at = 0),
+		(SELECT count(*) FROM addresses WHERE verified_at > 0 AND updates = 1),
+		(SELECT count(*) FROM mail_queue),
+		(SELECT count(*) FROM suppressed),
+		(SELECT count(*) FROM deletions)`).Scan(&c.Verified, &c.Unverified, &c.Updates, &c.Queued, &c.Suppressed, &c.Deleted)
+	return c, err
+}
+
+// Sweep deletes what has expired: unverified addresses after a day,
+// verified ones unused for a year, spent tokens and challenges, old rate
+// records and sessions.
+func (s *Store) Sweep(ctx context.Context, now time.Time) error {
+	n := now.Unix()
+	return s.Tx(ctx, func(tx *sql.Tx) error {
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`DELETE FROM tokens WHERE address_id IN (SELECT id FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?))`, []any{n - 86400, n - 365*86400}},
+			{`DELETE FROM mail_queue WHERE address_id IN (SELECT id FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?))`, []any{n - 86400, n - 365*86400}},
+			{`DELETE FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?)`, []any{n - 86400, n - 365*86400}},
+			{`DELETE FROM tokens WHERE expires < ?`, []any{n}},
+			{`DELETE FROM spent WHERE expires < ?`, []any{n}},
+			{`DELETE FROM sessions WHERE expires < ?`, []any{n}},
+			{`DELETE FROM mail_log WHERE at < ?`, []any{n - 8*86400}},
+			{`DELETE FROM net_log WHERE at < ?`, []any{n - 86400}},
+			{`DELETE FROM limit_log WHERE at < ?`, []any{n - 7*86400}},
+			{`DELETE FROM owner_fails WHERE at < ?`, []any{n - 86400}},
+		} {
+			if _, err := tx.Exec(q.sql, q.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

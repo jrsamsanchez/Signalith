@@ -1,0 +1,304 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Command learnsvc runs the email gate for the Signalith Fundamentals
+// course on learn.signalith.io: sign-up with a verified address, the owner
+// page, backups and alerts. See docs/learn-service.md.
+//
+//	learnsvc serve                 the service (systemd, user learnsvc)
+//	learnsvc init-keys             first boot, root: make the data keys
+//	learnsvc setup new-code        root, console only: a setup code on tty1
+//	learnsvc setup reset           root, console only: drop lost passkeys
+//	learnsvc helper run|check      root: updates and restores on request
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/learnsvc"
+)
+
+// Fixed places on the server; cloud-init and the systemd units use the
+// same paths.
+const (
+	stateDir  = "/var/lib/learnsvc"
+	credsDir  = "/etc/learnsvc/creds"
+	binPath   = "/usr/local/bin/learnsvc"
+	listen    = "127.0.0.1:8475"
+	origin    = "https://learn.signalith.io"
+	rpID      = "learn.signalith.io"
+	smtpAddr  = "smtp.gmail.com:587"
+	mailUser  = "learn@signalith.io"
+	modPath   = "github.com/jrsamsanchez/signalith"
+	cloudInit = "/etc/learnsvc/cloud-init.sha256"
+	issueFile = "/etc/issue.d/learnsvc-setup.issue"
+)
+
+func dbPath() string         { return filepath.Join(stateDir, "learn.db") }
+func requestsDir() string    { return filepath.Join(stateDir, "requests") }
+func codeFile() string       { return filepath.Join(stateDir, "setup-code") }
+func offeredFile() string    { return filepath.Join(stateDir, "offered") }
+func restoredFile() string   { return filepath.Join(stateDir, "restored") }
+func helperNoteFile() string { return filepath.Join(stateDir, "helper-note") }
+
+func version() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
+		return bi.Main.Version
+	}
+	return "(devel)"
+}
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if len(os.Args) < 2 {
+		usage()
+	}
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = serve(log)
+	case "init-keys":
+		err = initKeys()
+	case "setup":
+		if len(os.Args) < 3 {
+			usage()
+		}
+		switch os.Args[2] {
+		case "new-code":
+			err = newCode()
+		case "reset":
+			err = resetOwner()
+		case "reset-as-service": // run by "setup reset" as the service user
+			err = resetAsService()
+		default:
+			usage()
+		}
+	case "helper":
+		if len(os.Args) < 3 {
+			usage()
+		}
+		switch os.Args[2] {
+		case "run":
+			err = helperRun(log)
+		case "check":
+			err = helperCheck(log)
+		default:
+			usage()
+		}
+	case "version":
+		fmt.Println(version())
+	default:
+		usage()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "learnsvc:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: learnsvc serve | init-keys | setup new-code | setup reset | helper run | helper check | version")
+	os.Exit(2)
+}
+
+// loadKeys reads the data keys systemd decrypted for this run.
+func loadKeys() (*learnsvc.Keys, string, error) {
+	dir := os.Getenv("CREDENTIALS_DIRECTORY")
+	if dir == "" {
+		return nil, "", errors.New("CREDENTIALS_DIRECTORY is not set; run under systemd with LoadCredentialEncrypted")
+	}
+	k, err := learnsvc.LoadKeys(dir)
+	return k, dir, err
+}
+
+func serve(log *slog.Logger) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	addr := fs.String("listen", listen, "address to listen on (loopback; Caddy is in front)")
+	fs.Parse(os.Args[2:])
+
+	keys, keysDir, err := loadKeys()
+	if err != nil {
+		return err
+	}
+	st, err := learnsvc.OpenStore(dbPath())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	if _, err := os.Stat(restoredFile()); err == nil {
+		if err := learnsvc.AfterRestore(ctx, st, keys, time.Now()); err != nil {
+			return err
+		}
+		os.Remove(restoredFile())
+	}
+	// The root helper leaves a line about what it did; it becomes an
+	// owner alert, so updates and rollbacks are never silent.
+	if b, err := os.ReadFile(helperNoteFile()); err == nil {
+		note := strings.TrimSpace(string(b))
+		if len(note) > 300 {
+			note = note[:300]
+		}
+		if err := learnsvc.Note(ctx, st, keys, time.Now(), "helper", note); err != nil {
+			return err
+		}
+		os.Remove(helperNoteFile())
+	}
+
+	hash, _ := os.ReadFile(cloudInit)
+	owner := &learnsvc.Owner{Store: st, Keys: keys, RPID: rpID, Origin: origin}
+	setup := &learnsvc.Setup{Store: st, Keys: keys, Owner: owner, CodeFile: codeFile(), Requests: requestsDir(), CloudInitHash: strings.TrimSpace(string(hash))}
+	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: filepath.Join(stateDir, "tmp"), Version: version(), UpdateFile: offeredFile(), Log: log}
+	mailer := &learnsvc.Mailer{
+		Store: st, Keys: keys, BaseURL: origin, Log: log,
+		Owner: st.OwnerAddress,
+		Sender: &learnsvc.SMTPSender{
+			Addr: smtpAddr, User: mailUser,
+			Password: func(ctx context.Context) (string, error) { return st.MailPassword(ctx, keys) },
+		},
+	}
+	srv := &learnsvc.Server{Gate: &learnsvc.Gate{Store: st, Keys: keys}, Owner: owner, Setup: setup, Jobs: jobs, Origin: origin, Requests: requestsDir(), Version: version(), Log: log}
+	if err := os.MkdirAll(jobs.TmpDir, 0o700); err != nil {
+		return err
+	}
+
+	hs := &http.Server{
+		Addr:              *addr,
+		Handler:           http.MaxBytesHandler(srv.Handler(), learnsvc.MaxBackup+1<<20),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	go mailer.Run(ctx)
+	go jobs.Run(ctx)
+	errc := make(chan error, 1)
+	go func() { errc <- hs.ListenAndServe() }()
+	log.Info("learnsvc listening", "addr", *addr, "version", version())
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return hs.Shutdown(sctx)
+}
+
+// newCode makes a one-day setup code and shows it only on the server's
+// own console, on the login screen, never on a network path (design S1).
+// A timer runs it hourly until setup is finished, with -if-needed, so a
+// working code is always on the console for the owner to read in the
+// Hetzner Console; nobody needs a shell for setup.
+func newCode() error {
+	if os.Geteuid() != 0 {
+		return errors.New("run as root from the server console")
+	}
+	if _, err := os.Lstat(filepath.Join(stateDir, "setup-done")); err == nil {
+		os.Remove(issueFile)
+		return errors.New("setup is finished; use `learnsvc setup reset` only if every owner passkey is lost")
+	}
+	if len(os.Args) > 3 && os.Args[3] == "-if-needed" {
+		if f, err := os.OpenFile(codeFile(), os.O_RDONLY|syscall.O_NOFOLLOW, 0); err == nil {
+			line, _ := io.ReadAll(io.LimitReader(f, 200))
+			f.Close()
+			if time.Until(learnsvc.CodeExpiry(line)) > time.Hour {
+				return nil
+			}
+		}
+	}
+	code := randomCode()
+	if err := writeOwned(codeFile(), []byte(learnsvc.CodeLine(code, time.Now()))); err != nil {
+		return err
+	}
+	until := time.Now().Add(learnsvc.CodeLifetime).UTC().Format("2006-01-02 15:04 UTC")
+	issue := fmt.Sprintf("\nSignalith learn setup code (works until %s):\n\n    %s\n\nType it on https://learn.signalith.io/setup/\n\n", until, code)
+	if err := os.WriteFile(issueFile+".tmp", []byte(issue), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(issueFile+".tmp", issueFile); err != nil {
+		return err
+	}
+	exec.Command("agetty", "--reload").Run()
+	fmt.Println("A new setup code is on the server's console login screen.")
+	return nil
+}
+
+// randomCode is 20 characters from a 32-letter alphabet without look-alike
+// letters (100 bits), shown in groups of five.
+func randomCode() string {
+	const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" + "L"
+	b := make([]byte, 20)
+	rand.Read(b)
+	var out strings.Builder
+	for i, c := range b {
+		if i > 0 && i%5 == 0 {
+			out.WriteByte('-')
+		}
+		out.WriteByte(alphabet[int(c)%32])
+	}
+	return out.String()
+}
+
+// resetOwner runs the passkey reset as the service user, so no file in the
+// state folder is ever owned by root, then makes a new setup code.
+func resetOwner() error {
+	if os.Geteuid() != 0 {
+		return errors.New("run as root from the server console")
+	}
+	fmt.Print("This removes every owner passkey and reopens setup. The owner is mailed. Type RESET to go on: ")
+	var answer string
+	fmt.Scanln(&answer)
+	if answer != "RESET" {
+		return errors.New("nothing changed")
+	}
+	if err := run("systemctl", "stop", "learnsvc.service"); err != nil {
+		return err
+	}
+	err := run("systemd-run", "--wait", "--collect", "--pipe", "--quiet",
+		"--unit=learnsvc-reset", "--property=User=learnsvc",
+		"--property=LoadCredentialEncrypted=lookup.key:"+credsDir+"/lookup.key.cred",
+		"--property=LoadCredentialEncrypted=email.key:"+credsDir+"/email.key.cred",
+		"--property=LoadCredentialEncrypted=token.key:"+credsDir+"/token.key.cred",
+		"--property=LoadCredentialEncrypted=pass.key:"+credsDir+"/pass.key.cred",
+		binPath, "setup", "reset-as-service")
+	if err == nil {
+		os.Remove(filepath.Join(stateDir, "setup-done"))
+		err = newCode()
+	}
+	if serr := run("systemctl", "start", "learnsvc.service"); err == nil {
+		err = serr
+	}
+	return err
+}
+
+func resetAsService() error {
+	keys, _, err := loadKeys()
+	if err != nil {
+		return err
+	}
+	st, err := learnsvc.OpenStore(dbPath())
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return learnsvc.ResetOwner(context.Background(), st, keys, time.Now())
+}

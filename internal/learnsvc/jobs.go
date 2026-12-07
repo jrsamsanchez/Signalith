@@ -1,0 +1,232 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package learnsvc
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Schedule (UTC) and reminders of the jobs (design sections 6.3, 7, 11).
+const (
+	backupHour      = 3
+	digestHour      = 13
+	selfPauseAfter  = 21 * 24 * time.Hour
+	keyRotateEvery  = 90 * 24 * time.Hour
+	codeCheckEvery  = 182 * 24 * time.Hour
+	localBackupKeep = 7
+)
+
+// Jobs runs the periodic work: sweeping, nightly backups, digests, the
+// "I'm here" check and reminders.
+type Jobs struct {
+	Store      *Store
+	Keys       *Keys
+	KeysDir    string
+	BackupDir  string
+	TmpDir     string
+	Version    string
+	UpdateFile string // written by the root helper: the version on offer
+	Log        *slog.Logger
+	Now        func() time.Time
+}
+
+func (j *Jobs) now() time.Time {
+	if j.Now != nil {
+		return j.Now()
+	}
+	return time.Now()
+}
+
+// Run ticks every minute until ctx ends.
+func (j *Jobs) Run(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		if err := j.Tick(ctx); err != nil && ctx.Err() == nil {
+			j.Log.Warn("jobs", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (j *Jobs) stateInt(ctx context.Context, key string) int64 {
+	v, _, _ := j.Store.GetState(ctx, key)
+	n, _ := strconv.ParseInt(string(v), 10, 64)
+	return n
+}
+
+// due reports whether a daily job at hour has not run yet today.
+func (j *Jobs) due(ctx context.Context, key string, hour int) bool {
+	now := j.now().UTC()
+	if now.Hour() < hour {
+		return false
+	}
+	last := time.Unix(j.stateInt(ctx, key), 0).UTC()
+	return last.Format("2006-01-02") != now.Format("2006-01-02")
+}
+
+// Tick does whatever is due.
+func (j *Jobs) Tick(ctx context.Context) error {
+	if !j.setupDone(ctx) {
+		return nil
+	}
+	now := j.now()
+	if err := j.Store.Sweep(ctx, now); err != nil {
+		return err
+	}
+	if j.due(ctx, "backup_at", backupHour) {
+		if err := j.Backup(ctx, false); err != nil {
+			j.Log.Error("nightly backup failed", "err", err)
+			j.Store.Tx(ctx, func(tx *sql.Tx) error {
+				return alert(tx, j.Keys, now, "backup.failed", "Last night's backup failed: "+err.Error())
+			})
+		}
+		j.Store.SetState(ctx, "backup_at", []byte(fmt.Sprint(now.Unix())))
+	}
+	if j.due(ctx, "digest_at", digestHour) {
+		if err := j.Digest(ctx); err != nil {
+			return err
+		}
+		j.Store.SetState(ctx, "digest_at", []byte(fmt.Sprint(now.Unix())))
+	}
+	if here := j.stateInt(ctx, "here_at"); here > 0 && now.Sub(time.Unix(here, 0)) > selfPauseAfter {
+		if paused, _ := (&Gate{Store: j.Store}).Paused(ctx); !paused {
+			return j.Store.Tx(ctx, func(tx *sql.Tx) error {
+				if err := setState(tx, "paused", []byte("no \"I'm here\" for 21 days")); err != nil {
+					return err
+				}
+				return alert(tx, j.Keys, now, "selfpause", "New sign-ups paused themselves: nobody pressed \"I'm here\" for 21 days. Resume on the owner page with a passkey.")
+			})
+		}
+	}
+	return nil
+}
+
+func (j *Jobs) setupDone(ctx context.Context) bool {
+	_, ok, _ := j.Store.GetState(ctx, "setup_done")
+	return ok
+}
+
+// Backup makes a backup, keeps the newest seven, and mails it on Sundays,
+// after a deletion since the last mailed one, or when asked (mail).
+func (j *Jobs) Backup(ctx context.Context, mail bool) error {
+	now := j.now()
+	b, err := MakeBackup(ctx, j.Store, j.KeysDir, j.TmpDir, now)
+	if err != nil {
+		return err
+	}
+	path, err := KeepBackups(j.BackupDir, b, now, localBackupKeep)
+	if err != nil {
+		return err
+	}
+	var newestDel int64
+	j.Store.db.QueryRowContext(ctx, `SELECT coalesce(max(at), 0) FROM deletions`).Scan(&newestDel)
+	mailed := j.stateInt(ctx, "backup_mailed_at")
+	if !mail && now.UTC().Weekday() != time.Sunday && newestDel <= mailed {
+		return nil
+	}
+	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
+		if err := setState(tx, "backup_mailed_at", []byte(fmt.Sprint(now.Unix()))); err != nil {
+			return err
+		}
+		body := fmt.Sprintf("The attached file is an encrypted backup of the Signalith learn service, made %s. Only your recovery code opens it. Keep this mail; to restore, see the runbook.\n", now.UTC().Format(time.RFC1123))
+		return queuePayloadOwner(tx, j.Keys, now, "Signalith learn: backup "+now.UTC().Format("2006-01-02"), body, path)
+	})
+}
+
+func queuePayloadOwner(tx *sql.Tx, k *Keys, now time.Time, subject, body, file string) error {
+	pause := NewToken()
+	if _, err := tx.Exec(`INSERT INTO tokens(hash, kind, address_id, expires) VALUES(?, 'pause', 0, ?)`, k.TokenHash("pause", pause), now.Add(30*24*time.Hour).Unix()); err != nil {
+		return err
+	}
+	return queuePayload(tx, k, "owner", 0, mailPayload{Subject: subject, Body: body, Pause: pause, File: file}, now.Unix())
+}
+
+// Digest mails the daily counts. On Mondays it also carries the weekly
+// "I'm here" link and any reminder that is due.
+func (j *Jobs) Digest(ctx context.Context) error {
+	now := j.now()
+	c, err := j.Store.Counts(ctx)
+	if err != nil {
+		return err
+	}
+	head, entries, err := j.Store.EventHead(ctx)
+	if err != nil {
+		return err
+	}
+	var lastSent, oldestQueued int64
+	j.Store.db.QueryRowContext(ctx, `SELECT coalesce(min(created), 0) FROM mail_queue`).Scan(&oldestQueued)
+	lastSent = j.stateInt(ctx, "mail_ok_at")
+	var b strings.Builder
+	fmt.Fprintf(&b, "Signalith learn, %s\n\n", now.UTC().Format("Monday 2 January 2006"))
+	fmt.Fprintf(&b, "Verified addresses: %d (of which %d want course updates)\nWaiting for confirmation: %d\nMails queued: %d\nDeleted on request (all time): %d\nNever-mail list: %d\n",
+		c.Verified, c.Updates, c.Unverified, c.Queued, c.Deleted, c.Suppressed)
+	var sent24, new24 int
+	j.Store.db.QueryRowContext(ctx, `SELECT count(*), count(CASE WHEN verified = 0 THEN 1 END) FROM mail_log WHERE at > ?`, now.Add(-24*time.Hour).Unix()).Scan(&sent24, &new24)
+	fmt.Fprintf(&b, "Sign-up mails in the last day: %d (budget %d new, %d verified)\n", sent24, budgetNew, budgetVerified)
+	if paused, _ := (&Gate{Store: j.Store}).Paused(ctx); paused {
+		v, _, _ := j.Store.GetState(ctx, "paused")
+		fmt.Fprintf(&b, "\nNEW SIGN-UPS ARE PAUSED: %s\n", v)
+	}
+	if v := j.offered(); v != "" && v != j.Version {
+		fmt.Fprintf(&b, "\nVersion %s is available (running %s). Install it on the owner page with your hardware key.\n", v, j.Version)
+	}
+	if at := j.stateInt(ctx, "backup_key_at"); at > 0 && now.Sub(time.Unix(at, 0)) > keyRotateEvery-7*24*time.Hour {
+		b.WriteString("\nREMINDER: the backup key is due for its 90-day change. Do it at home on the owner page with your hardware key.\n")
+	}
+	if at := j.stateInt(ctx, "code_checked_at"); now.Sub(time.Unix(max(at, j.stateInt(ctx, "backup_key_at")), 0)) > codeCheckEvery {
+		b.WriteString("\nREMINDER: check your recovery code on the owner page (it is checked in your browser; nothing is sent).\n")
+	}
+	if oldestQueued > 0 && now.Unix()-oldestQueued > 3600 {
+		b.WriteString("\nWARNING: a mail has waited over an hour to be sent.\n")
+	}
+	_ = lastSent
+	fmt.Fprintf(&b, "\nEvent log: %d entries, head %s\nCompare the head with yesterday's digest if anything looks wrong.\n", entries, head)
+	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
+		if now.UTC().Weekday() == time.Monday {
+			here := NewToken()
+			if _, err := tx.Exec(`INSERT INTO tokens(hash, kind, address_id, expires) VALUES(?, 'here', 0, ?)`, j.Keys.TokenHash("here", here), now.Add(22*24*time.Hour).Unix()); err != nil {
+				return err
+			}
+			b.WriteString("\nWeekly check: open this link and press \"I'm here\", or new sign-ups pause themselves after 21 days:\nhttps://learn.signalith.io/owner/here/#t=" + here + "\n")
+		}
+		return queueOwner(tx, j.Keys, now, "Signalith learn: daily digest", b.String())
+	})
+}
+
+func (j *Jobs) offered() string {
+	if j.UpdateFile == "" {
+		return ""
+	}
+	b, err := os.ReadFile(j.UpdateFile)
+	if err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(string(b))
+	if len(v) > 40 {
+		return ""
+	}
+	return v
+}
+
+// RequestUpdate leaves a parameterless request for the root helper, which
+// installs the version it found itself (G-04).
+func RequestUpdate(requests string) error {
+	if err := os.MkdirAll(requests, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(requests, "update"), nil, 0o600)
+}

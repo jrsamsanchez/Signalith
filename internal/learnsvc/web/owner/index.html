@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Owner · Signalith Fundamentals</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/gate.css">
+<script src="/assets/gate.js" defer></script>
+</head>
+<body data-page="owner">
+<header class="top"><a href="https://signalith.io/learn/" class="brand"><img src="/assets/favicon.svg" alt="" width="22" height="22"> Signalith Fundamentals</a></header>
+<main class="card">
+<h1>Owner page</h1>
+<section id="o-in">
+<p>Sign in with a passkey.</p>
+<button class="btn" id="signin" type="button">Sign in</button>
+</section>
+<section id="o-main" hidden>
+<p id="o-paused" class="msg is-bad" hidden></p>
+<dl id="o-counts" class="counts"></dl>
+<h2>Changes</h2>
+<p class="small">Each change asks for a passkey again. Changes marked * need your hardware key.</p>
+<div class="actions">
+<button class="btn" data-act="pause" type="button">Pause sign-ups</button>
+<button class="btn" data-act="resume" type="button">Resume sign-ups</button>
+<button class="btn" data-act="backup-now" type="button">Mail me a backup now</button>
+<button class="btn" data-act="install" type="button" id="o-install" hidden>Install update *</button>
+</div>
+<h2>Recovery code check</h2>
+<p class="small">Paste your recovery code. Your browser checks it against the backup key; nothing is sent.</p>
+<input id="o-code" autocomplete="off" spellcheck="false"> <button class="btn btn--small" id="o-check" type="button">Check</button>
+<h2>Backup key</h2>
+<p class="small">Every 90 days, at home: make a new one *, save the new recovery code, check it above, and only then destroy the old code in your password manager and on paper.</p>
+<button class="btn btn--small" id="o-bkey" type="button">Make a new backup key *</button>
+<div id="o-bkey-new" hidden><p class="code" id="o-bkey-code"></p><label for="o-bkey-last">Type its last 6 characters</label><input id="o-bkey-last" maxlength="6" autocomplete="off"> <button class="btn btn--small" id="o-bkey-save" type="button">I saved it *</button></div>
+<h2>Passkeys</h2>
+<ul id="o-keys"></ul>
+<input id="o-pk-name" placeholder="Name" maxlength="40"> <button class="btn btn--small" id="o-pk-add" type="button">Add a passkey *</button>
+<h2>Mail password</h2>
+<input id="o-mailpw" type="password" autocomplete="off"> <button class="btn btn--small" id="o-mail" type="button">Replace *</button>
+<p class="small" id="o-meta"></p>
+<button class="btn btn--ghost" id="signout" type="button">Sign out</button>
+</section>
+<p id="msg" class="msg" role="status" aria-live="polite"></p>
+<noscript><p class="msg is-bad">This page needs JavaScript.</p></noscript>
+</main>
+<footer class="foot"><a href="https://signalith.io/docs/privacy/#signalith-fundamentals">Privacy</a> · <a href="/leave/">Delete my data</a></footer>
+</body>
+</html>

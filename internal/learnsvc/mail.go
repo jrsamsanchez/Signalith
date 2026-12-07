@@ -1,0 +1,331 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package learnsvc
+
+import (
+	"context"
+	"crypto/tls"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"mime"
+	"net"
+	"net/smtp"
+	"net/textproto"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// A queued mail's sealed payload. Learner mails carry their links' tokens
+// (the address is read from its row at send time); owner mails carry their
+// text, which never holds a learner's address.
+type mailPayload struct {
+	Verify  string `json:"verify,omitempty"`
+	Delete  string `json:"delete,omitempty"`
+	Never   string `json:"never,omitempty"`
+	Pause   string `json:"pause,omitempty"`
+	Subject string `json:"subject,omitempty"`
+	Body    string `json:"body,omitempty"`
+	File    string `json:"file,omitempty"` // a backup to attach, by path
+}
+
+func queueLearnerMail(tx *sql.Tx, k *Keys, kind string, id int64, verifyTok string, n int64) error {
+	p := mailPayload{Verify: verifyTok, Delete: NewToken(), Never: NewToken()}
+	exp := n + int64(leaveTTL/time.Second)
+	for kind, tok := range map[string]string{"delete": p.Delete, "never": p.Never} {
+		if _, err := tx.Exec(`INSERT INTO tokens(hash, kind, address_id, expires) VALUES(?, ?, ?, ?)`, k.TokenHash(kind, tok), kind, id, exp); err != nil {
+			return err
+		}
+	}
+	return queuePayload(tx, k, kind, id, p, n)
+}
+
+func queuePayload(tx *sql.Tx, k *Keys, kind string, id int64, p mailPayload, n int64) error {
+	b, _ := json.Marshal(p)
+	sealed, err := k.SealSecret("mail", b)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO mail_queue(kind, address_id, payload, created, next_try) VALUES(?, ?, ?, ?, ?)`, kind, id, sealed, n, n)
+	return err
+}
+
+// Message is one plain-text mail, with at most one attachment.
+type Message struct {
+	To, Subject, Body string
+	AttachName        string
+	Attach            []byte
+}
+
+// Sender sends one mail.
+type Sender interface {
+	Send(ctx context.Context, m Message) error
+}
+
+// PermanentError marks a refusal that retrying will not fix, such as an
+// address the receiving server says does not exist.
+type PermanentError struct{ Err error }
+
+func (e PermanentError) Error() string { return e.Err.Error() }
+func (e PermanentError) Unwrap() error { return e.Err }
+
+// SMTPSender sends through one authenticated account over STARTTLS, such
+// as a Google Workspace user with an app password (design section 3).
+type SMTPSender struct {
+	Addr     string // host:port, e.g. smtp.gmail.com:587
+	User     string // also the From address
+	Password func(context.Context) (string, error)
+	ReplyTo  string
+}
+
+// Send implements Sender.
+func (s *SMTPSender) Send(ctx context.Context, m Message) error {
+	host, _, err := net.SplitHostPort(s.Addr)
+	if err != nil {
+		return err
+	}
+	pw, err := s.Password(ctx)
+	if err != nil {
+		return err
+	}
+	d := net.Dialer{Timeout: 20 * time.Second}
+	conn, err := d.DialContext(ctx, "tcp", s.Addr)
+	if err != nil {
+		return err
+	}
+	conn.SetDeadline(time.Now().Add(60 * time.Second))
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer c.Close()
+	if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+		return fmt.Errorf("learnsvc: STARTTLS refused: %w", err)
+	}
+	if err := c.Auth(smtp.PlainAuth("", s.User, pw, host)); err != nil {
+		return err
+	}
+	if err := c.Mail(s.User); err != nil {
+		return err
+	}
+	if err := c.Rcpt(m.To); err != nil {
+		var te *textproto.Error
+		if errors.As(err, &te) && te.Code >= 550 && te.Code < 560 {
+			return PermanentError{err}
+		}
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(buildMessage(s.User, s.ReplyTo, m, time.Now())); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
+}
+
+// buildMessage makes the mail. Every header value is fixed or comes from
+// configuration; only `to`, already a clean addr-spec, comes from a learner.
+func buildMessage(from, replyTo string, m Message, now time.Time) []byte {
+	var b strings.Builder
+	h := func(k, v string) {
+		v = strings.NewReplacer("\r", "", "\n", "").Replace(v)
+		b.WriteString(k + ": " + v + "\r\n")
+	}
+	h("From", "Signalith Fundamentals <"+from+">")
+	h("To", "<"+m.To+">")
+	if replyTo != "" {
+		h("Reply-To", "<"+replyTo+">")
+	}
+	h("Subject", mime.QEncoding.Encode("utf-8", m.Subject))
+	h("Date", now.UTC().Format(time.RFC1123Z))
+	h("Message-ID", "<"+NewToken()[:24]+"@"+from[strings.LastIndexByte(from, '@')+1:]+">")
+	h("MIME-Version", "1.0")
+	h("Auto-Submitted", "auto-generated")
+	text := strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")
+	if m.Attach == nil {
+		h("Content-Type", "text/plain; charset=utf-8")
+		h("Content-Transfer-Encoding", "8bit")
+		b.WriteString("\r\n" + text)
+		return []byte(b.String())
+	}
+	boundary := "learn-" + NewToken()[:24]
+	h("Content-Type", `multipart/mixed; boundary="`+boundary+`"`)
+	b.WriteString("\r\n--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text + "\r\n")
+	b.WriteString("--" + boundary + "\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n")
+	b.WriteString(`Content-Disposition: attachment; filename="` + m.AttachName + `"` + "\r\n\r\n")
+	enc := base64.StdEncoding.EncodeToString(m.Attach)
+	for len(enc) > 76 {
+		b.WriteString(enc[:76] + "\r\n")
+		enc = enc[76:]
+	}
+	b.WriteString(enc + "\r\n--" + boundary + "--\r\n")
+	return []byte(b.String())
+}
+
+// Mailer works the queue.
+type Mailer struct {
+	Store   *Store
+	Keys    *Keys
+	Sender  Sender
+	BaseURL string                       // https://learn.signalith.io
+	Owner   func(context.Context) string // the owner's address, set on the setup page
+	Log     *slog.Logger
+	Now     func() time.Time
+}
+
+func (m *Mailer) now() time.Time {
+	if m.Now != nil {
+		return m.Now()
+	}
+	return time.Now()
+}
+
+// Run sends queued mail until ctx ends.
+func (m *Mailer) Run(ctx context.Context) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		if _, err := m.Drain(ctx, 20); err != nil && ctx.Err() == nil {
+			m.Log.Warn("mail queue", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Drain sends up to max due mails and returns how many went.
+func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
+	n := m.now().Unix()
+	rows, err := m.Store.db.QueryContext(ctx, `SELECT id, kind, address_id, payload, attempts FROM mail_queue WHERE next_try <= ? ORDER BY id LIMIT ?`, n, max)
+	if err != nil {
+		return 0, err
+	}
+	type item struct {
+		id, addr int64
+		kind     string
+		payload  []byte
+		attempts int
+	}
+	var items []item
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.id, &it.kind, &it.addr, &it.payload, &it.attempts); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		items = append(items, it)
+	}
+	rows.Close()
+	sent := 0
+	for _, it := range items {
+		msg, err := m.compose(ctx, it.kind, it.addr, it.payload)
+		if err == nil {
+			err = m.Sender.Send(ctx, msg)
+		}
+		var perm PermanentError
+		switch {
+		case err == nil:
+			sent++
+			_, err = m.Store.db.ExecContext(ctx, `DELETE FROM mail_queue WHERE id = ?`, it.id)
+			if err == nil {
+				err = m.Store.SetState(ctx, "mail_ok_at", []byte(fmt.Sprint(m.now().Unix())))
+			}
+		case errors.As(err, &perm) || it.attempts >= 8 || errors.Is(err, errGone):
+			m.Log.Warn("mail dropped", "kind", it.kind, "err", err)
+			m.Store.Tx(ctx, func(tx *sql.Tx) error {
+				if it.addr != 0 && errors.As(err, &perm) {
+					tx.Exec(`UPDATE addresses SET refusals = refusals + 1 WHERE id = ?`, it.addr)
+				}
+				_, err := tx.Exec(`DELETE FROM mail_queue WHERE id = ?`, it.id)
+				return err
+			})
+			err = nil
+		default:
+			wait := int64(30) << it.attempts
+			m.Log.Warn("mail failed; will retry", "kind", it.kind, "in_s", wait, "err", err)
+			_, err = m.Store.db.ExecContext(ctx, `UPDATE mail_queue SET attempts = attempts + 1, next_try = ? WHERE id = ?`, n+wait, it.id)
+		}
+		if err != nil {
+			return sent, err
+		}
+	}
+	return sent, nil
+}
+
+var errGone = errors.New("learnsvc: the address was deleted")
+
+func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed []byte) (Message, error) {
+	raw, err := m.Keys.OpenSecret("mail", sealed)
+	if err != nil {
+		return Message{}, err
+	}
+	var p mailPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Message{}, err
+	}
+	if kind == "owner" {
+		owner := m.Owner(ctx)
+		msg := Message{To: owner, Subject: p.Subject, Body: p.Body + ownerFooter(m.BaseURL, p.Pause)}
+		if p.File != "" {
+			b, err := os.ReadFile(p.File)
+			if err != nil {
+				return Message{}, PermanentError{err}
+			}
+			msg.Attach, msg.AttachName = b, filepath.Base(p.File)
+		}
+		if owner == "" {
+			return Message{}, errors.New("learnsvc: no owner address yet")
+		}
+		return msg, nil
+	}
+	var enc, lookup []byte
+	var refusals int
+	if err := m.Store.db.QueryRowContext(ctx, `SELECT enc, lookup, refusals FROM addresses WHERE id = ?`, addrID).Scan(&enc, &lookup, &refusals); err != nil {
+		return Message{}, errGone
+	}
+	if refusals >= 3 {
+		return Message{}, PermanentError{errors.New("address refused three times")}
+	}
+	to, err := m.Keys.OpenEmail(enc, lookup)
+	if err != nil {
+		return Message{}, err
+	}
+	leave := "\n\n--\nYou get this because this address was typed at " + m.BaseURL + "/start/.\n" +
+		"Delete my data: " + m.BaseURL + "/leave/#delete=" + p.Delete + "\n" +
+		"Never email me again: " + m.BaseURL + "/leave/#never=" + p.Never + "\n" +
+		"These two links work for 30 days. After that, ask for a new one at " + m.BaseURL + "/leave/\n" +
+		"Privacy: https://signalith.io/docs/privacy/#signalith-fundamentals\n"
+	switch kind {
+	case "verify":
+		return Message{To: to, Subject: "Confirm your email to start Signalith Fundamentals",
+			Body: "Open this link and press Confirm to start the free Signalith Fundamentals course:\n\n" +
+				m.BaseURL + "/verify/#t=" + p.Verify + "\n\n" +
+				"The link works once and for 30 minutes. If you did not ask for it, ignore this mail: nothing happens, and the address is deleted after a day." + leave}, nil
+	case "leave":
+		return Message{To: to, Subject: "Your Signalith Fundamentals data",
+			Body: "Someone asked for a link to delete the data Signalith Fundamentals keeps about this address. Use the links below and press Confirm. If it was not you, ignore this mail." + leave}, nil
+	}
+	return Message{}, PermanentError{fmt.Errorf("unknown mail kind %q", kind)}
+}
+
+func ownerFooter(base, pause string) string {
+	if pause == "" {
+		return ""
+	}
+	return "\n\n--\nPause new sign-ups (this link can only pause): " + base + "/owner/pause/#t=" + pause + "\n"
+}

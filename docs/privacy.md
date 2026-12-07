@@ -1,10 +1,11 @@
 ---
-description: What signalith.io and these docs count about visitors, and what they send elsewhere.
+description: What signalith.io, these docs and the Signalith Fundamentals course keep about you, and what they send elsewhere.
 ---
 
 # Privacy on this website
 
-This page is about the website at signalith.io and these docs. Signalith itself, the
+This page is about the website at signalith.io, these docs and the
+[Signalith Fundamentals](#signalith-fundamentals) course sign-up. Signalith itself, the
 program you install, sends nothing to the project: no telemetry, no account and no
 call home (see [Where your data goes](data-residency.md)).
 
@@ -32,3 +33,51 @@ the releases and the live demo go to those sites, under their own privacy polici
 ## No other third parties
 
 The pages load no fonts, scripts, styles or images from anywhere else, and show no ads.
+
+## Signalith Fundamentals
+
+The free course asks for an email address at `learn.signalith.io`. This section is
+everything that happens to it. The course is a personal open-source project run by
+Samuel Sanchez Jr.; write to `learn@signalith.io` with any question about your data.
+
+**What is kept.** Your address, encrypted on the course server with a key only that
+server holds, and a keyed hash of it to find it again. Beside it: when you confirmed
+it, whether you asked for mail about course changes, which version of this notice you
+agreed to, and when you last used it. Nothing else: no name, no password, no profile.
+
+**What it is used for.** To confirm the address is yours, to send the mails you ask
+for (the confirmation link and the delete links), and, only if you ticked the box,
+an occasional mail about changes to the course. Every mail has a link to delete your
+data. Nothing is sold, shared or used for advertising, and mails carry no tracking
+pixels and no tracked links.
+
+**Your network.** To stop one place from signing up thousands of addresses, the
+server keeps a keyed hash of your network (your address with its last part cut off)
+for up to a week. It never stores your full IP address, and the web server keeps
+no access log.
+
+**In your browser.** After you confirm, your browser keeps a signed course pass so
+the lessons open without asking again. It holds only when it was issued and when
+it ends, not your address. No cookies are set for learners.
+
+**How long.** An address that is never confirmed is deleted after a day. A confirmed
+one is kept until you delete it, or deleted on its own after a year without use.
+**Delete my data** on any course page, or the link in any course mail, removes it at
+once. If you choose **Never email me again**, only the keyed hash is kept, so the
+address cannot be signed up again; the address itself is gone.
+
+**Backups.** The server makes an encrypted backup every night and keeps the last
+seven. A copy goes to the owner's mailbox each week and after any deletion, and
+those copies are deleted after 35 days. Backups open only with a recovery code kept
+offline. If the server ever has to be rebuilt from a backup, a deletion made in the
+last day before the failure could come back. If you deleted your data then, you
+can delete again or write to `learn@signalith.io`.
+
+**Who handles it.** The course server runs at Hetzner Online in Germany. Mail is sent
+through Google Workspace for `signalith.io`, so Google carries each mail to your
+mailbox. Nobody else receives your address. The owner page shows counts, not
+addresses.
+
+**Your rights.** You can see, correct or delete what is kept about you, and withdraw
+your consent, at any time: use **Delete my data**, or write to `learn@signalith.io`.
+You can also complain to your data protection authority.
