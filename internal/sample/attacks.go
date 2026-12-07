@@ -210,13 +210,23 @@ func (g *gen) phishingIntrusion() {
 }
 
 // ransomwarePrep: with the stolen admin account the attacker reaches the
-// file server and deletes the volume shadow copies before encrypting.
+// file server and deletes the volume shadow copies before encrypting. It
+// follows the phishing on ws-fin-07, where the account was taken.
 func (g *gen) ransomwarePrep() {
 	file := g.org.host("file-01")
 	dan := g.org.userByLogin("dan.sato").Winuser() // CORP\dan.sato
 	t0 := g.day(1, 2, 30)
 
-	// First the attacker goes after the antivirus: tamper protection stops
+	// Lateral move first: an SMB connection to the file server, then a
+	// network logon from the workstation, before anything else happens
+	// there. The SMB connection on port 445 by net.exe is matching data for
+	// network-remote-admin-port (off by default).
+	ws := g.org.host("ws-fin-07")
+	g.sysmonNet(ws, dan, ws.IP, 50010, file.IP, file.FQDN(), 445, "tcp",
+		`C:\Windows\System32\net.exe`, t0.Add(-15*time.Minute))
+	g.logonWin(file, g.org.userByLogin("dan.sato"), t0.Add(-14*time.Minute), ws.IP, ws.Name, 3)
+
+	// Then the attacker goes after the antivirus: tamper protection stops
 	// real-time protection being turned off, but an exclusion for the
 	// staging folder goes through.
 	g.defTamper(file, `HKLM\SOFTWARE\Microsoft\Windows Defender\Real-Time Protection\DisableRealtimeMonitoring = 0x1`, t0.Add(-12*time.Minute))
@@ -235,10 +245,6 @@ func (g *gen) ransomwarePrep() {
 	// Lateral move: an SMB connection to the file server, then a network
 	// logon from the workstation. The SMB connection on port 445 by net.exe
 	// is matching data for network-remote-admin-port (off by default).
-	ws := g.org.host("ws-fin-07")
-	g.sysmonNet(ws, dan, ws.IP, 50010, file.IP, file.FQDN(), 445, "tcp",
-		`C:\Windows\System32\net.exe`, t0.Add(-time.Minute))
-	g.logonWin(file, g.org.userByLogin("dan.sato"), t0, ws.IP, ws.Name, 3)
 
 	// Delete shadow copies (endpoint-shadow-copy-delete, critical).
 	g.sysmonProc(file, dan, `C:\Windows\System32\vssadmin.exe`,
@@ -258,10 +264,12 @@ func (g *gen) ransomwarePrep() {
 }
 
 // domainPersistence: on a domain controller the attacker creates a hidden
-// account and adds it to Domain Admins; a stale account is also deleted.
+// account and adds it to Domain Admins; a stale account is also deleted. It
+// comes after the phishing that stole dan.sato's credentials and after the
+// file server, so the story reads in order.
 func (g *gen) domainPersistence() {
 	dc := g.org.host("dc-01")
-	t0 := g.day(3, 11, 20)
+	t0 := g.day(1, 11, 20)
 
 	g.accountCreatedWin(dc, "svc-helpdesk", "dan.sato", t0)
 	g.groupAddWin(dc, "CN=svc-helpdesk,CN=Users,DC=corp,DC=example", "Domain Admins", "dan.sato", t0.Add(90*time.Second))
