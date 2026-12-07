@@ -79,7 +79,7 @@ the job if not.
 - **A week of background activity** with a working-hours and weekday rhythm:
   sign-ins, process starts, network connections, firewall traffic and DNS
   lookups: ordinary noise for the attacks to hide in, plus a benign look-alike
-  to practise closing as a false positive.
+  to practise closing as a benign true positive.
 - **Antivirus events:** Microsoft Defender on the Windows hosts and ClamAV on
   the Linux servers, with a daily definitions update on every host, detections
   inside the attack stories, a trojan outbreak, failing updates and an EICAR
