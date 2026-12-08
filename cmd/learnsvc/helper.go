@@ -350,16 +350,16 @@ func goEnv() []string {
 	}
 }
 
+// geteuid is a variable so that the rollback test runs in CI, where tests
+// are not root; everything it touches is under the test's own directory.
+var geteuid = os.Geteuid
+
 // The release to offer comes from the repository's published GitHub
 // release, not from the Go proxy's version list, which lags and lists any
 // pushed tag (S-06, S-15). A release is offered only if its commit is on
 // main, passed the required CI check, and changed learnsvc since the
 // running version. The version offered is kept in a root-owned file, and
 // an update installs exactly that version.
-// geteuid is a variable so that the rollback test runs in CI, where tests
-// are not root; everything it touches is under the test's own directory.
-var geteuid = os.Geteuid
-
 var (
 	githubAPI  = "https://api.github.com"
 	githubRepo = "jrsamsanchez/Signalith"
