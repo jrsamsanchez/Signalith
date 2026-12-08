@@ -75,6 +75,13 @@ $log = Join-Path $env:windir "Temp\signalith-install.log"
 Start-Transcript -Path $log -Force | Out-Null
 $code = 0
 try {
+  # A failed upgrade's rollback may have left a delayed start of the
+  # previous version's service. Started during this run, after install.ps1
+  # stops the service, it would make the setup's own start fail ("already
+  # running"), so it is cancelled: this run starts the service itself.
+  Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like '*signalith-rollback-start.log*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   # Which services were here before this run, for -Rollback: never a note
   # an earlier run left.
   Remove-Item -LiteralPath $before -Force -ErrorAction SilentlyContinue

@@ -91,6 +91,9 @@ Test-SignIn $password
 Write-Host "== Upgrade to $New"
 Invoke-Msi "/i" $New "$env:RUNNER_TEMP\msi-upgrade.log"
 Wait-Up
+# The rollback's delayed start, when still waiting, was cancelled by the
+# upgrade rather than left to start the service again.
+if (Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*signalith-rollback-start.log*' }) { throw "the failed upgrade's delayed service start is still waiting after the upgrade" }
 $got = & $exe version
 if ($got -notlike "*$Version*") { throw "signalith version says $got, want $Version" }
 $info = (Get-Item $exe).VersionInfo
