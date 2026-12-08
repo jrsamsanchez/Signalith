@@ -236,7 +236,7 @@ write_files:
       ProtectKernelLogs=yes
       ProtectControlGroups=yes
       ProtectSystem=strict
-      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /run
+      ReadWritePaths=/var/lib/learnsvc /etc/learnsvc /run /var/cache/learnsvc-build
   - path: /etc/systemd/system/learnsvc-check.timer
     content: |
       [Unit]

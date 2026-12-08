@@ -281,11 +281,9 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if err := tx.QueryRow(`SELECT count(CASE WHEN verified = 0 THEN 1 END), count(CASE WHEN verified = 1 THEN 1 END) FROM mail_log WHERE at > ?`, n-86400).Scan(&newToday, &verifiedToday); err != nil {
 			return err
 		}
-		// Limits that say nothing about the address get an honest answer:
-		// the service-wide total (L3, P-01) and the mail domain (P-02).
-		if newToday+verifiedToday >= budgetNew+budgetVerified {
-			return ErrBusy
-		}
+		// The mail domain says nothing about the address and gets an
+		// honest answer (P-02). The day's budgets count mails, which
+		// depend on the address, so they refuse silently below (R3-01).
 		if !bigProvider[domainOf(addr)] {
 			if over, err := overLimit(tx, limitCheck{"domain", domainKey, n - 3600, perDomainHour}); err != nil {
 				return err

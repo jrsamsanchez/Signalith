@@ -159,3 +159,65 @@ func TestRegress_R10_PrunedBackupMailIsSentWithoutTheFile(t *testing.T) {
 		t.Fatal("the mail is still waiting")
 	}
 }
+
+// R3-01: the service-wide daily total, which counts mails, must not tell a stored verified address from an
+// unknown one. The attacker needs no known addresses: 99 addresses of
+// their own, verified, fill the "verified" class to one below its budget.
+func totalProbe(t *testing.T, stored bool) error {
+	r := newRig(t)
+	ctx := context.Background()
+	if stored {
+		r.verifyAddr(t, "victim@smallco.example", "home")
+	}
+	r.now = r.now.Add(48 * time.Hour)
+	// The attacker's own addresses, verified.
+	for i := 0; i < budgetVerified-1; i++ {
+		r.verifyAddr(t, fmt.Sprintf("me%d@own%d.example", i, i/20), fmt.Sprintf("a%d", i/20))
+	}
+	r.now = r.now.Add(2 * time.Hour)
+	r.fillNewBudget(t)
+	for i := 0; i < budgetVerified-1; i++ {
+		ch := r.gate.Challenge()
+		if err := r.gate.RequestLeave(ctx, fmt.Sprintf("me%d@own%d.example", i, i/20), ch, solve(t, ch), []byte(fmt.Sprintf("b%d", i/20))); err != nil {
+			t.Fatalf("own leave %d: %v", i, err)
+		}
+	}
+	ch := r.gate.Challenge()
+	if err := r.gate.RequestLeave(ctx, "victim@smallco.example", ch, solve(t, ch), []byte("probe")); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	return r.enrol(t, "anything@elsewhere.example", "probe2")
+}
+
+func TestRegress_R3_01_DailyTotalSaysNothingAboutTheAddress(t *testing.T) {
+	a, b := totalProbe(t, true), totalProbe(t, false)
+	if a != nil || b != nil {
+		t.Fatalf("stored: %v, unknown: %v; want the same constant reply", a, b)
+	}
+}
+
+// R3-02: a note is taken before it is read, so a line the helper writes
+// meanwhile waits for the next tick instead of being removed unread.
+func TestRegress_R3_02_NoteWrittenDuringMailingIsKept(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	setOwner(t, r)
+	j := r.jobs(t)
+	j.NoteFile = filepath.Join(r.dir, "helper-note")
+	// A tick that failed after taking the file left it taken.
+	os.WriteFile(j.NoteFile+".sending", []byte("first line\n"), 0o600)
+	os.WriteFile(j.NoteFile, []byte("second line\n"), 0o600)
+	if err := j.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(j.NoteFile); err != nil || string(b) != "second line\n" {
+		t.Fatalf("the newer note was not kept: %q %v", b, err)
+	}
+	if err := j.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.drain(t)
+	if mailsWith(r.sender.sent, "first line") != 1 || mailsWith(r.sender.sent, "second line") != 1 {
+		t.Fatal("a note was lost or mailed twice")
+	}
+}

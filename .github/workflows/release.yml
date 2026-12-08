@@ -513,9 +513,38 @@ jobs:
   # server reads the approval from GitHub and checks who gave it, so a
   # token that can push tags or run workflows cannot approve an update
   # for it. Everything else in the release is done before it waits.
-  learn-approval:
+  # The learn server builds a release through the Go module proxy, which
+  # keeps the first copy it ever saw of a version. Ask for this one now,
+  # so this run fixes it, and check it is the tagged commit; if not, the
+  # owner is never asked to approve it for the learn server.
+  learn-origin:
     needs: publish
     if: github.event_name == 'push' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: The Go module proxy holds the tagged commit
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          url="https://proxy.golang.org/github.com/jrsamsanchez/signalith/@v/$TAG.info"
+          for try in 1 2 3 4 5; do
+            if info=$(curl -fsS --max-time 60 --proto '=https' "$url"); then break; fi
+            info=""
+            sleep 60
+          done
+          hash=$(printf '%s' "$info" | jq -r '.Origin.Hash // empty')
+          if [ "$hash" != "$SHA" ]; then
+            echo "::error::the Go module proxy holds commit '${hash:-none}' for $TAG, not $SHA. Do not approve or build a learn server from this release; see docs/releasing.md."
+            exit 1
+          fi
+          echo "The Go module proxy holds $SHA for $TAG."
+
+  learn-approval:
+    needs: learn-origin
+    if: github.event_name == 'push' && needs.learn-origin.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: learn-release

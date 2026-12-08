@@ -132,7 +132,16 @@ func (j *Jobs) mailNote(ctx context.Context, now time.Time) error {
 	if j.NoteFile == "" {
 		return nil
 	}
-	b, err := os.ReadFile(j.NoteFile)
+	// Take the file first: a line the helper adds meanwhile lands in a
+	// new file for the next tick instead of being removed unread (R3-02).
+	// A taken file left by a failed tick is mailed first.
+	taken := j.NoteFile + ".sending"
+	if _, err := os.Lstat(taken); err != nil {
+		if err := os.Rename(j.NoteFile, taken); err != nil {
+			return nil
+		}
+	}
+	b, err := os.ReadFile(taken)
 	if err != nil {
 		return nil
 	}
@@ -145,7 +154,7 @@ func (j *Jobs) mailNote(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
-	return os.Remove(j.NoteFile)
+	return os.Remove(taken)
 }
 
 func (j *Jobs) setupDone(ctx context.Context) bool {

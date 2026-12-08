@@ -597,6 +597,9 @@ func sameOrigin(ctx context.Context, version, sha string) error {
 	if err != nil {
 		return err
 	}
+	if got == "" {
+		return fmt.Errorf("the Go module proxy gave no commit for %s; not installing", version)
+	}
 	if got != sha {
 		return fmt.Errorf("the Go module proxy holds commit %.12s for %s, but the release is commit %.12s; not installing", got, version, sha)
 	}
@@ -635,6 +638,9 @@ func helperCheck(log *slog.Logger) error {
 	defer cancel()
 	v, err := newer(ctx, version())
 	if err != nil {
+		// The reason goes to the owner: a proxy mismatch is the sign of
+		// a moved tag. The unit then fails too.
+		note("The daily update check failed: " + err.Error())
 		return err
 	}
 	if v == "" {

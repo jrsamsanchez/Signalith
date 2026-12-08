@@ -564,8 +564,9 @@ func TestBudgetAnswerSaysNothingAboutTheAddress(t *testing.T) {
 	}
 	known = r.enrol(t, "known@example.org", "198.51.100.0/24")
 	unknown = r.enrol(t, "other@example.net", "203.0.113.0/24")
-	if !errors.Is(known, ErrBusy) || !errors.Is(unknown, ErrBusy) {
-		t.Fatalf("full budget: known %v, unknown %v; both must be busy", known, unknown)
+	// Full budget: still the same constant reply for both (R3-01).
+	if known != nil || unknown != nil {
+		t.Fatalf("full budget: known %v, unknown %v; both must get the constant reply", known, unknown)
 	}
 }
 

@@ -63,10 +63,9 @@ tab, so fix those before you tag.
    (`sha256sum deploy/learnsvc/cloud-init.yaml`, after setting `LEARNSVC`): the [course sign-up server](learn-service.md) is
    built from the file at the tag, and its owner compares the hash on a phone. A test
    fails until both are set, so a change to that file between releases waits for the
-   next release commit. After the tag exists, check that the Go module proxy holds
-   that commit: `go list -m -json github.com/jrsamsanchez/signalith@v<version>` must
-   show `"Hash"` equal to the tag's commit; if not, do not build a server from it. The
-   release run's last job, `learn-approval`, then waits for the owner's approval in the
+   next release commit. The release run's `learn-origin` job checks that the Go module
+   proxy holds the tagged commit for the version (if it fails, do not build a learn
+   server from that release). Its last job, `learn-approval`, then waits for the owner's approval in the
    `learn-release` environment; everything else is published before it. The owner
    approves it (Review deployments, on the run's page) only for a release they made;
    until then the learn server does not offer that release. Merge it
