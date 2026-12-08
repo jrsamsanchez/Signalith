@@ -72,7 +72,7 @@ jobs:
               docker image inspect --format '{{index .RepoDigests 0}}' "$i"
             done
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the add-on's gvmd login
         run: |
           # Only Signalith's user (65532) may read the password file.
