@@ -3,23 +3,26 @@
 """Module 2: Bring in your data."""
 from learnlib import code, make_module, note, p, steps, table, ul, why
 
-SEND_SH = ('umask 077\n'
+SEND_SH = ('(\n'
+           'umask 077\n'
+           'trap \'rm -f auth.txt\' EXIT\n'
            'printf \'Authorization: Bearer %s\\n\' "$(head -n1)" &gt; auth.txt\n'
            'curl -fsS --cacert ~/Downloads/signalith-ca.crt -H @auth.txt \\\n'
            '  -H "X-Signalith-Tag: custom.northwind-vpn" \\\n'
            '  --data-binary @northwind-vpn.jsonl https://localhost:7779/api/ingest\n'
-           'rm auth.txt')
+           ')')
 
 SEND_PS = ('&amp; {\n'
            '$t = Read-Host -AsSecureString "Token"\n'
            '$b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)\n'
+           'try {\n'
            '[IO.File]::WriteAllText("$PWD\\auth.txt", "Authorization: Bearer " +\n'
            '  [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")\n'
            '[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)\n'
            'curl.exe -fsS --ssl-no-revoke --cacert "$env:USERPROFILE\\Downloads\\signalith-ca.crt" -H "@auth.txt" `\n'
            '  -H "X-Signalith-Tag: custom.northwind-vpn" `\n'
            '  --data-binary "@northwind-vpn.jsonl" https://localhost:7779/api/ingest\n'
-           'Remove-Item auth.txt\n'
+           '} finally { Remove-Item auth.txt -ErrorAction SilentlyContinue }\n'
            '}')
 
 L1 = '\n'.join([

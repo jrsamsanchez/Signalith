@@ -215,19 +215,22 @@
         <li class="task"><label><input type="checkbox" id="m2-t5"><div><b>You sent the export into Signalith with a token of its own</b><span>Make an agent token named <code>course-script</code> under <b>Add data &gt; Agent tokens</b>. Download <a href="../files/northwind-vpn.jsonl" download>northwind-vpn.jsonl</a> (the same lines, one per JSON record), then in that folder run one of these and paste the token when it waits. They use the certificate you checked in module 1 and never put the token on a command line. On Windows, <code>--ssl-no-revoke</code> tells <code>curl.exe</code> not to look for a revocation list, which a private certificate authority such as Signalith&rsquo;s does not publish; the certificate itself is still checked. The reply counts what was stored; <code>duplicates</code> means a batch was already there.</span></div></label><div class="task__body"><p class="task__sub">Windows PowerShell:</p><div class="code"><pre><code>&amp; {
 $t = Read-Host -AsSecureString "Token"
 $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)
+try {
 [IO.File]::WriteAllText("$PWD\auth.txt", "Authorization: Bearer " +
   [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")
 [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)
 curl.exe -fsS --ssl-no-revoke --cacert "$env:USERPROFILE\Downloads\signalith-ca.crt" -H "@auth.txt" `
   -H "X-Signalith-Tag: custom.northwind-vpn" `
   --data-binary "@northwind-vpn.jsonl" https://localhost:7779/api/ingest
-Remove-Item auth.txt
-}</code></pre><button class="copy" type="button" aria-label="Copy the PowerShell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">macOS, Linux or Git Bash:</p><div class="code"><pre><code>umask 077
+} finally { Remove-Item auth.txt -ErrorAction SilentlyContinue }
+}</code></pre><button class="copy" type="button" aria-label="Copy the PowerShell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div><p class="task__sub">macOS, Linux or Git Bash:</p><div class="code"><pre><code>(
+umask 077
+trap 'rm -f auth.txt' EXIT
 printf 'Authorization: Bearer %s\n' "$(head -n1)" &gt; auth.txt
 curl -fsS --cacert ~/Downloads/signalith-ca.crt -H @auth.txt \
   -H "X-Signalith-Tag: custom.northwind-vpn" \
   --data-binary @northwind-vpn.jsonl https://localhost:7779/api/ingest
-rm auth.txt</code></pre><button class="copy" type="button" aria-label="Copy the shell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></li>
+)</code></pre><button class="copy" type="button" aria-label="Copy the shell commands that send the export"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></li>
         <li class="task"><label><input type="checkbox" id="m2-t6"><div><b>You blinded Signalith on purpose, and saw it notice</b><span>Stop the agent for a while and watch Data sources mark it, then start it again.</span></div></label><div class="task__body"><p>On <b>Settings &gt; Search</b>, set <b>Quiet data source after</b> to <code>10m</code>. Stop the agent: <code>sudo systemctl stop signalith-agent signalith-osquery</code> on Linux, <code>Stop-Service SignalithAgent</code> in PowerShell as administrator on Windows, or <code>sudo launchctl bootout system/io.signalith.agent</code> on a Mac. A row shows <b>Sending</b> for 15 minutes after its last event whatever the setting, so after about 15 minutes the computer&rsquo;s rows show <b>Stopped</b> under <b>Needs a look</b>. (The detection <b>Data source stopped sending</b> fires only for a source that sent all day, so a computer added today will not raise it.) Then start them again with <code>sudo systemctl start signalith-agent signalith-osquery</code>, <code>Start-Service SignalithAgent</code> or <code>sudo launchctl bootstrap system /Library/LaunchDaemons/io.signalith.agent.plist</code>, and clear the setting.</p></div></li>
         <li class="task"><label><input type="checkbox" id="m2-t7"><div><b>You revoked the <code>course-script</code> token</b><span>Do this once you have answered the lab questions below. A token you no longer need is a key left in a door. Revoke it under Agent tokens and check the security check agrees.</span></div></label></li>
       </ol>
