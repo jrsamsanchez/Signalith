@@ -28,6 +28,7 @@ on:
       - Scorecard
       - Pins
       - Learn server watch
+      - Learn server VM test
     types: [completed]
 
 permissions:
