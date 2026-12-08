@@ -5,6 +5,7 @@ package shared
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -343,5 +344,71 @@ func TestResignOldFaults(t *testing.T) {
 	})
 	if _, _, err := resignOld(ctx, e.c, testPrefix, k, NewKeySet(e.key), "siem-a"); err == nil {
 		t.Error("resignOld with the search failing")
+	}
+}
+
+// The search that lists the documents sees a write only at the index's
+// next refresh: a document the resealers wrote just before shows at a
+// version already gone. Signing again reads it again in real time rather
+// than giving up after a few conflicts, and leaves one a server signed
+// with the new key meanwhile as it is.
+func TestResignOldUnrefreshedSearch(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.hub("siem-a")
+	d := NewDoc[testBody](a, "users", "users", 1)
+	if _, err := d.Mutate(ctx, "sam", func(v *testBody) error { v.Name = "jlee"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	other := NewDoc[testBody](a, "settings", "settings", 1)
+	if _, err := other.Mutate(ctx, "sam", func(v *testBody) error { v.Name = "one"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.os.SetStale("users", "settings")
+	// Written after the search's view, still with the old key, as a
+	// resealer does just before.
+	if _, err := d.Mutate(ctx, "sam", func(v *testBody) error { v.Name = "jlee2"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	k, err := NewClusterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written after the search's view with the new key, as a server that
+	// switched to it does.
+	src, ver, found, err := e.c.Get(ctx, ConfigIndex(testPrefix), "settings")
+	if err != nil || !found {
+		t.Fatal(found, err)
+	}
+	var env Envelope
+	if err := json.Unmarshal(src, &env); err != nil {
+		t.Fatal(err)
+	}
+	env.WriteID, env.MAC = "", ""
+	if err := Sign(k, "settings", &env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.c.PutIf(ctx, ConfigIndex(testPrefix), "settings", &env, ver, false); err != nil {
+		t.Fatal(err)
+	}
+	n, refused, err := resignOld(ctx, e.c, testPrefix, k, NewKeySet(e.key), "siem-a")
+	if err != nil || len(refused) != 0 {
+		t.Fatalf("resignOld = %d, %v, %v", n, refused, err)
+	}
+	for _, id := range []string{"users", "settings"} {
+		src, _, _, err := e.c.Get(ctx, ConfigIndex(testPrefix), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Envelope
+		if err := json.Unmarshal(src, &got); err != nil {
+			t.Fatal(err)
+		}
+		if macKID(got.MAC) != k.ID() {
+			t.Errorf("%s is not signed with the new key", id)
+		}
+		if id == "users" && !strings.Contains(got.Body, "jlee2") {
+			t.Errorf("users was signed again at an old version: %s", got.Body)
+		}
 	}
 }
