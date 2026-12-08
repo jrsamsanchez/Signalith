@@ -322,7 +322,7 @@ write_files:
     content: |
       #!/bin/sh
       set -eu
-      LEARNSVC=v0.4.5
+      LEARNSVC=v0.4.6
       step=0
       what=start
       failed() {
