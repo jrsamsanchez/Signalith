@@ -119,7 +119,10 @@ A command with only the first file leaves OpenVAS out.
 How it is set up:
 
 - Greenbone's images come from Greenbone's own registry. They are open source (GPL and
-  AGPL), and Signalith does not copy or ship them.
+  AGPL), and Signalith does not copy or ship them. Each one is pinned to the exact
+  version Signalith's weekly OpenVAS check ran. That includes the feed of vulnerability
+  tests, so newer tests arrive the way Signalith's updates do: `git pull`, then the `up`
+  command above.
 - Greenbone runs on a Docker network of its own and publishes no port. Signalith reaches
   gvmd only through its socket, in a volume that only the two of them mount.
 - There is no `admin`/`admin` login. gvmd's feed owner, `admin`, gets a random password

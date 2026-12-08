@@ -10,13 +10,13 @@ services:
   # Apache 2.4.49 has a known path traversal (CVE-2021-41773); Redis with
   # no password is a weakness OpenVAS reports.
   target-httpd:
-    image: httpd:2.4.49
+    image: httpd:2.4.49@sha256:dcba0d12e2362fb0c50ec524ae8aa1cca4a4ba7216617a57e7bbca20767e79cc
     networks:
       greenbone:
         ipv4_address: 172.29.0.50
 
   target-redis:
-    image: redis:6.0.5
+    image: redis:6.0.5@sha256:800f2587bf3376cb01e6307afe599ddce9439deafbd4fb8562829da96085c9c5
     command: ["redis-server", "--protected-mode", "no"]
     networks:
       greenbone:
@@ -27,7 +27,7 @@ services:
   # workflow makes in GREENBONE_KEYS_DIR. Its old packages are what OpenVAS's
   # signed-in checks report.
   target-ssh:
-    image: debian:bookworm-20230612
+    image: debian:bookworm-20230612@sha256:d568e251e460295a8743e9d5ef7de673c5a8f9027db11f4e666e96fb5bed708e
     command:
       - sh
       - -c

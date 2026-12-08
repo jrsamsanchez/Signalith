@@ -112,12 +112,16 @@ func TestOpenVASAddOn(t *testing.T) {
 		t.Error("greenbone.yml has no openvas_login_vol")
 	}
 	password := regexp.MustCompile(`(?i)password=`)
+	pinned := regexp.MustCompile(`^[a-z0-9./-]+:[a-z0-9._-]+@sha256:[0-9a-f]{64}$`)
 	for name, s := range gb.Services {
 		if len(s.Ports) > 0 {
 			t.Errorf("%s publishes ports %v; Signalith reaches gvmd over its socket only", name, s.Ports)
 		}
 		if !strings.HasPrefix(s.Image, "registry.community.greenbone.net/community/") {
 			t.Errorf("%s: image %s is not Greenbone's", name, s.Image)
+		}
+		if !pinned.MatchString(s.Image) {
+			t.Errorf("%s: image %s is not pinned as name:tag@sha256:<digest>", name, s.Image)
 		}
 		for _, e := range envList(t, s.Environment) {
 			if password.MatchString(e) {
