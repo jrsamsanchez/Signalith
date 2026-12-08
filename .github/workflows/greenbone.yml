@@ -58,7 +58,13 @@ jobs:
           # The key the signed-in scan uses, made fresh for each run.
           mkdir -p deploy/ci/greenbone/keys
           ssh-keygen -q -t ed25519 -N '' -C signalith-scan -f deploy/ci/greenbone/keys/scan
-          $COMPOSE pull --quiet
+          # Greenbone's registry sometimes stalls partway through the
+          # large scap-data image; a fresh try picks up where it stopped.
+          for i in 1 2 3 4; do
+            timeout 6m $COMPOSE pull --quiet && break
+            [ "$i" -lt 4 ] || { echo "Greenbone's images did not download" >&2; exit 1; }
+            echo "Download stalled; trying again ($i)"
+          done
           $COMPOSE up -d
           $COMPOSE ps
       - name: Image digests
