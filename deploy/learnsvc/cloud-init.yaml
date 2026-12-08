@@ -380,6 +380,9 @@ write_files:
       apt install -y -o Dpkg::Options::=--force-confold caddy
       next "build learnsvc $LEARNSVC"
       mkdir -p -m 0700 /var/cache/learnsvc-build /var/lib/learnsvc-rollback
+      # The helper units name the state folder in ReadWritePaths, and one of
+      # them runs before the service whose start would make it.
+      install -d -m 0700 -o learnsvc -g learnsvc /var/lib/learnsvc
       env HOME=/var/cache/learnsvc-build GOPATH=/var/cache/learnsvc-build/go GOCACHE=/var/cache/learnsvc-build/cache GOBIN=/usr/local/bin GOTOOLCHAIN=auto GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS="-mod=readonly -trimpath" CGO_ENABLED=0 go install "github.com/jrsamsanchez/signalith/cmd/learnsvc@$LEARNSVC"
       test "$(/usr/local/bin/learnsvc version)" = "$LEARNSVC"
       next "record what this server was built from"

@@ -48,6 +48,7 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		"RuntimeDirectory=learnsvc",
 		"ConditionPathExists=!/etc/learnsvc/setup-done",
 		"systemctl mask --now serial-getty@ttyS0.service",
+		"install -d -m 0700 -o learnsvc -g learnsvc /var/lib/learnsvc\n",
 		"SystemMaxUse=",
 	} {
 		if !strings.Contains(s, want) {

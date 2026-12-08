@@ -419,3 +419,26 @@ func TestRootFilesAreWrittenWhole(t *testing.T) {
 		}
 	}
 }
+
+// On the very first boot the recover step runs before systemd has made the
+// service's state folder. That is not a failure: a failed unit there would
+// show in the owner's alerts for a server that is fine.
+func TestRecoverOnFirstBootHasNothingToDo(t *testing.T) {
+	h := newHelperFS(t)
+	if err := os.RemoveAll(stateDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := helperRecover(); err != nil {
+		t.Fatalf("recover on a server that never started the service: %v", err)
+	}
+	if len(h.cmds) != 0 {
+		t.Fatalf("recover ran commands on first boot: %v", h.cmds)
+	}
+	// With an update pending, a missing state folder is a real fault.
+	if err := os.WriteFile(filepath.Join(rollbackDir, "pending"), []byte("v0.4.6 v0.4.7\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := helperRecover(); err == nil {
+		t.Fatal("recover with a pending update and no state folder reported success")
+	}
+}
