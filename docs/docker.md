@@ -127,8 +127,11 @@ How it is set up:
   **Admin**. Its password is made by gvmd and written to a file that only Signalith's
   user can read (`deploy/docker/openvas/openvas-login.sh`). No password is put on a
   command line.
-- The scanner container needs the `NET_ADMIN` and `NET_RAW` capabilities, like any
-  network scanner, to send its probes.
+- As in Greenbone's own setup, the scanner container (`ospd-openvas`) runs with the
+  `NET_ADMIN` and `NET_RAW` capabilities and without the seccomp and AppArmor profiles,
+  so it can send raw probes, and `openvasd` answers HTTP on port 80 without a sign-in.
+  Both are reachable only on Greenbone's own network, not from Signalith's or from
+  other computers.
 - To use Greenbone's own web interface too, give its `admin` a password inside the gvmd
   container (`gvmd --user=admin --new-password=...`) and run Greenbone's web containers.
   Signalith does not need them.
