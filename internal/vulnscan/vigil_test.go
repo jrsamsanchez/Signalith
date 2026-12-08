@@ -304,17 +304,19 @@ func TestImportVigilFutureScan(t *testing.T) {
 	ctx := context.Background()
 	st := NewStore(endpoint.NewMemoryDocs(), "sig")
 	now := time.Now().UTC().Truncate(time.Second)
+	st.Now = func() time.Time { return now }
 	// A scan stamped years ahead, from a wrong clock, counts as now ...
 	if err := st.ImportVigil(ctx, vigilEvents(t, now.AddDate(4, 0, 0), "future"), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, h := range vigilHosts(t, st) {
-		if h.LastSeen.After(time.Now().Add(time.Minute)) {
-			t.Fatalf("kept the future time %v", h.LastSeen)
+		if !h.LastSeen.Equal(now) {
+			t.Fatalf("kept the time %v, not now", h.LastSeen)
 		}
 	}
 	// ... so a real scan after it replaces it.
-	later := vigilEvents(t, time.Now().Add(2*time.Second).UTC(), "real")
+	now = now.Add(time.Minute)
+	later := vigilEvents(t, now.Add(-time.Second), "real")
 	later = later[2:] // only 192.0.2.20
 	if err := st.ImportVigil(ctx, later, nil); err != nil {
 		t.Fatal(err)
