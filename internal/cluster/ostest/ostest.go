@@ -105,8 +105,10 @@ type Server struct {
 	// unrefreshed are document ids searches do not see yet (see
 	// SetUnrefreshed).
 	unrefreshed map[string]bool
-	requests    []string
-	autoID      int
+	// stale are documents searches show as they were (see SetStale).
+	stale    map[string]doc
+	requests []string
+	autoID   int
 	// uuids counts the indices made, for their uuids.
 	uuids int
 	// security, when set, is the account every request must sign in as
@@ -253,6 +255,23 @@ func (s *Server) SetUnrefreshed(ids ...string) {
 	s.unrefreshed = map[string]bool{}
 	for _, id := range ids {
 		s.unrefreshed[id] = true
+	}
+}
+
+// SetStale makes searches show the documents with these ids as they are
+// now, whatever is written to them later, as OpenSearch does until its
+// next refresh after a write without one; a get reads the current ones.
+// No ids makes searches current again.
+func (s *Server) SetStale(ids ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stale = map[string]doc{}
+	for _, ix := range s.indices {
+		for _, id := range ids {
+			if d, ok := ix.docs[id]; ok {
+				s.stale[id] = *d
+			}
+		}
 	}
 }
 
@@ -1059,6 +1078,9 @@ func (s *Server) search(w http.ResponseWriter, pattern string, body []byte) {
 	var hits []hit
 	for _, ix := range s.match(pattern) {
 		for id, d := range ix.docs {
+			if old, ok := s.stale[id]; ok {
+				d = &old
+			}
 			if !s.unrefreshed[id] && matches(req.Query, id, d.source) {
 				hits = append(hits, hit{ix, id, d})
 			}

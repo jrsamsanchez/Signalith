@@ -20,7 +20,7 @@ Key facts:
 Limits to know (November 2026):
 
 - New project: first release October 2026, one maintainer, built with heavy help from an AI coding assistant (Claude Code), small community, no paid support.
-- No outside security review yet (planned before 1.0).
+- No outside security review yet (planned before 1.0). Reviews so far are done with AI: in December 2026 Claude Mythos 5.2 reviewed the fixes from a whole-code-base audit and re-checked the code until it found nothing medium or higher; the fixes, written by other Claude models, shipped in 0.4.3.
 - No EDR of its own (the Signalith Agent runs Fluent Bit and osquery rather than collecting itself); no full packet capture.
 - Sizing: one 2-core server stored about 21,500 events a second (about 1 TB a day) in two 4-hour lab runs on consecutive days with two OpenSearch nodes; three 2-core servers stored all 25,000 events a second (about 1 TB a day) for 4 hours with 1,520 detections, none late. Per-day figures are projections from these rates.
 - Windows installer and agent not yet code-signed, so Windows SmartScreen warns before running them.
