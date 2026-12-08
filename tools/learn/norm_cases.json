@@ -1,0 +1,2202 @@
+[
+ {
+  "kind": "account",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "account",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "account",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "account",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "account",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "account",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "account",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "account",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "account",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "account",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "account",
+  "input": "CORP\\bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "account",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "account",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "account",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "account",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "account",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "account",
+  "input": "\\\\ws-fin-07",
+  "want": "\\\\ws-fin-07"
+ },
+ {
+  "kind": "account",
+  "input": "https://ws-fin-07",
+  "want": "https://ws-fin-07"
+ },
+ {
+  "kind": "account",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "account",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "account",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "http://kqzvtrwplmnxab.example/x"
+ },
+ {
+  "kind": "account",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23:443"
+ },
+ {
+  "kind": "account",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "account",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "account",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001 lsass memory"
+ },
+ {
+  "kind": "account",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "account",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "account",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc\\"
+ },
+ {
+  "kind": "account",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:/programdata/syncsvc"
+ },
+ {
+  "kind": "account",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell.exe"
+ },
+ {
+  "kind": "account",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "account",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "account",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "account",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "account",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "account",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "account",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "account",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "account",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "account",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "account",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "account",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "account",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "account",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "domain",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "domain",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "domain",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "domain",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "domain",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "domain",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "domain",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "domain",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "domain",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "domain",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "domain",
+  "input": "CORP\\bob.okafor",
+  "want": "corp\\bob.okafor"
+ },
+ {
+  "kind": "domain",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor@corp.example"
+ },
+ {
+  "kind": "domain",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "domain",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "domain",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "domain",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "domain",
+  "input": "\\\\ws-fin-07",
+  "want": "\\\\ws-fin-07"
+ },
+ {
+  "kind": "domain",
+  "input": "https://ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "domain",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "domain",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "domain",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "domain",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23:443"
+ },
+ {
+  "kind": "domain",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "domain",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "domain",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001 lsass memory"
+ },
+ {
+  "kind": "domain",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "domain",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "domain",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc\\"
+ },
+ {
+  "kind": "domain",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:"
+ },
+ {
+  "kind": "domain",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell.exe"
+ },
+ {
+  "kind": "domain",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "domain",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "domain",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "domain",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "domain",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "domain",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "domain",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "domain",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "domain",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "domain",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "domain",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "domain",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "domain",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "domain",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "file",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "file",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "file",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "file",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "file",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "file",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "file",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "file",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "file",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "file",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "file",
+  "input": "CORP\\bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "file",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor@corp.example"
+ },
+ {
+  "kind": "file",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "file",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "file",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "file",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "file",
+  "input": "\\\\ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "file",
+  "input": "https://ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "file",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "file",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "file",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "x"
+ },
+ {
+  "kind": "file",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23:443"
+ },
+ {
+  "kind": "file",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "file",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "file",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001 lsass memory"
+ },
+ {
+  "kind": "file",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "file",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "file",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "syncsvc"
+ },
+ {
+  "kind": "file",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "syncsvc"
+ },
+ {
+  "kind": "file",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "file",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "file",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "file",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "file",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "file",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "file",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "file",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "file",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "file",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "file",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "file",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "file",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "file",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "file",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "host",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "host",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "host",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "host",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "host",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "host",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "host",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "host",
+  "input": "90.0",
+  "want": "90"
+ },
+ {
+  "kind": "host",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "host",
+  "input": "bob.okafor",
+  "want": "bob"
+ },
+ {
+  "kind": "host",
+  "input": "CORP\\bob.okafor",
+  "want": "corp\\bob"
+ },
+ {
+  "kind": "host",
+  "input": "bob.okafor@corp.example",
+  "want": "bob"
+ },
+ {
+  "kind": "host",
+  "input": "user=bob.okafor",
+  "want": "bob"
+ },
+ {
+  "kind": "host",
+  "input": "“bob.okafor”.",
+  "want": "bob"
+ },
+ {
+  "kind": "host",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "host",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "host",
+  "input": "\\\\ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "host",
+  "input": "https://ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "host",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "host",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab"
+ },
+ {
+  "kind": "host",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "kqzvtrwplmnxab"
+ },
+ {
+  "kind": "host",
+  "input": "198.51.100.23:443",
+  "want": "198"
+ },
+ {
+  "kind": "host",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "host",
+  "input": "T1003.001",
+  "want": "t1003"
+ },
+ {
+  "kind": "host",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003"
+ },
+ {
+  "kind": "host",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "host",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "host",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc\\"
+ },
+ {
+  "kind": "host",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:/programdata/syncsvc"
+ },
+ {
+  "kind": "host",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell"
+ },
+ {
+  "kind": "host",
+  "input": "powershell.exe",
+  "want": "powershell"
+ },
+ {
+  "kind": "host",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast"
+ },
+ {
+  "kind": "host",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "host",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "host",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "host",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "host",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "host",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "host",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "host",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "host",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "host",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "host",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "host",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "ip",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "ip",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "ip",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "ip",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "ip",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "ip",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "ip",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "ip",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "ip",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "ip",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "ip",
+  "input": "CORP\\bob.okafor",
+  "want": "corp\\bob.okafor"
+ },
+ {
+  "kind": "ip",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor@corp.example"
+ },
+ {
+  "kind": "ip",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "ip",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "ip",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "ip",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "ip",
+  "input": "\\\\ws-fin-07",
+  "want": "\\\\ws-fin-07"
+ },
+ {
+  "kind": "ip",
+  "input": "https://ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "ip",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "ip",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "ip",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "kqzvtrwplmnxab.example/x"
+ },
+ {
+  "kind": "ip",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "ip",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "ip",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "ip",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001 lsass memory"
+ },
+ {
+  "kind": "ip",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "ip",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "ip",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc\\"
+ },
+ {
+  "kind": "ip",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:/programdata/syncsvc"
+ },
+ {
+  "kind": "ip",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell.exe"
+ },
+ {
+  "kind": "ip",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "ip",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "ip",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "ip",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "ip",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "ip",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "ip",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "ip",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "ip",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "ip",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "ip",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "ip",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "ip",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "ip",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "number",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "number",
+  "input": "16 failures",
+  "want": "16"
+ },
+ {
+  "kind": "number",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "number",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "number",
+  "input": "1,024",
+  "want": "1024"
+ },
+ {
+  "kind": "number",
+  "input": "nine",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "number",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "number",
+  "input": "bob.okafor",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "CORP\\bob.okafor",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "bob.okafor@corp.example",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "user=bob.okafor",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "“bob.okafor”.",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "ws-fin-07",
+  "want": "-07"
+ },
+ {
+  "kind": "number",
+  "input": "ws-fin-07.corp.example",
+  "want": "-07"
+ },
+ {
+  "kind": "number",
+  "input": "\\\\ws-fin-07",
+  "want": "-07"
+ },
+ {
+  "kind": "number",
+  "input": "https://ws-fin-07",
+  "want": "-07"
+ },
+ {
+  "kind": "number",
+  "input": "192.0.2.26",
+  "want": "192.0"
+ },
+ {
+  "kind": "number",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "198.51.100.23:443",
+  "want": "198.51"
+ },
+ {
+  "kind": "number",
+  "input": "src=198.51.100.23",
+  "want": "198.51"
+ },
+ {
+  "kind": "number",
+  "input": "T1003.001",
+  "want": "1003.001"
+ },
+ {
+  "kind": "number",
+  "input": "t1003.001 LSASS Memory",
+  "want": "1003.001"
+ },
+ {
+  "kind": "number",
+  "input": "T1003",
+  "want": "1003"
+ },
+ {
+  "kind": "number",
+  "input": "technique T1490",
+  "want": "1490"
+ },
+ {
+  "kind": "number",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "32"
+ },
+ {
+  "kind": "number",
+  "input": "powershell.exe",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "Q3-forecast.xlsx",
+  "want": "3"
+ },
+ {
+  "kind": "number",
+  "input": "role=analyst",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "an analyst",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "sessions_ended",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "user disabled",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "\"Password changed\"",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "two-step sign-in turned on",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "device_time",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "device_time=*",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "auth-password-spray",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "Get-BackupJob",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "number",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "path",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "path",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "path",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "path",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "path",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "path",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "path",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "path",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "path",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "path",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "path",
+  "input": "CORP\\bob.okafor",
+  "want": "corp\\bob.okafor"
+ },
+ {
+  "kind": "path",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor@corp.example"
+ },
+ {
+  "kind": "path",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "path",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "path",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "path",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "path",
+  "input": "\\\\ws-fin-07",
+  "want": "\\\\ws-fin-07"
+ },
+ {
+  "kind": "path",
+  "input": "https://ws-fin-07",
+  "want": "https:\\\\ws-fin-07"
+ },
+ {
+  "kind": "path",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "path",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "path",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "http:\\\\kqzvtrwplmnxab.example\\x"
+ },
+ {
+  "kind": "path",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23:443"
+ },
+ {
+  "kind": "path",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "path",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "path",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001 lsass memory"
+ },
+ {
+  "kind": "path",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "path",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "path",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc"
+ },
+ {
+  "kind": "path",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:\\programdata\\syncsvc"
+ },
+ {
+  "kind": "path",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell.exe"
+ },
+ {
+  "kind": "path",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "path",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "path",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "path",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "path",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "path",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "path",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "path",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "path",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "path",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "path",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "path",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "path",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "path",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "16",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "16.",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "16 failures",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "count=16",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "１６",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "1,024",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "nine",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "90.0",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "-3",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "bob.okafor",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "CORP\\bob.okafor",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "bob.okafor@corp.example",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "user=bob.okafor",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "“bob.okafor”.",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "ws-fin-07",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "ws-fin-07.corp.example",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "\\\\ws-fin-07",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "https://ws-fin-07",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "192.0.2.26",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "198.51.100.23:443",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "src=198.51.100.23",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "technique",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "technique",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "technique",
+  "input": "technique T1490",
+  "want": "t1490"
+ },
+ {
+  "kind": "technique",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "powershell.exe",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "Q3-forecast.xlsx",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "role=analyst",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "an analyst",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "sessions_ended",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "user disabled",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "\"Password changed\"",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "two-step sign-in turned on",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "device_time",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "device_time=*",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "auth-password-spray",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "Get-BackupJob",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "technique",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "text",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "text",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "text",
+  "input": "16 failures",
+  "want": "16 failures"
+ },
+ {
+  "kind": "text",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "text",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "text",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "text",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "text",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "text",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "text",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "text",
+  "input": "CORP\\bob.okafor",
+  "want": "corp\\bob.okafor"
+ },
+ {
+  "kind": "text",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor@corp.example"
+ },
+ {
+  "kind": "text",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "text",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "text",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "text",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "text",
+  "input": "\\\\ws-fin-07",
+  "want": "\\\\ws-fin-07"
+ },
+ {
+  "kind": "text",
+  "input": "https://ws-fin-07",
+  "want": "https://ws-fin-07"
+ },
+ {
+  "kind": "text",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "text",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "text",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "http://kqzvtrwplmnxab.example/x"
+ },
+ {
+  "kind": "text",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23:443"
+ },
+ {
+  "kind": "text",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "text",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "text",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001 lsass memory"
+ },
+ {
+  "kind": "text",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "text",
+  "input": "technique T1490",
+  "want": "technique t1490"
+ },
+ {
+  "kind": "text",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc\\"
+ },
+ {
+  "kind": "text",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:/programdata/syncsvc"
+ },
+ {
+  "kind": "text",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell.exe"
+ },
+ {
+  "kind": "text",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "text",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "text",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "text",
+  "input": "an analyst",
+  "want": "an analyst"
+ },
+ {
+  "kind": "text",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "text",
+  "input": "user disabled",
+  "want": "user disabled"
+ },
+ {
+  "kind": "text",
+  "input": "\"Password changed\"",
+  "want": "password changed"
+ },
+ {
+  "kind": "text",
+  "input": "two-step sign-in turned on",
+  "want": "two-step sign-in turned on"
+ },
+ {
+  "kind": "text",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "text",
+  "input": "device_time=*",
+  "want": "*"
+ },
+ {
+  "kind": "text",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "text",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "text",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "text",
+  "input": "",
+  "want": ""
+ },
+ {
+  "kind": "word",
+  "input": "16",
+  "want": "16"
+ },
+ {
+  "kind": "word",
+  "input": "16.",
+  "want": "16"
+ },
+ {
+  "kind": "word",
+  "input": "16 failures",
+  "want": "16"
+ },
+ {
+  "kind": "word",
+  "input": "count=16",
+  "want": "16"
+ },
+ {
+  "kind": "word",
+  "input": "１６",
+  "want": "16"
+ },
+ {
+  "kind": "word",
+  "input": "1,024",
+  "want": "1,024"
+ },
+ {
+  "kind": "word",
+  "input": "nine",
+  "want": "nine"
+ },
+ {
+  "kind": "word",
+  "input": "90.0",
+  "want": "90.0"
+ },
+ {
+  "kind": "word",
+  "input": "-3",
+  "want": "-3"
+ },
+ {
+  "kind": "word",
+  "input": "bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "word",
+  "input": "CORP\\bob.okafor",
+  "want": "corp\\bob.okafor"
+ },
+ {
+  "kind": "word",
+  "input": "bob.okafor@corp.example",
+  "want": "bob.okafor@corp.example"
+ },
+ {
+  "kind": "word",
+  "input": "user=bob.okafor",
+  "want": "bob.okafor"
+ },
+ {
+  "kind": "word",
+  "input": "“bob.okafor”.",
+  "want": "bob.okafor”"
+ },
+ {
+  "kind": "word",
+  "input": "ws-fin-07",
+  "want": "ws-fin-07"
+ },
+ {
+  "kind": "word",
+  "input": "ws-fin-07.corp.example",
+  "want": "ws-fin-07.corp.example"
+ },
+ {
+  "kind": "word",
+  "input": "\\\\ws-fin-07",
+  "want": "\\\\ws-fin-07"
+ },
+ {
+  "kind": "word",
+  "input": "https://ws-fin-07",
+  "want": "https://ws-fin-07"
+ },
+ {
+  "kind": "word",
+  "input": "192.0.2.26",
+  "want": "192.0.2.26"
+ },
+ {
+  "kind": "word",
+  "input": "kqzvtrwplmnxab.example.",
+  "want": "kqzvtrwplmnxab.example"
+ },
+ {
+  "kind": "word",
+  "input": "http://kqzvtrwplmnxab.example/x",
+  "want": "http://kqzvtrwplmnxab.example/x"
+ },
+ {
+  "kind": "word",
+  "input": "198.51.100.23:443",
+  "want": "198.51.100.23:443"
+ },
+ {
+  "kind": "word",
+  "input": "src=198.51.100.23",
+  "want": "198.51.100.23"
+ },
+ {
+  "kind": "word",
+  "input": "T1003.001",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "word",
+  "input": "t1003.001 LSASS Memory",
+  "want": "t1003.001"
+ },
+ {
+  "kind": "word",
+  "input": "T1003",
+  "want": "t1003"
+ },
+ {
+  "kind": "word",
+  "input": "technique T1490",
+  "want": "technique"
+ },
+ {
+  "kind": "word",
+  "input": "C:\\ProgramData\\SyncSvc\\",
+  "want": "c:\\programdata\\syncsvc\\"
+ },
+ {
+  "kind": "word",
+  "input": "C:/ProgramData/SyncSvc",
+  "want": "c:/programdata/syncsvc"
+ },
+ {
+  "kind": "word",
+  "input": "c:\\windows\\system32\\powershell.exe",
+  "want": "c:\\windows\\system32\\powershell.exe"
+ },
+ {
+  "kind": "word",
+  "input": "powershell.exe",
+  "want": "powershell.exe"
+ },
+ {
+  "kind": "word",
+  "input": "Q3-forecast.xlsx",
+  "want": "q3-forecast.xlsx"
+ },
+ {
+  "kind": "word",
+  "input": "role=analyst",
+  "want": "analyst"
+ },
+ {
+  "kind": "word",
+  "input": "an analyst",
+  "want": "an"
+ },
+ {
+  "kind": "word",
+  "input": "sessions_ended",
+  "want": "sessions_ended"
+ },
+ {
+  "kind": "word",
+  "input": "user disabled",
+  "want": "user"
+ },
+ {
+  "kind": "word",
+  "input": "\"Password changed\"",
+  "want": "password"
+ },
+ {
+  "kind": "word",
+  "input": "two-step sign-in turned on",
+  "want": "two-step"
+ },
+ {
+  "kind": "word",
+  "input": "device_time",
+  "want": "device_time"
+ },
+ {
+  "kind": "word",
+  "input": "device_time=*",
+  "want": "device_time"
+ },
+ {
+  "kind": "word",
+  "input": "auth-password-spray",
+  "want": "auth-password-spray"
+ },
+ {
+  "kind": "word",
+  "input": "Get-BackupJob",
+  "want": "get-backupjob"
+ },
+ {
+  "kind": "word",
+  "input": "  ",
+  "want": ""
+ },
+ {
+  "kind": "word",
+  "input": "",
+  "want": ""
+ }
+]

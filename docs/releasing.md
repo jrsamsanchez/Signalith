@@ -55,7 +55,9 @@ tab, so fix those before you tag.
 1. In one pull request (the release commit), write `.github/releases/<version>.md`, saying
    what's new and what to do before upgrading, and move the Docker quick start to the
    new version: set `${SIGNALITH_VERSION:-<version>}` in `deploy/docker/docker-compose.yml`
-   and `docker-compose.server.yml`. The Release workflow refuses a tag whose quick start
+   and `docker-compose.server.yml`, then run `python3 tools/learn/build.py` (the course
+   pages name the release they were checked against, read from that file, and a test
+   fails until they are rebuilt). The Release workflow refuses a tag whose quick start
    names another version, so someone who checks out the tag runs that release. In the
    same commit, set `LEARNSVC=v<version>` in `deploy/learnsvc/cloud-init.yaml` and add a
    line to the release notes with that file's SHA-256, worded
@@ -145,7 +147,7 @@ one of these secrets outside these environments.
 signed with it, and the public key is published with each release as
 `signalith-release-key.asc`. It also signs the apt and dnf repositories at
 `https://signalith.io/apt` and `https://signalith.io/rpm`, which the **Website** workflow
-rebuilds from the five newest releases after every **Release** run
+rebuilds from the three newest releases after every **Release** run
 (`deploy/repos/build.sh`; packages from before the key existed are signed there). Until
 the secret is set, the website has no repositories. The **Package repositories** workflow then
 installs the latest release from them on four Linux distributions, after every website

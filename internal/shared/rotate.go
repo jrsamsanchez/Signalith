@@ -661,56 +661,82 @@ func joinNames(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
+// resignTries is how many times resignOld writes one document that
+// keeps changing before it gives up on it.
+const resignTries = 8
+
 // resignOld signs every document of the config index that is not signed
-// with k again with k, as it is (a compare-and-set on the version read;
-// one changed meanwhile is read again), then bumps the watch documents so
-// every server reads them again. Only a document a key of keys signed is
-// signed again: one written without a cluster key stays refused instead
-// of turning valid under the new key. It returns how many it signed, and
-// the ids of those it refused.
+// with k again with k, as it is (a compare-and-set on the version read),
+// then bumps the watch documents so every server reads them again. Only a
+// document a key of keys signed is signed again: one written without a
+// cluster key stays refused instead of turning valid under the new key.
+// It returns how many it signed, and the ids of those it refused.
+//
+// The list comes from a search, which sees a write only after the
+// index's next refresh (up to a second later). The resealers write just
+// before this runs, so the search can show a document at a version
+// already gone. On a conflict the document is read again in real time,
+// as AcceptRestore does: one a server wrote meanwhile is signed with the
+// new key already and is left as it is.
 func resignOld(ctx context.Context, c *store.Client, prefix string, k *ClusterKey, keys *KeySet, node string) (int, []string, error) {
 	index := ConfigIndex(prefix)
 	n := 0
 	var refused []string
-	for pass := range 5 {
-		docs, _, err := ReadAll(ctx, c, prefix)
-		if err != nil {
-			return n, refused, err
-		}
-		left := 0
-		for _, d := range docs {
+	docs, _, err := ReadAll(ctx, c, prefix)
+	if err != nil {
+		return n, refused, err
+	}
+	left := 0
+	for _, d := range docs {
+		for try := 1; ; try++ {
 			if macKID(d.Envelope.MAC) == k.ID() {
-				continue
+				break
 			}
 			if err := Verify(keys, d.ID, &d.Envelope); err != nil {
 				if !slices.Contains(refused, d.ID) {
 					refused = append(refused, d.ID)
 				}
-				continue
+				break
 			}
 			e := d.Envelope
 			e.WriteID, e.MAC = "", ""
 			if err := Sign(k, d.ID, &e); err != nil {
 				return n, refused, err
 			}
-			if _, err := c.PutIf(ctx, index, d.ID, &e, d.Version, false); err != nil {
-				if store.IsConflict(err) {
-					left++
-					continue
-				}
+			_, err := c.PutIf(ctx, index, d.ID, &e, d.Version, false)
+			if err == nil {
+				n++
+				break
+			}
+			if !store.IsConflict(err) {
 				return n, refused, fmt.Errorf("%s: %w", d.ID, err)
 			}
-			n++
+			if try == resignTries {
+				left++
+				break
+			}
+			if err := retryWait(ctx, try); err != nil {
+				return n, refused, err
+			}
+			again, err := c.MGet(ctx, []store.Ref{{Index: index, ID: d.ID}})
+			if err != nil {
+				return n, refused, fmt.Errorf("%s: %w", d.ID, err)
+			}
+			if len(again) == 0 || !again[0].Found {
+				break // deleted meanwhile: nothing to sign
+			}
+			var fresh Envelope
+			if json.Unmarshal(again[0].Source, &fresh) != nil || fresh.ID != d.ID {
+				if !slices.Contains(refused, d.ID) {
+					refused = append(refused, d.ID)
+				}
+				break
+			}
+			d.Envelope, d.Version = fresh, again[0].Version
 		}
-		if left == 0 {
-			break
-		}
-		if pass == 4 {
-			return n, refused, fmt.Errorf("%d shared documents kept changing while they were signed again; the rotation goes on from here when it is asked again", left)
-		}
-		if err := retryWait(ctx, pass+1); err != nil {
-			return n, refused, err
-		}
+	}
+	if left > 0 {
+		return n, refused, fmt.Errorf("%d shared documents kept changing while they were signed again; the rotation goes on from here when it is asked again", left)
 	}
 	h := NewHub(Options{NodeName: node})
 	h.Use(c, prefix)

@@ -53,6 +53,20 @@ an SBOM, signatures and build attestations ([check a download](install-packages.
 and the project holds the [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694)
 silver badge.
 
+### The Mythos review (December 2026)
+
+A deep audit of the whole code base on 28 November 2026 found 19 high and 75 medium
+findings. Once they were fixed, Claude Mythos 5.2 read the audit and the fixes again on
+2 December. It found no audit finding that was wrong, and no fix that opened a new
+security hole, but it did find a few gaps where fixes worked against each other or did less
+than they said. Those were fixed, and Mythos checked the code again after each round of
+fixes. The fourth check, on 3 December, found nothing medium or higher. All of it shipped in
+[0.4.3](https://github.com/jrsamsanchez/Signalith/releases/tag/v0.4.3).
+
+Mythos only reviewed the code: the fixes were written by other Claude models, the same way
+as the rest of Signalith. It is still a review done with AI, so the limits below apply to
+it too.
+
 ## What has not been checked
 
 - **The security reviews and audits are done with AI too.** They find real problems, but

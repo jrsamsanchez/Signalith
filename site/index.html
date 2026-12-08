@@ -44,7 +44,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.4.4",
+      "softwareVersion": "0.4.5",
       "keywords": "SIEM, open source SIEM, security monitoring, log management, threat detection, Sigma rules, MITRE ATT&CK, OpenSearch, Fluent Bit, risk-based alerting, AI",
       "featureList": ["Pipe-style search language and plain-English questions", "More than 3,900 tested SigmaHQ and Splunk Security Content detection rules", "Findings queue, risk-based alerting and investigation cases", "Threat intel feeds and vulnerability scanning", "Investigate with AI and a read-only MCP server for AI tools", "HTTPS, encryption, roles, single sign-on and audit logging by default"],
       "sameAs": ["https://github.com/jrsamsanchez/Signalith"],
@@ -128,9 +128,10 @@
     <nav class="nav__links" aria-label="Main">
       <a href="https://demo.signalith.io">Demo</a>
       <a href="#features">Features</a>
+      <a href="learn/">Learn</a>
       <a class="nav__opt" href="#query">Queries</a>
       <a class="nav__opt" href="#security">Security</a>
-      <a href="#soon">Coming soon</a>
+      <a class="nav__opt" href="#soon">Coming soon</a>
       <a href="#start">Get started</a>
       <a href="docs/">Docs</a>
     </nav>
@@ -144,6 +145,7 @@
   <nav class="nav__mobile" id="mobile-nav" aria-label="Menu" hidden>
     <a href="https://demo.signalith.io">Demo</a>
     <a href="#features">Features</a>
+    <a href="learn/">Learn: Signalith Fundamentals</a>
     <a href="#query">Queries</a>
     <a href="#security">Security</a>
     <a href="#soon">Coming soon</a>
@@ -545,13 +547,38 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
 
       <div class="start__panel" role="tabpanel" id="sp-windows" aria-labelledby="s-windows" hidden>
         <ol class="steps">
-          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.4/signalith-0.4.4-x64.msi">signalith-0.4.4-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest">latest release</a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
+          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.5/signalith-0.4.5-x64.msi">signalith-0.4.5-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest">latest release</a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
           <li><p>Double-click it and follow the steps. It downloads and sets up OpenSearch 3.9 on this computer, then installs and starts the <b>Signalith</b> and <b>SignalithOpenSearch</b> services, each under its own account. The first install downloads about 1 GB.</p></li>
           <li><p>Open a new PowerShell as Administrator and show the admin password, then open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning.</p>
 <div class="code"><pre><code>signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Windows password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
         </ol>
       </div>
       <p class="start__more"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>Full instructions, upgrades, checking a download and every setting are in the <a href="docs/getting-started/">documentation</a>. To add a second server later, see <a href="docs/multi-server/">Adding servers</a>, and for Kubernetes, the <a href="docs/kubernetes/">Helm chart</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Course -->
+<section class="section section--tight" id="learn">
+  <div class="wrap">
+    <div class="learn-teaser">
+      <div>
+        <p class="kicker">Free course</p>
+        <h2>Signalith Fundamentals</h2>
+        <p class="section__lede">Learn to run a SIEM by running one. Six hands-on modules on your own install, each ending in a lab whose answers are in the data, not the lessons. A practical final and a badge are being designed.</p>
+        <div class="hero__cta">
+          <a class="btn btn--primary btn--lg" href="learn/">Start the course<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+        </div>
+      </div>
+      <ol>
+        <li>Get Signalith running</li>
+        <li>Bring in your data</li>
+        <li>Search like an analyst</li>
+        <li>Detections that hold up</li>
+        <li>Investigate and respond</li>
+        <li>Run it safely</li>
+        <li class="is-final">Practical final (being designed)</li>
+      </ol>
     </div>
   </div>
 </section>
@@ -603,6 +630,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-clipboard"/></svg></span>
         <h3>How it is checked</h3>
         <p>Every change is a public pull request that must pass tests on Linux and Windows, fuzzing, static analysis and install tests. Each detection rule ships with test events that prove it fires, and security-sensitive changes get a security review.</p>
+        <p>In December 2026, Claude Mythos 5.2 reviewed the fixes from a deep audit of the whole code base (19 high and 75 medium findings), then checked the code again four times until it found nothing medium or higher. Mythos did the reviewing; other Claude models wrote the fixes, which shipped in 0.4.3.</p>
       </article>
       <article class="card">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg></span>
@@ -638,6 +666,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
     </div>
     <nav class="foot__links" aria-label="Footer">
       <a href="docs/">Documentation</a>
+      <a href="learn/">Signalith Fundamentals course</a>
       <a href="docs/query-language/">Query language</a>
       <a href="docs/comparison/">How it compares</a>
       <a href="docs/roadmap/">Roadmap</a>

@@ -1,0 +1,25 @@
+title: Volume shadow copies deleted with vssadmin
+id: 5f1c2a7e-8d4b-4c6e-9a51-0b7e3d2c9f10
+status: experimental
+description: >-
+  vssadmin deleting every shadow copy, the usual step before ransomware
+  encrypts a computer so it cannot be rolled back. Written for the Signalith
+  Fundamentals course.
+author: Signalith Fundamentals
+date: 2026-12-07
+tags:
+  - attack.impact
+  - attack.t1490
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: '\vssadmin.exe'
+    CommandLine|contains|all:
+      - 'delete'
+      - 'shadows'
+  condition: selection
+falsepositives:
+  - A backup product that clears old shadow copies on purpose
+level: high
