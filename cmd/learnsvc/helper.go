@@ -356,6 +356,10 @@ func goEnv() []string {
 // main, passed the required CI check, and changed learnsvc since the
 // running version. The version offered is kept in a root-owned file, and
 // an update installs exactly that version.
+// geteuid is a variable so that the rollback test runs in CI, where tests
+// are not root; everything it touches is under the test's own directory.
+var geteuid = os.Geteuid
+
 var (
 	githubAPI  = "https://api.github.com"
 	githubRepo = "jrsamsanchez/Signalith"
@@ -877,7 +881,7 @@ func rollBack(state *os.Root) error {
 // helperRecover runs at boot before the service: an update that a reboot
 // or a crash interrupted is rolled back.
 func helperRecover() error {
-	if os.Geteuid() != 0 {
+	if geteuid() != 0 {
 		return errors.New("the helper runs as root")
 	}
 	state, err := openState()

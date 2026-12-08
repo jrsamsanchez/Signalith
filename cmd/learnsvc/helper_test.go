@@ -189,12 +189,12 @@ func newHelperFS(t *testing.T) *helperFS {
 	for i, p := range saved {
 		old[i] = *p
 	}
-	oldRun := run
+	oldRun, oldEuid := run, geteuid
 	t.Cleanup(func() {
 		for i, p := range saved {
 			*p = old[i]
 		}
-		run = oldRun
+		run, geteuid = oldRun, oldEuid
 	})
 	stateDir = filepath.Join(h.dir, "state")
 	binPath = filepath.Join(h.dir, "bin", "learnsvc")
@@ -203,6 +203,7 @@ func newHelperFS(t *testing.T) *helperFS {
 	offeredRoot = filepath.Join(h.dir, "etc", "offered")
 	awaitingRoot = filepath.Join(h.dir, "etc", "awaiting")
 	serviceUser = u.Username
+	geteuid = func() int { return 0 }
 	for _, d := range []string{stateDir, filepath.Dir(binPath), rollbackDir, filepath.Dir(latchFile)} {
 		os.MkdirAll(d, 0o700)
 	}
