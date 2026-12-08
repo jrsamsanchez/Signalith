@@ -199,5 +199,6 @@ nav:
   - Roadmap: roadmap.md
   - Project:
       - Built with AI: built-with-ai.md
-      - Privacy (website and docs): privacy.md
+      - Privacy (website, docs and course): privacy.md
+      - Course sign-up service: learn-service.md
       - Releasing: releasing.md

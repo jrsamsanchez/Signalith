@@ -47,3 +47,4 @@ deploy/agent/** text eol=lf
 # keep them so on Windows too.
 site/assets/vendor/goatcounter-count.js text eol=lf
 docs/assets/vendor/goatcounter-count.js text eol=lf
+deploy/learnsvc/cloud-init.yaml text eol=lf

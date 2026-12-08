@@ -1,0 +1,35 @@
+/* Copyright 2026 The Signalith authors
+   SPDX-License-Identifier: Apache-2.0 */
+:root { color-scheme: light dark; --bg: #f6f7fb; --card: #fff; --text: #14161f; --muted: #5b6072; --line: #dfe2ec; --brand: #4f46e5; --bad: #c0262d; --ok: #137a43; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d0f17; --card: #161927; --text: #e8eaf3; --muted: #a2a7bb; --line: #2a2f45; --brand: #8e90ff; --bad: #ff6b70; --ok: #4ad08a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.top { padding: 18px 20px; }
+.brand { display: inline-flex; gap: 8px; align-items: center; color: inherit; text-decoration: none; font-weight: 650; }
+.card { max-width: 560px; margin: 8px auto 24px; padding: 28px 24px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+h1 { font-size: 24px; margin: 0 0 12px; }
+h2 { font-size: 17px; margin: 26px 0 8px; }
+label { display: block; font-weight: 600; margin: 16px 0 6px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; }
+input[type=email], input[type=password], input:not([type]), input[type=file] { width: 100%; padding: 11px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: inherit; }
+.btn { display: inline-block; margin-top: 16px; padding: 11px 18px; font: inherit; font-weight: 600; color: #fff; background: var(--brand); border: 0; border-radius: 9px; cursor: pointer; }
+.btn[disabled] { opacity: .55; cursor: progress; }
+.btn--small { margin-top: 8px; padding: 8px 12px; font-size: 14px; }
+.btn--bad { background: var(--bad); }
+.btn--ghost { background: transparent; color: var(--brand); border: 1px solid var(--line); }
+.msg { min-height: 1.5em; margin: 16px 0 0; }
+.msg.is-bad { color: var(--bad); }
+.msg.is-ok { color: var(--ok); }
+.small { font-size: 14px; color: var(--muted); }
+.code { font: 15px/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; word-break: break-all; padding: 12px; border: 1px dashed var(--line); border-radius: 9px; }
+code { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+.steps { padding-left: 20px; }
+.steps li { margin: 0 0 18px; }
+.steps li.is-done { color: var(--muted); }
+.steps li.is-done b::after { content: " ✓"; color: var(--ok); }
+.counts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; }
+.counts dd { margin: 0; font-weight: 650; text-align: right; }
+.actions { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.more { margin-top: 22px; }
+.foot { text-align: center; font-size: 14px; color: var(--muted); padding-bottom: 28px; }
+.foot a, .card a { color: var(--brand); }

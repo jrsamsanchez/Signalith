@@ -58,7 +58,20 @@ tab, so fix those before you tag.
    and `docker-compose.server.yml`, then run `python3 tools/learn/build.py` (the course
    pages name the release they were checked against, read from that file, and a test
    fails until they are rebuilt). The Release workflow refuses a tag whose quick start
-   names another version, so someone who checks out the tag runs that release. Merge it
+   names another version, so someone who checks out the tag runs that release. In the
+   same commit, set `LEARNSVC=v<version>` in `deploy/learnsvc/cloud-init.yaml` and add a
+   line to the release notes with that file's SHA-256, worded
+   `Course sign-up server cloud config (deploy/learnsvc/cloud-init.yaml) SHA-256: <hash>`
+   (`sha256sum deploy/learnsvc/cloud-init.yaml`, after setting `LEARNSVC`): the [course sign-up server](learn-service.md) is
+   built from the file at the tag, and its owner compares the hash on a phone. A test
+   fails until both are set, so a change to that file between releases waits for the
+   next release commit. For each release tag, the separate **Learn server release**
+   workflow checks that the Go module proxy holds the tagged commit (if it fails, do
+   not build a learn server from that release), then waits for the owner's approval in
+   the `learn-release` environment. The release itself never waits for it. The owner
+   approves it (Review deployments, on that run's page) only for a release they made;
+   until then the learn server does not offer that release. A run nobody approves
+   turns red after 30 days, which is harmless. Merge it
    and wait for CI on `main` to pass. Until the tag's image is published, which takes
    about an hour, `docker compose pull` on `main` cannot find the new image yet, so tag
    soon after merging.
