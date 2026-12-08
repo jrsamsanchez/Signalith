@@ -4,7 +4,9 @@
 package repocheck
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -342,6 +344,98 @@ func TestCourseAnswerRulesAgree(t *testing.T) {
 	cmd := exec.Command(node, filepath.Join("..", "..", "tools", "learn", "normcheck.mjs"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestCoursePassCheck: the page's course pass check takes a pass signed
+// the way the sign-up server signs one and refuses every broken one.
+func TestCoursePassCheck(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("node is needed to check the course pass rules")
+		}
+		t.Skip("node not installed")
+	}
+	cmd := exec.Command(node, filepath.Join("..", "..", "tools", "learn", "passcheck.mjs"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestCourseEmailStep: with a pass key listed, module pages carry the email
+// step and the landing page starts at the sign-up server; with none listed
+// (as committed until the server is live) the pages have no trace of it.
+func TestCourseEmailStep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the generator is run on Linux and macOS")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("python3 is needed to build the course pages")
+		}
+		t.Skip("python3 not installed")
+	}
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(pub)
+	kid := hex.EncodeToString(sum[:])[:16]
+	x := base64.RawURLEncoding.EncodeToString(pub)
+	keys := filepath.Join(t.TempDir(), "keys.json")
+	build := func(list, page string) (string, error) {
+		if err := os.WriteFile(keys, []byte(list), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(python, filepath.Join("..", "..", "tools", "learn", "build.py"), "--print", page)
+		cmd.Env = append(os.Environ(), "SIGNALITH_LEARN_PASS_KEYS="+keys, "PYTHONDONTWRITEBYTECODE=1")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	on := `{"keys":[{"kid":"` + kid + `","x":"` + x + `"}]}`
+	module, err := build(on, "site/learn/search/index.html")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, module)
+	}
+	for _, want := range []string{
+		`<script src="../../assets/learn-gate.js" data-page="module" data-keys="[{&quot;kid&quot;:&quot;` + kid + `&quot;,&quot;x&quot;:&quot;` + x + `&quot;}]"></script>`,
+		`<section class="gate"`,
+		`href="https://learn.signalith.io/start/"`,
+		`public repository`,
+	} {
+		if !strings.Contains(module, want) {
+			t.Errorf("a module page built with a pass key lacks %q", want)
+		}
+	}
+	// The gate script must run before the body is drawn: in the head, not deferred.
+	if i, j := strings.Index(module, "learn-gate.js"), strings.Index(module, "</head>"); i < 0 || i > j {
+		t.Error("learn-gate.js is not in the page head")
+	}
+	landing, err := build(on, "site/learn/index.html")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, landing)
+	}
+	if !strings.Contains(landing, `href="https://learn.signalith.io/start/" data-start="get-running/"`) || strings.Contains(landing, `<section class="gate"`) {
+		t.Error("the landing page built with a pass key should start at the sign-up server and have no gate panel")
+	}
+	if out, err := build(on, "site/learn/pass-keys.json"); err != nil || !strings.Contains(out, kid) {
+		t.Errorf("the published key list lacks the key: %v\n%s", err, out)
+	}
+	// A key whose id is not its own hash is refused, so a pasted key cannot
+	// carry another key's name.
+	if out, err := build(`{"keys":[{"kid":"0123456789abcdef","x":"`+x+`"}]}`, "site/learn/index.html"); err == nil {
+		t.Errorf("a key with a wrong id was accepted:\n%.200s", out)
+	}
+	for _, page := range []string{"site/learn/search/index.html", "site/learn/index.html"} {
+		off, err := build(`{"keys":[]}`, page)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, off)
+		}
+		if strings.Contains(off, "learn-gate") || strings.Contains(off, "learn.signalith.io") || strings.Contains(off, `class="gate`) {
+			t.Errorf("%s built without a pass key mentions the email step", page)
+		}
 	}
 }
 
