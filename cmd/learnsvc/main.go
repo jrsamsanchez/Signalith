@@ -54,8 +54,10 @@ const (
 	mailUser  = "learn@signalith.io"
 	modPath   = "github.com/jrsamsanchez/signalith"
 	cloudInit = "/etc/learnsvc/cloud-init.sha256"
-	// The setup code is shown through agetty's /run/issue.d (tmpfs), so it
-	// is never written to disk.
+	// The setup code is kept in /run (tmpfs), so it is never written to
+	// disk. The login screen finds it through a link in /etc/issue.d that
+	// the first-boot script makes: agetty reads /run/issue.d itself only
+	// when there is no /etc/issue.
 	issueFile = "/run/issue.d/learnsvc-setup.issue"
 )
 

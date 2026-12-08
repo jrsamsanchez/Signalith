@@ -343,6 +343,11 @@ write_files:
       passwd -l root
       next "console only, no serial login"
       systemctl mask serial-getty@ttyS0.service
+      # The login screen reads /etc/issue.d, and /run/issue.d only when there
+      # is no /etc/issue (Ubuntu has one). The setup code stays in /run, off
+      # the disk; this link is how the login screen finds it.
+      mkdir -p /etc/issue.d
+      ln -sfn /run/issue.d/learnsvc-setup.issue /etc/issue.d/learnsvc-setup.issue
       next "firewall"
       nft -f /etc/nftables.conf
       systemctl enable nftables

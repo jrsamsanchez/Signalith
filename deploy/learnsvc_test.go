@@ -71,6 +71,8 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		"OnFailure=learnsvc-failed@%n.service",
 		"learnsvc helper recover",
 		"learnsvc-relock.timer",
+		// agetty reads /run/issue.d only when /etc/issue is missing.
+		"ln -sfn /run/issue.d/learnsvc-setup.issue /etc/issue.d/learnsvc-setup.issue",
 		"NoExecPaths=/",
 		"runcmd:\n  - [/usr/local/sbin/learnsvc-firstboot]\n",
 	} {
