@@ -51,7 +51,7 @@ jobs:
           df -h /
       - name: Start Greenbone
         # Usually about 4 minutes; a hang fails here so the logs show why.
-        timeout-minutes: 45
+        timeout-minutes: 50
         run: |
           mkdir -p "$GVMD_SOCKET_DIR" && chmod 777 "$GVMD_SOCKET_DIR"
           sudo install -d -m 700 "$SIGNALITH_OPENVAS_LOGIN_DIR"
@@ -60,9 +60,10 @@ jobs:
           ssh-keygen -q -t ed25519 -N '' -C signalith-scan -f deploy/ci/greenbone/keys/scan
           # Greenbone's registry sometimes stalls partway through the
           # large scap-data image; a fresh try picks up where it stopped.
-          for i in 1 2 3 4; do
-            timeout 6m $COMPOSE pull --quiet && break
-            [ "$i" -lt 4 ] || { echo "Greenbone's images did not download" >&2; exit 1; }
+          # scap-data alone can take 10 minutes when all is well.
+          for i in 1 2; do
+            timeout 20m $COMPOSE pull --quiet && break
+            [ "$i" -lt 2 ] || { echo "Greenbone's images did not download" >&2; exit 1; }
             echo "Download stalled; trying again ($i)"
           done
           $COMPOSE up -d
