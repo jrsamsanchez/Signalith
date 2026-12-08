@@ -78,7 +78,9 @@ fi
 umask 077
 mkdir -p "$out"
 printf '%s' "$pw" >"$file.new"
-chown 65532:65532 "$file.new"
+# chmod before chown: once the file is Signalith's, root without
+# CAP_FOWNER may no longer change its mode.
 chmod 400 "$file.new"
+chown 65532:65532 "$file.new"
 mv -f "$file.new" "$file"
 echo "Made Signalith's OpenVAS login, signalith, and its password file"
