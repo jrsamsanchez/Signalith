@@ -57,16 +57,17 @@ func goodRelease(files string) map[string]string {
 		repoAPI + "/commits/v0.4.7":           `{"sha":"` + relSHA + `"}`,
 		repoAPI + "/releases/latest":          `{"tag_name":"v0.4.7","draft":false,"prerelease":false}`,
 		repoAPI + "/compare/main..." + relSHA: `{"status":"behind"}`,
-		repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100":               `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
-		repoAPI + "/actions/workflows/release.yml/runs?event=push&head_sha=" + relSHA + "&per_page=20": `{"workflow_runs":[{"id":7,"head_sha":"` + relSHA + `","head_branch":"v0.4.7","event":"push","path":".github/workflows/release.yml"}]}`,
-		repoAPI + "/actions/runs/7/approvals":                                                          `[{"state":"approved","environments":[{"name":"learn-release"}],"user":{"id":109085596}}]`,
-		repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300":                                      `{"files":[` + files + `]}`,
+		repoAPI + "/commits/" + relSHA + "/check-runs?check_name=ci-passed&per_page=100":                                   `{"check_runs":[{"name":"ci-passed","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}`,
+		repoAPI + "/actions/workflows/learn-release.yml/runs?event=push&branch=v0.4.7&head_sha=" + relSHA + "&per_page=20": `{"workflow_runs":[{"id":7,"head_sha":"` + relSHA + `","head_branch":"v0.4.7","event":"push","path":".github/workflows/learn-release.yml"}]}`,
+		repoAPI + "/actions/runs/7/approvals":                     `[{"state":"approved","environments":[{"name":"learn-release"}],"user":{"id":109085596}}]`,
+		repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300": `{"files":[` + files + `]}`,
 	}
 }
 
 // A release is offered only when it is published, on main, green, newer,
 // and changes learnsvc (S-06, S-15).
 func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
+	newHelperFS(t)
 	ctx := context.Background()
 	learn := `{"filename":"docs/x.md"},{"filename":"internal/learnsvc/gate.go"}`
 	fakeGitHub(t, goodRelease(learn))
@@ -103,6 +104,9 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 	if v, err := newer(ctx, "v0.4.6"); err != nil || v != "" {
 		t.Fatalf("an unapproved release: %q %v", v, err)
 	}
+	if b, err := os.ReadFile(awaitingRoot); err != nil || string(b) != "v0.4.7\n" {
+		t.Fatalf("the waiting release is not shown: %q %v", b, err)
+	}
 	if _, _, err := vetRelease(ctx, "v0.4.6", "v0.4.7"); !errors.Is(err, errNotApproved) {
 		t.Fatalf("install of an unapproved release: %v", err)
 	}
@@ -117,7 +121,7 @@ func TestOnlyACheckedReleaseIsOffered(t *testing.T) {
 		"approved by other": {repoAPI + "/actions/runs/7/approvals", `[{"state":"approved","environments":[{"name":"learn-release"}],"user":{"id":1}}]`},
 		"other env":         {repoAPI + "/actions/runs/7/approvals", `[{"state":"approved","environments":[{"name":"release"}],"user":{"id":109085596}}]`},
 		"rejected":          {repoAPI + "/actions/runs/7/approvals", `[{"state":"rejected","environments":[{"name":"learn-release"}],"user":{"id":109085596}}]`},
-		"other run":         {repoAPI + "/actions/workflows/release.yml/runs?event=push&head_sha=" + relSHA + "&per_page=20", `{"workflow_runs":[{"id":7,"head_sha":"` + relSHA + `","head_branch":"main","event":"push","path":".github/workflows/release.yml"}]}`},
+		"other run":         {repoAPI + "/actions/workflows/learn-release.yml/runs?event=push&branch=v0.4.7&head_sha=" + relSHA + "&per_page=20", `{"workflow_runs":[{"id":7,"head_sha":"` + relSHA + `","head_branch":"main","event":"push","path":".github/workflows/learn-release.yml"}]}`},
 		"no commit":         {repoAPI + "/commits/v0.4.7", `{"sha":"main"}`},
 		"no answer":         {repoAPI + "/compare/v0.4.6..." + relSHA + "?per_page=300", ""},
 		"bad answer":        {repoAPI + "/releases/latest", `{`},
@@ -180,7 +184,7 @@ func newHelperFS(t *testing.T) *helperFS {
 		t.Skip(err)
 	}
 	h := &helperFS{dir: t.TempDir()}
-	saved := []*string{&stateDir, &binPath, &latchFile, &rollbackDir, &offeredRoot, &serviceUser}
+	saved := []*string{&stateDir, &binPath, &latchFile, &rollbackDir, &offeredRoot, &awaitingRoot, &serviceUser}
 	old := make([]string, len(saved))
 	for i, p := range saved {
 		old[i] = *p
@@ -197,6 +201,7 @@ func newHelperFS(t *testing.T) *helperFS {
 	latchFile = filepath.Join(h.dir, "etc", "setup-done")
 	rollbackDir = filepath.Join(h.dir, "rollback")
 	offeredRoot = filepath.Join(h.dir, "etc", "offered")
+	awaitingRoot = filepath.Join(h.dir, "etc", "awaiting")
 	serviceUser = u.Username
 	for _, d := range []string{stateDir, filepath.Dir(binPath), rollbackDir, filepath.Dir(latchFile)} {
 		os.MkdirAll(d, 0o700)

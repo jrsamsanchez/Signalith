@@ -72,7 +72,7 @@
         const ch = await call('/v1/challenge');
         const solution = await solve(ch.challenge, ch.bits);
         await call(path, Object.assign({ email, challenge: ch.challenge, solution }, extra ? extra() : {}));
-        say('Check your inbox for a link from learn@signalith.io. It works for 30 minutes. If nothing arrives in a few minutes, look in spam.', 'ok');
+        say('Check your inbox for a link from learn@signalith.io. It works for 30 minutes. If nothing arrives in a few minutes, look in spam. Still nothing after an hour? Try again tomorrow: on a very busy day the server holds some mail back.', 'ok');
       });
     });
   }
@@ -293,6 +293,8 @@
         $('o-install').textContent = 'Install ' + status.offered + ' *';
         $('o-notes').hidden = $('o-install').hidden;
         if (/^v\d+\.\d+\.\d+$/.test(status.offered || '')) $('o-notes').href = 'https://github.com/jrsamsanchez/Signalith/releases/tag/' + status.offered;
+        $('o-awaiting').hidden = !status.awaiting;
+        $('o-awaiting').textContent = status.awaiting ? `Release ${status.awaiting} is published and waits for your approval on GitHub (the learn-approval job of its "Learn server release" run). Approve it only if you made that release.` : '';
         $('o-keys').replaceChildren(...(status.passkeys || []).map((k) => {
           const li = document.createElement('li');
           li.textContent = k.name + (k.hardware ? ' (hardware key)' : ' (synced passkey)') + ' ';

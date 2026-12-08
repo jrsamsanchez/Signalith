@@ -26,6 +26,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
@@ -54,6 +55,8 @@ var (
 	rollbackDir = "/var/lib/learnsvc-rollback"
 	// offeredRoot is the version on offer, written only by root.
 	offeredRoot = "/etc/learnsvc/offered"
+	// awaitingRoot names a release that waits for the owner's approval.
+	awaitingRoot = "/etc/learnsvc/awaiting"
 )
 
 // run runs a system command (a variable so tests can record instead).
@@ -356,7 +359,9 @@ func goEnv() []string {
 var (
 	githubAPI  = "https://api.github.com"
 	githubRepo = "jrsamsanchez/Signalith"
-	apiClient  = &http.Client{Timeout: 30 * time.Second}
+	// Redirects are refused: a renamed account or repository must stop
+	// updates loudly, not follow the old name to someone else (W-09).
+	apiClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 )
 
 // learnsvcFiles are the paths whose change makes a release worth
@@ -427,16 +432,18 @@ func vetRelease(ctx context.Context, cur, tag string) (sha string, changed bool,
 }
 
 // The owner's GitHub account, and the environment whose required reviewer
-// that account is: the release run's learn-approval job waits there.
+// that account is: the Learn server release run's learn-approval job
+// (.github/workflows/learn-release.yml) waits there.
 const (
 	ownerGitHubID   = 109085596
 	learnReleaseEnv = "learn-release"
 )
 
-// ownerApproved checks that the owner, and nobody else, approved the
-// release run of this tag at this commit for the learn server. A token
-// that can push tags or run workflows cannot give that approval; only the
-// owner's own account can (S-06).
+// ownerApproved checks that the owner's account approved the Learn server
+// release run of this tag at this commit (S-06). Write access to the
+// repository or a workflow cannot give that approval; the owner's account
+// can, including any token or app that acts as it (W-03, see
+// docs/learn-service.md).
 func ownerApproved(ctx context.Context, tag, sha string) error {
 	var runs struct {
 		Runs []struct {
@@ -447,11 +454,11 @@ func ownerApproved(ctx context.Context, tag, sha string) error {
 			Path   string `json:"path"`
 		} `json:"workflow_runs"`
 	}
-	if err := getJSON(ctx, "/repos/"+githubRepo+"/actions/workflows/release.yml/runs?event=push&head_sha="+sha+"&per_page=20", &runs); err != nil {
+	if err := getJSON(ctx, "/repos/"+githubRepo+"/actions/workflows/learn-release.yml/runs?event=push&branch="+url.QueryEscape(tag)+"&head_sha="+sha+"&per_page=20", &runs); err != nil {
 		return err
 	}
 	for _, r := range runs.Runs {
-		if r.SHA != sha || r.Branch != tag || r.Event != "push" || !strings.HasPrefix(r.Path, ".github/workflows/release.yml") {
+		if r.SHA != sha || r.Branch != tag || r.Event != "push" || !strings.HasPrefix(r.Path, ".github/workflows/learn-release.yml") {
 			continue
 		}
 		var approvals []struct {
@@ -482,7 +489,7 @@ func ownerApproved(ctx context.Context, tag, sha string) error {
 
 // errNotApproved: the release waits for the owner's approval; it is not
 // offered yet, and that is not a failure of the daily check.
-var errNotApproved = errors.New("not approved for the learn server yet: approve its release run's learn-approval job on GitHub")
+var errNotApproved = errors.New("not approved for the learn server yet: approve the learn-approval job of its Learn server release run on GitHub")
 
 func validSHA(s string) bool {
 	if len(s) != 40 {
@@ -612,12 +619,16 @@ func newer(ctx context.Context, cur string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	os.Remove(awaitingRoot)
 	lv, _ := parseVersion(latest)
 	if c, ok := parseVersion(cur); ok && !c.less(lv) {
 		return "", nil
 	}
 	sha, changed, err := vetRelease(ctx, cur, latest)
 	if errors.Is(err, errNotApproved) {
+		// Shown on the owner page and in the digest, so an approval that
+		// is missing or cannot be found is not silent (W-05).
+		writeRoot(awaitingRoot, []byte(latest+"\n"), 0o644)
 		return "", nil
 	}
 	if err != nil || !changed {
@@ -718,6 +729,10 @@ func update(log *slog.Logger) error {
 	var sha string
 	if err == nil {
 		sha, _, err = vetRelease(ctx, cur, v)
+	}
+	if err == nil {
+		// Always, whatever the changed-files comparison said (W-08).
+		err = ownerApproved(ctx, v, sha)
 	}
 	if err == nil {
 		err = sameOrigin(ctx, v, sha)

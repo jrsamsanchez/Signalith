@@ -432,7 +432,7 @@ func (s *Server) ownerStatus(r *http.Request, in map[string]any) (any, error) {
 	head, entries, _ := s.Owner.Store.EventHead(ctx)
 	return map[string]any{
 		"counts": c, "passkeys": keys, "paused": string(paused), "backup_recipient": string(rcp),
-		"backup_key_at": string(keyAt), "version": s.Version, "offered": s.Jobs.offered(),
+		"backup_key_at": string(keyAt), "version": s.Version, "offered": s.Jobs.offered(), "awaiting": s.Jobs.Awaiting(),
 		"event_head": head, "events": entries, "pass_key": s.passKeyInfo(),
 		"owner_mail_waiting": OwnerMailWaiting(ctx, s.Owner.Store),
 	}, nil

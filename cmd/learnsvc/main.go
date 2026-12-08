@@ -173,7 +173,7 @@ func serve(log *slog.Logger) error {
 	hash, _ := os.ReadFile(cloudInit)
 	owner := &learnsvc.Owner{Store: st, Keys: keys, RPID: rpID, Origin: origin}
 	setup := &learnsvc.Setup{Store: st, Keys: keys, Owner: owner, CodeFile: codeFile(), Requests: requestsDir(), CloudInitHash: strings.TrimSpace(string(hash))}
-	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredRoot, UpgradeStamp: "/var/lib/apt/periodic/upgrade-stamp", UpdateStamp: "/var/lib/apt/periodic/update-stamp", NoteFile: helperNoteFile(), Log: log}
+	jobs := &learnsvc.Jobs{Store: st, Keys: keys, KeysDir: keysDir, BackupDir: filepath.Join(stateDir, "backups"), TmpDir: "/run/learnsvc/tmp", Version: version(), UpdateFile: offeredRoot, AwaitingFile: awaitingRoot, UpgradeStamp: "/var/lib/apt/periodic/upgrade-stamp", UpdateStamp: "/var/lib/apt/periodic/update-stamp", NoteFile: helperNoteFile(), Log: log}
 	mailer := &learnsvc.Mailer{
 		Store: st, Keys: keys, BaseURL: origin, Log: log,
 		Owner: st.OwnerAddress,

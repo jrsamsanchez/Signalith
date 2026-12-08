@@ -35,6 +35,9 @@ type Jobs struct {
 	TmpDir     string
 	Version    string
 	UpdateFile string // written by the root helper: the version on offer
+	// AwaitingFile, written by the root helper, names a release that
+	// waits for the owner's approval on GitHub.
+	AwaitingFile string
 	// UpgradeStamp and UpdateStamp are the files apt's daily run touches
 	// after an upgrade and after a package list update.
 	UpgradeStamp string
@@ -228,6 +231,9 @@ func (j *Jobs) Digest(ctx context.Context) error {
 		v, _, _ := j.Store.GetState(ctx, "paused")
 		fmt.Fprintf(&b, "\nNEW SIGN-UPS ARE PAUSED: %s\n", v)
 	}
+	if v := j.Awaiting(); v != "" {
+		fmt.Fprintf(&b, "\nRelease %s is published and waits for your approval on GitHub (the learn-approval job of its \"Learn server release\" run). Approve it only if you made that release.\n", v)
+	}
 	if v := j.offered(); v != "" && v != j.Version {
 		fmt.Fprintf(&b, "\nVersion %s is available (running %s). Install it on the owner page with your hardware key.\n", v, j.Version)
 	}
@@ -262,11 +268,16 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	})
 }
 
-func (j *Jobs) offered() string {
-	if j.UpdateFile == "" {
+func (j *Jobs) offered() string { return readVersionFile(j.UpdateFile) }
+
+// Awaiting is the release that waits for the owner's approval, if any.
+func (j *Jobs) Awaiting() string { return readVersionFile(j.AwaitingFile) }
+
+func readVersionFile(path string) string {
+	if path == "" {
 		return ""
 	}
-	b, err := os.ReadFile(j.UpdateFile)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}

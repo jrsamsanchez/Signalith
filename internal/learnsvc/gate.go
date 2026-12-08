@@ -401,9 +401,9 @@ func domainOf(addr string) string { return addr[strings.LastIndexByte(addr, '@')
 func budgetAlert(tx *sql.Tx, k *Keys, now time.Time, class string, used, budget int) error {
 	day := now.UTC().Format("2006-01-02")
 	for _, step := range []struct {
-		pct  int
-		text string
-	}{{80, "reached 80% of"}, {100, "used up"}} {
+		pct        int
+		text, more string
+	}{{80, "reached 80% of", ""}, {100, "used up", " Until the day's window moves on, those learners are turned away silently: their page tells them to try again tomorrow if nothing comes."}} {
 		if used*100 < budget*step.pct {
 			continue
 		}
@@ -416,7 +416,7 @@ func budgetAlert(tx *sql.Tx, k *Keys, now time.Time, class string, used, budget 
 		if err := setState(tx, key, []byte(day)); err != nil {
 			return err
 		}
-		if err := alert(tx, k, now, "budget."+class, fmt.Sprintf("Sign-up mail to %s addresses %s today's budget (%d).", class, step.text, budget)); err != nil {
+		if err := alert(tx, k, now, "budget."+class, fmt.Sprintf("Sign-up mail to %s addresses %s today's budget (%d).%s", class, step.text, budget, step.more)); err != nil {
 			return err
 		}
 	}

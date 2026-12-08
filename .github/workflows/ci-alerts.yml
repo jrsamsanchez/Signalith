@@ -82,6 +82,9 @@ jobs:
           fi
           body="$WORKFLOW ended with \"$CONCLUSION\" on main at ${SHA::7} ($EVENT run): $RUN_URL"
           if [ -n "$open" ]; then
+            # The learn server watch fails every 15 minutes while the
+            # server is down: one issue per outage, not a mail each time.
+            [ "$WORKFLOW" = "Learn server watch" ] && exit 0
             gh issue comment "$open" --body "Failed again. $body"
           else
             gh label create ci-red --color B60205 --description "A workflow is failing on main" --force >/dev/null

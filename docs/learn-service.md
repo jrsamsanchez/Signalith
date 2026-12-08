@@ -52,13 +52,20 @@ the Go module proxy's copy of that version is the same commit. Pressing
   new version does not answer as itself and pass a self-test within a minute, or the
   server restarts in the middle, the old version and database come back. Either way
   the owner gets a mail.
-  A release is offered only after the owner approved it on GitHub as well: each
-  release run ends with a `learn-approval` job that waits in the `learn-release`
-  environment, whose only reviewer is the owner. The server reads that approval from
-  GitHub and checks that the owner's own account gave it, so a token that can push
-  tags or run workflows cannot approve an update. Note what remains: the owner's
-  GitHub account, plus the owner's tap on Install, can run code as root on the
-  server. Guard the GitHub account accordingly.
+  A release is offered only after the owner approved it on GitHub as well: for
+  each release tag, the **Learn server release** workflow checks that the Go module
+  proxy holds the tagged commit, then waits in the `learn-release` environment,
+  whose only reviewer is the owner. The server reads that approval from GitHub and
+  checks it was given by the owner's account, for that tag and commit. Until then
+  the owner page and the digest say that the release waits for approval.
+  **What this means, in plain words:** the owner's GitHub account can put code on
+  this server that runs as root. That includes any token or app that acts as the
+  account: a classic personal access token with the `repo` scope, a fine-grained
+  token allowed to write deployments here, or an app authorized to act for it. A
+  push to the repository or a workflow cannot approve, but those can. Approving
+  means "I made this release". Never approve a request you did not expect, and
+  never rename the account or the repository while a server runs (updates would
+  stop).
 - **Operating system.** Ubuntu's security updates install themselves each night, and
   the server restarts at 04:40 UTC when one needs it. Caddy updates from Caddy's own
   signed package repository, which therefore is trusted with the server too. The
@@ -69,11 +76,31 @@ the Go module proxy's copy of that version is the same commit. Pressing
 
 ## Building the server
 
-Once, before the first server, in the repository's **Settings → Environments**:
-create an environment named `learn-release`, add yourself under **Required
-reviewers** (leave **Prevent self-review** off: you are the only reviewer), and under **Deployment branches and tags** allow only tags matching
-`v*`. Then in `.github/workflows/learn-watch.yml` the watch is switched on (`WATCH:
-'on'`) in the pull request that puts the server live.
+Once, before the first server, on github.com in a phone browser (the GitHub app
+does not show these pages):
+
+1. **Settings → Environments → New environment**, name `learn-release`. Tick
+   **Required reviewers** and add yourself; leave **Prevent self-review** off (you
+   are the only reviewer and you push the tags); untick **Allow administrators to
+   bypass configured protection rules**; under **Deployment branches and tags**
+   choose **Selected branches and tags** and add the tag rule `v*`. Save.
+2. **Settings → Branches** (or **Rules → Rulesets**) for `main`: require a pull
+   request, require the `ci-passed` check, block force pushes, and allow no bypass.
+   Otherwise anyone with write access can put a commit into your next release.
+3. **Settings → Rules → Rulesets → New tag ruleset** for `v*`: block updates and
+   deletions, so a release tag can never be moved.
+4. Your account's **Settings → Developer settings → Personal access tokens**
+   (both kinds) and **Settings → Applications** (authorized OAuth and GitHub apps):
+   delete every token and app you do not use, and any that may act on this
+   repository with the `repo` scope or deployment rights. Each of them could approve
+   a learn server update as you.
+
+If the environment is made after a release was tagged, that release's run passed
+without asking anyone: open its **Learn server release** run, press **Re-run all
+jobs**, and approve.
+
+The outside watch (`.github/workflows/learn-watch.yml`) gets its schedule in the
+pull request that puts the server live.
 
 The first release that can build the server is the one after 0.4.5.
 
@@ -105,8 +132,10 @@ It must match the one in the release notes of the release you used.
 
 **GitHub opened a "Red on main: Learn server watch" issue, or the daily digest did
 not arrive.** A GitHub workflow checks the server from outside every 15 minutes and
-opens that issue when it does not answer or its mail is stuck; it closes the issue
-when the server is fine again. A missing digest (it comes at 13:00 UTC) is the other
+opens that issue once when it does not answer or its mail is stuck; it closes the
+issue when the server is fine again. GitHub turns that schedule off after 60 days
+without activity in the repository (and mails you); the digest is the second
+signal. A missing digest (it comes at 13:00 UTC) is the other
 sign. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
 (restart it in the Hetzner Console); `"mail_ok":false` means mail is stuck (check the
 mail account's app password on the owner page).
