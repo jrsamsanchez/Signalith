@@ -885,6 +885,13 @@ func helperRecover() error {
 		return errors.New("the helper runs as root")
 	}
 	state, err := openState()
+	if errors.Is(err, os.ErrNotExist) {
+		// The very first start: systemd makes the state folder only when
+		// the service itself starts, after this. Nothing can be pending.
+		if _, perr := os.Lstat(filepath.Join(rollbackDir, "pending")); errors.Is(perr, os.ErrNotExist) {
+			return nil
+		}
+	}
 	if err != nil {
 		return err
 	}

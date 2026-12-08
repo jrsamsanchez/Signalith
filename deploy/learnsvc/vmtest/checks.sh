@@ -28,7 +28,10 @@ finish() {
 }
 mark='setup code (works until'
 issue=/run/issue.d/learnsvc-setup.issue
-code_is_shown() { grep -q "$mark" "$issue" 2>/dev/null && agetty --show-issue 2>/dev/null | grep -q "$mark"; }
+# agetty prints the login screen's text only to a terminal, so it gets one.
+code_is_shown() { grep -q "$mark" "$issue" 2>/dev/null && script -qec 'agetty --show-issue' /dev/null 2>/dev/null | grep -q "$mark"; }
+# The firewall: the rules are loaded now and will be at every boot.
+firewall_on() { nft list ruleset | grep -q 'hook input priority .*policy drop' && nft list ruleset | grep -q 'hook output priority .*policy drop' && systemctl is-enabled -q nftables.service; }
 no_sshd() { local r=0; pgrep -x 'sshd|sshd-session' >/dev/null || r=$?; [ "$r" -eq 1 ]; }
 root_locked() { [ "$(passwd -S root | awk '{print $2}')" = L ]; }
 listeners_ok() {
@@ -69,7 +72,8 @@ fi
 
 refuse "no failure notice on the login screen" test -e /etc/issue.d/learnsvc-failed.issue
 check "first boot finished" grep -q 'learnsvc first boot finished' /var/log/cloud-init-output.log
-for u in learnsvc.service caddy.service nftables.service learnsvc-setup-code.timer learnsvc-check.timer learnsvc-relock.timer learnsvc-helper.path; do
+check "the firewall drops by default, in and out, and is enabled" firewall_on
+for u in learnsvc.service caddy.service learnsvc-setup-code.timer learnsvc-check.timer learnsvc-relock.timer learnsvc-helper.path; do
   check "$u is active" systemctl is-active "$u"
 done
 failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
