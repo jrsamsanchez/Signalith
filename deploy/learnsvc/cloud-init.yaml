@@ -344,6 +344,8 @@ write_files:
       # Removing the package can leave the running sshd behind: stop it,
       # keep it from ever starting, and prove that nothing listens.
       systemctl stop ssh.socket ssh.service sshd.service 2>/dev/null || true
+      # A leftover alias link would make the mask fail.
+      rm -f /etc/systemd/system/ssh.socket /etc/systemd/system/ssh.service /etc/systemd/system/sshd.service
       systemctl mask ssh.socket ssh.service sshd.service
       pkill -x sshd || true
       for i in 1 2 3 4 5; do if no_ssh; then break; fi; sleep 1; done
