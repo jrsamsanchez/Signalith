@@ -70,12 +70,21 @@ func judge(c Criterion, value float64, skip string) CriterionResult {
 		res.Status, res.Note = statusSkip, skip
 		return res
 	}
-	v := math.Round(value*1000) / 1000
-	res.Measured = &v
+	// JSON has no NaN or infinity, so those values are left out of
+	// measured and named in the note instead.
+	switch {
+	case math.IsInf(value, 1):
+		res.Note = "never reached"
+	case math.IsInf(value, -1), math.IsNaN(value):
+		res.Note = "no valid value"
+	default:
+		v := math.Round(value*1000) / 1000
+		res.Measured = &v
+	}
 	switch {
 	case c.Max == nil && c.Min == nil:
 		res.Status = statusRecord
-	case math.IsNaN(value):
+	case res.Measured == nil:
 		res.Status = statusFail
 	case c.Max != nil && value > *c.Max, c.Min != nil && value < *c.Min:
 		res.Status = statusFail
