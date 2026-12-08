@@ -17,13 +17,17 @@ import (
 )
 
 // TestGreenbone runs a real OpenVAS scan through a real Greenbone
-// Community Edition: deploy/ci/greenbone/compose.yaml, started by
-// .github/workflows/greenbone.yml. It waits for the feed to load, scans
-// the two vulnerable targets there, and checks what comes back.
+// Community Edition: deploy/docker/openvas/greenbone.yml, the Docker
+// quick start's OpenVAS add-on, with the targets in
+// deploy/ci/greenbone/compose.yaml, started by
+// .github/workflows/greenbone.yml. It signs in as the user the add-on
+// makes for Signalith, checks that admin/admin does not work, waits for
+// the feed to load, scans the two vulnerable targets there, and checks
+// what comes back.
 //
 //	SIGNALITH_GREENBONE_SOCKET   gvmd's socket (default /tmp/gvmd/gvmd.sock)
-//	SIGNALITH_GREENBONE_USER     default admin
-//	SIGNALITH_GREENBONE_PASSWORD default admin
+//	SIGNALITH_GREENBONE_USER     default signalith
+//	SIGNALITH_GREENBONE_PASSWORD the add-on's password for it (required)
 //	SIGNALITH_GREENBONE_TARGETS  default 172.29.0.50,172.29.0.51
 //	SIGNALITH_GREENBONE_SSH_KEY  the private key the SSH target lets
 //	                             signalith-scan sign in with; unset skips
@@ -38,13 +42,16 @@ func TestGreenbone(t *testing.T) {
 		return def
 	}
 	ov := &OpenVAS{Address: env("SIGNALITH_GREENBONE_SOCKET", "/tmp/gvmd/gvmd.sock"),
-		Username: env("SIGNALITH_GREENBONE_USER", "admin"), Password: env("SIGNALITH_GREENBONE_PASSWORD", "admin"),
+		Username: env("SIGNALITH_GREENBONE_USER", "signalith"), Password: os.Getenv("SIGNALITH_GREENBONE_PASSWORD"),
 		Poll: 10 * time.Second}
+	if ov.Password == "" {
+		t.Fatal("SIGNALITH_GREENBONE_PASSWORD is not set")
+	}
 	targets := strings.Split(env("SIGNALITH_GREENBONE_TARGETS", "172.29.0.50,172.29.0.51"), ",")
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Minute)
 	defer cancel()
 
-	// gvmd answers once it has started and made its admin user.
+	// gvmd answers once it has started.
 	var version string
 	waitFor(ctx, t, 30*time.Minute, "gvmd to answer", func() (bool, string) {
 		v, err := ov.Version(ctx)
@@ -55,6 +62,14 @@ func TestGreenbone(t *testing.T) {
 		return true, ""
 	})
 	t.Logf("gvmd speaks GMP %s", version)
+
+	// The add-on must not leave Greenbone's usual admin/admin login.
+	weak := &OpenVAS{Address: ov.Address, Username: "admin", Password: "admin"}
+	if _, err := weak.Version(ctx); err == nil {
+		t.Error("gvmd let admin sign in with the password admin")
+	} else {
+		t.Logf("admin/admin refused: %v", err)
+	}
 
 	// "Full and fast" fills with tests once gvmd has read them from the
 	// scanner, which takes a while after a first start.

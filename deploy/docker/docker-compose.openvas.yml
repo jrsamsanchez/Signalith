@@ -1,0 +1,36 @@
+# The OpenVAS add-on for the Docker quick start: Greenbone Community
+# Edition (OpenVAS) next to Signalith, already connected, for the deeper
+# vulnerability scans in docs/vulnerabilities.md. It is several GB to
+# download, and OpenVAS loads its tests for about 40 minutes the first
+# time, so it is not part of the default install. To add it, from the
+# folder you cloned Signalith into:
+#
+#   docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.openvas.yml up -d
+#
+# Use both -f files in every later command too (up, exec, logs, down),
+# or Compose leaves OpenVAS out. Then, on the Vulnerabilities page, edit
+# a network and turn on "Also scan with OpenVAS". Settings > Scanners
+# says when OpenVAS has finished loading its tests.
+#
+# Signalith signs in to OpenVAS as the gvmd user signalith, with a random
+# password made for it on the first "up" and kept in a volume only
+# Signalith reads (openvas/openvas-login.sh). Nobody needs to see or type
+# it. To take the add-on away again: run "down" with both -f files, then
+# "up -d" with the first file only.
+include:
+  - openvas/greenbone.yml
+
+services:
+  signalith:
+    depends_on:
+      # Makes Signalith's gvmd login; it needs gvmd's database only, not
+      # the feed, so this adds about a minute to the first "up".
+      openvas-login: { condition: service_completed_successfully }
+    environment:
+      - SIGNALITH_OPENVAS_ADDRESS=/run/gvmd/gvmd.sock
+      - SIGNALITH_OPENVAS_USERNAME=signalith
+      - SIGNALITH_OPENVAS_PASSWORD_FILE=/run/signalith-openvas/password
+    volumes:
+      # gvmd's socket, and the password file openvas-login made.
+      - gvmd_socket_vol:/run/gvmd:ro
+      - openvas_login_vol:/run/signalith-openvas:ro
