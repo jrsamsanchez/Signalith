@@ -96,8 +96,8 @@ const alts = {
   servers: 'The Signalith Servers page: three servers sharing one OpenSearch, one running the background jobs and two on standby, and the shared certificate authority.',
 };
 // warm the cache so switching is instant
-addEventListener('load', () => Object.keys(alts).forEach((k) => { const i = new Image(); i.src = `assets/shots/${k}.webp`; }));
-tabs(tourList, (tab) => {
+if (tourList) addEventListener('load', () => Object.keys(alts).forEach((k) => { const i = new Image(); i.src = `assets/shots/${k}.webp`; }));
+if (tourList) tabs(tourList, (tab) => {
   const k = tab.dataset.shot;
   tourPanel.setAttribute('aria-labelledby', tab.id);
   tourCap.textContent = tab.dataset.cap;
@@ -111,7 +111,7 @@ tabs(tourList, (tab) => {
 });
 
 const startList = document.querySelector('.start__tabs');
-tabs(startList, (tab) => {
+if (startList) tabs(startList, (tab) => {
   document.querySelectorAll('.start__panel').forEach((p) => { p.hidden = p.id !== tab.getAttribute('aria-controls'); });
 });
 
@@ -241,7 +241,7 @@ if (floor) {
 }
 
 // Reveal on scroll ------------------------------------------------------------
-const revealables = document.querySelectorAll('.section__head, .card, .soon__item, .split > *, .flow, .built, .start, .facts__in > div');
+const revealables = document.querySelectorAll('.section__head, .card, .soon__item, .split > *, .flow, .built, .start, .facts__in > div, .mod-row, .learn-teaser');
 if ('IntersectionObserver' in window && !reduced) {
   const io = new IntersectionObserver((entries) => entries.forEach((e) => {
     if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }

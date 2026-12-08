@@ -41,6 +41,10 @@ Signalith is an independent project, not affiliated with, endorsed by or sponsor
 - [Security checks](https://signalith.io/docs/security/): how Signalith is secured by default
 - [Performance and sizing](https://signalith.io/docs/performance/)
 
+## Learn
+
+- [Signalith Fundamentals](https://signalith.io/learn/): a free, hands-on course in six modules (install and secure sign-in, bringing in data, search, detections, investigation and response, running it safely), each with a lab on your own install; a practical final and badge are planned
+
 ## Choosing a SIEM
 
 - [How Signalith compares](https://signalith.io/docs/comparison/): a fair comparison with Wazuh, Security Onion, Elastic Security, OpenSearch Security Analytics and Splunk Enterprise Security, including where Signalith is weaker
