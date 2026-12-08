@@ -529,7 +529,7 @@
     if (v.source === 'package') out.push(el('span', { class: 'badge badge--accent', title: 'The installed package is older than ' + v.fixed + ', the version ' + v.ecosystem + ' fixed it in.' }, 'Package'));
     if (v.distro) out.push(el('span', { class: 'badge', title: 'Matched by version alone. ' + v.distro + ' fixes CVEs in its own builds without changing the version, so this may be fixed already: check the package’s changelog or run a signed-in OpenVAS scan.' }, 'Version only (' + v.distro + ')'));
     if (v.kev) {
-      out.push(el('span', { class: 'badge vs-kev', title: 'Added to CISA’s Known Exploited Vulnerabilities catalog on ' + v.kev_added + (v.kev_due ? '; US federal agencies must fix it by ' + v.kev_due : '') }, icon('flag'), 'Exploited'));
+      out.push(el('span', { class: 'badge vs-kev', title: (v.kev_added ? 'Added to CISA’s Known Exploited Vulnerabilities catalog on ' + v.kev_added : 'In CISA’s Known Exploited Vulnerabilities catalog') + (v.kev_due ? '; US federal agencies must fix it by ' + v.kev_due : '') }, icon('flag'), 'Exploited'));
       if (v.ransomware) out.push(el('span', { class: 'badge vs-kev', title: 'CISA knows of ransomware campaigns using this vulnerability' }, 'Ransomware'));
     }
     if (v.epss) {
@@ -539,8 +539,14 @@
     return out;
   }
 
+  // badgeGroup keeps a row's badges together and lets them wrap onto a
+  // second line when the row is too narrow for all of them.
+  function badgeGroup(...badges) {
+    return badges.length ? el('span', { class: 'vs-vuln__tags' }, ...badges) : null;
+  }
+
   function exploitNote(v) {
-    return [v.kev ? 'Known exploited since ' + v.kev_added : '', v.kev && v.kev_due ? 'CISA fix-by date ' + v.kev_due : '', v.kev && v.ransomware ? 'Used by ransomware' : '',
+    return [v.kev ? 'Known exploited' + (v.kev_added ? ' since ' + v.kev_added : '') : '', v.kev && v.kev_due ? 'CISA fix-by date ' + v.kev_due : '', v.kev && v.ransomware ? 'Used by ransomware' : '',
       v.epss ? 'EPSS ' + pct(v.epss) + ' (' + Math.floor((v.epss_percentile || 0) * 100) + 'th percentile)' : ''].filter(Boolean);
   }
 
@@ -618,8 +624,7 @@
             el('span', { class: 'sev', 'data-sev': SEV.includes(v.severity) ? v.severity : 'low' }, cap(v.severity)),
             el('span', { class: 'vs-score num', title: 'Severity score from OpenVAS' }, v.cvss ? v.cvss.toFixed(1) : '–'),
             v.cve ? el('span', { class: 'vs-vuln__id mono' }, v.cve) : null,
-            el('span', { class: 'badge badge--accent', title: 'Found by an OpenVAS test' }, 'OpenVAS'),
-            ...exploitBadges(v),
+            badgeGroup(el('span', { class: 'badge badge--accent', title: 'Found by an OpenVAS test' }, 'OpenVAS'), ...exploitBadges(v)),
             el('span', { class: 'vs-vuln__desc' }, v.name || v.description || ''),
             icon('chevron-down', 'icon--sm chev')),
           el('div', { class: 'vs-vuln__more' },
@@ -635,7 +640,7 @@
           el('span', { class: 'sev', 'data-sev': SEV.includes(v.severity) ? v.severity : 'low' }, cap(v.severity)),
           el('span', { class: 'vs-score num', title: 'CVSS ' + (v.cvss_version || '') + ' base score' }, v.cvss ? v.cvss.toFixed(1) : '–'),
           el('span', { class: 'vs-vuln__id mono' }, v.cve),
-          ...exploitBadges(v),
+          badgeGroup(...exploitBadges(v)),
           el('span', { class: 'vs-vuln__desc' }, v.description || ''),
           icon('chevron-down', 'icon--sm chev')),
         el('div', { class: 'vs-vuln__more' },
@@ -655,8 +660,7 @@
           el('span', { class: 'sev', 'data-sev': SEV.includes(v.severity) ? v.severity : 'low' }, cap(v.severity)),
           el('span', { class: 'vs-score num', title: v.cve ? 'CVSS base score' : 'Severity from Vigil’s check' }, v.cvss ? v.cvss.toFixed(1) : '–'),
           v.cve ? el('span', { class: 'vs-vuln__id mono' }, v.cve) : null,
-          el('span', { class: 'badge badge--accent', title: 'Found by the Vigil scanner' }, 'Vigil'),
-          ...exploitBadges(v),
+          badgeGroup(el('span', { class: 'badge badge--accent', title: 'Found by the Vigil scanner' }, 'Vigil'), ...exploitBadges(v)),
           el('span', { class: 'vs-vuln__desc' }, v.cve && title.startsWith(v.cve) ? title.slice(v.cve.length).replace(/^[:\s]+/, '') : title),
           icon('chevron-down', 'icon--sm chev')),
         el('div', { class: 'vs-vuln__more' },
@@ -743,8 +747,8 @@
         el('div', { class: 'vs-net__title' }, el('h3', {}, n.name),
           el('span', { class: 'badge badge--accent', title: 'Scanned by Vigil, which sent its results to Signalith' }, 'Vigil')),
         el('div', { class: 'vs-net__actions' }, ...actions)),
-      el('p', { class: 'hint' }, 'Vigil scans this network on its own schedule and sends what it finds. ',
-        el('a', { href: 'https://github.com/jrsamsanchez/signalith/blob/main/docs/vulnerabilities.md#results-from-vigil', target: '_blank', rel: 'noopener noreferrer' }, 'How Vigil sends results', icon('external-link', 'icon--xs'))),
+      el('p', { class: 'hint' }, 'Vigil scans this network on its own schedule and sends what it finds.'),
+      el('p', { class: 'hint' }, el('a', { href: 'https://github.com/jrsamsanchez/signalith/blob/main/docs/vulnerabilities.md#results-from-vigil', target: '_blank', rel: 'noopener noreferrer' }, 'How Vigil sends results', icon('external-link', 'icon--xs'))),
       el('dl', { class: 'vs-net__facts' },
         el('dt', {}, 'Last results'), el('dd', {}, n.last_seen ? ago(n.last_seen) : '—'),
         el('dt', {}, 'Found'), el('dd', {}, el('span', { class: 'vs-found' }, n.hosts + (n.hosts === 1 ? ' host' : ' hosts') + ', ', cveCounts(n.counts))))));

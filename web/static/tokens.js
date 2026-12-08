@@ -287,7 +287,8 @@
   const busyBtn = (b, on, label) => { b.disabled = on; b.setAttribute('aria-busy', String(on)); if (label) b.lastChild.textContent = label; };
 
   function openCreate() {
-    const d = modalDialog('tk-dialog');
+    // Not tk-dialog: the Ticketing page owns that dialog, inside its own hidden page.
+    const d = modalDialog('agent-token-dialog');
     d.classList.add('tk-dialog');
     let made = null;
     d.onclose = () => {
@@ -307,7 +308,7 @@
       el('p', { class: 'hint', id: 'tk-f-vigil-hint' }, 'Only a Vigil token’s results go on the Vulnerabilities page and raise vulnerability alerts. It can send to HEC only.'));
     const submit = el('button', { type: 'submit', class: 'btn btn--primary' }, el('span', {}, 'Create token'));
     const form = el('form', { novalidate: '' },
-      modalHead('tk-dialog', 'New agent token', 'Use it in the configuration of the agents in one group.', close),
+      modalHead('agent-token-dialog', 'New agent token', 'Use it in the configuration of the agents in one group.', close),
       el('div', { class: 'modal__body' }, alertBox, f.field, vigilField),
       el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: close }, 'Cancel'), submit));
     form.addEventListener('submit', async (ev) => {
@@ -356,7 +357,7 @@
     out.addEventListener('copy', () => { copied = true; });
     const done = el('button', { type: 'button', class: 'btn btn--primary', onclick: close }, 'Done');
     fill(d,
-      modalHead('tk-dialog', 'Copy your new token', `For “${t.name}”.`, guard.tryClose),
+      modalHead('agent-token-dialog', 'Copy your new token', `For “${t.name}”.`, guard.tryClose),
       el('div', { class: 'modal__body' }, guard.warn,
         el('div', { class: 'tk-secret' }, out, copy),
         el('div', { class: 'alert', 'data-tone': 'warning', role: 'status' }, icon('triangle-alert'),
@@ -367,7 +368,7 @@
   }
 
   function openRename(t) {
-    const d = modalDialog('tk-dialog');
+    const d = modalDialog('agent-token-dialog');
     d.classList.add('tk-dialog');
     d.onclose = () => { fill(d); focusRow(t.id); };
     const close = () => d.close();
@@ -375,7 +376,7 @@
     const alertBox = formAlert();
     const submit = el('button', { type: 'submit', class: 'btn btn--primary' }, el('span', {}, 'Save'));
     const form = el('form', { novalidate: '' },
-      modalHead('tk-dialog', 'Rename token', null, close),
+      modalHead('agent-token-dialog', 'Rename token', null, close),
       el('div', { class: 'modal__body' }, alertBox, f.field),
       el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: close }, 'Cancel'), submit));
     form.addEventListener('submit', async (ev) => {

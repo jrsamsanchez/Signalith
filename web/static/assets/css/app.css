@@ -5540,6 +5540,7 @@ dialog.ep-set .modal__body { overflow: auto; }
 .vs-vuln summary .chev { flex: none; color: var(--text-3); }
 .vs-vuln details[open] summary .chev { transform: rotate(180deg); }
 .vs-vuln__id { flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+.vs-vuln__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .vs-vuln__desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .vs-vuln details[open] .vs-vuln__desc { visibility: hidden; }
 .vs-vuln__more { display: grid; gap: 6px; padding: 0 12px 12px; font-size: var(--fs-sm); color: var(--text-2); }
