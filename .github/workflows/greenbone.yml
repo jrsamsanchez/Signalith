@@ -51,7 +51,7 @@ jobs:
           df -h /
       - name: Start Greenbone
         # Usually about 4 minutes; a hang fails here so the logs show why.
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           mkdir -p "$GVMD_SOCKET_DIR" && chmod 777 "$GVMD_SOCKET_DIR"
           sudo install -d -m 700 "$SIGNALITH_OPENVAS_LOGIN_DIR"
