@@ -114,6 +114,12 @@ These are outside what Signalith is for:
 
 Everything below is in Signalith now.
 
+**Released in 0.4.5**
+
+- Sample data whose intrusion stories happen in the order they would, clearer custom
+  log steps for hosts running the Signalith Agent, and upstream detection rules
+  refreshed to December 7.
+
 **Released in 0.4.4**
 
 - Cluster keys sealed with hybrid post-quantum encryption, a TLS 1.3 only setting (see
