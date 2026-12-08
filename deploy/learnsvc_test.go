@@ -74,8 +74,8 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		"learnsvc-relock.timer",
 		// Purging openssh-server left sshd running on the trial server.
 		"systemctl mask ssh.socket ssh.service sshd.service",
-		"pkill -x sshd || true",
-		"no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z \"$l\" && { r=0; pgrep -x sshd >/dev/null || r=$?; test \"$r\" -eq 1; }; }",
+		"pkill -x 'sshd|sshd-session' || true",
+		"no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z \"$l\" && { r=0; pgrep -x 'sshd|sshd-session' >/dev/null || r=$?; test \"$r\" -eq 1; }; }",
 		"systemctl disable --now learnsvc.service caddy.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer learnsvc-relock.timer >/dev/null 2>&1 || true\n",
 		"if grep -q \"" + learnsvc.SetupIssueMark + "\" /run/issue.d/learnsvc-setup.issue 2>/dev/null; then rm -f /run/issue.d/learnsvc-setup.issue; fi\n",
 		"next \"nothing listens for SSH\"\n      no_ssh\n",

@@ -307,7 +307,7 @@ func rootLockedAndNoSSH() error {
 		return errors.New("something is listening on port 22; stop and remove the SSH server first")
 	}
 	// pgrep exits 1 when no process matches; anything else is not proof.
-	err = exec.Command("pgrep", "-x", "sshd").Run()
+	err = exec.Command("pgrep", "-x", "sshd|sshd-session").Run()
 	var exit *exec.ExitError
 	if err == nil {
 		return errors.New("an SSH server process is running; stop and remove the SSH server first")

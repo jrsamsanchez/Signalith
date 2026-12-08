@@ -342,7 +342,7 @@ write_files:
       for c in nft go gpg curl agetty ss pkill pgrep; do command -v "$c" >/dev/null; done
       # Fails the step if a check cannot run, if anything listens on port
       # 22 or if an sshd process is left (pgrep exits 1 when there is none).
-      no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z "$l" && { r=0; pgrep -x sshd >/dev/null || r=$?; test "$r" -eq 1; }; }
+      no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z "$l" && { r=0; pgrep -x 'sshd|sshd-session' >/dev/null || r=$?; test "$r" -eq 1; }; }
       next "remove the SSH server"
       apt purge -y openssh-server
       # Removing the package can leave the running sshd behind: stop it,
@@ -351,7 +351,7 @@ write_files:
       # A leftover alias link would make the mask fail.
       rm -f /etc/systemd/system/ssh.socket /etc/systemd/system/ssh.service /etc/systemd/system/sshd.service
       systemctl mask ssh.socket ssh.service sshd.service
-      pkill -x sshd || true
+      pkill -x 'sshd|sshd-session' || true
       for i in 1 2 3 4 5; do if no_ssh; then break; fi; sleep 1; done
       no_ssh
       next "lock root"
