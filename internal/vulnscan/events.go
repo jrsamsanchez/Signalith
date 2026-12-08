@@ -29,6 +29,10 @@ const (
 // CVE that applies to the software on it.
 func Events(sc *Scan, scanner string, hosts []*Host, at time.Time) []ingest.Event {
 	var out []ingest.Event
+	product := "Signalith Nmap scan"
+	if sc.Engine == EngineVigil {
+		product = "Signalith Vigil scan"
+	}
 	for _, h := range hosts {
 		dest := h.Hostname
 		if dest == "" {
@@ -36,7 +40,7 @@ func Events(sc *Scan, scanner string, hosts []*Host, at time.Time) []ingest.Even
 		}
 		for _, svc := range h.Services {
 			base := map[string]any{
-				"host": scanner, "sourcetype": Sourcetype, "vendor_product": "Signalith Nmap scan",
+				"host": scanner, "sourcetype": Sourcetype, "vendor_product": product,
 				"dest": dest, "dest_ip": h.Address, "dest_port": svc.Port, "transport": svc.Transport,
 				"scan_id": sc.ID, "scan_network": sc.TargetName,
 			}
@@ -112,6 +116,12 @@ func vulnFields(base map[string]any, v Vuln) map[string]any {
 		if v.Solution != "" {
 			f["solution"] = truncate(v.Solution, 500)
 		}
+	case SourceVigil:
+		// A weakness one of Vigil's checks found, with no CVE.
+		f["vuln_source"] = SourceVigil
+		if v.Solution != "" {
+			f["solution"] = truncate(v.Solution, 500)
+		}
 	case SourcePackage:
 		// The installed version is older than the one the
 		// distribution fixed it in (ASI-19).
@@ -175,6 +185,9 @@ func openPortSignature(svc Service) string {
 }
 
 func vulnSignature(v Vuln) string {
+	if v.Source == SourceVigil && v.CVE == "" && v.Name != "" {
+		return truncate(v.Name, 200)
+	}
 	if v.Source == SourceOpenVAS && v.Name != "" {
 		if v.CVE != "" {
 			return truncate(v.CVE+": "+v.Name, 200)

@@ -42,8 +42,9 @@ can be against the law, and the page asks you to confirm before it adds a networ
 
 | What | Why | Needed |
 | --- | --- | --- |
-| Nmap 7.80 or later on the scanning server | Finds hosts, open ports and software versions | Yes |
-| Nmap can run a test scan | Makes sure Nmap works under the account Signalith runs as | Yes |
+| Nmap 7.80 or later on the scanning server | Finds hosts, open ports and software versions | Yes, unless [Vigil](#scanning-with-vigil-in-place-of-nmap) is installed |
+| Nmap can run a test scan | Makes sure Nmap works under the account Signalith runs as | Yes, unless Vigil is installed |
+| Vigil on the scanning server | Scans in place of Nmap ([below](#scanning-with-vigil-in-place-of-nmap)) | No |
 | Outbound HTTPS to `services.nvd.nist.gov` | Looks software versions up in the NVD to name the CVEs | No: without it, scans still list hosts, ports and software |
 | An NVD API key | Makes the first lookups about ten times faster | No |
 | Outbound HTTPS to `osv-vulnerabilities.storage.googleapis.com` | Checks the packages installed on Linux hosts that run osquery ([below](#installed-packages-on-linux-hosts)) | No |
@@ -220,6 +221,48 @@ which also finds Windows hosts that do not answer ping. Only TCP is scanned.
 
 The addresses, ports and options come only from the checked settings above: nothing you
 type reaches Nmap's command line as an option.
+
+### Scanning with Vigil in place of Nmap
+
+If [Vigil](https://github.com/jrsamsanchez/vigil), an open source vulnerability scanner,
+is installed on a scanning server, Signalith runs it in place of Nmap to find the hosts,
+open ports and software of that server's networks. Signalith still looks the software up in
+the NVD, ranks the CVEs by KEV, EPSS and CVSS, and marks version-only matches, exactly as
+for Nmap's results. Vigil's own checks (such as Telnet open, an expired or old TLS
+certificate, or Redis without a password) add findings of their own, with a **Vigil**
+badge. Nothing else changes: the page, events, dashboard and detections are the same, and
+the scans list shows **Vigil** next to each network Vigil scanned. Events of these scans
+have `vendor_product="Signalith Vigil scan"`.
+
+Nmap stays the fallback, and Signalith works fully without Vigil:
+
+- A server without Vigil scans with Nmap. With Vigil and without Nmap, scans still run.
+- If Vigil fails, the same scan runs again with Nmap at once, and the scans list says why.
+- Vigil scans TCP only and skips addresses and networks only, so a network whose ports
+  include UDP (`U:`) or that skips a host name is scanned with Nmap.
+- To use Nmap everywhere, turn off **Scan with Vigil where it is installed** under the
+  **Vigil scanner** check (**Open the scanner setup** on the Vulnerabilities page, or
+  **Settings > Scanners**).
+
+Signalith looks for Vigil on the `PATH`, then in `/usr/local/bin`, `/usr/bin` and
+`/opt/vigil` on Linux and `C:\Program Files\Vigil` on Windows. Set `SIGNALITH_VIGIL` to its
+full path if it is somewhere else, or to `off` to never use it. The **Vigil scanner**
+check shows which version was found.
+
+How Vigil is run:
+
+- `vigil scan --format json --no-cve --kev-url off --epss-url off`: Vigil makes no CVE,
+  KEV or EPSS lookups of its own. Signalith does them, so no extra outbound access is
+  needed.
+- Signalith writes the network's addresses and host names, and nothing else, to a scope
+  file only its own account can read, in a new temporary folder that is removed when the
+  scan ends. Vigil refuses any target outside that file.
+- The port choice maps to Vigil's: **Top 100** is Vigil's list of about 90 common ports,
+  **Top 1,000** is ports 1 to 1024 and Vigil's common ports above them, **All** is every
+  port, and a custom list is passed as it is. **Gentle** adds `--gentle --passive`: one
+  probe at a time, 20 a second, and none of the checks that send a request of their own.
+- Vigil runs without Signalith's environment variables or its own `VIGIL_*` ones, so it
+  never sees the NVD key, an OpenSearch password or a token.
 
 ## Deeper scans with OpenVAS (optional)
 

@@ -324,6 +324,7 @@
     const open = state === 'fail' || (state === 'warn' && (!quiet || c.required));
     const extra = [];
     if (c.id === 'cve' && S.data) extra.push(lookupSwitch(redraw));
+    if (c.id === 'vigil' && S.data && (c.state === 'ok' || S.data.settings.nmap_only)) extra.push(vigilSwitch(redraw));
     return el('li', { class: 'vs-check', 'data-state': state },
       el('details', open ? { open: '' } : {},
         el('summary', {},
@@ -348,6 +349,28 @@
     }
     out.push(text.slice(last));
     return el('span', {}, ...out);
+  }
+
+  // vigilSwitch chooses whether servers with Vigil installed scan with
+  // it (the default) or with Nmap.
+  function vigilSwitch(redraw) {
+    const sw = el('input', { type: 'checkbox' });
+    sw.checked = !S.data.settings.nmap_only;
+    sw.addEventListener('change', async () => {
+      sw.disabled = true;
+      try {
+        await saveSettings({ ...S.data.settings, nmap_only: !sw.checked });
+        await loadSetup(true);
+        redraw();
+        toast(sw.checked ? 'Servers with Vigil installed scan with it from the next scan.' : 'Every server scans with Nmap from the next scan.', null, { title: 'Saved' });
+      } catch (e) {
+        sw.checked = !sw.checked;
+        toast(e.message, null, { tone: 'danger', title: 'Couldn’t save' });
+      } finally {
+        sw.disabled = false;
+      }
+    });
+    return el('label', { class: 'switch vs-check__switch' }, sw, 'Scan with Vigil where it is installed');
   }
 
   function lookupSwitch(redraw) {
@@ -1040,9 +1063,11 @@
       el('thead', {}, el('tr', {}, el('th', {}, 'Network'), el('th', {}, 'Result'), el('th', {}, 'Started'), el('th', {}, 'Took'), el('th', {}, 'Found'),
         multi() ? el('th', {}, 'Scanner') : null, el('th', {}, 'Started by'))),
       el('tbody', {}, ...scans.map((sc) => el('tr', {},
-        el('td', { 'data-label': 'Network' }, sc.target_name),
+        el('td', { 'data-label': 'Network' }, sc.target_name,
+          sc.engine === 'vigil' ? el('span', { class: 'badge badge--accent vs-src', title: 'Vigil found the hosts and open ports; Signalith looked up the CVEs' }, 'Vigil') : null),
         el('td', { 'data-label': 'Result' }, el('span', { class: 'badge' + (STATE_TONE[sc.state] ? ' badge--' + STATE_TONE[sc.state] : '') }, STATE[sc.state] || sc.state),
           sc.error ? el('div', { class: 'vs-scan-err' }, sc.error) : null,
+          sc.engine_note ? el('div', { class: 'vs-muted vs-scan-err' }, sc.engine_note) : null,
           sc.openvas_error ? el('div', { class: 'vs-muted vs-scan-err' }, 'OpenVAS: ' + sc.openvas_error) : null,
           sc.cve_error ? el('div', { class: 'vs-muted vs-scan-err' }, 'CVE lookups: ' + sc.cve_error) : null),
         el('td', { 'data-label': 'Started', class: 'vs-muted' }, sc.started_at ? fmtTime(sc.started_at) : 'Not yet'),

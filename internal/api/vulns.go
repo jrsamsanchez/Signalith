@@ -513,7 +513,7 @@ func (s *Server) handleSaveVulnSettings(w http.ResponseWriter, r *http.Request) 
 	for _, t := range set.Targets {
 		nets = append(nets, t.Name)
 	}
-	s.audit(r, "vulnerability scan settings saved", "networks", nets, "cve_lookup", set.CVELookup, "changes", vulnChanges(saved, set))
+	s.audit(r, "vulnerability scan settings saved", "networks", nets, "cve_lookup", set.CVELookup, "nmap_only", set.NmapOnly, "changes", vulnChanges(saved, set))
 	s.handleVulns(w, r)
 }
 

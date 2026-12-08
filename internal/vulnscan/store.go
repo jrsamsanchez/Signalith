@@ -66,8 +66,12 @@ type Scan struct {
 	RequestedBy string `json:"requested_by,omitempty"`
 	// Scanner names the server that ran the scan, and ScannerID is its
 	// node ID.
-	Scanner    string    `json:"scanner,omitempty"`
-	ScannerID  string    `json:"scanner_id,omitempty"`
+	Scanner   string `json:"scanner,omitempty"`
+	ScannerID string `json:"scanner_id,omitempty"`
+	// Engine is the program that found the hosts, nmap or vigil, and
+	// EngineNote why Nmap scanned where Vigil is installed.
+	Engine     string    `json:"engine,omitempty"`
+	EngineNote string    `json:"engine_note,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
