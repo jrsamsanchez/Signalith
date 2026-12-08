@@ -94,6 +94,49 @@ while the first command was still waiting for the step that loads OpenSearch's s
 settings, Signalith had not started yet and does not start by itself: https://localhost:9000
 doesn't answer. Run `docker compose -f deploy/docker/docker-compose.yml up -d` again then.
 
+## Adding OpenVAS for deeper scans
+
+Signalith scans your networks with Nmap out of the box. To add
+[OpenVAS](vulnerabilities.md#deeper-scans-with-openvas-optional) (Greenbone Community
+Edition), which tests each host for thousands of known weaknesses, add the OpenVAS add-on
+file to the same command:
+
+```sh
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.openvas.yml up -d
+```
+
+That starts Greenbone next to Signalith, makes a gvmd login for Signalith with a random
+password that only Signalith can read, and connects the two. There is nothing to type or
+copy. The add-on is not in the default install because it downloads several GB, and
+OpenVAS loads its tests for about 40 minutes the first time. **Settings > Scanners** says
+"still loading its feed" until then. Then edit a network on the **Vulnerabilities** page
+and turn on **Also scan with OpenVAS**.
+
+Once it is added, use both `-f` files in every command, for example
+`docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.openvas.yml logs gvmd`.
+A command with only the first file leaves OpenVAS out.
+
+How it is set up:
+
+- Greenbone's images come from Greenbone's own registry. They are open source (GPL and
+  AGPL), and Signalith does not copy or ship them.
+- Greenbone runs on a Docker network of its own and publishes no port. Signalith reaches
+  gvmd only through its socket, in a volume that only the two of them mount.
+- There is no `admin`/`admin` login. gvmd's feed owner, `admin`, gets a random password
+  that is not kept. Signalith signs in as `signalith`, which has gvmd's **User** role, not
+  **Admin**. Its password is made by gvmd and written to a file that only Signalith's
+  user can read (`deploy/docker/openvas/openvas-login.sh`). No password is put on a
+  command line.
+- The scanner container needs the `NET_ADMIN` and `NET_RAW` capabilities, like any
+  network scanner, to send its probes.
+- To use Greenbone's own web interface too, give its `admin` a password inside the gvmd
+  container (`gvmd --user=admin --new-password=...`) and run Greenbone's web containers.
+  Signalith does not need them.
+
+To take OpenVAS away again, run `down` with both files, then `up -d` with the first file
+only. Its volumes stay until you remove them (`docker volume ls`, the ones whose names
+have `gvm`, `openvas`, `notus` or `_data_vol` in them).
+
 ## If OpenSearch's container does not start
 
 If `docker compose up` stops with

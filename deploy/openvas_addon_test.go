@@ -1,0 +1,174 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+package deploy
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+type composeFile struct {
+	Include  []string                  `yaml:"include"`
+	Services map[string]composeService `yaml:"services"`
+	Networks map[string]any            `yaml:"networks"`
+	Volumes  map[string]any            `yaml:"volumes"`
+}
+
+type composeService struct {
+	Image       string   `yaml:"image"`
+	User        string   `yaml:"user"`
+	NetworkMode string   `yaml:"network_mode"`
+	Networks    any      `yaml:"networks"`
+	Ports       []string `yaml:"ports"`
+	Environment any      `yaml:"environment"`
+	Volumes     []string `yaml:"volumes"`
+	CapAdd      []string `yaml:"cap_add"`
+	CapDrop     []string `yaml:"cap_drop"`
+	SecurityOpt []string `yaml:"security_opt"`
+	DependsOn   any      `yaml:"depends_on"`
+}
+
+func readCompose(t *testing.T, path string) composeFile {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c composeFile
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return c
+}
+
+func envList(t *testing.T, v any) []string {
+	t.Helper()
+	switch e := v.(type) {
+	case nil:
+		return nil
+	case []any:
+		var out []string
+		for _, x := range e {
+			out = append(out, x.(string))
+		}
+		return out
+	case map[string]any:
+		var out []string
+		for k, x := range e {
+			out = append(out, k+"="+strings.TrimSpace(strings.ReplaceAll(yamlString(x), "\n", " ")))
+		}
+		return out
+	}
+	t.Fatalf("environment of unexpected type %T", v)
+	return nil
+}
+
+func yamlString(v any) string {
+	b, _ := yaml.Marshal(v)
+	return string(b)
+}
+
+// The Docker quick start's OpenVAS add-on connects Signalith to gvmd with
+// a password file only Signalith reads, never a password in the compose
+// files, and keeps Greenbone off Signalith's network with no ports.
+func TestOpenVASAddOn(t *testing.T) {
+	addon := readCompose(t, "docker/docker-compose.openvas.yml")
+	if len(addon.Include) != 1 || addon.Include[0] != "openvas/greenbone.yml" {
+		t.Errorf("include = %v, want [openvas/greenbone.yml]", addon.Include)
+	}
+	sig, ok := addon.Services["signalith"]
+	if !ok || len(addon.Services) != 1 {
+		t.Fatalf("the add-on should change only the signalith service, has %v", addon.Services)
+	}
+	env := strings.Join(envList(t, sig.Environment), "\n")
+	for _, want := range []string{
+		"SIGNALITH_OPENVAS_ADDRESS=/run/gvmd/gvmd.sock",
+		"SIGNALITH_OPENVAS_USERNAME=signalith",
+		"SIGNALITH_OPENVAS_PASSWORD_FILE=/run/signalith-openvas/password",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("signalith's environment lacks %s", want)
+		}
+	}
+	for _, v := range sig.Volumes {
+		if !strings.HasSuffix(v, ":ro") {
+			t.Errorf("signalith mounts %s writable; the add-on's volumes are read-only for it", v)
+		}
+	}
+	if !strings.Contains(yamlString(sig.DependsOn), "openvas-login") {
+		t.Error("signalith does not wait for openvas-login, so its password file may not exist yet")
+	}
+
+	gb := readCompose(t, "docker/openvas/greenbone.yml")
+	if _, ok := gb.Networks["greenbone"]; !ok {
+		t.Error("greenbone.yml has no network of its own")
+	}
+	if _, ok := gb.Volumes["openvas_login_vol"]; !ok {
+		t.Error("greenbone.yml has no openvas_login_vol")
+	}
+	password := regexp.MustCompile(`(?i)password=`)
+	for name, s := range gb.Services {
+		if len(s.Ports) > 0 {
+			t.Errorf("%s publishes ports %v; Signalith reaches gvmd over its socket only", name, s.Ports)
+		}
+		if !strings.HasPrefix(s.Image, "registry.community.greenbone.net/community/") {
+			t.Errorf("%s: image %s is not Greenbone's", name, s.Image)
+		}
+		for _, e := range envList(t, s.Environment) {
+			if password.MatchString(e) {
+				t.Errorf("%s sets %s; passwords are made at run time, never written here", name, e)
+			}
+		}
+		if name == "openvas-login" {
+			continue
+		}
+		if !strings.Contains(yamlString(s.Networks), "greenbone") {
+			t.Errorf("%s is not on the greenbone network", name)
+		}
+	}
+
+	login, ok := gb.Services["openvas-login"]
+	if !ok {
+		t.Fatal("greenbone.yml has no openvas-login service")
+	}
+	if login.NetworkMode != "none" {
+		t.Errorf("openvas-login network_mode = %q, want none", login.NetworkMode)
+	}
+	if strings.Join(login.CapDrop, ",") != "ALL" {
+		t.Errorf("openvas-login cap_drop = %v, want ALL", login.CapDrop)
+	}
+	for _, c := range login.CapAdd {
+		if c != "CHOWN" && c != "SETUID" && c != "SETGID" {
+			t.Errorf("openvas-login adds capability %s", c)
+		}
+	}
+	if !strings.Contains(strings.Join(login.SecurityOpt, ","), "no-new-privileges:true") {
+		t.Error("openvas-login lacks no-new-privileges")
+	}
+	if !strings.Contains(yamlString(gb.Services["gvmd"].DependsOn), "openvas-login") {
+		t.Error("gvmd does not wait for openvas-login")
+	}
+
+	// No password on a command line, and the file goes to Signalith's
+	// user only.
+	for _, f := range []string{"docker/openvas/openvas-login.sh", "docker/openvas/start-gvmd.sh"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if regexp.MustCompile(`--(new-)?password`).Match(b) {
+			t.Errorf("%s passes a password on gvmd's command line", f)
+		}
+	}
+	b, _ := os.ReadFile("docker/openvas/openvas-login.sh")
+	for _, want := range []string{"--role=User", "chown 65532:65532", "chmod 400", "umask 077"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("openvas-login.sh lacks %q", want)
+		}
+	}
+}
