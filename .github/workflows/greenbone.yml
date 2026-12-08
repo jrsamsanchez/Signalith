@@ -50,6 +50,8 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
       - name: Start Greenbone
+        # Usually about 4 minutes; a hang fails here so the logs show why.
+        timeout-minutes: 30
         run: |
           mkdir -p "$GVMD_SOCKET_DIR" && chmod 777 "$GVMD_SOCKET_DIR"
           sudo install -d -m 700 "$SIGNALITH_OPENVAS_LOGIN_DIR"
@@ -99,7 +101,7 @@ jobs:
         run: |
           [ -f greenbone-findings.md ] && cat greenbone-findings.md >> "$GITHUB_STEP_SUMMARY" || true
       - name: Greenbone logs
-        if: failure()
+        if: failure() || cancelled()
         run: |
           $COMPOSE ps -a
           for s in openvas-login gvmd ospd-openvas openvasd pg-gvm; do echo "::group::$s"; $COMPOSE logs --tail 300 $s; echo "::endgroup::"; done
