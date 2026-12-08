@@ -166,7 +166,7 @@
     }
     return el('tr', { 'data-token': t.id, class: off ? 'tk-off' : '' },
       el('td', { 'data-col': 'name' },
-        el('div', { class: 'tk-name' }, t.name),
+        el('div', { class: 'tk-name' }, t.name, t.purpose === 'vigil' ? el('span', { class: 'badge badge--accent tk-purpose', title: 'Sends only Vigil scan results to HEC' }, 'Vigil') : null),
         el('div', { class: 'tk-hint mono', title: 'The end of the token, to match it with an agent’s configuration' }, 'sgl_…' + (t.hint || ''))),
       el('td', { 'data-col': 'created' }, el('span', { title: createdTitle }, created)),
       el('td', { 'data-col': 'used' }, lastUsed(t)),
@@ -299,10 +299,16 @@
     const close = () => d.close();
     const f = nameField('tk-f-name', '', 'Name the agent or group that will use it. The name is recorded on every event they send.', 'For example Linux web servers');
     const alertBox = formAlert();
+    // A token made for the Vigil scanner sends only to HEC, and only its
+    // Vigil results go on the Vulnerabilities page.
+    const vigil = el('input', { type: 'checkbox', id: 'tk-f-vigil', 'aria-describedby': 'tk-f-vigil-hint' });
+    const vigilField = el('div', { class: 'field' },
+      el('label', { class: 'check' }, vigil, el('span', {}, el('b', {}, 'For the Vigil vulnerability scanner'))),
+      el('p', { class: 'hint', id: 'tk-f-vigil-hint' }, 'Only a Vigil token’s results go on the Vulnerabilities page and raise vulnerability alerts. It can send to HEC only.'));
     const submit = el('button', { type: 'submit', class: 'btn btn--primary' }, el('span', {}, 'Create token'));
     const form = el('form', { novalidate: '' },
       modalHead('tk-dialog', 'New agent token', 'Use it in the configuration of the agents in one group.', close),
-      el('div', { class: 'modal__body' }, alertBox, f.field),
+      el('div', { class: 'modal__body' }, alertBox, f.field, vigilField),
       el('div', { class: 'modal__foot' }, el('button', { type: 'button', class: 'btn btn--ghost', onclick: close }, 'Cancel'), submit));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -314,7 +320,7 @@
       }
       busyBtn(submit, true, 'Creating…');
       try {
-        const r = await api('api/agent-tokens', { name, purpose: '' });
+        const r = await api('api/agent-tokens', { name, purpose: vigil.checked ? 'vigil' : '' });
         made = r.token && r.token.id;
         showSecret(d, r.token || { name }, r.secret);
         load(true);

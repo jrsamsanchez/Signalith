@@ -1463,8 +1463,10 @@ server, which can only read and expire after `expires_in_days`, 90 unless set), 
 `DELETE /api/endpoints/{id}`, `GET /api/endpoints/blocked`, `DELETE /api/endpoints/blocked/{host}`,
 `POST /api/endpoints/queries`, `GET /api/endpoints/queries/{id}` (the [Endpoints page](endpoints.md)),
 `GET /api/vulns/setup`, `GET /api/vulns/scanners`, `PUT /api/vulns/settings`, `POST /api/vulns/networks/{id}/scan`,
-`POST /api/vulns/scans/{id}/stop`, `GET /api/vulns/logins`, `PUT /api/vulns/logins/{id}`, `DELETE /api/vulns/logins/{id}`
-(setting up and running [vulnerability scans](vulnerabilities.md), and their scan logins),
+`POST /api/vulns/scans/{id}/stop`, `GET /api/vulns/logins`, `PUT /api/vulns/logins/{id}`, `DELETE /api/vulns/logins/{id}`,
+`DELETE /api/vulns/vigil/{id}`
+(setting up and running [vulnerability scans](vulnerabilities.md), their scan logins, and removing
+the results of a network [Vigil](vulnerabilities.md#results-from-vigil) scanned),
 `PUT /api/compliance/notes` (marking a [compliance](compliance.md) control as handled outside
 Signalith or not applicable), `POST /api/compliance/history` (taking a record of the
 compliance evidence now), `GET /api/baselines`, `PUT /api/baselines`,

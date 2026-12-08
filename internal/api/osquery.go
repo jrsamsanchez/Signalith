@@ -154,6 +154,12 @@ func (s *Server) handleOsqueryEnroll(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"node_invalid": true, "error": "the enroll secret is a network sensor's token, which cannot enroll osquery hosts; make a token for osquery on Add data"})
 		return
 	}
+	if id := who; res == agenttokens.Valid && id.Purpose == agenttokens.PurposeVigil {
+		s.Pipeline.NoteRefused(from, ingest.RefusedToken)
+		s.Log.Warn("osquery enrollment refused: a Vigil scanner's token", "client", from.String(), "token", id.Name)
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"node_invalid": true, "error": "the enroll secret is a Vigil scanner's token, which only sends scan results to HEC; make a token for osquery on Add data"})
+		return
+	}
 	tokenID, ok := s.enrollToken(req.Secret)
 	if !ok {
 		s.Pipeline.NoteRefused(from, ingest.RefusedToken)

@@ -392,7 +392,8 @@
     findEl.value = S.find;
     const listEl = el('div', { class: 'card vs-hosts' });
     findEl.addEventListener('input', () => { S.find = findEl.value; drawHosts(listEl); });
-    const nets = el('select', { class: 'select', 'aria-label': 'Network' }, el('option', { value: '' }, 'All networks'), ...d.targets.map((n) => el('option', { value: n.id }, n.name)));
+    const nets = el('select', { class: 'select', 'aria-label': 'Network' }, el('option', { value: '' }, 'All networks'), ...d.targets.map((n) => el('option', { value: n.id }, n.name)),
+      ...(d.imported || []).map((n) => el('option', { value: n.id }, n.name + ' (Vigil)')));
     nets.value = S.network;
     nets.addEventListener('change', () => { S.network = nets.value; drawHosts(listEl); });
     const only = el('input', { type: 'checkbox' });
@@ -475,7 +476,7 @@
         el('td', { 'data-label': 'Worst', class: 'vs-c-worst' }, worst(h)),
         el('td', { 'data-label': 'CVEs', class: 'vs-c-cves' }, cveCounts(h.counts)),
         el('td', { 'data-label': 'Open ports', class: 'mono vs-c-ports' }, h.target_id === 'installed-packages' ? el('span', { class: 'vs-muted' }, 'Packages') : portsText(h.ports)),
-        el('td', { 'data-label': 'Network', class: 'vs-c-net' }, h.target_name),
+        el('td', { 'data-label': 'Network', class: 'vs-c-net' }, h.target_name, isVigil(h.target_id) ? el('span', { class: 'badge badge--accent vs-src', title: 'Scanned by Vigil, which sent its results to Signalith' }, 'Vigil') : null),
         el('td', { 'data-label': 'Seen', class: 'vs-c-seen vs-muted' }, ago(h.last_seen)));
       tr.addEventListener('click', () => openHost(h.id));
       tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openHost(h.id); });
@@ -601,7 +602,12 @@
       vulns.length > 200 ? el('p', { class: 'hint' }, 'And ' + (vulns.length - 200) + ' more. Search shows them all.') : null);
   }
 
+  // isVigil reports whether a network's results came from the Vigil
+  // scanner rather than Signalith's own scans.
+  const isVigil = (id) => typeof id === 'string' && id.startsWith('vigil-');
+
   function vulnRow(v) {
+    if (v.source === 'vigil') return vigilRow(v);
     const ov = v.source === 'openvas';
     const nvd = v.cve ? el('p', {}, el('a', { href: 'https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(v.cve), target: '_blank', rel: 'noopener noreferrer' },
       'Read about ' + v.cve + ' in the National Vulnerability Database', icon('external-link', 'icon--xs'))) : null;
@@ -639,6 +645,28 @@
           el('p', {}, el('a', { href: 'https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(v.cve), target: '_blank', rel: 'noopener noreferrer' }, 'Read about ' + v.cve + ' in the National Vulnerability Database', icon('external-link', 'icon--xs'))))));
   }
 
+  // vigilRow is a finding the Vigil scanner sent: a CVE in the software
+  // it found, or a weakness one of its checks saw (no CVE).
+  function vigilRow(v) {
+    const title = v.name || v.cve || 'Vigil finding';
+    return el('li', { class: 'vs-vuln' },
+      el('details', {},
+        el('summary', {},
+          el('span', { class: 'sev', 'data-sev': SEV.includes(v.severity) ? v.severity : 'low' }, cap(v.severity)),
+          el('span', { class: 'vs-score num', title: v.cve ? 'CVSS base score' : 'Severity from Vigil’s check' }, v.cvss ? v.cvss.toFixed(1) : '–'),
+          v.cve ? el('span', { class: 'vs-vuln__id mono' }, v.cve) : null,
+          el('span', { class: 'badge badge--accent', title: 'Found by the Vigil scanner' }, 'Vigil'),
+          ...exploitBadges(v),
+          el('span', { class: 'vs-vuln__desc' }, v.cve && title.startsWith(v.cve) ? title.slice(v.cve.length).replace(/^[:\s]+/, '') : title),
+          icon('chevron-down', 'icon--sm chev')),
+        el('div', { class: 'vs-vuln__more' },
+          el('p', {}, el('b', {}, title)),
+          v.solution ? el('p', {}, el('b', {}, 'How to fix it: '), v.solution) : null,
+          el('p', { class: 'vs-muted' }, [v.cve ? '' : 'Vigil check ' + v.check, v.cpe ? 'Matched ' + v.cpe : '', ...exploitNote(v)].filter(Boolean).join(' · ')),
+          v.cve ? el('p', {}, el('a', { href: 'https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(v.cve), target: '_blank', rel: 'noopener noreferrer' },
+            'Read about ' + v.cve + ' in the National Vulnerability Database', icon('external-link', 'icon--xs'))) : null)));
+  }
+
   // ---------- networks ----------
   function scheduleText(n) {
     const s = n.schedule;
@@ -655,7 +683,7 @@
 
   function renderNetworks() {
     const d = S.data;
-    panels.networks.replaceChildren(...[multi() ? scannersCard() : null, el('div', { class: 'vs-nets' }, ...d.targets.map(networkCard)),
+    panels.networks.replaceChildren(...[multi() ? scannersCard() : null, el('div', { class: 'vs-nets' }, ...d.targets.map(networkCard), ...(d.imported || []).map(vigilCard)),
       el('p', { class: 'hint' }, icon('clock'), 'Times are in the scanning server’s time zone.')].filter(Boolean));
   }
 
@@ -703,6 +731,49 @@
         el('dt', {}, 'Found'), el('dd', {}, n.hosts ? el('span', { class: 'vs-found' }, n.hosts + (n.hosts === 1 ? ' host' : ' hosts') + ', ', cveCounts(n.counts)) : '—')),
       status,
       lastProblem ? el('p', { class: last.error ? 'field-error' : 'hint' }, icon(last.error ? 'circle-alert' : 'info'), last.error || (last.openvas_error ? 'OpenVAS: ' + last.openvas_error : 'CVE lookups: ' + last.cve_error)) : null));
+  }
+
+  // vigilCard is a network the Vigil scanner scanned and sent results
+  // for. Vigil runs its scans itself, so there is nothing to set here;
+  // an admin can remove the results from the page.
+  function vigilCard(n) {
+    const actions = can('admin') ? [el('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: () => confirmDropVigil(n) }, icon('trash-2'), 'Remove')] : [];
+    return el('article', { class: 'card vs-net' }, el('div', { class: 'card__body' },
+      el('div', { class: 'vs-net__head' },
+        el('div', { class: 'vs-net__title' }, el('h3', {}, n.name),
+          el('span', { class: 'badge badge--accent', title: 'Scanned by Vigil, which sent its results to Signalith' }, 'Vigil')),
+        el('div', { class: 'vs-net__actions' }, ...actions)),
+      el('p', { class: 'hint' }, 'Vigil scans this network on its own schedule and sends what it finds. ',
+        el('a', { href: 'https://github.com/jrsamsanchez/signalith/blob/main/docs/vulnerabilities.md#results-from-vigil', target: '_blank', rel: 'noopener noreferrer' }, 'How Vigil sends results', icon('external-link', 'icon--xs'))),
+      el('dl', { class: 'vs-net__facts' },
+        el('dt', {}, 'Last results'), el('dd', {}, n.last_seen ? ago(n.last_seen) : '—'),
+        el('dt', {}, 'Found'), el('dd', {}, el('span', { class: 'vs-found' }, n.hosts + (n.hosts === 1 ? ' host' : ' hosts') + ', ', cveCounts(n.counts))))));
+  }
+
+  function confirmDropVigil(n) {
+    const dlg = modalDialog('vs-vigil-confirm');
+    dlg.replaceChildren(el('form', { method: 'dialog' },
+      el('div', { class: 'modal__head' }, el('div', {},
+        el('h3', { class: 'modal__title', id: 'vs-vigil-confirm-title' }, 'Remove ' + n.name + ' from this page?'),
+        el('p', { class: 'modal__desc' }, 'Its ' + n.hosts + (n.hosts === 1 ? ' host leaves' : ' hosts leave') + ' the Vulnerabilities page. The events Vigil sent stay searchable, and Vigil’s next results for this network bring it back.'))),
+      el('div', { class: 'modal__foot' },
+        el('button', { class: 'btn btn--ghost', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+        el('button', { class: 'btn btn--danger', type: 'submit', onclick: async (ev) => {
+          ev.preventDefault();
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          try {
+            await api('api/vulns/vigil/' + encodeURIComponent(n.id), undefined, 'DELETE');
+            dlg.close();
+            toast(n.name + ' was removed from the page.');
+            if (S.network === n.id) S.network = '';
+            await load();
+          } catch (e) {
+            btn.disabled = false;
+            toast(e.message, null, { tone: 'danger', title: 'Couldn’t remove the results' });
+          }
+        } }, icon('trash-2'), 'Remove'))));
+    dlg.showModal();
   }
 
   // scannerBadge flags a scanner that cannot scan now; a ready one needs

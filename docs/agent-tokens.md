@@ -77,14 +77,15 @@ can have the same name (capitals don't count). There can be up to 1,000 active t
 A token made on **Add data** is made for the agent on screen, its purpose: `linux`,
 `windows`, `sensor` (a [network sensor](network-sensor.md)) and `agent` (the
 [Signalith Agent](signalith-agent.md)) for Fluent Bit, `otel` for an OpenTelemetry
-Collector, `osquery` for osquery. A token is taken only where its agent sends, so a token
+Collector, `osquery` for osquery. A token made for the [Vigil](vulnerabilities.md#results-from-vigil)
+vulnerability scanner has purpose `vigil`. A token is taken only where its agent sends, so a token
 copied from one kind of agent can't send as another:
 
 | Route | Takes |
 |---|---|
 | `POST /api/ingest` (Fluent Bit) | `linux`, `windows`, `sensor`, `agent` |
 | `POST /api/otlp/v1/logs` (OpenTelemetry) | `otel` |
-| [Splunk HEC](hec.md) | `otel` |
+| [Splunk HEC](hec.md) | `otel`, `vigil` |
 
 A token made with no purpose (**New token** under **Agent tokens**, or
 `signalith tokens create` without `-purpose`) and a shared token are taken on every
@@ -249,7 +250,7 @@ fixed token in the configuration. New agents should get their own token instead.
 | Route | Role | Does |
 |---|---|---|
 | `GET /api/agent-tokens` | Analyst | Lists tokens and shared tokens: name, status, created, last used, events in the last hour. Never a token |
-| `POST /api/agent-tokens` | Admin | `{"name": "Linux servers", "purpose": "linux"}` creates a token. `purpose` is `linux`, `windows`, `otel`, `osquery`, `sensor` (a network sensor), `agent` (the Signalith Agent, [Signalith Agent](signalith-agent.md)) or empty. The `201` answer is the only one that holds the token, in `secret` |
+| `POST /api/agent-tokens` | Admin | `{"name": "Linux servers", "purpose": "linux"}` creates a token. `purpose` is `linux`, `windows`, `otel`, `osquery`, `sensor` (a network sensor), `agent` (the Signalith Agent, [Signalith Agent](signalith-agent.md)), `vigil` (the [Vigil](vulnerabilities.md#results-from-vigil) scanner) or empty. The `201` answer is the only one that holds the token, in `secret` |
 | `PATCH /api/agent-tokens/{id}` | Admin | `{"name": "New name"}` renames it |
 | `POST /api/agent-tokens/{id}/revoke` | Admin | Revokes it; answers `hosts_removed`, the osquery hosts removed with it |
 | `POST /api/agent-tokens/legacy/{id}/refuse` | Admin | Stops accepting a shared token |

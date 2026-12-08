@@ -1868,6 +1868,13 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	if r.node != nil {
 		scanner.Leader, scanner.Paused = r.node.RunsJobs, r.node.WritesRefused
 	}
+	// Results the Vigil scanner sends to the HEC intake, with a token
+	// made for it, also go on the Vulnerabilities page.
+	pipeline.VigilResults = func(ctx context.Context, evs []ingest.Event) {
+		if err := vstore.ImportVigil(ctx, evs, exploits.Current()); err != nil {
+			log.Warn("could not keep Vigil's results for the Vulnerabilities page; they are stored as events", "err", err)
+		}
+	}
 	// The agents that send events, for the Endpoints page: counted here,
 	// written once a minute to the runtime index next to the agent
 	// tokens' use, and listed across every server.
