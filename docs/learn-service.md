@@ -1,0 +1,176 @@
+---
+description: How the Signalith Fundamentals sign-up server works, how it is built, and what its owner does when something goes wrong.
+---
+
+# Course sign-up service
+
+`learn.signalith.io` runs the sign-up for the free
+Signalith Fundamentals course (signalith.io/learn): a learner types an
+email address, confirms it from a mail, and gets a signed course pass. It is a small
+Go program, `learnsvc` (`cmd/learnsvc`, `internal/learnsvc`), on one server. What it
+keeps about learners is on the [Privacy](privacy.md#signalith-fundamentals) page.
+
+This page is for the person who runs it. Nothing on it needs a terminal except the
+two rescue steps at the end, which use the server's own console in the Hetzner
+Console.
+
+## How it is built
+
+- **One server, no logins over the network.** The server has no SSH server and a
+  locked root account. Its firewall lets in HTTPS only. The program runs as its own
+  user in a systemd sandbox and may connect out only to DNS and the mail port.
+- **Keys.** Four data keys are made on first boot and stored only as systemd
+  encrypted credentials: one encrypts addresses (AES-256-GCM), two key the hashes for
+  lookups and one-time links, one signs course passes (Ed25519). None is in the
+  database, a log or a backup's plain text.
+- **Links.** Confirmation, delete and pause links are random, one-time, and kept only
+  as hashes. They sit after `#` in the link, so they never reach a web server log.
+- **Abuse limits.** Each sign-up needs a small proof-of-work from the browser. One
+  address gets at most one mail an hour and three a day, and nothing after three
+  unconfirmed mails; limits per mail domain and per network, and a daily total,
+  stop floods. Limits that say something about an address are silent, so the
+  form never tells anyone whether an address is signed up.
+- **The owner.** The owner page opens only with a passkey. Two are required, one of
+  them a hardware security key; the hardware key is also needed to add or remove a
+  passkey, change the mail password, make a new backup key or install an update.
+  Every sign-in and every change mails the owner at once. Those mails carry a link
+  that can only **pause** new sign-ups, never do anything else.
+- **Pausing itself.** Each Monday the owner gets an "I'm here" mail. If nobody presses
+  it for 21 days, new sign-ups pause themselves until the owner signs in.
+- **Backups.** Each night the program writes an encrypted backup of the database and
+  the data keys, to a backup key whose private half exists only as the owner's
+  recovery code. The server keeps the last seven and mails one to the owner each
+  Sunday and after any deletion. The server cannot open its own backups.
+- **Updates.** Once a day a small root helper looks at the repository's latest
+  published release. It offers it on the owner page only if the release's commit is
+  on `main`, passed CI, and changed `learnsvc` since the running version, and only if
+the Go module proxy's copy of that version is the same commit. Pressing
+  **Install** (with the hardware key) builds exactly that release from source through
+  the Go module proxy, checked against the Go checksum database. Before the new
+  version starts, the helper copies the database and the old program to a root-only
+  folder; while the new version is checked, the service refuses every change. If the
+  new version does not answer as itself and pass a self-test within a minute, or the
+  server restarts in the middle, the old version and database come back. Either way
+  the owner gets a mail.
+  A release is offered only after the owner approved it on GitHub as well: for
+  each release tag, the **Learn server release** workflow checks that the Go module
+  proxy holds the tagged commit, then waits in the `learn-release` environment,
+  whose only reviewer is the owner. The server reads that approval from GitHub and
+  checks it was given by the owner's account, for that tag and commit. Until then
+  the owner page and the digest say that the release waits for approval.
+  **What this means, in plain words:** the owner's GitHub account can put code on
+  this server that runs as root. That includes any token or app that acts as the
+  account: a classic personal access token with the `repo` scope, a fine-grained
+  token allowed to write deployments here, or an app authorized to act for it. A
+  push to the repository or a workflow cannot approve, but those can. Approving
+  means "I made this release". Never approve a request you did not expect, and
+  never rename the account or the repository while a server runs (updates would
+  stop).
+- **Operating system.** Ubuntu's security updates install themselves each night, and
+  the server restarts at 04:40 UTC when one needs it. Caddy updates from Caddy's own
+  signed package repository, which therefore is trusted with the server too. The
+  daily digest warns when the last successful package update is over three days old,
+  and a failed update or helper job mails the owner.
+- **Events.** Every owner-visible event is kept in a hash-chained log, so a gap or an
+  edit shows.
+
+## Building the server
+
+Once, before the first server, on github.com in a phone browser (the GitHub app
+does not show these pages):
+
+1. **Settings → Environments → New environment**, name `learn-release`. Tick
+   **Required reviewers** and add yourself; leave **Prevent self-review** off (you
+   are the only reviewer and you push the tags); untick **Allow administrators to
+   bypass configured protection rules**; under **Deployment branches and tags**
+   choose **Selected branches and tags** and add the tag rule `v*`. Save.
+2. **Settings → Branches** (or **Rules → Rulesets**) for `main`: require a pull
+   request, require the `ci-passed` check, block force pushes, and allow no bypass.
+   Otherwise anyone with write access can put a commit into your next release.
+3. **Settings → Rules → Rulesets → New tag ruleset** for `v*`: block updates and
+   deletions, so a release tag can never be moved.
+4. Your account's **Settings → Developer settings → Personal access tokens**
+   (both kinds) and **Settings → Applications** (authorized OAuth and GitHub apps):
+   delete every token and app you do not use, and any that may act on this
+   repository with the `repo` scope or deployment rights. Each of them could approve
+   a learn server update as you.
+
+If the environment is made after a release was tagged, that release's run passed
+without asking anyone: open its **Learn server release** run, press **Re-run all
+jobs**, and approve.
+
+The outside watch (`.github/workflows/learn-watch.yml`) gets its schedule in the
+pull request that puts the server live.
+
+The first release that can build the server is the one after 0.4.5.
+
+1. In the Hetzner Console, make a **new project** just for this server. Do not
+   create an API token in it, and do not attach it to any other server's network.
+2. In that project, under **Primary IPs**, create an IPv4 and an IPv6 address in the
+   location you will use (Germany). Point `learn.signalith.io`'s A record at the IPv4
+   and its AAAA record at the IPv6, and wait until the names resolve. Caddy fetches
+   the certificate as soon as the server is up, so the names must be right first.
+3. Create the server with those two addresses: Ubuntu 24.04, the smallest shared-CPU
+   type with 4 GB of memory, no SSH key, backups and snapshots **off** (the
+   program's own encrypted backups replace them).
+4. Open the release's page on GitHub and its file
+   `deploy/learnsvc/cloud-init.yaml` **at that release's tag** (not on `main`), and
+   paste it whole into **Cloud config**. The release notes give the file's SHA-256.
+5. After about fifteen minutes, open the server's **Console**. The login screen shows
+   a setup code (press Enter if the screen is blank). If it says **SETUP FAILED at
+   step N** instead, nothing was started: delete the server and build a new one.
+   From outside, `https://learn.signalith.io/v1/up` shows `"setup_code":true` once
+   a code is waiting there.
+6. On `https://learn.signalith.io/setup/`, type the code, then follow the page: your
+   own email address, the mail account's app password, two passkeys (one the
+   hardware key), and the backup key. The backup key's recovery code is shown
+   once: write it down on paper and keep it away from the phone.
+7. Press **Finish**. The setup page closes for good, and the course sign-up opens.
+
+The setup page shows the SHA-256 of the cloud config the server was built from.
+It must match the one in the release notes of the release you used.
+
+## Runbook
+
+**GitHub opened a "Red on main: Learn server watch" issue, or the daily digest did
+not arrive.** A GitHub workflow checks the server from outside every 15 minutes and
+opens that issue once when it does not answer or its mail is stuck; it closes the
+issue when the server is fine again. GitHub turns that schedule off after 60 days
+without activity in the repository (and mails you); the digest is the second
+signal. A missing digest (it comes at 13:00 UTC) is the other
+sign. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
+(restart it in the Hetzner Console); `"mail_ok":false` means mail is stuck (check the
+mail account's app password on the owner page).
+
+**A mail says something happened that you did not do.** Press the pause link in that
+mail. New sign-ups stop at once. Then sign in on the owner page with your hardware
+key and look at the event log.
+
+**You lost your phone.** Sign in with the hardware key on another device, **add** a
+new passkey first, and only then remove the phone's. The owner page never lets the
+passkeys drop below two.
+
+**You lost every passkey.** In the Hetzner Console, use **Reset root password** for
+the server, open its **Console**, log in as root, and run `learnsvc setup reset`
+(type `RESET`). This removes the passkeys and puts a new setup code on the login
+screen, and locks root's password again; you are mailed about it. (If you stop
+before that, root is locked again by itself an hour after the last console logout.) Log out, then
+register two passkeys on the setup page and press Finish. Losing only the hardware
+key is handled the same way: it can never be removed or replaced from the owner page.
+
+**The server is gone.** Build a new one as above. Restore works only on a server
+that has never finished setup. On its setup page, choose
+**Restore**, pick the newest backup mail's attachment, and type the recovery code.
+The server restarts with the old list and keys; register two passkeys and make a new
+backup key, since the old ones are not restored. A deletion from the last day
+before the loss may come back with the backup.
+
+**The server may have been broken into.** Pause sign-ups with the link in any alert,
+then delete the server in the Hetzner Console. Build a new one and do **not** restore
+a backup: a backup carries the same data keys, which an intruder may have copied.
+Learners sign up again on the new server. (Restoring onto fresh keys is not built
+yet.)
+
+**Restore drill.** Twice a year, the owner page reminds you to check that the
+recovery code still opens the newest backup. Build a throwaway server, restore onto
+it, check the counts, and delete the server.
