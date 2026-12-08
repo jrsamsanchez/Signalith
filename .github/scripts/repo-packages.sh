@@ -2,7 +2,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 # Downloads the .deb and .rpm packages of the newest Signalith releases (up
-# to five, newest first, drafts and pre-releases left out) into OUTDIR, for
+# to three, newest first, drafts and pre-releases left out) into OUTDIR, for
 # the apt and dnf repositories, which deploy/repos/build.sh then signs. So
 # that it signs only what the Release workflow built, each package must
 # carry that release's build provenance: an attestation made by
@@ -16,7 +16,7 @@ set -eu
 out=${1:?usage: repo-packages.sh OUTDIR}
 mkdir -p "$out"
 tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" \
-  --jq '[.[] | select(.draft | not) | select(.prerelease | not) | select(.tag_name | test("^v[0-9]"))] | .[:5] | .[].tag_name')
+  --jq '[.[] | select(.draft | not) | select(.prerelease | not) | select(.tag_name | test("^v[0-9]"))] | .[:3] | .[].tag_name')
 for tag in $tags; do
   case "$tag" in
     *[!A-Za-z0-9.-]*) echo "unexpected release tag: $tag" >&2; exit 1 ;;
