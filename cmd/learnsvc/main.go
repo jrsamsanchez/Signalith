@@ -54,12 +54,17 @@ const (
 	mailUser  = "learn@signalith.io"
 	modPath   = "github.com/jrsamsanchez/signalith"
 	cloudInit = "/etc/learnsvc/cloud-init.sha256"
-	// The setup code is kept in /run (tmpfs), so it is never written to
-	// disk. The login screen finds it through a link in /etc/issue.d that
-	// the first-boot script makes: agetty reads /run/issue.d itself only
-	// when there is no /etc/issue.
-	issueFile = "/run/issue.d/learnsvc-setup.issue"
 )
+
+// The setup code is kept in /run (tmpfs), so it is never written to
+// disk. The login screen finds it through a link in /etc/issue.d that
+// the first-boot script makes: agetty reads /run/issue.d itself only
+// when there is no /etc/issue.
+var issueFile = "/run/issue.d/learnsvc-setup.issue"
+
+// safetyCheck is a variable so that tests can stand in for the real
+// machine checks.
+var safetyCheck = rootLockedAndNoSSH
 
 func dbPath() string { return filepath.Join(stateDir, "learn.db") }
 
@@ -218,12 +223,16 @@ func serve(log *slog.Logger) error {
 // A timer runs it hourly until setup is finished, with -if-needed, so a
 // working code is always on the console for the owner to read in the
 // Hetzner Console; nobody needs a shell for setup.
-func newCode() error { return showCode(false) }
+func newCode() error {
+	return showCode(false, len(os.Args) > 3 && os.Args[3] == "-if-needed")
+}
 
 // showCode makes and shows a code; afterReset is true only when `setup
-// reset` asks, which is the one way past root's setup-done latch.
-func showCode(afterReset bool) error {
-	if os.Geteuid() != 0 {
+// reset` asks, which is the one way past root's setup-done latch. With
+// ifNeeded it keeps a code that has more than an hour left and is still
+// on the login screen.
+func showCode(afterReset, ifNeeded bool) error {
+	if geteuid() != 0 {
 		return errors.New("run as root from the server console")
 	}
 	syncLatch()
@@ -236,22 +245,30 @@ func showCode(afterReset bool) error {
 		return err
 	}
 	defer state.Close()
-	if len(os.Args) > 3 && os.Args[3] == "-if-needed" {
-		if line, err := readOwned(state, "setup-code", 200); err == nil && time.Until(learnsvc.CodeExpiry(line)) > time.Hour {
-			return nil
+	if err := safetyCheck(); err != nil {
+		// An earlier code must stop working too, and the reason goes on
+		// the login screen: the owner has no other view of it.
+		if rerr := state.Remove("setup-code"); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			return fmt.Errorf("no setup code (%v), and the old one could not be removed: %w", err, rerr)
 		}
-	}
-	if err := rootLockedAndNoSSH(); err != nil {
-		// Say why on the login screen: the owner has no other view of it.
 		writeIssue(fmt.Sprintf("\nSignalith learn server: no setup code, because %v.\n\n", err))
 		return fmt.Errorf("no setup code: %w", err)
+	}
+	if ifNeeded {
+		// The screen text lives on tmpfs and is gone after a reboot, while
+		// the stored code survives one: keep the code only if both are here.
+		line, err := readOwned(state, "setup-code", 200)
+		shown, _ := os.ReadFile(issueFile)
+		if err == nil && time.Until(learnsvc.CodeExpiry(line)) > time.Hour && strings.Contains(string(shown), learnsvc.SetupIssueMark) {
+			return nil
+		}
 	}
 	code := randomCode()
 	if err := writeOwned(state, "setup-code", []byte(learnsvc.CodeLine(code, time.Now()))); err != nil {
 		return err
 	}
 	until := time.Now().Add(learnsvc.CodeLifetime).UTC().Format("2006-01-02 15:04 UTC")
-	issue := fmt.Sprintf("\nSignalith learn setup code (works until %s):\n\n    %s\n\nType it on https://learn.signalith.io/setup/\n\n", until, code)
+	issue := fmt.Sprintf("\nSignalith learn "+learnsvc.SetupIssueMark+" %s):\n\n    %s\n\nType it on https://learn.signalith.io/setup/\n\n", until, code)
 	if err := writeIssue(issue); err != nil {
 		return err
 	}
@@ -276,7 +293,7 @@ func writeIssue(text string) error {
 
 // rootLockedAndNoSSH checks what cloud-init promised before any setup
 // code is shown: root's password is locked (after Hetzner's own step that
-// may have set one) and nothing listens for SSH.
+// may have set one) nothing listens for SSH and no SSH server process is left.
 func rootLockedAndNoSSH() error {
 	out, err := exec.Command("passwd", "-S", "root").Output()
 	if f := strings.Fields(string(out)); err != nil || len(f) < 2 || f[1] != "L" {
@@ -288,6 +305,15 @@ func rootLockedAndNoSSH() error {
 	}
 	if strings.TrimSpace(string(out)) != "" {
 		return errors.New("something is listening on port 22; stop and remove the SSH server first")
+	}
+	// pgrep exits 1 when no process matches; anything else is not proof.
+	err = exec.Command("pgrep", "-x", "sshd").Run()
+	var exit *exec.ExitError
+	if err == nil {
+		return errors.New("an SSH server process is running; stop and remove the SSH server first")
+	}
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return fmt.Errorf("the check for an SSH server process could not run (pgrep: %v)", err)
 	}
 	return nil
 }
@@ -340,7 +366,7 @@ func resetOwner() error {
 		err = run("passwd", "-l", "root")
 	}
 	if err == nil {
-		err = showCode(true)
+		err = showCode(true, false)
 	}
 	if serr := run("systemctl", "start", "learnsvc.service"); err == nil {
 		err = serr

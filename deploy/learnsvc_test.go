@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jrsamsanchez/signalith/internal/learnsvc"
 	"gopkg.in/yaml.v3"
 )
 
@@ -46,7 +47,7 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		"learnsvc init-keys",
 		"RuntimeDirectory=learnsvc",
 		"ConditionPathExists=!/etc/learnsvc/setup-done",
-		"systemctl mask serial-getty@ttyS0.service",
+		"systemctl mask --now serial-getty@ttyS0.service",
 		"SystemMaxUse=",
 	} {
 		if !strings.Contains(s, want) {
@@ -74,10 +75,12 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		// Purging openssh-server left sshd running on the trial server.
 		"systemctl mask ssh.socket ssh.service sshd.service",
 		"pkill -x sshd || true",
-		"no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z \"$l\"; }",
+		"no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z \"$l\" && { r=0; pgrep -x sshd >/dev/null || r=$?; test \"$r\" -eq 1; }; }",
+		"systemctl disable --now learnsvc.service caddy.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer learnsvc-relock.timer >/dev/null 2>&1 || true\n",
+		"if grep -q \"" + learnsvc.SetupIssueMark + "\" /run/issue.d/learnsvc-setup.issue 2>/dev/null; then rm -f /run/issue.d/learnsvc-setup.issue; fi\n",
 		"next \"nothing listens for SSH\"\n      no_ssh\n",
 		// First boot fails on the console if no setup code could be made.
-		"systemctl start learnsvc-setup-code.service\n      grep -q \"setup code (works until\" /run/issue.d/learnsvc-setup.issue\n",
+		"systemctl start learnsvc-setup-code.service\n      grep -q \"" + learnsvc.SetupIssueMark + "\" /run/issue.d/learnsvc-setup.issue\n",
 		// agetty reads /run/issue.d only when /etc/issue is missing.
 		"ln -sfn /run/issue.d/learnsvc-setup.issue /etc/issue.d/learnsvc-setup.issue",
 		"NoExecPaths=/",

@@ -66,6 +66,11 @@ func CodeLine(code string, now time.Time) string {
 	return hex.EncodeToString(sum[:]) + " " + strconv.FormatInt(now.Add(CodeLifetime).Unix(), 10) + "\n"
 }
 
+// SetupIssueMark is the part of the login-screen text that says a setup
+// code is shown. The first-boot script looks for it to prove the code is
+// on the screen, so a test keeps the two in step.
+const SetupIssueMark = "setup code (works until"
+
 // CodeLifetime is how long a setup code works.
 const CodeLifetime = 24 * time.Hour
 

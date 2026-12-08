@@ -328,7 +328,10 @@ write_files:
       failed() {
         mkdir -p /etc/issue.d
         printf '\nSignalith learn server: SETUP FAILED at step %s (%s).\nNothing was started. Delete this server and build a new one.\n\n' "$step" "$what" > /etc/issue.d/learnsvc-failed.issue
-        systemctl disable --now learnsvc.service caddy.service >/dev/null 2>&1 || true
+        systemctl disable --now learnsvc.service caddy.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer learnsvc-relock.timer >/dev/null 2>&1 || true
+        # No setup code may show next to the failure notice (a reason for
+        # having no code stays).
+        if grep -q "setup code (works until" /run/issue.d/learnsvc-setup.issue 2>/dev/null; then rm -f /run/issue.d/learnsvc-setup.issue; fi
         agetty --reload >/dev/null 2>&1 || true
       }
       trap 'rc=$?; [ "$rc" -eq 0 ] || failed' EXIT
@@ -336,9 +339,10 @@ write_files:
       apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "$@"; }
 
       next "packages are present"
-      for c in nft go gpg curl agetty ss pkill; do command -v "$c" >/dev/null; done
-      # Fails the step if ss fails or if anything listens on port 22.
-      no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z "$l"; }
+      for c in nft go gpg curl agetty ss pkill pgrep; do command -v "$c" >/dev/null; done
+      # Fails the step if a check cannot run, if anything listens on port
+      # 22 or if an sshd process is left (pgrep exits 1 when there is none).
+      no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z "$l" && { r=0; pgrep -x sshd >/dev/null || r=$?; test "$r" -eq 1; }; }
       next "remove the SSH server"
       apt purge -y openssh-server
       # Removing the package can leave the running sshd behind: stop it,
@@ -353,7 +357,7 @@ write_files:
       next "lock root"
       passwd -l root
       next "console only, no serial login"
-      systemctl mask serial-getty@ttyS0.service
+      systemctl mask --now serial-getty@ttyS0.service
       # The login screen reads /etc/issue.d, and /run/issue.d only when there
       # is no /etc/issue (Ubuntu has one). The setup code stays in /run, off
       # the disk; this link is how the login screen finds it.
