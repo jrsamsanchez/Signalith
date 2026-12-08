@@ -112,6 +112,10 @@ OpenVAS loads its tests for about 40 minutes the first time. **Settings > Scanne
 "still loading its feed" until then. Then edit a network on the **Vulnerabilities** page
 and turn on **Also scan with OpenVAS**.
 
+Greenbone's download server sometimes stops partway through its largest image. If the
+command sits on one image for more than about 10 minutes, press Ctrl+C and run it again:
+it continues from where it stopped.
+
 Once it is added, use both `-f` files in every command, for example
 `docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.openvas.yml logs gvmd`.
 A command with only the first file leaves OpenVAS out.
