@@ -11,6 +11,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,5 +221,28 @@ func TestRegress_R3_02_NoteWrittenDuringMailingIsKept(t *testing.T) {
 	r.drain(t)
 	if mailsWith(r.sender.sent, "first line") != 1 || mailsWith(r.sender.sent, "second line") != 1 {
 		t.Fatal("a note was lost or mailed twice")
+	}
+}
+
+// Before setup, /v1/up says whether a working setup code is waiting on
+// the console, so a new server can be checked from outside; it never says
+// the code. (Found on the trial server: first boot made no code.)
+func TestUpSaysWhetherASetupCodeWaits(t *testing.T) {
+	p := newPocRig(t)
+	up := func() string {
+		w := httptest.NewRecorder()
+		p.h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/up", nil))
+		return w.Body.String()
+	}
+	if b := up(); !strings.Contains(b, `"setup_code":false`) {
+		t.Fatalf("no code yet: %s", b)
+	}
+	WriteCode(p.srv.Setup.CodeFile, "ABCDE-FGHJK", time.Now())
+	if b := up(); !strings.Contains(b, `"setup_code":true`) || strings.Contains(b, "ABCDE") {
+		t.Fatalf("code waiting: %s", b)
+	}
+	WriteCode(p.srv.Setup.CodeFile, "ABCDE-FGHJK", time.Now().Add(-CodeLifetime-time.Minute))
+	if b := up(); !strings.Contains(b, `"setup_code":false`) {
+		t.Fatalf("expired code: %s", b)
 	}
 }

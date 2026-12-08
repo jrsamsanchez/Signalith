@@ -119,6 +119,8 @@ The first release that can build the server is the one after 0.4.5.
 5. After about fifteen minutes, open the server's **Console**. The login screen shows
    a setup code (press Enter if the screen is blank). If it says **SETUP FAILED at
    step N** instead, nothing was started: delete the server and build a new one.
+   From outside, `https://learn.signalith.io/v1/up` shows `"setup_code":true` once
+   a code is waiting there.
 6. On `https://learn.signalith.io/setup/`, type the code, then follow the page: your
    own email address, the mail account's app password, two passkeys (one the
    hardware key), and the backup key. The backup key's recovery code is shown

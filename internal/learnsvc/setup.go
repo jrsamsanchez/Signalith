@@ -83,6 +83,16 @@ func normCode(c string) string {
 	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(c)))
 }
 
+// CodeReady reports whether a setup code that still works is waiting on
+// the console. It says nothing about the code itself.
+func (s *Setup) CodeReady(ctx context.Context) bool {
+	if s.Done(ctx) {
+		return false
+	}
+	b, err := os.ReadFile(s.CodeFile)
+	return err == nil && s.now().Before(CodeExpiry(b))
+}
+
 // Begin checks the setup code and opens a one-hour setup session.
 func (s *Setup) Begin(ctx context.Context, code string) (string, error) {
 	if s.Done(ctx) {

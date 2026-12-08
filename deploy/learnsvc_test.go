@@ -71,6 +71,13 @@ func TestLearnServiceCloudInit(t *testing.T) {
 		"OnFailure=learnsvc-failed@%n.service",
 		"learnsvc helper recover",
 		"learnsvc-relock.timer",
+		// Purging openssh-server left sshd running on the trial server.
+		"systemctl mask ssh.socket ssh.service sshd.service",
+		"pkill -x sshd || true",
+		"no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z \"$l\"; }",
+		"next \"nothing listens for SSH\"\n      no_ssh\n",
+		// First boot fails on the console if no setup code could be made.
+		"systemctl start learnsvc-setup-code.service\n      grep -q \"setup code (works until\" /run/issue.d/learnsvc-setup.issue\n",
 		// agetty reads /run/issue.d only when /etc/issue is missing.
 		"ln -sfn /run/issue.d/learnsvc-setup.issue /etc/issue.d/learnsvc-setup.issue",
 		"NoExecPaths=/",

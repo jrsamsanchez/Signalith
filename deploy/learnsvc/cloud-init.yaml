@@ -336,9 +336,18 @@ write_files:
       apt() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "$@"; }
 
       next "packages are present"
-      for c in nft go gpg curl agetty; do command -v "$c" >/dev/null; done
+      for c in nft go gpg curl agetty ss pkill; do command -v "$c" >/dev/null; done
+      # Fails the step if ss fails or if anything listens on port 22.
+      no_ssh() { l=$(ss -Hltn 'sport = :22') && test -z "$l"; }
       next "remove the SSH server"
       apt purge -y openssh-server
+      # Removing the package can leave the running sshd behind: stop it,
+      # keep it from ever starting, and prove that nothing listens.
+      systemctl stop ssh.socket ssh.service sshd.service 2>/dev/null || true
+      systemctl mask ssh.socket ssh.service sshd.service
+      pkill -x sshd || true
+      for i in 1 2 3 4 5; do if no_ssh; then break; fi; sleep 1; done
+      no_ssh
       next "lock root"
       passwd -l root
       next "console only, no serial login"
@@ -373,11 +382,16 @@ write_files:
       chmod 0644 /etc/learnsvc/cloud-init.sha256
       next "make the data keys"
       /usr/local/bin/learnsvc init-keys
+      next "nothing listens for SSH"
+      no_ssh
       next "start the service"
       systemctl daemon-reload
       systemctl enable --now learnsvc.service learnsvc-helper.path learnsvc-check.timer learnsvc-setup-code.timer learnsvc-relock.timer
       systemctl enable learnsvc-recover.service
       systemctl restart caddy
+      next "show the setup code"
+      systemctl start learnsvc-setup-code.service
+      grep -q "setup code (works until" /run/issue.d/learnsvc-setup.issue
       echo "learnsvc first boot finished"
 runcmd:
   - [/usr/local/sbin/learnsvc-firstboot]

@@ -242,6 +242,8 @@ func showCode(afterReset bool) error {
 		}
 	}
 	if err := rootLockedAndNoSSH(); err != nil {
+		// Say why on the login screen: the owner has no other view of it.
+		writeIssue(fmt.Sprintf("\nSignalith learn server: no setup code, because %v.\n\n", err))
 		return fmt.Errorf("no setup code: %w", err)
 	}
 	code := randomCode()
@@ -250,17 +252,25 @@ func showCode(afterReset bool) error {
 	}
 	until := time.Now().Add(learnsvc.CodeLifetime).UTC().Format("2006-01-02 15:04 UTC")
 	issue := fmt.Sprintf("\nSignalith learn setup code (works until %s):\n\n    %s\n\nType it on https://learn.signalith.io/setup/\n\n", until, code)
+	if err := writeIssue(issue); err != nil {
+		return err
+	}
+	fmt.Println("A new setup code is on the server's console login screen.")
+	return nil
+}
+
+// writeIssue puts text on the console login screen.
+func writeIssue(text string) error {
 	if err := os.MkdirAll(filepath.Dir(issueFile), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(issueFile+".tmp", []byte(issue), 0o600); err != nil {
+	if err := os.WriteFile(issueFile+".tmp", []byte(text), 0o600); err != nil {
 		return err
 	}
 	if err := os.Rename(issueFile+".tmp", issueFile); err != nil {
 		return err
 	}
 	exec.Command("agetty", "--reload").Run()
-	fmt.Println("A new setup code is on the server's console login screen.")
 	return nil
 }
 
@@ -273,8 +283,11 @@ func rootLockedAndNoSSH() error {
 		return errors.New("root's password is not locked; run `passwd -l root` first")
 	}
 	out, err = exec.Command("ss", "-Hltn", "sport = :22").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "" {
-		return errors.New("something is listening on port 22; remove openssh-server first")
+	if err != nil {
+		return fmt.Errorf("the check for an SSH server could not run (ss: %v)", err)
+	}
+	if strings.TrimSpace(string(out)) != "" {
+		return errors.New("something is listening on port 22; stop and remove the SSH server first")
 	}
 	return nil
 }

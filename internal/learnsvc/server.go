@@ -473,7 +473,13 @@ func (s *Server) up(w http.ResponseWriter, r *http.Request) {
 	var oldest int64
 	s.Owner.Store.db.QueryRowContext(ctx, `SELECT coalesce(min(created), 0) FROM mail_queue`).Scan(&oldest)
 	mailOK := oldest == 0 || time.Now().Unix()-oldest < 3600
-	writeJSON(w, http.StatusOK, map[string]any{"up": true, "mail_ok": mailOK})
+	out := map[string]any{"up": true, "mail_ok": mailOK}
+	// Until setup is finished, also whether a setup code is waiting on the
+	// console, so a new server can be checked without logging in to it.
+	if !s.Setup.Done(ctx) {
+		out["setup_code"] = s.Setup.CodeReady(ctx)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) passKeyInfo() map[string]any {
