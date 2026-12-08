@@ -8,7 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const js = readFileSync(join(here, '..', '..', 'site', 'assets', 'learn.js'), 'utf8');
+// A Windows checkout may have Windows line endings (CRLF).
+const js = readFileSync(join(here, '..', '..', 'site', 'assets', 'learn.js'), 'utf8').replace(/\r\n/g, '\n');
 const start = js.indexOf('  function base(v)');
 const end = js.indexOf('\n  };\n', js.indexOf('  const norm = {'));
 if (start < 0 || end < 0) {
