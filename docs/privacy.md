@@ -77,14 +77,16 @@ address cannot be signed up again; the address itself is gone.
 
 **Backups.** The server makes an encrypted backup every night and keeps the last
 seven. A copy goes to the owner's mailbox each week and after any deletion, and
-those copies are deleted after 35 days. Backups open only with a recovery code kept
+those copies are deleted within 35 days. Backups open only with a recovery code kept
 offline. If the server ever has to be rebuilt from a backup, a deletion made in the
 last day before the failure could come back. If you deleted your data then, you
 can delete again or write to `learn@signalith.io`.
 
 **Who handles it.** The course server runs at Hetzner Online in Germany. Mail is sent
 through Google Workspace for `signalith.io`, so Google carries each mail to your
-mailbox. Nobody else receives your address. The owner page shows counts, not
+mailbox and keeps a copy of it, with your address, in the mailbox that sent it.
+Those copies are deleted within 35 days. Apart from Google, which carries our
+mail, nobody else receives your address. The owner page shows counts, not
 addresses.
 
 **Your rights.** You can see, correct or delete what is kept about you, and withdraw

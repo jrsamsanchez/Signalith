@@ -99,8 +99,8 @@ If the environment is made after a release was tagged, that release's run passed
 without asking anyone: open its **Learn server release** run, press **Re-run all
 jobs**, and approve.
 
-The outside watch (`.github/workflows/learn-watch.yml`) gets its schedule in the
-pull request that puts the server live.
+The outside watch (`.github/workflows/learn-watch.yml`) checks the server every 15
+minutes.
 
 The first release that can build the server is the one after 0.4.5.
 
@@ -129,6 +129,72 @@ The first release that can build the server is the one after 0.4.5.
 
 The setup page shows the SHA-256 of the cloud config the server was built from.
 It must match the one in the release notes of the release you used.
+
+## Mail copies at Google
+
+Google keeps a copy of every mail the server sends in the Sent folder of
+`learn@signalith.io`, and the backup mails collect in the owner's own mailbox.
+The privacy notice promises that both are deleted within 35 days. The server cannot
+do that (the mail account has IMAP and POP switched off on purpose), and Gmail's own
+auto-deletion setting applies to every mailbox of the organization at once, so do not
+use it for this. Two small scripts at Google do it instead: each moves old mail to
+Trash, and Gmail empties Trash 30 days later.
+
+The scripts must be in place by **2027-01-05**, four weeks after the first learner
+signed up. Until they are, empty the Sent folder and the Trash of
+`learn@signalith.io` by hand before that date and every two weeks after.
+
+Rules for both scripts, because each can read the mailbox it runs in:
+
+- The script belongs to the mailbox it cleans. Do not share the project with anyone,
+  and do not deploy it as a web app or an API.
+- It runs from a time trigger only.
+- It uses `GmailApp` only to search and to move threads to Trash. Do not switch on
+  the advanced Gmail service, and do not approve any permission beyond the one
+  Google asks for on the first run (manage that mailbox's mail). If Google later
+  asks the script for another permission, something changed it: refuse.
+- Removing the trigger breaks the privacy promise. Google mails the script's owner
+  when a run fails; treat that mail like a server warning.
+
+**In the mail account.** Signed in as `learn@signalith.io`, on
+[script.google.com](https://script.google.com) make a new project, replace its code
+with this, and save:
+
+```js
+// Moves to Trash everything in this mailbox that is older than three days.
+// Gmail empties Trash 30 days later.
+function cleanCourseMail() {
+  for (let i = 0; i < 20; i++) {
+    const threads = GmailApp.search('older_than:3d', 0, 100);
+    if (threads.length === 0) break;
+    GmailApp.moveThreadsToTrash(threads);
+  }
+}
+```
+
+Then **Triggers → Add trigger**: function `cleanCourseMail`, time-driven, day timer,
+any hour.
+
+Learners may write to that address, and their mail is removed after three days too:
+in that mailbox's Gmail settings, forward incoming mail to your own address so you
+see it.
+
+**In your own mailbox.** The same steps, signed in as yourself, so that only old
+backup mails go:
+
+```js
+// Moves to Trash the course server's backup mails that are older than four days.
+function cleanCourseBackups() {
+  for (let i = 0; i < 20; i++) {
+    const threads = GmailApp.search('from:learn@signalith.io has:attachment older_than:4d', 0, 100);
+    if (threads.length === 0) break;
+    GmailApp.moveThreadsToTrash(threads);
+  }
+}
+```
+
+Only the newest backup mail is ever needed for a restore. A backup mail that was
+moved to Trash can still be taken out of Trash for 30 days.
 
 ## Runbook
 
