@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Vigil (github.com/jrsamsanchez/vigil), an open source vulnerability
@@ -23,6 +24,10 @@ import (
 // events from any other token are Other events, as unknown sourcetypes
 // are. Only the fields below are kept, each checked; anything else the
 // event holds is left out.
+
+// vigilImportTimeout bounds how long one HEC batch's Vigil results may
+// take to keep, once the sender is no longer waiting for them.
+const vigilImportTimeout = time.Minute
 
 const (
 	// VigilSourcetype is the sourcetype of Vigil's events.

@@ -552,8 +552,11 @@ from an older scan are left out. The known exploited and EPSS marks come from Vi
 Signalith's own KEV and EPSS copies update them, as they do for its own scans. To take a
 network off the page, open **Vulnerabilities > Networks** and choose **Remove** on its
 card (admins). Its events stay searchable, and Vigil's next results for that network bring
-it back. Signalith keeps results for up to 200 Vigil networks, 2,000 open ports per host
-and 1,000 findings per port.
+it back. The page keeps up to 200 Vigil networks, 4,096 hosts per network and 20,000 in
+all, 1,000 open ports per host, and 1,000 findings per port and 5,000 per host. Past those
+limits the events are still stored and searchable, and the server log says what the page
+left out. A scan time ahead of the server's clock counts as the time the results arrived,
+so a wrong clock on the scanner cannot hide later scans.
 
 ## Scanning each network zone from inside it
 

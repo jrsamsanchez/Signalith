@@ -148,7 +148,11 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 		}
 		res, err := p.write(ctx, batch, ids)
 		if err == nil && len(vig) > 0 {
-			p.VigilResults(ctx, vig)
+			// The events are stored: keep their results for the page even
+			// if the sender goes away meanwhile.
+			vctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vigilImportTimeout)
+			p.VigilResults(vctx, vig)
+			cancel()
 		}
 		done += len(batch)
 		clear(batch)

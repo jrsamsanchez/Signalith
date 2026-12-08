@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +182,145 @@ func TestImportVigilNetworks(t *testing.T) {
 	x := &Exploits{}
 	if err := st.ImportVigil(ctx, a, x); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// vigilCopy is ev with the given fields changed.
+func vigilCopy(ev ingest.Event, set map[string]any) ingest.Event {
+	f := make(map[string]any, len(ev.Fields))
+	for k, v := range ev.Fields {
+		f[k] = v
+	}
+	for k, v := range set {
+		f[k] = v
+	}
+	ev.Fields = f
+	return ev
+}
+
+func setLimit(t *testing.T, p *int, v int) {
+	old := *p
+	*p = v
+	t.Cleanup(func() { *p = old })
+}
+
+func TestImportVigilLimits(t *testing.T) {
+	ctx := context.Background()
+	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	finding := vigilEvents(t, at, "s1")[3] // no CVE: its key is signature_id
+	hostCount := func(st *Store, network string) int {
+		n := 0
+		hs, _ := st.Hosts(ctx)
+		for _, h := range hs {
+			if network == "" || h.TargetName == network {
+				n++
+			}
+		}
+		return n
+	}
+	hosts := func(network string, n int) []ingest.Event {
+		var out []ingest.Event
+		for i := range n {
+			out = append(out, vigilCopy(finding, map[string]any{"scan_network": network, "dest_ip": "192.0.2." + strconv.Itoa(i+1), "dest": "192.0.2." + strconv.Itoa(i+1)}))
+		}
+		return out
+	}
+
+	t.Run("hosts in a network", func(t *testing.T) {
+		setLimit(t, &maxVigilNetworkHosts, 3)
+		st := NewStore(endpoint.NewMemoryDocs(), "sig")
+		evs := hosts("A", 5)
+		// Over two batches of the same scan, as a big scan comes.
+		if err := st.ImportVigil(ctx, evs[:2], nil); err != nil {
+			t.Fatal(err)
+		}
+		err := st.ImportVigil(ctx, evs[2:], nil)
+		if err == nil || !strings.Contains(err.Error(), "2 hosts") {
+			t.Errorf("err %v", err)
+		}
+		if n := hostCount(st, "A"); n != 3 {
+			t.Errorf("%d hosts kept", n)
+		}
+	})
+
+	t.Run("hosts in all", func(t *testing.T) {
+		setLimit(t, &maxVigilHosts, 4)
+		st := NewStore(endpoint.NewMemoryDocs(), "sig")
+		if err := st.ImportVigil(ctx, hosts("A", 3), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.ImportVigil(ctx, hosts("B", 3), nil); err == nil {
+			t.Error("no error past the limit")
+		}
+		if a, b := hostCount(st, "A"), hostCount(st, "B"); a != 3 || b != 1 {
+			t.Errorf("kept %d and %d hosts", a, b)
+		}
+		// A newer scan of A replaces its hosts, so it may keep as many.
+		if err := st.ImportVigil(ctx, vigilScan(hosts("A", 3), at.Add(time.Minute)), nil); err != nil {
+			t.Error(err)
+		}
+	})
+
+	t.Run("ports and findings", func(t *testing.T) {
+		setLimit(t, &maxVigilServices, 2)
+		setLimit(t, &maxVigilVulnsPerPort, 3)
+		setLimit(t, &maxVigilVulnsPerHost, 4)
+		st := NewStore(endpoint.NewMemoryDocs(), "sig")
+		var evs []ingest.Event
+		for port := 1; port <= 3; port++ {
+			for i := range 4 {
+				evs = append(evs, vigilCopy(finding, map[string]any{"dest_port": int64(port), "signature_id": "check-" + strconv.Itoa(port) + "-" + strconv.Itoa(i)}))
+			}
+		}
+		err := st.ImportVigil(ctx, evs, nil)
+		// Port 1 keeps 3 (its limit) and port 2 the 1 left of the host's
+		// 4; port 3, past the ports limit, leaves out its 4 events.
+		if err == nil || !strings.Contains(err.Error(), "4 open ports") || !strings.Contains(err.Error(), "4 findings") {
+			t.Errorf("err %v", err)
+		}
+		h := vigilHosts(t, st)["192.0.2.20"]
+		if h == nil || len(h.Services) != 2 || len(h.Services[0].Vulns) != 3 || len(h.Services[1].Vulns) != 1 {
+			t.Fatalf("%+v", h)
+		}
+		// Seeing a kept finding again replaces it, past the limit or not.
+		if err := st.ImportVigil(ctx, evs[:1], nil); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// vigilScan is evs as a later scan, at.
+func vigilScan(evs []ingest.Event, at time.Time) []ingest.Event {
+	out := make([]ingest.Event, len(evs))
+	for i, ev := range evs {
+		ev = vigilCopy(ev, map[string]any{"scan_id": "later"})
+		ev.Time = at
+		out[i] = ev
+	}
+	return out
+}
+
+func TestImportVigilFutureScan(t *testing.T) {
+	ctx := context.Background()
+	st := NewStore(endpoint.NewMemoryDocs(), "sig")
+	now := time.Now().UTC().Truncate(time.Second)
+	// A scan stamped years ahead, from a wrong clock, counts as now ...
+	if err := st.ImportVigil(ctx, vigilEvents(t, now.AddDate(4, 0, 0), "future"), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range vigilHosts(t, st) {
+		if h.LastSeen.After(time.Now().Add(time.Minute)) {
+			t.Fatalf("kept the future time %v", h.LastSeen)
+		}
+	}
+	// ... so a real scan after it replaces it.
+	later := vigilEvents(t, time.Now().Add(2*time.Second).UTC(), "real")
+	later = later[2:] // only 192.0.2.20
+	if err := st.ImportVigil(ctx, later, nil); err != nil {
+		t.Fatal(err)
+	}
+	hs := vigilHosts(t, st)
+	if len(hs) != 1 || hs["192.0.2.20"] == nil || hs["192.0.2.20"].ScanID != "real" {
+		t.Errorf("hosts after the real scan: %v", hs)
 	}
 }

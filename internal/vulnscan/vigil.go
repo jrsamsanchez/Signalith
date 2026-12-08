@@ -39,13 +39,30 @@ func VigilTarget(network string) string {
 const VigilNoNetwork = "Vigil scans"
 
 // Limits of what ImportVigil keeps, so a scanner's token cannot fill the
-// index: networks, open ports and findings on one host.
-const (
+// index or make the page's host documents huge: networks, hosts in one
+// network and in all, and open ports and findings on one host. Events
+// past a limit are still stored and searchable; only the page leaves them
+// out.
+var (
 	maxVigilNetworks     = 200
-	maxVigilServices     = 2000
+	maxVigilHosts        = 20000
+	maxVigilNetworkHosts = 4096
+	maxVigilServices     = 1000
 	maxVigilVulnsPerPort = 1000
-	vigilRetries         = 3
+	maxVigilVulnsPerHost = 5000
 )
+
+const vigilRetries = 3
+
+// vigilLimits counts what one batch left out for a limit.
+type vigilLimits struct{ hosts, services, vulns int }
+
+func (l vigilLimits) err() error {
+	if l == (vigilLimits{}) {
+		return nil
+	}
+	return fmt.Errorf("Vigil sent more than the Vulnerabilities page keeps, so %d hosts, %d open ports and %d findings were left off it (they are stored as events)", l.hosts, l.services, l.vulns)
+}
 
 // ImportVigil keeps Vigil's results, from one HEC batch, as hosts. A
 // scan's results may come in many batches: each carries the scan's time,
@@ -56,9 +73,16 @@ const (
 func (s *Store) ImportVigil(ctx context.Context, events []ingest.Event, exploits *Exploits) error {
 	byNet := map[string][]ingest.Event{}
 	var order []string
+	now := s.now().UTC()
 	for _, ev := range events {
 		if !ingest.IsVigilEvent(&ev) {
 			continue
+		}
+		// A scan's time decides which scan of a network is the newest, so
+		// one from the future (a wrong clock) would hide every real scan
+		// after it: such a scan counts as received now.
+		if ev.Time.IsZero() || ev.Time.After(now) {
+			ev.Time = now
 		}
 		n, _ := ev.Fields["scan_network"].(string)
 		if n == "" {
@@ -70,37 +94,47 @@ func (s *Store) ImportVigil(ctx context.Context, events []ingest.Event, exploits
 		byNet[n] = append(byNet[n], ev)
 	}
 	var errs []error
+	var left vigilLimits
 	for _, n := range order {
 		var err error
+		var l vigilLimits
 		for range vigilRetries {
-			if err = s.importVigilNetwork(ctx, n, byNet[n], exploits); !errors.Is(err, store.ErrConflict) {
+			if l, err = s.importVigilNetwork(ctx, n, byNet[n], exploits); !errors.Is(err, store.ErrConflict) {
 				break
 			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("network %q: %w", n, err))
 		}
+		left.hosts += l.hosts
+		left.services += l.services
+		left.vulns += l.vulns
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, left.err())...)
 }
 
 // errVigilNetworks is returned for a network past maxVigilNetworks.
 var errVigilNetworks = fmt.Errorf("Vigil has sent results for %d networks already; remove some on the Vulnerabilities page", maxVigilNetworks)
 
-func (s *Store) importVigilNetwork(ctx context.Context, network string, events []ingest.Event, exploits *Exploits) error {
+func (s *Store) importVigilNetwork(ctx context.Context, network string, events []ingest.Event, exploits *Exploits) (vigilLimits, error) {
+	var left vigilLimits
 	target := VigilTarget(network)
 	docs, err := s.hostDocs(ctx, target)
 	if err != nil {
-		return err
+		return left, err
 	}
+	// Hosts kept under the other networks Vigil scanned, read when this
+	// batch first adds a host: -1 until then.
+	others := -1
 	if len(docs) == 0 {
-		n, err := s.vigilNetworks(ctx)
+		nets, hosts, err := s.vigilNetworks(ctx, target)
 		if err != nil {
-			return err
+			return left, err
 		}
-		if n >= maxVigilNetworks {
-			return errVigilNetworks
+		if nets >= maxVigilNetworks {
+			return left, errVigilNetworks
 		}
+		others = hosts
 	}
 	var at time.Time
 	for _, ev := range events {
@@ -126,7 +160,15 @@ func (s *Store) importVigilNetwork(ctx context.Context, network string, events [
 	}
 	if at.Before(latest) {
 		// From a scan older than the one already kept.
-		return nil
+		return left, nil
+	}
+	// The hosts of this scan kept by earlier batches stay: they count
+	// toward the network's limit with the ones this batch brings.
+	same := 0
+	for _, k := range old {
+		if !k.host.LastSeen.Before(at) {
+			same++
+		}
 	}
 	hosts := map[string]*Host{}
 	var ids []string
@@ -144,6 +186,20 @@ func (s *Store) importVigilNetwork(ctx context.Context, network string, events [
 		id := HostID(target, addr)
 		h := hosts[id]
 		if h == nil {
+			k, known := old[id]
+			if !known || k.host.LastSeen.Before(at) {
+				// A host not yet counted for this scan.
+				if others < 0 {
+					if _, others, err = s.vigilNetworks(ctx, target); err != nil {
+						return left, err
+					}
+				}
+				if same >= maxVigilNetworkHosts || others+same >= maxVigilHosts {
+					left.hosts++
+					continue
+				}
+				same++
+			}
 			h = &Host{ID: id, TargetID: target, TargetName: network, Address: addr, ScanID: scanID, FirstSeen: at, LastSeen: at, Services: []HostService{}}
 			if dest != addr {
 				h.Hostname = dest
@@ -160,7 +216,7 @@ func (s *Store) importVigilNetwork(ctx context.Context, network string, events [
 			hosts[id] = h
 			ids = append(ids, id)
 		}
-		addVigilEvent(h, f)
+		addVigilEvent(h, f, &left)
 	}
 	list := make([]*Host, 0, len(ids))
 	for _, id := range ids {
@@ -180,7 +236,7 @@ func (s *Store) importVigilNetwork(ctx context.Context, network string, events [
 		doc := hostDoc{kindHost, h}
 		if k, ok := old[h.ID]; ok {
 			if _, err := s.Docs.PutIf(ctx, s.Index, k.doc.ID, doc, k.doc.Version, false); err != nil && !errors.Is(err, store.ErrNotFound) {
-				return err
+				return left, err
 			}
 			delete(old, h.ID)
 			continue
@@ -188,42 +244,45 @@ func (s *Store) importVigilNetwork(ctx context.Context, network string, events [
 		if _, err := s.Docs.Create(ctx, s.Index, hostDocID(h.ID), doc, false); err != nil {
 			if errors.Is(err, store.ErrExists) {
 				// Another batch of the scan saved it first: read again.
-				return store.ErrConflict
+				return left, store.ErrConflict
 			}
-			return err
+			return left, err
 		}
 	}
 	// Hosts an older scan found that this one has not (yet) are gone.
 	for _, k := range old {
 		if k.host.LastSeen.Before(at) {
 			if err := s.Docs.DeleteIf(ctx, s.Index, k.doc.ID, k.doc.Version, false); err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrConflict) {
-				return err
+				return left, err
 			}
 		}
 	}
-	return nil
+	return left, nil
 }
 
-// vigilNetworks counts the networks Vigil's results are kept under.
-func (s *Store) vigilNetworks(ctx context.Context) (int, error) {
+// vigilNetworks counts the networks Vigil's results are kept under, other
+// than except, and the hosts kept under them.
+func (s *Store) vigilNetworks(ctx context.Context, except string) (nets, hosts int, err error) {
 	docs, err := s.hostDocs(ctx, "")
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	seen := map[string]bool{}
 	for _, d := range docs {
 		var h struct {
 			TargetID string `json:"target_id"`
 		}
-		if json.Unmarshal(d.Source, &h) == nil && IsVigilTarget(h.TargetID) {
+		if json.Unmarshal(d.Source, &h) == nil && IsVigilTarget(h.TargetID) && h.TargetID != except {
 			seen[h.TargetID] = true
+			hosts++
 		}
 	}
-	return len(seen), nil
+	return len(seen), hosts, nil
 }
 
 // addVigilEvent adds one Vigil event's open port or finding to its host.
-func addVigilEvent(h *Host, f map[string]any) {
+// What a limit leaves out is counted in left.
+func addVigilEvent(h *Host, f map[string]any, left *vigilLimits) {
 	port := 0
 	if p, ok := f["dest_port"].(int64); ok {
 		port = int(p)
@@ -241,6 +300,7 @@ func addVigilEvent(h *Host, f map[string]any) {
 	}
 	if svc < 0 {
 		if len(h.Services) >= maxVigilServices {
+			left.services++
 			return
 		}
 		h.Services = append(h.Services, HostService{Service: Service{Port: port, Transport: transport}})
@@ -256,7 +316,7 @@ func addVigilEvent(h *Host, f map[string]any) {
 	if cpe != "" && len(hs.CPEs) == 0 {
 		hs.CPEs = []string{cpe}
 	}
-	if f["category"] != "vulnerability" || len(hs.Vulns) >= maxVigilVulnsPerPort {
+	if f["category"] != "vulnerability" {
 		return
 	}
 	v := Vuln{Source: ingest.VigilSource, CPE: cpe}
@@ -295,7 +355,20 @@ func addVigilEvent(h *Host, f map[string]any) {
 			return
 		}
 	}
+	if len(hs.Vulns) >= maxVigilVulnsPerPort || hostVulns(h) >= maxVigilVulnsPerHost {
+		left.vulns++
+		return
+	}
 	hs.Vulns = append(hs.Vulns, v)
+}
+
+// hostVulns counts the findings on all of a host's ports.
+func hostVulns(h *Host) int {
+	n := 0
+	for i := range h.Services {
+		n += len(h.Services[i].Vulns)
+	}
+	return n
 }
 
 // DropVigilNetwork deletes the hosts of a network Vigil scanned, and

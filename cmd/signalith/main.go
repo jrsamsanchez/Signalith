@@ -1872,7 +1872,7 @@ func (r *runner) start(parent context.Context, c *config.Config) (*instance, err
 	// made for it, also go on the Vulnerabilities page.
 	pipeline.VigilResults = func(ctx context.Context, evs []ingest.Event) {
 		if err := vstore.ImportVigil(ctx, evs, exploits.Current()); err != nil {
-			log.Warn("could not keep Vigil's results for the Vulnerabilities page; they are stored as events", "err", err)
+			log.Warn("not all of Vigil's results were kept for the Vulnerabilities page; they are stored as events", "err", err)
 		}
 	}
 	// The agents that send events, for the Endpoints page: counted here,
