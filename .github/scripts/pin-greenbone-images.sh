@@ -32,10 +32,10 @@ engine=0
 for ref in $(sed -n 's#^    image: \(registry\.community\.greenbone\.net/community/[a-z0-9-]*:[a-z0-9._-]*\)@sha256:[0-9a-f]\{64\}$#\1#p' "$file" | sort -u); do
   old=$(grep -m1 -o "$ref@sha256:[0-9a-f]\{64\}" "$file")
   new=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')
-  case "$new" in
-    sha256:*) ;;
-    *) echo "pin-greenbone-images.sh: no digest for $ref" >&2; exit 2 ;;
-  esac
+  # Exactly a digest, nothing else: it goes into sed below.
+  if ! printf '%s\n' "$new" | grep -qx 'sha256:[0-9a-f]\{64\}' || [ "$(printf '%s\n' "$new" | wc -l)" -ne 1 ]; then
+    echo "pin-greenbone-images.sh: no valid digest for $ref" >&2; exit 2
+  fi
   if [ "$old" != "$ref@$new" ]; then
     behind=$((behind + 1))
     case "$ref" in
