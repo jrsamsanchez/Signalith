@@ -237,12 +237,35 @@ func helperRun(log *slog.Logger) error {
 		}
 		return nil
 	}
-	if _, ok, err := takeRequest(req, "update", 0); err != nil {
+	if b, ok, err := takeRequest(req, "update", 16); err != nil {
 		log.Error("update request", "err", err)
 	} else if ok {
+		kind, err := updateRequestKind(b)
+		if err != nil {
+			log.Error("update request", "err", err)
+			return nil
+		}
+		if kind == "check" {
+			// "Check for updates now" on the owner page: the same check
+			// as the daily timer, nothing installed.
+			return helperCheck(log)
+		}
 		return update(log)
 	}
 	return nil
+}
+
+// updateRequestKind reads an update request: empty asks to install the
+// offered release, "check" only to look for one now. Anything else is
+// refused, so the request file carries no other meaning.
+func updateRequestKind(b []byte) (string, error) {
+	switch strings.TrimSpace(string(b)) {
+	case "":
+		return "install", nil
+	case "check":
+		return "check", nil
+	}
+	return "", errors.New("unknown update request")
 }
 
 // restore installs a restored bundle, only on a server that has never

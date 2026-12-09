@@ -454,6 +454,7 @@
         $('o-install').hidden = !status.offered || status.offered === status.version;
         $('o-install').textContent = 'Install ' + status.offered + ' *';
         $('o-notes').hidden = $('o-install').hidden;
+        $('o-check-updates').hidden = !$('o-install').hidden;
         if (/^v\d+\.\d+\.\d+$/.test(status.offered || '')) $('o-notes').href = 'https://github.com/jrsamsanchez/Signalith/releases/tag/' + status.offered;
         $('o-awaiting').hidden = !status.awaiting;
         $('o-awaiting').textContent = status.awaiting ? `Release ${status.awaiting} is published and waits for your approval on GitHub (the learn-approval job of its "Learn server release" run). Approve it only if you made that release.` : '';
@@ -481,7 +482,7 @@
       }));
       document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
         await act(b.dataset.act, b.dataset.act === 'badge-on' ? { earlier_badges: $('o-earlier-badges').checked } : undefined);
-        say('Done.', 'ok');
+        say(b.dataset.act === 'check-updates' ? 'The server is looking for a newer release. Reload this page in a minute: an Install button appears if there is one.' : 'Done.', 'ok');
         await show();
       })));
       $('o-revoke').addEventListener('click', () => busy($('o-revoke'), async () => {

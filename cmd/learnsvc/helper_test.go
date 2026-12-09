@@ -469,3 +469,14 @@ func TestRecoverOnFirstBootHasNothingToDo(t *testing.T) {
 		t.Fatal("recover with a pending update and no state folder reported success")
 	}
 }
+
+// An update request is empty (install the offered release) or "check"
+// (look for one now, install nothing); anything else is refused.
+func TestUpdateRequestKind(t *testing.T) {
+	for body, want := range map[string]string{"": "install", "\n": "install", "check": "check", "check\n": "check", "install": "", "check now": "", "CHECK": ""} {
+		got, err := updateRequestKind([]byte(body))
+		if got != want || (want == "") != (err != nil) {
+			t.Errorf("updateRequestKind(%q) = %q, %v; want %q", body, got, err, want)
+		}
+	}
+}
