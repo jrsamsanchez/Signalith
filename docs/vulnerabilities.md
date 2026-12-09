@@ -295,8 +295,20 @@ login and password made for Signalith that nobody needs to see. Then wait for it
 turn on **Also scan with OpenVAS** for a network. [Adding OpenVAS for deeper
 scans](docker.md#adding-openvas-for-deeper-scans) has the details.
 
-On a server installed from the Linux packages, or on another scanning server, set it up
-by hand as below. Greenbone runs only on Linux, so a Windows server cannot run OpenVAS
+**On a server installed from the Linux packages, it is one step too**, once Docker (with
+its Compose plugin) is installed there:
+
+```sh
+sudo sh /usr/share/signalith/openvas/setup.sh
+```
+
+It runs the same Greenbone containers as the Docker add-on, makes Signalith's login the
+same way, and tells the Signalith service where to find them (a systemd drop-in,
+`signalith.service.d/openvas.conf`). Run it again after updating Signalith to move to the
+Greenbone versions that release pins, and `setup.sh -remove` takes OpenVAS away again.
+From a checkout of the code it is `sudo sh deploy/linux/openvas-setup.sh`.
+
+Elsewhere, set it up by hand as below. Greenbone runs only on Linux, so a Windows server cannot run OpenVAS
 itself: give that network to a Linux scanning server
 ([a scanner in that zone](#scanning-each-network-zone-from-inside-it)) that runs
 it.

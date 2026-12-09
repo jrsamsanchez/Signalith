@@ -175,9 +175,44 @@ func TestOpenVASAddOn(t *testing.T) {
 		}
 	}
 	b, _ := os.ReadFile("docker/openvas/openvas-login.sh")
-	for _, want := range []string{"--role=User", "chown 65532:65532", "chmod 400", "umask 077"} {
+	for _, want := range []string{"--role=User", "SIGNALITH_OPENVAS_OWNER:-65532:65532", "chown \"$reader\"", "chmod 400", "umask 077"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("openvas-login.sh lacks %q", want)
+		}
+	}
+}
+
+// The Linux packages' OpenVAS setup runs the same Greenbone files, keeps
+// Signalith's password file and gvmd's socket away from other users, and
+// puts no password on a command line or in the drop-in.
+func TestOpenVASLinuxSetup(t *testing.T) {
+	b, err := os.ReadFile("linux/openvas-setup.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{
+		`[ "$(id -u)" -eq 0 ]`,
+		`install -d -m 0750 -o root -g "$(id -g "$user")" "$state"`,
+		`install -d -m 0750 -o root -g "$(id -g "$user")" "$state/login"`,
+		`SIGNALITH_OPENVAS_OWNER="$owner"`,
+		"Environment=SIGNALITH_OPENVAS_PASSWORD_FILE=$state/login/password",
+		`docker compose -p "$project" -f "$files/greenbone.yml"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("openvas-setup.sh lacks %s", want)
+		}
+	}
+	if regexp.MustCompile(`(?i)OPENVAS_PASSWORD=|--password`).MatchString(s) {
+		t.Error("openvas-setup.sh handles a password itself; gvmd makes it and only the file carries it")
+	}
+	nfpm, err := os.ReadFile("packages/nfpm.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"greenbone.yml", "openvas-login.sh", "start-gvmd.sh", "setup.sh"} {
+		if !strings.Contains(string(nfpm), "dst: /usr/share/signalith/openvas/"+f) {
+			t.Errorf("the packages do not install %s", f)
 		}
 	}
 }

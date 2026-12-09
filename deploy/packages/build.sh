@@ -38,6 +38,12 @@ stage=$work/stage
 mkdir -p "$stage"
 sed 's#/usr/local/bin/signalith#/usr/bin/signalith#g' "$root/deploy/systemd/signalith.service" > "$stage/signalith.service"
 cp "$here"/nfpm.yaml "$here"/*.sh "$root/LICENSE" "$root/NOTICE" "$root/README.md" "$stage/"
+# The OpenVAS add-on: the Docker quick start's Greenbone files and the
+# script that sets them up next to a package install.
+mkdir -p "$stage/openvas"
+cp "$root"/deploy/docker/openvas/greenbone.yml "$root"/deploy/docker/openvas/openvas-login.sh \
+  "$root"/deploy/docker/openvas/start-gvmd.sh "$stage/openvas/"
+cp "$root/deploy/linux/openvas-setup.sh" "$stage/openvas/setup.sh"
 # The agent programs: those in SIGNALITH_AGENTS_DIR (the Packages workflow
 # builds them once for every package), else built here.
 if [ -n "${SIGNALITH_AGENTS_DIR:-}" ]; then

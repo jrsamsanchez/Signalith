@@ -55,6 +55,13 @@ echo "== Upgrade to $new"
 sudo apt-get install -y "$new"
 up
 signalith version | grep -F "$want"
+# The OpenVAS add-on's files, and its setup script refuses to run
+# without root.
+test "$(stat -c %a /usr/share/signalith/openvas/setup.sh)" = 755
+test -f /usr/share/signalith/openvas/greenbone.yml
+test -f /usr/share/signalith/openvas/openvas-login.sh
+test -f /usr/share/signalith/openvas/start-gvmd.sh
+if sh /usr/share/signalith/openvas/setup.sh 2>/dev/null; then echo "setup.sh ran without root"; exit 1; fi
 test "$(sudo signalith initial-password)" = "$password"
 signin "$password"
 
