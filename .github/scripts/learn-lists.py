@@ -256,9 +256,11 @@ def run(out, keys_path, get=fetch, now=None, allow_growth=False):
         if deployed is None:
             raise
         subset(deployed[1][1], deployed[0][1], 'the published lists')
-        if now - deployed[0][0] > STALE_AFTER:
+        if now - deployed[0][0] > STALE_AFTER and not allow_growth:
             # A warning alone opens no alert; after two days of outage the
-            # run fails so CI alerts mails the owner.
+            # run fails so CI alerts mails the owner. A run started by hand
+            # with allow growth still deploys (an urgent site fix), with the
+            # old lists and their old date.
             raise Fail(f'could not reach the course server ({e}), and the published lists are '
                        f'{(now - deployed[0][0]) // 3600} hours old')
         print(f'::warning::learn-lists: could not reach the course server ({e}); '

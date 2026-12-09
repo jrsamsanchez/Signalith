@@ -162,6 +162,7 @@ case('server: too many hashes', server(range(1, ll.MAX_HASHES + 2)), None, None,
 case('server unreachable', ll.Fail('timed out'), static([1, 2]), static([2]), ([1, 2], [2]), updated=NOW - 6 * 3600)
 case('server 404', None, static([3]), static([]), ([3], []), updated=NOW - 6 * 3600)
 case('server unreachable two days', ll.Fail('timed out'), static([1], updated=NOW - 2 * 86400 - 1), static([]), 'hours old')
+case('server unreachable two days, by hand', ll.Fail('timed out'), static([1], updated=NOW - 3 * 86400), static([]), ([1], []), allow_growth=True, updated=NOW - 3 * 86400)
 case('server unreachable, nothing published', ll.Fail('timed out'), None, None, 'timed out')
 case('server unreachable, revoked not issued', ll.Fail('timed out'), static([1]), static([2]), 'not on the issued list')
 case('server unreachable, bad deployed copy', ll.Fail('timed out'), static([2, 1]), static([]), 'not sorted')

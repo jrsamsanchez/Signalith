@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       allow_growth:
-        description: Publish the badge lists even past the new-badge ceiling (after checking the badges are real)
+        description: Publish the badge lists past the new-badge ceiling (after checking the badges are real), or with old lists while the course server is down
         type: boolean
         default: false
 
