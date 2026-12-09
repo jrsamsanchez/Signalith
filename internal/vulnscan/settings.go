@@ -32,6 +32,9 @@ type Settings struct {
 	// asking the National Vulnerability Database. Off, scans still list
 	// hosts, open ports and software.
 	CVELookup bool `json:"cve_lookup"`
+	// NmapOnly scans with Nmap even where Vigil is installed (see
+	// VigilRunner); by default a server with Vigil scans with it.
+	NmapOnly bool `json:"nmap_only,omitempty"`
 	// UpdatedBy and UpdatedAt say who saved the settings last.
 	UpdatedBy string    `json:"updated_by,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`

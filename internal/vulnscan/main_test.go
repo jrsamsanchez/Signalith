@@ -16,6 +16,9 @@ import (
 const fakeNmapEnv = "SIGNALITH_TEST_FAKE_NMAP"
 
 func TestMain(m *testing.M) {
+	if mode := os.Getenv(fakeVigilEnv); mode != "" {
+		os.Exit(fakeVigilMain(mode, os.Args[1:]))
+	}
 	if mode := os.Getenv(fakeNmapEnv); mode != "" {
 		os.Exit(fakeNmapMain(mode, os.Args[1:]))
 	}
