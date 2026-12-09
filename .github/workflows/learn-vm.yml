@@ -1,0 +1,74 @@
+name: Learn server VM test
+# Boots the course sign-up server's cloud config (deploy/learnsvc) in a
+# throwaway VM on the runner and runs the checks an owner would otherwise
+# type on the server's console: deploy/learnsvc/vmtest/README.md.
+on:
+  pull_request:
+    paths:
+      - 'deploy/learnsvc/**'
+      - 'cmd/learnsvc/**'
+      - 'internal/learnsvc/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/learn-vm.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/learnsvc/**'
+      - 'cmd/learnsvc/**'
+      - 'internal/learnsvc/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/learn-vm.yml'
+  workflow_dispatch:
+
+# The job reads the repository and nothing else.
+permissions:
+  contents: read
+
+concurrency:
+  group: learn-vm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vm:
+    # The VM builds the service from the Go module proxy, which only sees
+    # commits of this repository, not of a fork.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ok, wrongkey]
+    env:
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: Tools and KVM
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils gpgv ubuntu-cloudimage-keyring
+          # Let the runner user use KVM.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+          # The rule above can lag behind; the runner is thrown away anyway.
+          test -w /dev/kvm || sudo chmod 0666 /dev/kvm
+          test -w /dev/kvm
+      - name: The version the VM builds
+        run: |
+          # The Go pseudo-version of this commit, as the module proxy names it.
+          cd "$RUNNER_TEMP"
+          v=$(GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org go list -m -f '{{.Version}}' "github.com/jrsamsanchez/signalith@$COMMIT")
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "Building $v"
+      - name: Boot the server and check it
+        env:
+          MODE: ${{ matrix.mode }}
+        run: deploy/learnsvc/vmtest/run.sh "$VERSION" "$MODE"
