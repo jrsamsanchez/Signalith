@@ -841,10 +841,13 @@ func TestBadgeKeyFileAndBackup(t *testing.T) {
 		}
 		os.Chmod(f.final.Badge.Path, 0o600)
 	}
-	link := filepath.Join(f.dir, "link.key")
-	os.Symlink(f.final.Badge.Path, link)
-	if _, err := (&BadgeKey{Path: link}).Info(); err == nil {
-		t.Fatal("a symlinked key file was used")
+	// A symlink is refused by O_NOFOLLOW, which exists on Unix only.
+	if keyOpenFlags != 0 {
+		link := filepath.Join(f.dir, "link.key")
+		os.Symlink(f.final.Badge.Path, link)
+		if _, err := (&BadgeKey{Path: link}).Info(); err == nil {
+			t.Fatal("a symlinked key file was used")
+		}
 	}
 	// A second process never overwrites it.
 	if _, made, err := (&BadgeKey{Path: f.final.Badge.Path}).Ensure(f.now); err != nil || made {
