@@ -77,7 +77,7 @@ can have the same name (capitals don't count). There can be up to 1,000 active t
 A token made on **Add data** is made for the agent on screen, its purpose: `linux`,
 `windows`, `sensor` (a [network sensor](network-sensor.md)) and `agent` (the
 [Signalith Agent](signalith-agent.md)) for Fluent Bit, `otel` for an OpenTelemetry
-Collector, `osquery` for osquery. A token made for the [Vigil](vulnerabilities.md#results-from-vigil)
+Collector, `osquery` for osquery. From the release after 0.4.6, a token made for the [Vigil](vulnerabilities.md#results-from-vigil)
 vulnerability scanner has purpose `vigil`. A token is taken only where its agent sends, so a token
 copied from one kind of agent can't send as another:
 
