@@ -27,7 +27,7 @@
 #   docker compose -f deploy/docker/docker-compose.cluster.yml down -v
 
 x-signalith: &signalith
-  image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.5@sha256:3a93cbac5666e6baee010784e747813636ce0bf3a917138aa75da5852bec1f57}
+  image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.6@sha256:740a9450e9bafd3c72b3a71be8adce4ab55e920d45f7c9f5dcaa6417b8f11498}
   restart: unless-stopped
   depends_on:
     setup: { condition: service_completed_successfully }
@@ -50,7 +50,7 @@ x-signalith: &signalith
 
 services:
   setup:
-    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.5@sha256:3a93cbac5666e6baee010784e747813636ce0bf3a917138aa75da5852bec1f57}
+    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.6@sha256:740a9450e9bafd3c72b3a71be8adce4ab55e920d45f7c9f5dcaa6417b8f11498}
     user: "0:0"
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
@@ -66,7 +66,7 @@ services:
   # The cluster key both servers share their settings with: 32 random bytes,
   # made once, readable by Signalith only (docs/cluster-cli.md).
   cluster-key:
-    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.5@sha256:3a93cbac5666e6baee010784e747813636ce0bf3a917138aa75da5852bec1f57}
+    image: ${SIGNALITH_IMAGE:-ghcr.io/jrsamsanchez/signalith:0.4.6@sha256:740a9450e9bafd3c72b3a71be8adce4ab55e920d45f7c9f5dcaa6417b8f11498}
     user: "0:0"
     cap_drop: [ALL]
     cap_add: [CHOWN, FOWNER]

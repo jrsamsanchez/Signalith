@@ -19,8 +19,17 @@ trap cleanup EXIT
 # A key with a passphrase, to test that path too.
 export GNUPGHOME=$tmp/gnupg SIGNALITH_GPG_PASSPHRASE=test-passphrase
 mkdir -m 700 "$GNUPGHOME"
-gpg --batch --quiet --pinentry-mode loopback --passphrase "$SIGNALITH_GPG_PASSPHRASE" \
-  --quick-gen-key 'Signalith test <test@signalith.invalid>' rsa3072 sign 1d
+if ! gpg --batch --quiet --pinentry-mode loopback --passphrase "$SIGNALITH_GPG_PASSPHRASE" \
+  --quick-gen-key 'Signalith test <test@signalith.invalid>' rsa3072 sign 1d; then
+  # Seen once on a hosted runner ("Corrupted protection") and never
+  # locally: show what the next failure needs to find the cause.
+  echo "Making the throwaway key failed. gpg and libgcrypt:" >&2
+  gpg --version | sed -n '1,3p' >&2
+  grep -m1 'model name' /proc/cpuinfo >&2 || true
+  grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(aes|avx2|avx512f|vaes|vpclmulqdq|sha_ni)$' | tr '\n' ' ' >&2 || true
+  echo >&2
+  exit 1
+fi
 # A release build signs the .rpm files with the real key, which this test
 # cannot check against; drop those signatures so the repository signs the
 # copies with the throwaway key, as it does unsigned CI builds.
