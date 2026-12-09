@@ -1,8 +1,8 @@
 // Copyright 2026 The Signalith authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The learn service's pages: start, verify, leave, setup and the owner
-// page. No token is ever written to storage; one-time tokens arrive in the
+// The learn service's pages: start, verify, leave, the final exam, setup
+// and the owner page. No token is ever written to storage; one-time tokens arrive in the
 // URL fragment, which is cleared as soon as it is read.
 (() => {
   'use strict';
@@ -59,7 +59,7 @@
     throw new Error('Could not finish the check. Reload the page.');
   }
 
-  async function addressForm(path, extra) {
+  async function addressForm(path, extra, field) {
     const f = $('f');
     f.hidden = false;
     f.addEventListener('submit', (ev) => {
@@ -71,7 +71,7 @@
         say('Sending…');
         const ch = await call('/v1/challenge');
         const solution = await solve(ch.challenge, ch.bits);
-        await call(path, Object.assign({ email, challenge: ch.challenge, solution }, extra ? extra() : {}));
+        await call(path, Object.assign({ [field || 'email']: email, challenge: ch.challenge, solution }, extra ? extra() : {}));
         say('Check your inbox for a link from learn@signalith.io. It works for 30 minutes. If nothing arrives in a few minutes, look in spam. Still nothing after an hour? Try again tomorrow: on a very busy day the server holds some mail back.', 'ok');
       });
     });
@@ -176,6 +176,167 @@
     return bech32('age', b64u.dec(jwk.x));
   }
 
+  // ---- the final exam (design section 5). The session and the attempt
+  // are held only in this page's memory. ----
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+  const hint = { account: 'An account name', host: 'A host name', ip: 'An IP address', domain: 'A domain name', time: 'A UTC time to the minute, YYYY-MM-DD HH:MM', technique: 'An ATT&CK technique id, such as T1110', count: 'A whole number', choice: 'One of the choices' };
+  function commands(file) {
+    const jsonl = file.replace(/\.gz$/, '');
+    const sh = 'gunzip -k ' + file + '\n(\numask 077\ntrap \'rm -f auth.txt\' EXIT\n' +
+      'printf \'Authorization: Bearer %s\\n\' "$(head -n1)" > auth.txt\n' +
+      'curl -fsS --cacert ~/Downloads/signalith-ca.crt -H @auth.txt \\\n' +
+      '  -H "X-Signalith-Tag: custom.final-exam" \\\n' +
+      '  --data-binary @' + jsonl + ' https://localhost:7779/api/ingest\n)';
+    const ps = '& {\n$i = [IO.File]::OpenRead("$PWD\\' + file + '")\n$o = [IO.File]::Create("$PWD\\' + jsonl + '")\n' +
+      'try { (New-Object IO.Compression.GZipStream($i, [IO.Compression.CompressionMode]::Decompress)).CopyTo($o) }\n' +
+      'finally { $o.Close(); $i.Close() }\n' +
+      '$t = Read-Host -AsSecureString "Token"\n' +
+      '$b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($t)\n' +
+      'try {\n[IO.File]::WriteAllText("$PWD\\auth.txt", "Authorization: Bearer " +\n' +
+      '  [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) + "`n")\n' +
+      '[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)\n' +
+      'curl.exe -fsS --ssl-no-revoke --cacert "$env:USERPROFILE\\Downloads\\signalith-ca.crt" -H "@auth.txt" `\n' +
+      '  -H "X-Signalith-Tag: custom.final-exam" `\n' +
+      '  --data-binary "@' + jsonl + '" https://localhost:7779/api/ingest\n' +
+      '} finally { Remove-Item auth.txt -ErrorAction SilentlyContinue }\n}';
+    return { sh, ps };
+  }
+  const fmtLeft = (s) => { s = Math.max(0, s); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60; return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
+  const utc = (t) => new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+
+  async function finalPage() {
+    let session = '';
+    let att = null;
+    let skew = 0;
+    let timer = 0;
+    let dirty = false;
+    window.addEventListener('beforeunload', (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
+    const show = (id, on) => { $(id).hidden = !on; };
+    const result = (text, kind) => { show('f-result', true); $('f-result-text').textContent = text; $('f-result-text').className = 'result' + (kind ? ' is-' + kind : ''); };
+    const badgeView = () => {
+      show('f-attempt', false); show('f-ready', false);
+      if (att.badge_open) { show('f-badge', true); return; }
+      result('You passed. Badges are not being issued right now; your pass is kept. Come back later with a new link from this page to get your badge.', 'ok');
+    };
+    const tick = () => {
+      if (!att) return;
+      const now = Math.floor(Date.now() / 1000) + skew;
+      const left = att.deadline - now;
+      $('f-clock').textContent = att.status === 'loaded'
+        ? 'Time left: ' + fmtLeft(left) + ' (until ' + utc(att.deadline) + ')'
+        : 'Clock not started. Load the file and press "I’ve loaded it" by ' + utc(att.deadline) + '.';
+      $('f-clock').classList.toggle('is-bad', att.status === 'loaded' && left < 900);
+      if (left <= 0) { clearInterval(timer); $('f-clock').textContent = 'Time is up.'; }
+    };
+    const render = (a) => {
+      att = a;
+      skew = a.now - Math.floor(Date.now() / 1000);
+      show('f-intro', false); show('f-ready', false); show('f', false);
+      if (a.status === 'passed') { badgeView(); return; }
+      show('f-attempt', true);
+      if (!/^final-[0-9a-f]{8}\.jsonl\.gz$/.test(a.file || '')) throw new Error('The server sent an unexpected file name. Reload the page.');
+      const c = commands(a.file);
+      $('f-cmd-sh').textContent = c.sh; $('f-cmd-ps').textContent = c.ps;
+      $('f-dl').textContent = 'Download ' + a.file;
+      $('f-dl').disabled = a.downloads_left <= 0;
+      $('f-dl-left').textContent = a.downloads_left + ' download(s) left.';
+      $('f-loaded').hidden = a.status === 'loaded';
+      $('f-restart').disabled = !a.restart_available;
+      const rows = (tbl, list, keys) => $(tbl).tBodies[0].replaceChildren(...list.map((x) => { const tr = el('tr'); keys.forEach((k) => tr.append(el('td', x[k] || ''))); return tr; }));
+      rows('f-assets', a.briefing.assets, ['name', 'kind', 'owner', 'priority']);
+      rows('f-intel', a.briefing.intel, ['kind', 'value', 'note']);
+      $('f-rules').replaceChildren(...(a.briefing.rules || []).map((r) => el('li', r)));
+      $('f-qs').replaceChildren(...a.questions.map((q, i) => {
+        const box = el('div', undefined, 'q');
+        const id = 'q-' + i;
+        const lab = el('label', (i + 1) + '. ' + q.text); lab.htmlFor = id;
+        let input;
+        if (q.choices && q.choices.length) {
+          input = el('select');
+          input.append(el('option', 'Choose…'));
+          input.options[0].value = '';
+          q.choices.forEach((ch) => { const o = el('option', ch); o.value = ch; input.append(o); });
+        } else {
+          input = el('input');
+          input.maxLength = 200; input.autocomplete = 'off'; input.spellcheck = false;
+        }
+        input.id = id; input.dataset.q = q.id;
+        input.addEventListener('input', () => { dirty = true; });
+        const h = el('p', hint[q.kind] || '', 'small'); h.id = id + '-hint';
+        input.setAttribute('aria-describedby', h.id);
+        box.append(lab, input, h);
+        return box;
+      }));
+      clearInterval(timer); timer = setInterval(tick, 1000); tick();
+    };
+    const body = (extra) => Object.assign({ session, attempt: att ? att.attempt : '' }, extra || {});
+
+    const t = frag.get('t');
+    if (!t) {
+      addressForm('/v1/final/request', null, 'address');
+      return;
+    }
+    try {
+      session = (await call('/v1/final/session', { token: t })).session;
+    } catch (e) {
+      say(e.message + ' Ask for a new link below.', 'bad');
+      addressForm('/v1/final/request', null, 'address');
+      return;
+    }
+    show('f-ready', true);
+    $('f-start').addEventListener('click', () => busy($('f-start'), async () => { render(await call('/v1/final/start', { session })); say(''); }));
+    $('f-dl').addEventListener('click', () => busy($('f-dl'), async () => {
+      let r;
+      try {
+        r = await fetch('/v1/final/file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body()), credentials: 'same-origin', cache: 'no-store' });
+      } catch (_) { throw new Error('The server did not answer. Check your connection and try again.'); }
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'The download failed.'); }
+      const url = URL.createObjectURL(await r.blob());
+      const a = el('a'); a.href = url; a.download = att.file; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      att.downloads_left -= 1;
+      $('f-dl-left').textContent = att.downloads_left + ' download(s) left.';
+      if (att.downloads_left <= 0) $('f-dl').disabled = true;
+      say('Saved as ' + att.file + '. Now load it with the commands below.', 'ok');
+    }));
+    $('f-loaded').addEventListener('click', () => busy($('f-loaded'), async () => {
+      const a = await call('/v1/final/loaded', body());
+      att.status = a.status; att.deadline = a.deadline; att.loaded_at = a.loaded_at;
+      $('f-loaded').hidden = true; tick();
+      say('Your 4 hours have started. Good luck.', 'ok');
+    }));
+    $('f-restart').addEventListener('click', () => busy($('f-restart'), async () => {
+      if (!confirm('Drop this scenario and start a new one? This works once per attempt and cannot be undone.')) return;
+      dirty = false;
+      render(await call('/v1/final/restart', body()));
+      say('A new scenario is ready. Download its file: the old one does not count.', 'ok');
+    }));
+    $('f-q').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      busy($('f-submit'), async () => {
+        const answers = {};
+        let empty = 0;
+        document.querySelectorAll('#f-qs [data-q]').forEach((i) => { const v = i.value.trim(); if (v) answers[i.dataset.q] = v; else empty += 1; });
+        const more = empty ? ' ' + empty + ' question(s) have no answer.' : '';
+        if (!confirm('Submit your answers? You can submit only once.' + more)) return;
+        const r = await call('/v1/final/submit', body({ answers }));
+        dirty = false; clearInterval(timer);
+        show('f-attempt', false);
+        if (r.result === 'pass') { att.status = 'passed'; say(''); result('You passed the Signalith Fundamentals final.', 'ok'); badgeView(); return; }
+        if (r.result === 'expired') { result('Time ran out before the answers arrived, so this attempt did not count as a pass. You can try a new scenario after the wait shown when you start again.', 'bad'); return; }
+        result('Not a pass this time. A new attempt, with a new scenario, opens 24 hours from now (72 hours after a second fail, then 7 days). Ask for a new link on this page then.', 'bad');
+      });
+    });
+    $('f-issue').addEventListener('click', () => busy($('f-issue'), async () => {
+      const name = $('f-name').value.trim();
+      if (!name) throw new Error('Type your name.');
+      if (!confirm('Your badge will say: ' + name + '\n\nA pass gets one badge. Mail it?')) return;
+      await call('/v1/badge/issue', body({ name }));
+      show('f-badge', false);
+      result('Your badge is on its way to your address, as a link and as the attached file badge.jws. We do not keep the name, so keep that mail.', 'ok');
+    }));
+  }
+
   // ---- pages ----
   const pages = {
     start() {
@@ -195,6 +356,7 @@
         location.assign(v.next);
       }));
     },
+    final() { return finalPage(); },
     leave() {
       for (const kind of ['delete', 'never']) {
         const t = frag.get(kind);
@@ -303,6 +465,12 @@
           li.append(b);
           return li;
         }));
+        const f = status.final || {};
+        const onOff = (v) => (v ? 'on' : 'off');
+        const frows = [['Final exam', onOff(f.final_on)], ['Badges', onOff(f.badge_on)], ['Attempts started, last day', f.started], ['Passed, last day', f.passed], ['Failed, last day', f.failed], ['Ran out of time, last day', f.expired], ['Badges issued, last day', f.badges], ['Open attempts', f.open_attempts], ['Passes, all time', f.passed_total], ['Badges issued, all time', f.badges_total], ['Badges revoked', f.revoked_total], ['Issued list complete', f.list_complete ? 'yes' : 'no: unknown badges show as "could not check"']];
+        $('o-final').replaceChildren(...frows.flatMap(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = String(v === undefined ? '' : v); return [dt, dd]; }));
+        const bk = status.badge_key;
+        $('o-badge-key').textContent = bk ? `kid ${bk.kid}\nx ${bk.x}\nnot_before ${bk.not_before}\nSHA-256 ${bk.sha256}` : 'No badge key yet: it is made when you start issuing badges.';
         $('o-meta').textContent = `Version ${status.version}. Event log: ${status.events} entries, head ${status.event_head.slice(0, 16)}…` +
           (status.owner_mail_waiting > 0 ? ` ${status.owner_mail_waiting} mail(s) to you could not be sent yet and are retried daily.` : '');
       };
@@ -312,10 +480,19 @@
         await show();
       }));
       document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-        await act(b.dataset.act);
+        await act(b.dataset.act, b.dataset.act === 'badge-on' ? { earlier_badges: $('o-earlier-badges').checked } : undefined);
         say('Done.', 'ok');
         await show();
       })));
+      $('o-revoke').addEventListener('click', () => busy($('o-revoke'), async () => {
+        const hash = $('o-revoke-hash').value.trim().toLowerCase();
+        if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('A badge hash is 64 hex characters.');
+        if (!confirm('Revoke badge ' + hash + '? Its verify page will say Revoked from now on. This cannot be undone here.')) return;
+        await act('revoke-badge', { hash });
+        $('o-revoke-hash').value = '';
+        say('Revoked.', 'ok');
+        await show();
+      }));
       $('o-check').addEventListener('click', () => busy($('o-check'), async () => {
         const r = await recipientOf($('o-code').value);
         $('o-code').value = '';

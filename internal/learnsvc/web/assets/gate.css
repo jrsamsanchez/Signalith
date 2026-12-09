@@ -31,5 +31,21 @@ code { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
 .counts dd { margin: 0; font-weight: 650; text-align: right; }
 .actions { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .more { margin-top: 22px; }
+.card--wide { max-width: 760px; }
+h3 { font-size: 15px; margin: 18px 0 6px; }
+pre.code { white-space: pre-wrap; overflow-x: auto; margin: 0 0 8px; }
+#o-badge-key { white-space: pre-wrap; }
+.scroll { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.tbl th { color: var(--muted); font-weight: 600; }
+.q { margin: 0 0 6px; }
+.q label { font-weight: 600; }
+select { width: 100%; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); color: inherit; }
+.clock { position: sticky; top: 0; margin: 0 -8px; padding: 10px 8px; background: var(--card); border-bottom: 1px solid var(--line); font-weight: 650; font-variant-numeric: tabular-nums; z-index: 1; }
+.clock.is-bad { color: var(--bad); }
+.result { font-size: 18px; font-weight: 650; }
+.result.is-ok { color: var(--ok); }
+.result.is-bad { color: var(--bad); }
 .foot { text-align: center; font-size: 14px; color: var(--muted); padding-bottom: 28px; }
 .foot a, .card a { color: var(--brand); }
