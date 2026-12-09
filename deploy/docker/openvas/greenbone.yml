@@ -1,0 +1,322 @@
+# Greenbone Community Edition (OpenVAS) for Signalith: the upstream
+# compose file (github.com/greenbone/docs, src/_static/compose.yaml)
+# without its web interface, with Signalith's own gvmd login
+# (openvas-login.sh) in place of an admin user whose password is "admin".
+# Nothing here publishes a port, and it runs on a network of its own:
+# Signalith reaches gvmd over its socket in the gvmd_socket_vol volume.
+#
+# Used by docker-compose.openvas.yml (the quick start's OpenVAS add-on)
+# and by the weekly OpenVAS check in CI (deploy/ci/greenbone/compose.yaml).
+# Greenbone's images are open source (GPL and AGPL) and come from
+# Greenbone's own registry; Signalith does not copy or ship them. Each is
+# pinned by digest, so an "up" runs exactly what the weekly CI check ran;
+# the feed images (vulnerability tests, SCAP and CERT data) move to newer
+# digests with Signalith's updates.
+services:
+  vulnerability-tests:
+    image: registry.community.greenbone.net/community/vulnerability-tests:latest@sha256:2d9933f7575260a0506f65bb024dde44b266dc22a1fd0dbd119aaba6c03533dc
+    networks: [greenbone]
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - vt_data_vol:/mnt
+
+  notus-data:
+    image: registry.community.greenbone.net/community/notus-data:latest@sha256:2887d7697883c8cb9e9f45c06e82fee69484fad74e228604cef9be62ef88d6b2
+    networks: [greenbone]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - notus_data_vol:/mnt
+
+  scap-data:
+    image: registry.community.greenbone.net/community/scap-data:latest@sha256:84c0c1359e964d1e3098ae8be8da55fcaeaa935d06f90e7537ed0b263743ebf4
+    networks: [greenbone]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - scap_data_vol:/mnt
+
+  cert-bund-data:
+    image: registry.community.greenbone.net/community/cert-bund-data:latest@sha256:45ef5d6031620de80b7eb4648326bd9e2e2793aa7987483f37b07bd2a5eb9a36
+    networks: [greenbone]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - cert_data_vol:/mnt
+
+  dfn-cert-data:
+    image: registry.community.greenbone.net/community/dfn-cert-data:latest@sha256:ce6304c8b24dc7597a7a6e4ca384af12074e4bb18610ce144cace83f290299e3
+    networks: [greenbone]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - cert_data_vol:/mnt
+    depends_on:
+      cert-bund-data:
+        condition: service_healthy
+
+  data-objects:
+    image: registry.community.greenbone.net/community/data-objects:latest@sha256:924dea4b31bb2f1d640a761b415e790de3ba6132a71459b3688748057d64c1f0
+    networks: [greenbone]
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - data_objects_vol:/mnt
+
+  report-formats:
+    image: registry.community.greenbone.net/community/report-formats:latest@sha256:8fb7d104ab0eb301a190dfb51480caa4a6dec6e2ff9ed024854943930ff33d72
+    networks: [greenbone]
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - data_objects_vol:/mnt
+    depends_on:
+      data-objects:
+        condition: service_healthy
+
+  gpg-data:
+    image: registry.community.greenbone.net/community/gpg-data:latest@sha256:a77ed07a7ec9111aaab272c5434199f8ce07cfa57347488bc59dd2c9059fd228
+    networks: [greenbone]
+    volumes:
+      - gpg_data_vol:/mnt
+
+  redis-server:
+    image: registry.community.greenbone.net/community/redis-server:latest@sha256:6da6a7c7221aa3ab231961fd6ca001d552b6a2c7727ac6201c6d8a360baa963a
+    networks: [greenbone]
+    deploy:
+      restart_policy:
+        condition: any
+    volumes:
+      - redis_socket_vol:/run/redis/
+
+  pg-gvm:
+    image: registry.community.greenbone.net/community/pg-gvm:stable@sha256:a18d9e2f0cbba7839e65547a2331ce8f984500e8c4fbe91d08f9a48036d03fa2
+    networks: [greenbone]
+    deploy:
+      restart_policy:
+        condition: any
+    volumes:
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      pg-gvm-migrator:
+        condition: service_completed_successfully
+
+  pg-gvm-migrator:
+    image: registry.community.greenbone.net/community/pg-gvm-migrator:stable@sha256:8fc1cc11cac0481674527e01ec7610a8195110cf117d700bd47fe3af7012b34d
+    networks: [greenbone]
+    deploy:
+      restart_policy:
+        condition: none
+    volumes:
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+
+  # Runs on every "up" before gvmd, then stops: makes the gvmd user
+  # Signalith signs in with and its password file (openvas-login.sh). It
+  # needs only gvmd's database, not the feed, so Signalith does not wait
+  # for the feed to load. Root at first, to give the password file to
+  # Signalith's user; gvmd's own commands run as gvmd.
+  openvas-login:
+    image: registry.community.greenbone.net/community/gvmd:stable@sha256:ac6038804a1c6ab7f8aa6138377b1a742ceaf92ea8783a0f153715a52362c3ed
+    user: "0:0"
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /signalith/openvas-login.sh > /tmp/openvas-login.sh && exec sh /tmp/openvas-login.sh"]
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./openvas-login.sh:/signalith/openvas-login.sh:ro
+      - gvmd_data_vol:/var/lib/gvm
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+      # gvmd's lock files, shared with gvmd so the two never change its
+      # database at once.
+      - ${GVMD_SOCKET_DIR:-gvmd_socket_vol}:/run/gvmd
+      - ${SIGNALITH_OPENVAS_LOGIN_DIR:-openvas_login_vol}:/run/signalith-openvas
+    depends_on:
+      pg-gvm:
+        condition: service_started
+    restart: "no"
+
+  gvmd:
+    image: registry.community.greenbone.net/community/gvmd:stable@sha256:ac6038804a1c6ab7f8aa6138377b1a742ceaf92ea8783a0f153715a52362c3ed
+    networks: [greenbone]
+    deploy:
+      restart_policy:
+        condition: any
+    # Greenbone's start script without its admin user whose password is
+    # "admin" (start-gvmd.sh); the image's entrypoint runs it as gvmd.
+    command: ["sh", "-c", "tr -d '\\r' < /signalith/start-gvmd.sh > /tmp/start-gvmd.sh && exec sh /tmp/start-gvmd.sh"]
+    volumes:
+      - ./start-gvmd.sh:/signalith/start-gvmd.sh:ro
+      - gvmd_data_vol:/var/lib/gvm
+      - scap_data_vol:/var/lib/gvm/scap-data/
+      - cert_data_vol:/var/lib/gvm/cert-data
+      - data_objects_vol:/var/lib/gvm/data-objects/gvmd
+      - vt_data_vol:/var/lib/openvas/plugins
+      - psql_data_vol:/var/lib/postgresql
+      - ${GVMD_SOCKET_DIR:-gvmd_socket_vol}:/run/gvmd
+      - ospd_openvas_socket_vol:/run/ospd
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      openvas-login:
+        condition: service_completed_successfully
+      pg-gvm:
+        condition: service_started
+      scap-data:
+        condition: service_healthy
+      cert-bund-data:
+        condition: service_healthy
+      dfn-cert-data:
+        condition: service_healthy
+      data-objects:
+        condition: service_healthy
+      report-formats:
+        condition: service_healthy
+
+  # Sets log level of openvas to the set LOG_LEVEL within the env
+  # and changes log output to /var/log/openvas instead /var/log/gvm
+  # to reduce likelihood of unwanted log interferences
+  configure-openvas:
+    image: registry.community.greenbone.net/community/openvas-scanner:stable@sha256:139b37f344cffc5f7b69f347ce68cf40e33b40808ffff9b49c895d1849dd8720
+    networks: [greenbone]
+    volumes:
+      - openvas_data_vol:/mnt
+      - openvas_log_data_vol:/var/log/openvas
+    command:
+      - /bin/sh
+      - -c
+      - |
+        printf "table_driven_lsc = yes\nopenvasd_server = http://openvasd:80\n" > /mnt/openvas.conf
+        sed "s/127/128/" /etc/openvas/openvas_log.conf | sed 's/gvm/openvas/' > /mnt/openvas_log.conf
+        chmod 644 /mnt/openvas.conf
+        chmod 644 /mnt/openvas_log.conf
+        touch /var/log/openvas/openvas.log
+        chmod 666 /var/log/openvas/openvas.log
+
+  openvas:
+    image: registry.community.greenbone.net/community/openvas-scanner:stable@sha256:139b37f344cffc5f7b69f347ce68cf40e33b40808ffff9b49c895d1849dd8720
+    networks: [greenbone]
+    volumes:
+      - openvas_data_vol:/etc/openvas
+      - openvas_log_data_vol:/var/log/openvas
+    command:
+      - /bin/sh
+      - -c
+      - |
+        cat /etc/openvas/openvas.conf
+        tail -f /var/log/openvas/openvas.log
+    depends_on:
+      configure-openvas:
+        condition: service_completed_successfully
+
+  openvasd:
+    image: registry.community.greenbone.net/community/openvas-scanner:stable@sha256:139b37f344cffc5f7b69f347ce68cf40e33b40808ffff9b49c895d1849dd8720
+    deploy:
+      restart_policy:
+        condition: any
+    environment:
+      # `service_notus` is set to disable everything but notus,
+      # if you want to utilize openvasd directly, remove `OPENVASD_MODE`
+      OPENVASD_MODE: service_notus
+      GNUPGHOME: /etc/openvas/gnupg
+      LISTENING: 0.0.0.0:80
+    volumes:
+      - openvas_data_vol:/etc/openvas
+      - openvas_log_data_vol:/var/log/openvas
+      - gpg_data_vol:/etc/openvas/gnupg
+      - notus_data_vol:/var/lib/notus
+    # enable port forwarding when you want to use the http api from your host machine
+    # ports:
+    #   - 127.0.0.1:3000:80
+    depends_on:
+      vulnerability-tests:
+        condition: service_healthy
+      notus-data:
+        condition: service_healthy
+      configure-openvas:
+        condition: service_completed_successfully
+      gpg-data:
+        condition: service_completed_successfully
+    networks:
+      greenbone:
+        aliases:
+          - openvasd
+
+  ospd-openvas:
+    image: registry.community.greenbone.net/community/ospd-openvas:stable@sha256:31a85272abc77521c98451ce6834ed7d2f887e98ff1b26ff3fd94f00d000b169
+    networks: [greenbone]
+    deploy:
+      restart_policy:
+        condition: any
+    hostname: ospd-openvas.local
+    cap_add:
+      - NET_ADMIN # for capturing packages in promiscuous mode
+      - NET_RAW # for raw sockets e.g. used for the boreas alive detection
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    command:
+      [
+        "ospd-openvas",
+        "-f",
+        "--config",
+        "/etc/gvm/ospd-openvas.conf",
+        "--notus-feed-dir",
+        "/var/lib/notus/advisories",
+        "-m",
+        "666",
+      ]
+    volumes:
+      - gpg_data_vol:/etc/openvas/gnupg
+      - vt_data_vol:/var/lib/openvas/plugins
+      - notus_data_vol:/var/lib/notus
+      - ospd_openvas_socket_vol:/run/ospd
+      - redis_socket_vol:/run/redis/
+      - openvas_data_vol:/etc/openvas/
+      - openvas_log_data_vol:/var/log/openvas
+    depends_on:
+      redis-server:
+        condition: service_started
+      gpg-data:
+        condition: service_completed_successfully
+      configure-openvas:
+        condition: service_completed_successfully
+      vulnerability-tests:
+        condition: service_healthy
+      notus-data:
+        condition: service_healthy
+
+# Greenbone's own network, apart from Signalith's and OpenSearch's: they
+# talk only over gvmd's socket. Scans still reach the computers on your
+# networks, through Docker's NAT.
+networks:
+  greenbone: {}
+
+volumes:
+  gpg_data_vol:
+  scap_data_vol:
+  cert_data_vol:
+  data_objects_vol:
+  gvmd_data_vol:
+  gvmd_socket_vol:
+  psql_data_vol:
+  vt_data_vol:
+  notus_data_vol:
+  psql_socket_vol:
+  ospd_openvas_socket_vol:
+  redis_socket_vol:
+  openvas_data_vol:
+  openvas_log_data_vol:
+  # Signalith's gvmd password, readable only by Signalith's user.
+  openvas_login_vol:

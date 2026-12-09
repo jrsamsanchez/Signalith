@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """The course landing page, /learn/."""
-from learnlib import CHECKED_VERSION, MEDAL, MIN_VERSION, icon, page
+from learnlib import CHECKED_VERSION, MEDAL, MIN_VERSION, icon, page, start_href
 
 MODULES = [
     ('1', 'get-running', 'Get Signalith running',
@@ -56,7 +56,7 @@ def build():
       <h1>Signalith <em>Fundamentals</em></h1>
       <p class="lhero__lede">Learn to run a SIEM by running one. Six modules take you from an empty computer to scoping a real-looking intrusion, each ending in a lab on your own Signalith, with questions you can only answer from what you find there.</p>
       <div class="hero__cta">
-        <a class="btn btn--primary btn--lg" href="get-running/">Start module 1{icon("i-arrow-right")}</a>
+        <a class="btn btn--primary btn--lg" {start_href("get-running/")}>Start module 1{icon("i-arrow-right")}</a>
         <a class="btn btn--glass btn--lg" href="#outline">See the outline</a>
       </div>
       <ul class="hero__facts">
@@ -155,7 +155,7 @@ def build():
     <h2>Start with a running SIEM.</h2>
     <p>Module 1 takes one to two hours and ends with your first investigation.</p>
     <div class="hero__cta">
-      <a class="btn btn--primary btn--lg" href="get-running/">Start module 1{icon("i-arrow-right")}</a>
+      <a class="btn btn--primary btn--lg" {start_href("get-running/")}>Start module 1{icon("i-arrow-right")}</a>
     </div>
   </div>
 </section>

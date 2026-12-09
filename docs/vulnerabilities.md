@@ -236,16 +236,38 @@ port they concern, or on the host itself. A CVE both found is listed once. Resul
 is unsure of (quality of detection under 70%) and plain information are left out. If
 OpenVAS is not set up on that server, or fails, the scan keeps Nmap's results and says why.
 
-To set it up on a scanning server:
+**With the Docker quick start, it is one step.** Add the OpenVAS add-on file to the
+command you start Signalith with:
+
+```sh
+docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.openvas.yml up -d
+```
+
+It starts Greenbone Community Edition next to Signalith and connects the two, with a
+login and password made for Signalith that nobody needs to see. Then wait for its feed
+(about 40 minutes the first time; **Settings > Scanners** says when it is ready) and
+turn on **Also scan with OpenVAS** for a network. [Adding OpenVAS for deeper
+scans](docker.md#adding-openvas-for-deeper-scans) has the details.
+
+On a server installed from the Linux packages, or on another scanning server, set it up
+by hand as below. Greenbone runs only on Linux, so a Windows server cannot run OpenVAS
+itself: give that network to a Linux scanning server
+([a scanner in that zone](#scanning-each-network-zone-from-inside-it)) that runs
+it.
+
+To set it up by hand on a scanning server:
 
 1. Install Greenbone Community Edition where that server can reach it
    (<https://greenbone.github.io/docs/latest/>; the Docker containers are the quickest).
    Let it finish loading its feed before the first scan: on a new install that takes
    about 40 minutes after the containers start, and **Settings > Scanners** says
    "still loading its feed" until then.
-2. Make a gvmd user for Signalith: `gvmd --create-user=signalith --password='a long password'`.
-   With the Greenbone containers, run it inside the gvmd one:
-   `docker compose exec -u gvmd gvmd gvmd --create-user=signalith --password='a long password'`.
+2. Make a gvmd user for Signalith with the **User** role, and let gvmd make its password:
+   `gvmd --create-user=signalith --role=User` prints it. With the Greenbone containers,
+   run it inside the gvmd one:
+   `docker compose exec -u gvmd gvmd gvmd --create-user=signalith --role=User`.
+   Greenbone's containers also make a user `admin` with the password `admin`: change it
+   with `gvmd --user=admin --new-password=...`.
 3. Give Signalith gvmd's address and that user, on that server only:
 
     | Setting in `signalith.yaml` (under `vulns:`) | Environment variable | What |

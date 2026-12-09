@@ -73,9 +73,9 @@ func TestEveryMainWorkflowRaisesAnAlert(t *testing.T) {
 			t.Errorf("ci-alerts.yml lists %q, which no workflow is named", n)
 		}
 	}
-	// Release runs on version tags, where a failure is seen at once;
-	// Packages is called by others.
-	exempt := map[string]bool{"ci-alerts.yml": true, "release.yml": true, "packages.yml": true}
+	// Release and Learn server release run on version tags, where a
+	// failure is seen at once; Packages is called by others.
+	exempt := map[string]bool{"ci-alerts.yml": true, "release.yml": true, "learn-release.yml": true, "packages.yml": true}
 	var files []string
 	for f := range wfs {
 		files = append(files, f)

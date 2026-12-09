@@ -9,6 +9,7 @@ written here in the form those rules produce.
 """
 import base64
 import hashlib
+import html
 import json
 import os
 import random
@@ -26,6 +27,37 @@ CHECKED_VERSION = re.search(r'signalith:\$\{SIGNALITH_VERSION:-([0-9.]+)\}',
 # module 5 relies on. A repository test holds the course back until the
 # quick start runs it.
 MIN_VERSION = '0.4.5'
+
+
+
+def load_pass_keys(path):
+    """The sign-up server's course pass keys: {"keys": [{"kid", "x"}]}, x the
+    raw Ed25519 public key in base64url. An empty list means there is no
+    email step and the pages are built without one."""
+    keys = json.load(open(path, encoding='utf-8'))['keys']
+    for k in keys:
+        if sorted(k) != ['kid', 'x'] or not re.fullmatch(r'[A-Za-z0-9_-]{43}', k['x']):
+            raise SystemExit(f'{path}: each key is {{"kid", "x"}} with a 32-byte base64url x')
+        raw = base64.urlsafe_b64decode(k['x'] + '=')
+        if k['kid'] != hashlib.sha256(raw).hexdigest()[:16]:
+            raise SystemExit(f'{path}: kid {k["kid"]} is not the first 16 hex characters of its key\'s SHA-256')
+    if len({k['kid'] for k in keys}) != len(keys):
+        raise SystemExit(f'{path}: a kid is listed twice')
+    return keys
+
+
+# SIGNALITH_LEARN_PASS_KEYS lets a test build the pages with a key of its own.
+PASS_KEYS = load_pass_keys(os.environ.get('SIGNALITH_LEARN_PASS_KEYS') or os.path.join(HERE, 'pass-keys.json'))
+START_URL = 'https://learn.signalith.io/start/'
+
+
+def start_href(local):
+    """The link that starts the course: the sign-up page when there is an
+    email step (learn-gate.js points it back once this browser has a pass)."""
+    if not PASS_KEYS:
+        return f'href="{local}"'
+    return f'href="{START_URL}" data-start="{local}"'
+
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
        "https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; "
@@ -263,6 +295,10 @@ PAGES = {}  # path under site/ -> html
 def page(path, title, desc, canonical, body, up, module=None):
     a = up + 'assets/'
     mod = f' data-module="{module}"' if module else ''
+    gate = ''
+    if PASS_KEYS:
+        keys = html.escape(json.dumps(PASS_KEYS, separators=(',', ':')), quote=True)
+        gate = f'\n<script src="{a}learn-gate.js" data-page="{"module" if module else "landing"}" data-keys="{keys}"></script>'
     PAGES[path] = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -287,7 +323,7 @@ def page(path, title, desc, canonical, body, up, module=None):
 <link rel="preload" href="{a}fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{a}site.css">
 <link rel="stylesheet" href="{a}learn.css">
-<script src="{a}theme.js"></script>
+<script src="{a}theme.js"></script>{gate}
 </head>
 <body{mod}>
 {SPRITE}
@@ -354,6 +390,19 @@ def page(path, title, desc, canonical, body, up, module=None):
 '''
 
 
+GATE_PANEL = f'''<section class="gate" aria-labelledby="gate-h">
+  <div class="wrap">
+    <div class="gate__card">
+      <h2 id="gate-h">Verify your email to start</h2>
+      <p>Signalith Fundamentals is free. Starting it asks for an email address, confirmed with a link we send you. It is what lets you take the final later and is where the badge is sent. No password and no account.</p>
+      <p><a class="btn btn--primary" href="{START_URL}">Verify my email{icon("i-arrow-right")}</a></p>
+      <p class="gate__fine">Verified before? The step is remembered per browser, so do it once in this one. The course is open source: its pages are also in the <a href="https://github.com/jrsamsanchez/Signalith/tree/main/site/learn">public repository</a>. What happens to your address is on the <a href="../../docs/privacy/#signalith-fundamentals">privacy page</a>.</p>
+    </div>
+  </div>
+</section>
+<div class="wrap gate-note"><p class="noscript">This browser cannot check the email step, so the lessons are open here. To take the final later you will still need a verified address.</p></div>
+
+'''
 NOSCRIPT = '<noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>'
 
 
@@ -401,7 +450,7 @@ def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, 
   </div>
 </section>
 
-<div class="wrap mbody">
+{GATE_PANEL if PASS_KEYS else ''}<div class="wrap mbody">
   <aside class="toc" aria-label="In this module">
     <p>In this module</p>
     <ol>

@@ -1,0 +1,59 @@
+name: Learn server release
+# For each release tag, readies that release for the course sign-up server
+# (learn.signalith.io, docs/learn-service.md), apart from the Release
+# workflow so a release never waits on it.
+#
+# 1. learn-origin: the learn server builds a release through the Go module
+#    proxy, which keeps the first copy it ever saw of a version. Ask for
+#    this one now, so this run fixes it, and check it is the tagged commit.
+# 2. learn-approval: waits in the learn-release environment, whose only
+#    reviewer is the owner. The server installs a release only when GitHub
+#    shows the owner approved this job for that tag and commit. Approve it
+#    only for a release you made yourself.
+# A run nobody approves goes red after 30 days; that is harmless, and no
+# alert is raised for it.
+on:
+  push:
+    tags:
+      - 'v*'
+      - '!v*-*' # pre-releases are never offered to the learn server
+
+permissions: {}
+
+jobs:
+  learn-origin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: The Go module proxy holds the tagged commit
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          url="https://proxy.golang.org/github.com/jrsamsanchez/signalith/@v/$TAG.info"
+          info=""
+          for try in 1 2 3 4 5; do
+            if info=$(curl -fsS --max-time 60 --proto '=https' "$url"); then break; fi
+            info=""
+            sleep 60
+          done
+          hash=$(printf '%s' "$info" | jq -r '.Origin.Hash // empty')
+          if [ "$hash" != "$SHA" ]; then
+            echo "::error::the Go module proxy holds commit '${hash:-none}' for $TAG, not $SHA. Do not approve this run or build a learn server from this release; see docs/releasing.md."
+            exit 1
+          fi
+          echo "The Go module proxy holds $SHA for $TAG."
+
+  learn-approval:
+    needs: learn-origin
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: learn-release
+    permissions: {}
+    steps:
+      - name: Approved for the learn server
+        env:
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: echo "The owner approved $TAG ($SHA) for learn.signalith.io."
