@@ -86,6 +86,30 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+// A setting that never converged (+Inf) or a value that could not be
+// worked out (NaN) must still write a JSON report.
+func TestJudgeNonFiniteWritesJSON(t *testing.T) {
+	two := 2.0
+	for _, v := range []float64{math.Inf(1), math.Inf(-1), math.NaN()} {
+		for _, c := range []Criterion{{Name: "x", Max: &two}, {Name: "x", Min: &two}, {Name: "x"}} {
+			got := judge(c, v, "")
+			if got.Measured != nil || got.Note == "" {
+				t.Errorf("judge(%+v, %v) = %+v, want no measured value and a note", c, v, got)
+			}
+			if c.Max != nil || c.Min != nil {
+				if got.Status != statusFail {
+					t.Errorf("judge(%+v, %v) = %+v, want a failure", c, v, got)
+				}
+			}
+			r := &Report{Criteria: []CriterionResult{got}}
+			r.finish()
+			if err := r.WriteJSON(filepath.Join(t.TempDir(), "r.json")); err != nil {
+				t.Errorf("judge(%+v, %v): %v", c, v, err)
+			}
+		}
+	}
+}
+
 func TestReport(t *testing.T) {
 	one := 1.0
 	r := &Report{Run: "r1", Scenario: "s", Targets: []string{"https://a"},

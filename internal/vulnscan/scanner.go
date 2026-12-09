@@ -47,6 +47,9 @@ type Scanner struct {
 	Log *slog.Logger
 	// Runner runs Nmap; nil finds it.
 	Runner *Runner
+	// Vigil runs Vigil in place of Nmap, when it is installed (see
+	// VigilRunner); nil until the setup check finds it.
+	Vigil *VigilRunner
 	// Exploits ranks the CVEs found by CISA's KEV catalog and FIRST's EPSS
 	// scores; nil leaves them as the NVD has them.
 	Exploits *ExploitFeeds
@@ -201,11 +204,14 @@ func (s *Scanner) CheckNow(ctx context.Context) *Report {
 			mine = append(mine, t)
 		}
 	}
-	checks, path := s.checker().Run(ctx, set, mine)
+	checks, path, vigil := s.checker().RunAll(ctx, set, mine)
 	r := &Report{Server: s.Server, NodeID: s.NodeID, At: time.Now().UTC(), Checks: checks, Ready: Ready(checks)}
 	s.mu.Lock()
 	if s.Runner == nil || s.Runner.Exec == nil {
 		s.Runner = &Runner{Path: path}
+	}
+	if s.Vigil == nil || s.Vigil.Exec == nil {
+		s.Vigil = &VigilRunner{Path: vigil}
 	}
 	s.mu.Unlock()
 	if err := s.Store.PutReport(ctx, r); err != nil && ctx.Err() == nil {
@@ -546,20 +552,23 @@ func (s *Scanner) requeue(parent context.Context, sc *Scan, t Target, stopped bo
 // runScan runs one scan, already claimed, to its end.
 func (s *Scanner) runScan(parent context.Context, sc *Scan, t Target, set Settings) {
 	s.mu.Lock()
-	runner := s.Runner
+	runner, vigil := s.Runner, s.Vigil
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		delete(s.running, sc.ID)
 		s.mu.Unlock()
 	}()
-	if runner == nil || (runner.Path == "" && runner.Exec == nil) {
+	if !runner.ready() && !vigil.ready() {
 		s.CheckNow(parent)
 		s.mu.Lock()
-		runner = s.Runner
+		runner, vigil = s.Runner, s.Vigil
 		s.mu.Unlock()
 	}
-	if runner == nil || (runner.Path == "" && runner.Exec == nil) {
+	if set.NmapOnly {
+		vigil = nil
+	}
+	if !runner.ready() && !vigil.ready() {
 		s.finish(parent, sc, StateFailed, "Nmap is not installed on "+s.Server+". Open Settings > Scanners to see what is needed.")
 		return
 	}
@@ -600,7 +609,7 @@ func (s *Scanner) runScan(parent context.Context, sc *Scan, t Target, set Settin
 			}
 		}
 	}()
-	found, err := runner.Scan(ctx, t, func(p Progress) {
+	onProgress := func(p Progress) {
 		pmu.Lock()
 		defer pmu.Unlock()
 		if p.Percent < 0 {
@@ -608,7 +617,35 @@ func (s *Scanner) runScan(parent context.Context, sc *Scan, t Target, set Settin
 			return
 		}
 		prog = p
-	})
+	}
+	// Vigil when it is installed and can scan the network as asked, else
+	// Nmap; Nmap also scans when Vigil fails.
+	var found []ScannedHost
+	var err error
+	engine, note := EngineNmap, ""
+	if vigil.ready() {
+		if ok, why := VigilFits(t); !ok {
+			note = "Scanned with Nmap: " + why + "."
+		} else {
+			engine = EngineVigil
+			_ = s.Store.UpdateScan(ctx, sc.ID, map[string]any{"engine": engine})
+			found, err = vigil.Scan(ctx, t, onProgress)
+			if err != nil && ctx.Err() == nil && runner.ready() {
+				s.log().Warn("vulnerability scan: Vigil failed; scanning with Nmap instead", "network", t.Name, "scan", sc.ID, "err", err)
+				engine, note = EngineNmap, "Scanned with Nmap: Vigil failed ("+err.Error()+")."
+				found, err = nil, nil
+			}
+		}
+	}
+	if engine == EngineNmap {
+		if !runner.ready() {
+			err = errors.New("Nmap is not installed on " + s.Server + ", and " + strings.TrimPrefix(note, "Scanned with Nmap: "))
+		} else {
+			_ = s.Store.UpdateScan(ctx, sc.ID, map[string]any{"engine": engine, "engine_note": note})
+			found, err = runner.Scan(ctx, t, onProgress)
+		}
+	}
+	sc.Engine = engine
 	// Then OpenVAS, for a network that asks for it, while the heartbeat
 	// goes on. Its trouble never fails the scan: Nmap's results stand.
 	var deep []Finding
@@ -715,7 +752,8 @@ func (s *Scanner) assess(ctx context.Context, sc *Scan, t Target, found []Scanne
 			MAC: f.MAC, Vendor: f.Vendor, ScanID: sc.ID, FirstSeen: at, LastSeen: at, Services: []HostService{}}
 		for _, svc := range f.Services {
 			hs := HostService{Service: svc}
-			hs.Vulns = m.vulns(ctx, svc)
+			hs.Vulns = append(m.vulns(ctx, svc), svc.Found...)
+			hs.Found = nil
 			for _, v := range hs.Vulns {
 				h.Counts.add(v.Severity, v.KEV)
 				counts.add(v.Severity, v.KEV)

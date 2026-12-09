@@ -70,6 +70,9 @@ Each event is filed under a data model (see [What each source becomes](sending-d
   from an agent, so Windows events, AWS CloudTrail (`aws:cloudtrail`), Microsoft 365,
   Okta, Google Cloud, Azure and GitHub audit records get their usual fields and
   detections.
+- `vigil:scan` (from the release after 0.4.6), sent with a token made for the Vigil scanner: Vulnerabilities (see
+  [Results from Vigil](vulnerabilities.md#results-from-vigil)). From any other token
+  these events are Other events.
 - Anything else: an Other event with the text in `message` and the sender's
   `sourcetype`.
 
@@ -88,7 +91,7 @@ in its events.
 ## Security
 
 - HEC is off by default, and takes only [agent tokens](agent-tokens.md) made with no
-  purpose or for an OpenTelemetry Collector (`otel`), and a shared token: revoke a token
+  purpose, for an OpenTelemetry Collector (`otel`) or for the Vigil scanner (`vigil`), and a shared token: revoke a token
   and its senders are refused at once.
   **Upgrading to 0.4.3:** before this was enforced, HEC took a token of any purpose. A sender that
   used a token made for another agent (Linux, Windows, osquery, a network sensor or the

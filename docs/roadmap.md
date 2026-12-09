@@ -34,6 +34,10 @@ Ideas and requests are welcome as
 :   Installs outside the lab running for 30 days, and a published false-positive rate
     for the starter rule set on a real network.
 
+**The next release**
+:   Finished and waiting for the next release: [Vigil](vulnerabilities.md#scanning-with-vigil-in-place-of-nmap)
+    scans in place of Nmap where it is installed, and Vigil's own results taken in over HEC.
+
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a
@@ -113,6 +117,12 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.4.6**
+
+- The free Signalith Fundamentals course on signalith.io, a one-step OpenVAS add-on for
+  the Docker quick start, a fix for `signalith cluster rotate-key` on busy clusters, and
+  a fix for retrying a Windows upgrade right after a failed one.
 
 **Released in 0.4.5**
 

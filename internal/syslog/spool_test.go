@@ -42,14 +42,17 @@ type flaky struct {
 	// index.blocks.write set (what retention's compaction does).
 	stuck, busyFor, blockIndex string
 	busyRefusals               int
-	docs                       []store.IndexedDoc
-	ids                        map[string]bool
+	// downRefusals counts the writes refused while down.
+	downRefusals int
+	docs         []store.IndexedDoc
+	ids          map[string]bool
 }
 
 func (f *flaky) Bulk(ctx context.Context, docs []store.IndexedDoc) (errs []store.BulkItemError, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down != nil {
+		f.downRefusals++
 		return nil, f.down
 	}
 	if f.ids == nil {
@@ -92,6 +95,12 @@ func (f *flaky) set(down error, busy bool) {
 	f.mu.Lock()
 	f.down, f.busy = down, busy
 	f.mu.Unlock()
+}
+
+func (f *flaky) refusedWhileDown() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.downRefusals
 }
 
 func (f *flaky) stored() []string {
@@ -164,6 +173,14 @@ func TestSpoolKeepsEventsWhileOpenSearchIsDown(t *testing.T) {
 	fo.set(nil, true)
 	handleAll(r, messages("busy", 5))
 	waitFor(t, "30 spooled", func() bool { return r.Stats().Spooled == 30 })
+	// A replay that tried the oldest batch while OpenSearch was busy
+	// goes on to the newer ones, which would then be written first if
+	// OpenSearch came back just then. Down again until a replay has been
+	// refused, every batch is still in the spool in order, so the check
+	// of the order below does not depend on timing.
+	fo.set(errDown, false)
+	refused := fo.refusedWhileDown()
+	waitFor(t, "a replay refused", func() bool { return fo.refusedWhileDown() > refused })
 
 	fo.set(nil, false)
 	waitFor(t, "all written", func() bool { return len(fo.stored()) == 30 })

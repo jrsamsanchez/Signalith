@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/smtp"
 	"net/textproto"
@@ -33,11 +34,18 @@ type mailPayload struct {
 	Pause   string `json:"pause,omitempty"`
 	Subject string `json:"subject,omitempty"`
 	Body    string `json:"body,omitempty"`
-	File    string `json:"file,omitempty"` // a backup to attach, by path
+	File    string `json:"file,omitempty"`  // a backup to attach, by path
+	Badge   string `json:"badge,omitempty"` // a signed badge (JWS) to attach
 }
 
 func queueLearnerMail(tx *sql.Tx, k *Keys, kind string, id int64, verifyTok string, n int64) error {
-	p := mailPayload{Verify: verifyTok, Delete: NewToken(), Never: NewToken()}
+	return queueLearnerPayload(tx, k, kind, id, mailPayload{Verify: verifyTok}, n)
+}
+
+// queueLearnerPayload queues a learner mail with fresh delete and
+// never-mail links in its footer.
+func queueLearnerPayload(tx *sql.Tx, k *Keys, kind string, id int64, p mailPayload, n int64) error {
+	p.Delete, p.Never = NewToken(), NewToken()
 	exp := n + int64(leaveTTL/time.Second)
 	for kind, tok := range map[string]string{"delete": p.Delete, "never": p.Never} {
 		if _, err := tx.Exec(`INSERT INTO tokens(hash, kind, address_id, expires) VALUES(?, ?, ?, ?)`, k.TokenHash(kind, tok), kind, id, exp); err != nil {
@@ -57,10 +65,13 @@ func queuePayload(tx *sql.Tx, k *Keys, kind string, id int64, p mailPayload, n i
 	return err
 }
 
-// Message is one plain-text mail, with at most one attachment.
+// Message is one plain-text mail, with at most one attachment. The
+// attachment's name and type are always fixed by the code, never taken
+// from a learner.
 type Message struct {
 	To, Subject, Body string
 	AttachName        string
+	AttachType        string // default application/octet-stream
 	Attach            []byte
 }
 
@@ -154,17 +165,21 @@ func buildMessage(from, replyTo string, m Message, now time.Time) []byte {
 	h("Message-ID", "<"+NewToken()[:24]+"@"+from[strings.LastIndexByte(from, '@')+1:]+">")
 	h("MIME-Version", "1.0")
 	h("Auto-Submitted", "auto-generated")
-	text := strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")
+	text, cte := bodyText(m.Body)
 	if m.Attach == nil {
 		h("Content-Type", "text/plain; charset=utf-8")
-		h("Content-Transfer-Encoding", "8bit")
+		h("Content-Transfer-Encoding", cte)
 		b.WriteString("\r\n" + text)
 		return []byte(b.String())
 	}
+	ctype := "application/octet-stream"
+	if m.AttachType != "" {
+		ctype = m.AttachType
+	}
 	boundary := "learn-" + NewToken()[:24]
 	h("Content-Type", `multipart/mixed; boundary="`+boundary+`"`)
-	b.WriteString("\r\n--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" + text + "\r\n")
-	b.WriteString("--" + boundary + "\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n")
+	b.WriteString("\r\n--" + boundary + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: " + cte + "\r\n\r\n" + text + "\r\n")
+	b.WriteString("--" + boundary + "\r\nContent-Type: " + ctype + "\r\nContent-Transfer-Encoding: base64\r\n")
 	b.WriteString(`Content-Disposition: attachment; filename="` + m.AttachName + `"` + "\r\n\r\n")
 	enc := base64.StdEncoding.EncodeToString(m.Attach)
 	for len(enc) > 76 {
@@ -173,6 +188,27 @@ func buildMessage(from, replyTo string, m Message, now time.Time) []byte {
 	}
 	b.WriteString(enc + "\r\n--" + boundary + "--\r\n")
 	return []byte(b.String())
+}
+
+// bodyText is the body with CRLF line ends and its transfer encoding:
+// 8bit, or quoted-printable when a line is too long for SMTP (a badge
+// link can be over 998 bytes).
+func bodyText(body string) (string, string) {
+	text := strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n")
+	long := false
+	for _, l := range strings.Split(text, "\r\n") {
+		if len(l) > 900 {
+			long = true
+		}
+	}
+	if !long {
+		return text, "8bit"
+	}
+	var qb strings.Builder
+	qw := quotedprintable.NewWriter(&qb)
+	qw.Write([]byte(text))
+	qw.Close()
+	return qb.String(), "quoted-printable"
 }
 
 // Mailer works the queue.
@@ -257,19 +293,31 @@ func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
 			}
 			m.Log.Warn("owner mail failed; will retry", "in_s", wait, "smtp", smtpCode(err))
 			_, err = m.Store.db.ExecContext(ctx, `UPDATE mail_queue SET attempts = attempts + 1, next_try = ? WHERE id = ?`, n+wait, it.id)
-		case errors.As(err, &perm) || it.attempts >= 8 || errors.Is(err, errGone) || (it.kind == "verify" && n-it.created > int64(verifyTTL/time.Second)):
+		case errors.As(err, &perm) || (it.attempts >= 8 && it.kind != "badge") || it.attempts+1 >= badgeMailTries || errors.Is(err, errGone) || ((it.kind == "verify" || it.kind == "final") && n-it.created > int64(verifyTTL/time.Second)):
 			// A learner mail whose link has died is not worth sending.
 			m.Log.Warn("mail dropped", "kind", it.kind, "smtp", smtpCode(err))
-			m.Store.Tx(ctx, func(tx *sql.Tx) error {
-				if it.addr != 0 && errors.As(err, &perm) {
+			sendErr := err
+			err = m.Store.Tx(ctx, func(tx *sql.Tx) error {
+				if it.addr != 0 && errors.As(sendErr, &perm) {
 					tx.Exec(`UPDATE addresses SET refusals = refusals + 1 WHERE id = ?`, it.addr)
 				}
-				_, err := tx.Exec(`DELETE FROM mail_queue WHERE id = ?`, it.id)
-				return err
+				if _, err := tx.Exec(`DELETE FROM mail_queue WHERE id = ?`, it.id); err != nil {
+					return err
+				}
+				// A dropped badge is undone, so the pass can ask again.
+				if it.kind == "badge" {
+					return badgeMailDropped(tx, m.Keys, m.now(), it.addr, it.payload)
+				}
+				return nil
 			})
-			err = nil
 		default:
-			wait := int64(30) << it.attempts
+			// A badge is issued once and not kept, so its mail is tried
+			// for longer: daily after the first day, badgeMailTries in
+			// all, about two weeks.
+			wait := int64(30) << min(it.attempts, 8)
+			if it.kind == "badge" && it.attempts >= 8 {
+				wait = 86400
+			}
 			m.Log.Warn("mail failed; will retry", "kind", it.kind, "in_s", wait, "smtp", smtpCode(err))
 			_, err = m.Store.db.ExecContext(ctx, `UPDATE mail_queue SET attempts = attempts + 1, next_try = ? WHERE id = ?`, n+wait, it.id)
 		}
@@ -320,7 +368,11 @@ func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed 
 	if err != nil {
 		return Message{}, err
 	}
-	leave := "\n\n--\nYou get this because this address was typed at " + m.BaseURL + "/start/.\n" +
+	typedAt := "/start/"
+	if kind == "final" || kind == "badge" {
+		typedAt = "/final/"
+	}
+	leave := "\n\n--\nYou get this because this address was typed at " + m.BaseURL + typedAt + ".\n" +
 		"Delete my data: " + m.BaseURL + "/leave/#delete=" + p.Delete + "\n" +
 		"Never email me again: " + m.BaseURL + "/leave/#never=" + p.Never + "\n" +
 		"These two links work for 30 days. After that, ask for a new one at " + m.BaseURL + "/leave/\n" +
@@ -331,6 +383,22 @@ func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed 
 			Body: "Open this link and press Confirm to start the free Signalith Fundamentals course:\n\n" +
 				m.BaseURL + "/verify/#t=" + p.Verify + "\n\n" +
 				"The link works once and for 30 minutes. If you did not ask for it, ignore this mail: nothing happens, and the address is deleted after a day." + leave}, nil
+	case "final":
+		return Message{To: to, Subject: "Your link to the Signalith Fundamentals final",
+			Body: "Open this link to start or continue the Signalith Fundamentals final exam:\n\n" +
+				m.BaseURL + "/final/#t=" + p.Verify + "\n\n" +
+				"The link works once and for 30 minutes. It opens the final in that browser tab for up to 8 hours; if the tab is closed or reloaded, ask for a new link on the final page, and your attempt carries on. If you did not ask for it, ignore this mail: nothing happens." + leave}, nil
+	case "badge":
+		if p.Badge == "" {
+			return Message{}, PermanentError{errors.New("badge mail without a badge")}
+		}
+		return Message{To: to, Subject: "Your Signalith Fundamentals completion badge",
+			Body: "You passed the Signalith Fundamentals final. Here is your completion badge:\n\n" +
+				BadgeLinkBase + p.Badge + "\n\n" +
+				"The same badge is attached as badge.jws. Anyone can check it on the page the link opens; nothing is sent to us but its fingerprint.\n\n" +
+				"We do not keep the name you typed, so keep this mail: it is your copy of the badge. " +
+				"The badge says that an attempt tied to this address passed. It is a completion badge, not a certification of identity." + leave,
+			Attach: []byte(p.Badge), AttachName: "badge.jws", AttachType: "application/jose"}, nil
 	case "leave":
 		return Message{To: to, Subject: "Your Signalith Fundamentals data",
 			Body: "Someone asked for a link to delete the data Signalith Fundamentals keeps about this address. Use the links below and press Confirm. If it was not you, ignore this mail." + leave}, nil

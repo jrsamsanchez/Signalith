@@ -5,6 +5,7 @@
 
     python3 tools/learn/build.py            write the pages
     python3 tools/learn/build.py --check    fail if a page differs from what is committed
+    python3 tools/learn/build.py --print site/learn/index.html    print one built file
 
 It also writes tools/learn/answers.json, the accepted lab answers, which the
 repository's tests compare with the pages and with the sample data.
@@ -19,16 +20,22 @@ sys.path.insert(0, HERE)
 
 import learnlib  # noqa: E402
 import vpn  # noqa: E402
-import landing, m1, m2, m3, m4, m5, m6  # noqa: E402,F401  (each builds its page on import)
+import badge, landing, m1, m2, m3, m4, m5, m6  # noqa: E402,F401  (each module builds its page on import)
 
 
 def outputs():
     landing.build()
+    badge.build()
     files = {os.path.join('site', k): v for k, v in learnlib.PAGES.items()}
     lines = vpn.build()
     files['site/learn/files/northwind-vpn.log'] = '\n'.join(lines) + '\n'
     files['site/learn/files/northwind-vpn.jsonl'] = ''.join(json.dumps({'log': l}) + '\n' for l in lines)
     files['tools/learn/answers.json'] = json.dumps(learnlib.ANSWERS, indent=2, sort_keys=True) + '\n'
+    # The published copy of the course pass keys, for anyone who wants to
+    # compare it with what the sign-up server reports.
+    files['site/learn/pass-keys.json'] = json.dumps({'keys': learnlib.PASS_KEYS}, indent=2) + '\n'
+    # The badge signing keys, read by the badge check page (site/learn/badge/).
+    files['site/learn/badge-keys.json'] = json.dumps({'keys': learnlib.BADGE_KEYS}, indent=2) + '\n'
     files['tools/learn/norm_cases.json'] = json.dumps(norm_cases(), indent=1, ensure_ascii=False) + '\n'
     return files
 
@@ -54,6 +61,10 @@ def norm_cases():
 
 def main():
     check = '--check' in sys.argv[1:]
+    if '--print' in sys.argv[1:]:
+        # One built file on standard output, nothing written (used by tests).
+        sys.stdout.write(outputs()[sys.argv[sys.argv.index('--print') + 1]])
+        return
     stale = []
     for rel, text in sorted(outputs().items()):
         path = os.path.join(ROOT, rel)

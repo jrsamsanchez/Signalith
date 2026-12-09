@@ -10,3 +10,7 @@
 cmd/signalith/rsrc_*.syso
 __pycache__/
 *.pyc
+
+# The badge lists, written at deploy time by .github/scripts/learn-lists.py
+site/learn/issued.json
+site/learn/revoked.json

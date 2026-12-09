@@ -4,7 +4,9 @@
 package repocheck
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -342,6 +344,253 @@ func TestCourseAnswerRulesAgree(t *testing.T) {
 	cmd := exec.Command(node, filepath.Join("..", "..", "tools", "learn", "normcheck.mjs"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestCoursePassCheck: the page's course pass check takes a pass signed
+// the way the sign-up server signs one and refuses every broken one.
+func TestCoursePassCheck(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("node is needed to check the course pass rules")
+		}
+		t.Skip("node not installed")
+	}
+	cmd := exec.Command(node, filepath.Join("..", "..", "tools", "learn", "passcheck.mjs"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestCourseBadgeCheck: the badge check page's code accepts a badge signed
+// the way the sign-up server signs one and refuses every broken one.
+func TestCourseBadgeCheck(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("node is needed to check the badge check")
+		}
+		t.Skip("node not installed")
+	}
+	cmd := exec.Command(node, filepath.Join("..", "..", "tools", "learn", "badgecheck.mjs"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestLearnListsScript: the Website workflow's badge list puller
+// (.github/scripts/learn-lists.py) refuses every list it must refuse, and
+// its published files are what the badge page reads (learn-lists-test.py,
+// with every fetch faked).
+func TestLearnListsScript(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("python3 is needed to check learn-lists.py")
+		}
+		t.Skip("python3 not installed")
+	}
+	cmd := exec.Command(py, "-I", filepath.Join("..", "..", ".github", "scripts", "learn-lists-test.py"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// TestCourseFinalAndBadge: with no badge key listed (as committed until the
+// owner turns the final on) the pages say "coming soon" and link to neither
+// the final nor the badge check; with one listed they link to both. The badge
+// check page itself never loads the visit counter or the email step, and its
+// CSP lets it talk to the lists check and nothing else outside.
+func TestCourseFinalAndBadge(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the generator is run on Linux and macOS")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("python3 is needed to build the course pages")
+		}
+		t.Skip("python3 not installed")
+	}
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(pub)
+	kid := hex.EncodeToString(sum[:])[:16]
+	x := base64.RawURLEncoding.EncodeToString(pub)
+	dir := t.TempDir()
+	badgeKeys, passKeys := filepath.Join(dir, "badge.json"), filepath.Join(dir, "pass.json")
+	build := func(badge, pass, page string) (string, error) {
+		if err := os.WriteFile(badgeKeys, []byte(badge), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(passKeys, []byte(pass), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(python, filepath.Join("..", "..", "tools", "learn", "build.py"), "--print", page)
+		cmd.Env = append(os.Environ(), "SIGNALITH_LEARN_BADGE_KEYS="+badgeKeys, "SIGNALITH_LEARN_PASS_KEYS="+passKeys, "PYTHONDONTWRITEBYTECODE=1")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	off := `{"keys":[]}`
+	on := `{"keys":[{"kid":"` + kid + `","x":"` + x + `","status":"active","not_before":1700000000,"not_after":null}]}`
+	passOn := `{"keys":[{"kid":"` + kid + `","x":"` + x + `"}]}`
+	const finalURL = "https://learn.signalith.io/final/"
+
+	for _, page := range []string{"site/learn/index.html", "site/learn/run-safely/index.html"} {
+		got, err := build(off, off, page)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if !strings.Contains(strings.ToLower(got), "coming soon") || strings.Contains(got, "learn.signalith.io") || strings.Contains(got, `href="badge/"`) {
+			t.Errorf("%s built without a badge key should say coming soon and link to neither the final nor the badge check", page)
+		}
+		got, err = build(on, off, page)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, got)
+		}
+		if !strings.Contains(got, `href="`+finalURL+`"`) {
+			t.Errorf("%s built with a badge key does not link to the final", page)
+		}
+	}
+	landing, err := build(on, off, "site/learn/index.html")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, landing)
+	}
+	if !strings.Contains(landing, `href="badge/"`) || strings.Contains(strings.ToLower(landing), "coming soon") {
+		t.Error("the landing page built with a badge key should link to the badge check and not say coming soon")
+	}
+	if out, err := build(on, off, "site/learn/badge-keys.json"); err != nil || !strings.Contains(out, kid) {
+		t.Errorf("the published badge key list lacks the key: %v\n%s", err, out)
+	}
+
+	// Broken key lists are refused at build time.
+	for name, list := range map[string]string{
+		"a wrong kid":                   `{"keys":[{"kid":"0123456789abcdef","x":"` + x + `","status":"active","not_before":1700000000,"not_after":null}]}`,
+		"an unknown status":             `{"keys":[{"kid":"` + kid + `","x":"` + x + `","status":"revoked","not_before":1700000000,"not_after":null}]}`,
+		"a compromised key without end": `{"keys":[{"kid":"` + kid + `","x":"` + x + `","status":"compromised","not_before":1700000000,"not_after":null}]}`,
+		"a pass key's shape":            passOn,
+	} {
+		if out, err := build(list, off, "site/learn/index.html"); err == nil {
+			t.Errorf("a badge key list with %s was accepted:\n%.200s", name, out)
+		}
+	}
+
+	// The badge check page, with the email step on too: no gate, no counter.
+	for _, badge := range []string{off, on} {
+		page, err := build(badge, passOn, "site/learn/badge/index.html")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, page)
+		}
+		for _, bad := range []string{"goatcounter", "learn-gate", "learn.js", `class="gate`} {
+			if strings.Contains(page, bad) {
+				t.Errorf("the badge check page has %q", bad)
+			}
+		}
+		csp := regexp.MustCompile(`http-equiv="Content-Security-Policy" content="([^"]*)"`).FindStringSubmatch(page)
+		if csp == nil {
+			t.Fatal("the badge check page has no CSP")
+		}
+		for _, want := range []string{"default-src 'self'", "script-src 'self';", "connect-src 'self' https://learn.signalith.io;", "object-src 'none'", "base-uri 'self'", "form-action 'none'", "img-src 'self' data:;"} {
+			if !strings.Contains(csp[1], want) {
+				t.Errorf("the badge check page's CSP lacks %q: %s", want, csp[1])
+			}
+		}
+		if strings.Count(csp[1], "https://") != 1 {
+			t.Errorf("the badge check page's CSP names another outside host: %s", csp[1])
+		}
+		if regexp.MustCompile(`<script(?:\s[^>]*)?>[^<]`).MatchString(page) || regexp.MustCompile(`\son[a-z]+=`).MatchString(page) {
+			t.Error("the badge check page has inline script")
+		}
+		if !strings.Contains(page, `<script src="../../assets/learn-badge.js" data-keys="../badge-keys.json" data-lists="https://learn.signalith.io/v1/lists/check" data-issued="../issued.json" data-revoked="../revoked.json" defer></script>`) {
+			t.Error("the badge check page does not load learn-badge.js with its keys, lists check and published lists")
+		}
+		if got := strings.Contains(page, "The final has not opened yet"); got != (badge == off) {
+			t.Errorf("the badge check page's not-open note: shown %v with keys %s", got, badge)
+		}
+	}
+}
+
+// TestCourseEmailStep: with a pass key listed, module pages carry the email
+// step and the landing page starts at the sign-up server; with none listed
+// (as committed until the server is live) the pages have no trace of it.
+func TestCourseEmailStep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the generator is run on Linux and macOS")
+	}
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("python3 is needed to build the course pages")
+		}
+		t.Skip("python3 not installed")
+	}
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(pub)
+	kid := hex.EncodeToString(sum[:])[:16]
+	x := base64.RawURLEncoding.EncodeToString(pub)
+	keys := filepath.Join(t.TempDir(), "keys.json")
+	// No badge key, so the final's links (on learn.signalith.io) stay off.
+	noBadge := filepath.Join(t.TempDir(), "badge-keys.json")
+	if err := os.WriteFile(noBadge, []byte(`{"keys":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := func(list, page string) (string, error) {
+		if err := os.WriteFile(keys, []byte(list), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(python, filepath.Join("..", "..", "tools", "learn", "build.py"), "--print", page)
+		cmd.Env = append(os.Environ(), "SIGNALITH_LEARN_PASS_KEYS="+keys, "SIGNALITH_LEARN_BADGE_KEYS="+noBadge, "PYTHONDONTWRITEBYTECODE=1")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	on := `{"keys":[{"kid":"` + kid + `","x":"` + x + `"}]}`
+	module, err := build(on, "site/learn/search/index.html")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, module)
+	}
+	for _, want := range []string{
+		`<script src="../../assets/learn-gate.js" data-page="module" data-keys="[{&quot;kid&quot;:&quot;` + kid + `&quot;,&quot;x&quot;:&quot;` + x + `&quot;}]"></script>`,
+		`<section class="gate"`,
+		`href="https://learn.signalith.io/start/"`,
+		`public repository`,
+	} {
+		if !strings.Contains(module, want) {
+			t.Errorf("a module page built with a pass key lacks %q", want)
+		}
+	}
+	// The gate script must run before the body is drawn: in the head, not deferred.
+	if i, j := strings.Index(module, "learn-gate.js"), strings.Index(module, "</head>"); i < 0 || i > j {
+		t.Error("learn-gate.js is not in the page head")
+	}
+	landing, err := build(on, "site/learn/index.html")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, landing)
+	}
+	if !strings.Contains(landing, `href="https://learn.signalith.io/start/" data-start="get-running/"`) || strings.Contains(landing, `<section class="gate"`) {
+		t.Error("the landing page built with a pass key should start at the sign-up server and have no gate panel")
+	}
+	if out, err := build(on, "site/learn/pass-keys.json"); err != nil || !strings.Contains(out, kid) {
+		t.Errorf("the published key list lacks the key: %v\n%s", err, out)
+	}
+	// A key whose id is not its own hash is refused, so a pasted key cannot
+	// carry another key's name.
+	if out, err := build(`{"keys":[{"kid":"0123456789abcdef","x":"`+x+`"}]}`, "site/learn/index.html"); err == nil {
+		t.Errorf("a key with a wrong id was accepted:\n%.200s", out)
+	}
+	for _, page := range []string{"site/learn/search/index.html", "site/learn/index.html"} {
+		off, err := build(`{"keys":[]}`, page)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, off)
+		}
+		if strings.Contains(off, "learn-gate") || strings.Contains(off, "learn.signalith.io") || strings.Contains(off, `class="gate`) {
+			t.Errorf("%s built without a pass key mentions the email step", page)
+		}
 	}
 }
 
