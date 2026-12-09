@@ -203,10 +203,15 @@ no secrets) runs `.github/scripts/learn-lists.py`, which:
 **Website** run goes red, and CI alerts opens an issue, which GitHub mails to you.
 Read the failed run's "Publish the badge lists" step:
 
-- *the server did not answer, or answered something else*: check
-  `https://learn.signalith.io/v1/up` and the Learn server watch; the next run after
-  the server is back publishes. Until then no site change deploys, so bring the
-  server back (or restore it) before anything else.
+- *the server answered something that is not a valid list*: check
+  `https://learn.signalith.io/v1/up` and the owner page. Until it is fixed no site
+  change deploys.
+
+If the server simply does not answer (down, or an error page), the run does not
+fail: it publishes the lists already on signalith.io again, unchanged and with their
+own date, and logs a warning. Badges newer than that date then show "could not
+check" on the badge page until the server is back. The Learn server watch tells you
+the server is down. With nothing published yet, an unreachable server fails the run.
 - *hashes left the issued or revoked list*: a complete server lost badges it once
   listed. Do not work around it: pause the service and treat it as a break-in (below).
 - *more new badges than expected*: check the owner page's counts against the passes,

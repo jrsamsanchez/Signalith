@@ -63,7 +63,7 @@ def keys_file(d, keys):
 KEY = [{'kid': '0' * 16, 'x': 'A' * 43, 'status': 'active', 'not_before': 1, 'not_after': None}]
 
 
-def case(name, srv, issued, revoked, want, keys=KEY, allow_growth=False):
+def case(name, srv, issued, revoked, want, keys=KEY, allow_growth=False, updated=NOW):
     """want is a tuple (issued ints, revoked ints), 'none' (nothing
     written), or a substring of the expected failure."""
     global bad
@@ -89,7 +89,7 @@ def case(name, srv, issued, revoked, want, keys=KEY, allow_growth=False):
             with open(os.path.join(out, n), 'rb') as f:
                 raw = f.read()
             o = json.loads(raw)
-            if raw != ll.render(NOW, o['hashes']) or o['updated'] != NOW:
+            if raw != ll.render(updated, o['hashes']) or o['updated'] != updated:
                 bad += 1
                 print(f'FAIL {name}: {n} is not in the published form')
             got.append(o['hashes'])
@@ -157,8 +157,13 @@ bad_server = [
 for name, srv, want in bad_server:
     case(f'server: {name}', srv, static([]), static([]), want)
 case('server: too many hashes', server(range(1, ll.MAX_HASHES + 2)), None, None, 'more than')
-case('server unreachable', ll.Fail('timed out'), static([]), static([]), 'timed out')
-case('server 404', None, static([]), static([]), 'HTTP 404')
+# The course server down: the deployed lists go out again unchanged, with
+# their own date, so the site still deploys; with nothing deployed yet, fail.
+case('server unreachable', ll.Fail('timed out'), static([1, 2]), static([2]), ([1, 2], [2]), updated=NOW - 6 * 3600)
+case('server 404', None, static([3]), static([]), ([3], []), updated=NOW - 6 * 3600)
+case('server unreachable, nothing published', ll.Fail('timed out'), None, None, 'timed out')
+case('server unreachable, revoked not issued', ll.Fail('timed out'), static([1]), static([2]), 'not on the issued list')
+case('server unreachable, bad deployed copy', ll.Fail('timed out'), static([2, 1]), static([]), 'not sorted')
 case('site unreachable', server([1]), ll.Fail('site down'), static([]), 'site down')
 
 # The deployed copies, strictly.

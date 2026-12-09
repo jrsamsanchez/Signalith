@@ -235,7 +235,6 @@ def run(out, keys_path, get=fetch, now=None, allow_growth=False):
         print('No badge key is listed in tools/learn/badge-keys.json: no lists to publish.')
         return []
     now = int(time.time()) if now is None else now
-    server = parse_server(get(LISTS_URL, MAX_LISTS_BYTES))
     got = [get(f'{SITE_URL}{n}?v={now}', MAX_FILE_BYTES, missing_ok=True) for n in NAMES]
     if got[0] is None and got[1] is None:
         deployed = None
@@ -243,15 +242,34 @@ def run(out, keys_path, get=fetch, now=None, allow_growth=False):
         raise Fail('signalith.io serves one of issued.json and revoked.json but not the other')
     else:
         deployed = tuple(parse_static(g, f'the published {n}') for g, n in zip(got, NAMES))
+    try:
+        raw = get(LISTS_URL, MAX_LISTS_BYTES)
+    except Fail as e:
+        # The course server being down is not a sign of tampering, and it
+        # must not hold back every other change to the website. Publish the
+        # deployed lists again unchanged, keeping their date, so the badge
+        # page treats badges newer than them as "could not check". What the
+        # server answers is still checked strictly below.
+        if deployed is None:
+            raise
+        subset(deployed[1][1], deployed[0][1], 'the published lists')
+        print(f'::warning::learn-lists: could not reach the course server ({e}); '
+              'publishing the deployed lists again unchanged.', file=sys.stderr)
+        return write(out, deployed[0][0], deployed[0][1], deployed[1][1], deployed)
+    server = parse_server(raw)
     issued, revoked = merge(server, deployed, now, allow_growth)
-    if len(render(now, issued)) > MAX_FILE_BYTES:
+    return write(out, now, issued, revoked, deployed)
+
+
+def write(out, updated, issued, revoked, deployed):
+    if len(render(updated, issued)) > MAX_FILE_BYTES:
         raise Fail('the issued list is larger than the page reads')
     os.makedirs(out, exist_ok=True)
     written = []
     for name, hs in zip(NAMES, (issued, revoked)):
         fd, tmp = tempfile.mkstemp(dir=out, prefix='.' + name)
         with os.fdopen(fd, 'wb') as f:
-            f.write(render(now, hs))
+            f.write(render(updated, hs))
         os.chmod(tmp, 0o644)
         dest = os.path.join(out, name)
         os.replace(tmp, dest)
