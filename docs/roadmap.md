@@ -114,6 +114,12 @@ These are outside what Signalith is for:
 
 Everything below is in Signalith now.
 
+**Released in 0.4.6**
+
+- The free Signalith Fundamentals course on signalith.io, a one-step OpenVAS add-on for
+  the Docker quick start, a fix for `signalith cluster rotate-key` on busy clusters, and
+  a fix for retrying a Windows upgrade right after a failed one.
+
 **Released in 0.4.5**
 
 - Sample data whose intrusion stories happen in the order they would, clearer custom
