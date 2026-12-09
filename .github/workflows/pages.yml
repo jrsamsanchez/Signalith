@@ -3,7 +3,10 @@ name: Website
 # with the documentation (mkdocs.yml, docs/) built into it at /docs/, and the
 # signed apt and dnf repositories (deploy/repos) at /apt/ and /rpm/, rebuilt
 # from the newest releases' packages, including after each Release run and
-# twice a week.
+# twice a week. Every six hours it also republishes the course badge lists
+# (/learn/issued.json, /learn/revoked.json), pulled from learn.signalith.io
+# by .github/scripts/learn-lists.py (docs/learn-service.md); those runs do
+# nothing while tools/learn/badge-keys.json lists no key.
 # Pages must be set to deploy from GitHub Actions (Settings > Pages > Build and
 # deployment > Source), with signalith.io as its custom domain there; with
 # Actions deployments the custom domain is that setting, not a CNAME file.
@@ -21,7 +24,15 @@ on:
   # deploy/repos/build.sh) survives two missed runs in a row.
   schedule:
     - cron: '41 5 * * 1,4'
+    # The badge lists; a Pages deploy replaces the whole site, so these
+    # runs rebuild the apt and dnf repositories too.
+    - cron: '23 */6 * * *'
   workflow_dispatch:
+    inputs:
+      allow_growth:
+        description: Publish the badge lists past the new-badge ceiling (after checking the badges are real), or with old lists while the course server is down
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,10 +42,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The six-hourly runs exist only for the badge lists: until a badge key is
+  # listed, they stop here instead of rebuilding and re-signing everything.
+  when:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.when.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/learn/badge-keys.json
+          sparse-checkout-cone-mode: false
+      - id: when
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ] && [ "$SCHEDULE" = '23 */6 * * *' ] &&
+            ! python3 -I -c 'import json, sys; sys.exit(0 if json.load(open("tools/learn/badge-keys.json"))["keys"] else 1)'; then
+            echo "No badge key is listed, so there are no badge lists to publish."
+            run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   # apt and dnf need the repositories signed, so they are left out until
   # the GPG key is set up (docs/releasing.md).
   repos:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: when
+    if: needs.when.outputs.run == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     environment: signing
     # attestations: read, to check each package against its release's
@@ -85,6 +125,8 @@ jobs:
   # The website and docs are built in a job that can only read the code, so
   # the docs tools installed from PyPI never run where Pages can be written.
   build:
+    needs: when
+    if: needs.when.outputs.run == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,6 +150,15 @@ jobs:
       # artifact step that drops hidden files would lose it.
       - name: Check security.txt is in the website
         run: test -s "$RUNNER_TEMP/pages/.well-known/security.txt"
+      # The course badge lists, pulled from learn.signalith.io (which holds
+      # no GitHub credential) and checked strictly against the copies
+      # signalith.io serves now; a failure stops the deploy and opens a CI
+      # alert (docs/learn-service.md, "The published badge lists").
+      - name: Publish the badge lists
+        timeout-minutes: 5
+        env:
+          LEARN_LISTS_ALLOW_GROWTH: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_growth && '1' || '' }}
+        run: python3 -I .github/scripts/learn-lists.py --out "$RUNNER_TEMP/pages/learn"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pages

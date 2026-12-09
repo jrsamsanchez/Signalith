@@ -51,6 +51,47 @@ PASS_KEYS = load_pass_keys(os.environ.get('SIGNALITH_LEARN_PASS_KEYS') or os.pat
 START_URL = 'https://learn.signalith.io/start/'
 
 
+BADGE_KEY_STATUS = ('active', 'retired', 'compromised')
+
+
+def load_badge_keys(path):
+    """The badge signing keys: {"keys": [{"kid", "x", "status", "not_before",
+    "not_after"}]}, x the raw Ed25519 public key in base64url, times in Unix
+    seconds. An empty list means the final has not opened: the pages say
+    "coming soon" and link to neither the final nor the badge check."""
+    keys = json.load(open(path, encoding='utf-8'))['keys']
+    for k in keys:
+        if sorted(k) != ['kid', 'not_after', 'not_before', 'status', 'x'] or not re.fullmatch(r'[A-Za-z0-9_-]{43}', k['x']):
+            raise SystemExit(f'{path}: each key is {{"kid", "x", "status", "not_before", "not_after"}} with a 32-byte base64url x')
+        raw = base64.urlsafe_b64decode(k['x'] + '=')
+        if base64.urlsafe_b64encode(raw).decode().rstrip('=') != k['x']:
+            raise SystemExit(f'{path}: x of {k["kid"]} is not in canonical base64url')
+        if k['kid'] != hashlib.sha256(raw).hexdigest()[:16]:
+            raise SystemExit(f'{path}: kid {k["kid"]} is not the first 16 hex characters of its key\'s SHA-256')
+        if k['status'] not in BADGE_KEY_STATUS:
+            raise SystemExit(f'{path}: status of {k["kid"]} is one of {", ".join(BADGE_KEY_STATUS)}')
+
+        def unix(v):
+            return type(v) is int and 0 <= v < 2 ** 53
+        if not unix(k['not_before']):
+            raise SystemExit(f'{path}: not_before of {k["kid"]} is a Unix time in seconds')
+        if k['not_after'] is None:
+            if k['status'] != 'active':
+                raise SystemExit(f'{path}: a {k["status"]} key ({k["kid"]}) needs a not_after')
+        elif not unix(k['not_after']) or k['not_after'] <= k['not_before']:
+            raise SystemExit(f'{path}: not_after of {k["kid"]} is a Unix time after not_before, or null')
+    if len({k['kid'] for k in keys}) != len(keys):
+        raise SystemExit(f'{path}: a kid is listed twice')
+    return keys
+
+
+# SIGNALITH_LEARN_BADGE_KEYS lets a test build the pages with a key of its own.
+BADGE_KEYS = load_badge_keys(os.environ.get('SIGNALITH_LEARN_BADGE_KEYS') or os.path.join(HERE, 'badge-keys.json'))
+FINAL_URL = 'https://learn.signalith.io/final/'
+# The live issued and revoked check (GET /v1/lists/check) on the sign-up server.
+LISTS_ORIGIN = 'https://learn.signalith.io'
+
+
 def start_href(local):
     """The link that starts the course: the sign-up page when there is an
     email step (learn-gate.js points it back once this browser has a pass)."""
@@ -62,6 +103,11 @@ def start_href(local):
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: "
        "https://signalith.goatcounter.com; connect-src 'self' https://signalith.goatcounter.com; font-src 'self'; "
        "media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests")
+# The badge check: no visit counter, and the one outside host it talks to is
+# the sign-up server's issued and revoked check.
+BADGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+             f"connect-src 'self' {LISTS_ORIGIN}; font-src 'self'; "
+             "media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; upgrade-insecure-requests")
 
 EXTRA_ICONS = '''<symbol id="i-award" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
@@ -291,12 +337,28 @@ def make_quiz(prefix, qs):
 
 PAGES = {}  # path under site/ -> html
 
+COURSE_SCRIPTS = '''<script src="{a}learn.js" defer></script>
+<script data-goatcounter="https://signalith.goatcounter.com/count" async src="{a}vendor/goatcounter-count.js" integrity="sha384-ibA+WLRCY3W4rrf/Qi6Z02iu3FWDJOW41oKXAKzGUka17bnDTswba03X3emshpZS"></script>'''
+FOOT_COURSE = ('Your course progress is kept only in this browser. Visits are counted with '
+               '<a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data '
+               '(see <a href="{up}docs/privacy/">Privacy</a>).')
+FOOT_BADGE = ('This page counts no visits and keeps nothing. Checking a badge sends only its hash to learn.signalith.io '
+              '(see <a href="{up}docs/privacy/">Privacy</a>).')
+BADGE_ICONS = '''<symbol id="i-badge-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-badge-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+<symbol id="i-badge-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+<symbol id="i-badge-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+'''
 
-def page(path, title, desc, canonical, body, up, module=None):
+
+def page(path, title, desc, canonical, body, up, module=None, badge=None):
+    """badge: the badge check page's script tags. That page has its own CSP,
+    no visit counter and no email step: anyone may check a badge."""
     a = up + 'assets/'
-    mod = f' data-module="{module}"' if module else ''
+    mod = f' data-module="{module}"' if module else (' data-page="badge"' if badge else '')
     gate = ''
-    if PASS_KEYS:
+    if PASS_KEYS and not badge:
         keys = html.escape(json.dumps(PASS_KEYS, separators=(',', ':')), quote=True)
         gate = f'\n<script src="{a}learn-gate.js" data-page="{"module" if module else "landing"}" data-keys="{keys}"></script>'
     PAGES[path] = f'''<!doctype html>
@@ -304,7 +366,7 @@ def page(path, title, desc, canonical, body, up, module=None):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="{CSP}">
+<meta http-equiv="Content-Security-Policy" content="{BADGE_CSP if badge else CSP}">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>{title}</title>
 <meta name="description" content="{desc}">
@@ -326,7 +388,7 @@ def page(path, title, desc, canonical, body, up, module=None):
 <script src="{a}theme.js"></script>{gate}
 </head>
 <body{mod}>
-{SPRITE}
+{SPRITE[:-len('</svg>')] + BADGE_ICONS + '</svg>' if badge else SPRITE}
 
 <a class="skip" href="#main">Skip to content</a>
 
@@ -378,13 +440,12 @@ def page(path, title, desc, canonical, body, up, module=None):
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="{up}docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). {(FOOT_BADGE if badge else FOOT_COURSE).format(up=up)}</p>
   </div>
 </footer>
 
 <script src="{a}site.js" defer></script>
-<script src="{a}learn.js" defer></script>
-<script data-goatcounter="https://signalith.goatcounter.com/count" async src="{a}vendor/goatcounter-count.js" integrity="sha384-ibA+WLRCY3W4rrf/Qi6Z02iu3FWDJOW41oKXAKzGUka17bnDTswba03X3emshpZS"></script>
+{(badge or COURSE_SCRIPTS).format(a=a)}
 </body>
 </html>
 '''
@@ -403,6 +464,9 @@ GATE_PANEL = f'''<section class="gate" aria-labelledby="gate-h">
 <div class="wrap gate-note"><p class="noscript">This browser cannot check the email step, so the lessons are open here. To take the final later you will still need a verified address.</p></div>
 
 '''
+FINAL_END_OFF = 'The practical final and its completion badge are coming soon; the course page will say when they open.'
+FINAL_END_ON = ('Next is the practical final: an intrusion built for your attempt, loaded into your own Signalith, '
+                'with ten questions to answer against the clock. Pass it to earn the completion badge.')
 NOSCRIPT = '<noscript><p class="noscript">Ticking steps and checking answers need JavaScript. The lessons and labs work without it.</p></noscript>'
 
 
@@ -432,8 +496,8 @@ def make_module(num, slug, title, lede, minutes, lessons, lab_title, lab_intro, 
     </div>'''
     else:
         next_html = f'''    <div class="next next--end">
-      <div><p>You finished the six modules</p><h3>You can now run a SIEM, not just use one.</h3><span>You installed and hardened Signalith, brought in three kinds of data and a log it had never seen, wrote and proved a detection, worked an intrusion to a signed report, and restored a backup you took yourself. Keep your practice install: it is where you will try every new release. The practical final is being designed and goes through a security review before it opens; the outline says when.</span></div>
-      <a class="btn btn--soft" href="../#outline">Course outline{icon("i-arrow-right")}</a>
+      <div><p>You finished the six modules</p><h3>You can now run a SIEM, not just use one.</h3><span>You installed and hardened Signalith, brought in three kinds of data and a log it had never seen, wrote and proved a detection, worked an intrusion to a signed report, and restored a backup you took yourself. Keep your practice install: it is where you will try every new release. {FINAL_END_ON if BADGE_KEYS else FINAL_END_OFF}</span></div>
+      {f'<a class="btn btn--primary" href="{FINAL_URL}">Take the final{icon("i-arrow-right")}</a>' if BADGE_KEYS else f'<a class="btn btn--soft" href="../#badge">The final and the badge{icon("i-arrow-right")}</a>'}
     </div>'''
     body = f'''
 <section class="mhead">

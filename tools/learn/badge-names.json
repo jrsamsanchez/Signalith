@@ -1,0 +1,30 @@
+{
+  "_comment": "Names the sign-up server accepts unchanged; the badge check page must accept every one (TestBadgeNamesMatchThePage, badgecheck.mjs).",
+  "names": [
+    "Samuel Sanchez Jr.",
+    "José Álvarez",
+    "O'Brien",
+    "Anne-Marie d'Arc",
+    "Δημήτρης Παπαδόπουλος",
+    "山田 太郎",
+    "やまだ たろう",
+    "김민준",
+    "Владимир Петров",
+    "محمد علي",
+    "François Müller",
+    "Nguyễn Văn An",
+    "李小龍",
+    "Ōtani Shōhei",
+    "ʻOlelo Smith",
+    "Zoë Brontë",
+    "Łukasz Żółć",
+    "İsmail Çelik",
+    "Søren Ærø",
+    "J.R.R. Tolkien",
+    "Ana María",
+    "Ångström",
+    "नरेन्द्र मोदी",
+    "陳 大文 Chan",
+    "Al"
+  ]
+}

@@ -20,11 +20,12 @@ sys.path.insert(0, HERE)
 
 import learnlib  # noqa: E402
 import vpn  # noqa: E402
-import landing, m1, m2, m3, m4, m5, m6  # noqa: E402,F401  (each builds its page on import)
+import badge, landing, m1, m2, m3, m4, m5, m6  # noqa: E402,F401  (each module builds its page on import)
 
 
 def outputs():
     landing.build()
+    badge.build()
     files = {os.path.join('site', k): v for k, v in learnlib.PAGES.items()}
     lines = vpn.build()
     files['site/learn/files/northwind-vpn.log'] = '\n'.join(lines) + '\n'
@@ -33,6 +34,8 @@ def outputs():
     # The published copy of the course pass keys, for anyone who wants to
     # compare it with what the sign-up server reports.
     files['site/learn/pass-keys.json'] = json.dumps({'keys': learnlib.PASS_KEYS}, indent=2) + '\n'
+    # The badge signing keys, read by the badge check page (site/learn/badge/).
+    files['site/learn/badge-keys.json'] = json.dumps({'keys': learnlib.BADGE_KEYS}, indent=2) + '\n'
     files['tools/learn/norm_cases.json'] = json.dumps(norm_cases(), indent=1, ensure_ascii=False) + '\n'
     return files
 

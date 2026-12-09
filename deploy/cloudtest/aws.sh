@@ -22,7 +22,7 @@ set -euo pipefail
 umask 077
 REGION=${REGION:-us-east-1}
 NAME=signalith-test
-VER=${VER:-0.4.6}
+VER=${VER:-0.4.7}
 # Free-plan AWS accounts allow only free-tier instance types: use
 # NODE_TYPE=m7i-flex.large there.
 NODE_TYPE=${NODE_TYPE:-t3.large}

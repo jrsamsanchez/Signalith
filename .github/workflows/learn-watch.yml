@@ -6,14 +6,13 @@ name: Learn server watch
 # The server mails its own alerts, so this is the one signal that does not
 # depend on the server being up.
 #
-# Until the server is live this only runs by hand. The pull request that
-# puts it live adds, under on:
-#   schedule:
-#     - cron: '7-59/15 * * * *'
-# (off the quarter hours, when GitHub delays scheduled runs most). GitHub
-# switches a schedule off after 60 days without repository activity and
-# mails the owner; the server's daily digest is the second signal.
+# The schedule is off the quarter hours, when GitHub delays scheduled runs
+# most. GitHub switches a schedule off after 60 days without repository
+# activity and mails the owner; the server's daily digest is the second
+# signal.
 on:
+  schedule:
+    - cron: '7-59/15 * * * *'
   workflow_dispatch:
 
 # The job only reads a public URL; it may not push, comment or change settings.

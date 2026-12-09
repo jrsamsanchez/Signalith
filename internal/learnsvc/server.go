@@ -39,6 +39,7 @@ const (
 // and the JSON API, all on learn.signalith.io behind Caddy.
 type Server struct {
 	Gate     *Gate
+	Final    *Final // the final exam and the badge; made from Gate when nil
 	Owner    *Owner
 	Setup    *Setup
 	Jobs     *Jobs
@@ -57,11 +58,16 @@ type Server struct {
 
 // Handler returns the service's routes.
 func (s *Server) Handler() http.Handler {
-	s.initOne.Do(func() { s.limits = newLimiter() })
+	s.initOne.Do(func() {
+		s.limits = newLimiter()
+		if s.Final == nil {
+			s.Final = &Final{Store: s.Gate.Store, Keys: s.Gate.Keys, Gate: s.Gate, Badge: &BadgeKey{}, Now: s.Gate.Now}
+		}
+	})
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(webFS, "web")
 	files := http.FileServerFS(static)
-	for _, p := range []string{"/start/", "/verify/", "/leave/", "/setup/", "/owner/", "/owner/pause/", "/owner/here/", "/assets/"} {
+	for _, p := range []string{"/start/", "/verify/", "/leave/", "/final/", "/setup/", "/owner/", "/owner/pause/", "/owner/here/", "/assets/"} {
 		mux.Handle("GET "+p, files)
 	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/start/", http.StatusFound) })
@@ -95,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/leave", s.api(func(r *http.Request, in map[string]any) (any, error) {
 		return map[string]any{"ok": true}, s.Gate.Leave(r.Context(), str(in, "kind"), str(in, "t"))
 	}))
+	s.finalRoutes(mux)
 	mux.HandleFunc("POST /v1/owner/pause-link", s.api(func(r *http.Request, in map[string]any) (any, error) {
 		if !s.limits.allow("pause", network(r), 10, time.Hour) {
 			return nil, ErrBusy
@@ -246,19 +253,32 @@ type apiFunc func(r *http.Request, in map[string]any) (any, error)
 // api reads a small JSON body, runs fn, and answers JSON. Errors that a
 // page may show are sent as they are; anything else is logged and
 // answered without detail.
-func (s *Server) api(fn apiFunc) http.HandlerFunc {
+func (s *Server) api(fn apiFunc) http.HandlerFunc { return s.apiMax(bodyMax, fn) }
+
+// readJSON reads a POST's JSON body of at most max bytes; on failure it
+// has answered already.
+func readJSON(w http.ResponseWriter, r *http.Request, max int64) (map[string]any, bool) {
+	in := map[string]any{}
+	if r.Method == http.MethodPost {
+		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+			writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"error": "send JSON"})
+			return nil, false
+		}
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, max))
+		if err != nil || (len(b) > 0 && json.Unmarshal(b, &in) != nil) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "that request could not be read"})
+			return nil, false
+		}
+	}
+	return in, true
+}
+
+// apiMax is api with its own body cap.
+func (s *Server) apiMax(max int64, fn apiFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		in := map[string]any{}
-		if r.Method == http.MethodPost {
-			if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-				writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{"error": "send JSON"})
-				return
-			}
-			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyMax))
-			if err != nil || (len(b) > 0 && json.Unmarshal(b, &in) != nil) {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "that request could not be read"})
-				return
-			}
+		in, ok := readJSON(w, r, max)
+		if !ok {
+			return
 		}
 		out, err := fn(r, in)
 		if err != nil {
@@ -341,7 +361,11 @@ var errNeedHardware = errors.New("this change needs your hardware key, not the p
 
 // hardwareActions are the changes that need the hardware key itself, so a
 // synced passkey taken with a Google account cannot make them (G-09).
-var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true}
+// Opening the final, starting badges and revoking a badge are among them
+// (FB-01): a revoke cannot be undone. Closing the final and stopping
+// badges, like pausing, take any passkey.
+var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true,
+	"final-on": true, "badge-on": true, "revoke-badge": true}
 
 func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	ctx := r.Context()
@@ -392,6 +416,15 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 		return ok, nil
 	case "mail-password":
 		return ok, s.Setup.SetMailPassword(ctx, str(in, "password"))
+	case "final-on", "final-off", "badge-on", "badge-off":
+		which, on := strings.CutSuffix(action, "-on")
+		if !on {
+			which = strings.TrimSuffix(action, "-off")
+		}
+		earlier, _ := in["earlier_badges"].(bool)
+		return ok, s.Final.SetSwitch(ctx, which, on, on && which == "badge" && earlier)
+	case "revoke-badge":
+		return ok, s.Final.Revoke(ctx, str(in, "hash"))
 	case "install":
 		if err := RequestUpdate(s.Requests); err != nil {
 			return nil, err
@@ -430,11 +463,22 @@ func (s *Server) ownerStatus(r *http.Request, in map[string]any) (any, error) {
 	rcp, _, _ := s.Owner.Store.GetState(ctx, "backup_recipient")
 	keyAt, _, _ := s.Owner.Store.GetState(ctx, "backup_key_at")
 	head, entries, _ := s.Owner.Store.EventHead(ctx)
+	now := time.Now()
+	final, err := s.Owner.Store.FinalCounts(ctx, now, now.Add(-24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	var badgeKey any
+	if info, err := s.Final.Badge.Info(); err == nil {
+		badgeKey = info
+	}
 	return map[string]any{
 		"counts": c, "passkeys": keys, "paused": string(paused), "backup_recipient": string(rcp),
 		"backup_key_at": string(keyAt), "version": s.Version, "offered": s.Jobs.offered(), "awaiting": s.Jobs.Awaiting(),
 		"event_head": head, "events": entries, "pass_key": s.passKeyInfo(),
 		"owner_mail_waiting": OwnerMailWaiting(ctx, s.Owner.Store),
+		"final":              final,
+		"badge_key":          badgeKey,
 	}, nil
 }
 

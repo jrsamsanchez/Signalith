@@ -69,6 +69,21 @@ no access log.
 the lessons open without asking again. It holds only when it was issued and when
 it ends, not your address. No cookies are set for learners.
 
+**The final exam and badge** (once they open). For each attempt the server keeps
+when it started and ended, its result, how many cool-down days apply, and the
+scenario it gave you, encrypted and wiped when the attempt ends. Attempts that did
+not pass are deleted after 90 days; all of them go when your address is deleted.
+If a cool-down is still running when you delete your data, the server keeps, under
+the same keyed hash of your address as the never-mail list, only when that cool-down
+ends and how many attempts led to it, so deleting cannot skip it; that row is
+deleted when the cool-down ends. An attempt still open when you delete your data
+counts as not passed.
+The name you type for a badge goes into the badge and the mail that carries it, and
+is not kept: the server keeps only a hash of the signed badge, on a list of issued
+badges that is not linked to your address, so it can answer whether a badge is
+real. The badge check page at `signalith.io/learn/badge/` sends
+that hash, never the badge or the name, to `learn.signalith.io`.
+
 **How long.** An address that is never confirmed is deleted after a day. A confirmed
 one is kept until you delete it, or deleted on its own after a year without use.
 **Delete my data** on any course page, or the link in any course mail, removes it at
@@ -77,14 +92,16 @@ address cannot be signed up again; the address itself is gone.
 
 **Backups.** The server makes an encrypted backup every night and keeps the last
 seven. A copy goes to the owner's mailbox each week and after any deletion, and
-those copies are deleted after 35 days. Backups open only with a recovery code kept
+those copies are deleted within 35 days. Backups open only with a recovery code kept
 offline. If the server ever has to be rebuilt from a backup, a deletion made in the
 last day before the failure could come back. If you deleted your data then, you
 can delete again or write to `learn@signalith.io`.
 
 **Who handles it.** The course server runs at Hetzner Online in Germany. Mail is sent
 through Google Workspace for `signalith.io`, so Google carries each mail to your
-mailbox. Nobody else receives your address. The owner page shows counts, not
+mailbox and keeps a copy of it, with your address, in the mailbox that sent it.
+Those copies are deleted within 35 days. Apart from Google, which carries our
+mail, nobody else receives your address. The owner page shows counts, not
 addresses.
 
 **Your rights.** You can see, correct or delete what is kept about you, and withdraw

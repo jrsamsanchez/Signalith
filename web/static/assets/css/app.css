@@ -3257,6 +3257,7 @@ body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: 88px; 
 #page-apitokens .tk-table [data-col="expires"] { width: 120px; }
 #page-apitokens .tk-table td[data-col="expires"] { color: var(--text-2); white-space: nowrap; }
 :is(#page-data, #page-apitokens, #page-lookuptables, #page-tenants) .tk-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text); }
+:is(#page-data, #page-apitokens) .tk-purpose { margin-left: 6px; vertical-align: middle; }
 :is(#page-data, #page-apitokens, #page-lookuptables, #page-tenants) .tk-hint { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-3); }
 :is(#page-data, #page-apitokens, #page-lookuptables, #page-tenants) .tk-muted { color: var(--text-3); }
 :is(#page-data, #page-apitokens, #page-lookuptables, #page-tenants) .tk-num { font-variant-numeric: tabular-nums; color: var(--text-2); }
@@ -5454,6 +5455,7 @@ dialog.ep-set .modal__body { overflow: auto; }
 .vs-epss { font-variant-numeric: tabular-nums; color: var(--text-2); background: var(--sunken, var(--raised)); }
 .vs-likely { color: var(--sev-high-fg); background: var(--sev-high-bg); }
 .vs-found { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.vs-src { margin-left: 6px; vertical-align: middle; }
 .vs-running { align-items: center; }
 .vs-running .pulse { margin: 0 4px; }
 
@@ -5538,6 +5540,7 @@ dialog.ep-set .modal__body { overflow: auto; }
 .vs-vuln summary .chev { flex: none; color: var(--text-3); }
 .vs-vuln details[open] summary .chev { transform: rotate(180deg); }
 .vs-vuln__id { flex: none; font-size: var(--fs-xs); font-weight: 600; color: var(--text); }
+.vs-vuln__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .vs-vuln__desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .vs-vuln details[open] .vs-vuln__desc { visibility: hidden; }
 .vs-vuln__more { display: grid; gap: 6px; padding: 0 12px 12px; font-size: var(--fs-sm); color: var(--text-2); }

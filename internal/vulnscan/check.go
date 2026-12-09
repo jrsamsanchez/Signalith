@@ -39,6 +39,10 @@ const (
 type Checker struct {
 	// FindNmap finds Nmap; nil is FindNmap.
 	FindNmap func() string
+	// FindVigil finds Vigil and VigilVersion asks its version; nil are
+	// FindVigil and VigilVersion.
+	FindVigil    func() string
+	VigilVersion func(ctx context.Context, path string) (string, error)
 	// Version and SelfTest run Nmap; nil runs it for real.
 	Version  func(ctx context.Context, path string) (string, error)
 	SelfTest func(ctx context.Context, path string) error
@@ -88,6 +92,14 @@ func (c *Checker) installNmap() []string {
 // Run checks the machine, and whether it reaches mine, the networks it
 // scans. path is where Nmap was found, or "".
 func (c *Checker) Run(ctx context.Context, set Settings, mine []Target) (checks []Check, path string) {
+	checks, path, _ = c.RunAll(ctx, set, mine)
+	return checks, path
+}
+
+// RunAll checks this server, as Run does, and also returns the path of
+// Vigil when scans use it ("" when they do not).
+func (c *Checker) RunAll(ctx context.Context, set Settings, mine []Target) (checks []Check, path, vigilPath string) {
+	vigil, vigilPath := c.vigilCheck(ctx, set)
 	find := c.FindNmap
 	if find == nil {
 		find = FindNmap
@@ -139,6 +151,19 @@ func (c *Checker) Run(ctx context.Context, set Settings, mine []Target) (checks 
 		}
 		checks = append(checks, runs)
 	}
+	if vigilPath != "" {
+		// Vigil scans; Nmap is the fallback, so it is not needed.
+		for i := range checks {
+			if checks[i].ID == "nmap" || checks[i].ID == "nmap_runs" {
+				checks[i].Required = false
+				if checks[i].State == CheckFail {
+					checks[i].State = CheckWarn
+					checks[i].Detail += " Vigil scans in its place; Nmap is the fallback when Vigil cannot scan a network."
+				}
+			}
+		}
+	}
+	checks = append(checks, vigil)
 
 	cve := Check{ID: "cve", Title: "CVE lookups reach the National Vulnerability Database",
 		Why: "To name the vulnerabilities (CVEs) that apply, Signalith looks up the software versions scans find in the U.S. National Vulnerability Database. " +
@@ -213,7 +238,40 @@ func (c *Checker) Run(ctx context.Context, set Settings, mine []Target) (checks 
 	for _, t := range mine {
 		checks = append(checks, c.reachCheck(ctx, t))
 	}
-	return checks, path
+	return checks, path, vigilPath
+}
+
+// vigilCheck says whether scans use Vigil, and returns its path when they
+// do.
+func (c *Checker) vigilCheck(ctx context.Context, set Settings) (Check, string) {
+	ch := Check{ID: "vigil", Title: "Vigil scanner (optional)",
+		Why: "When Vigil, an open source vulnerability scanner, is installed on this server, Signalith runs it in place of Nmap to find hosts, open ports and software. " +
+			"Signalith still looks up the CVEs and ranks them. Nmap stays the fallback."}
+	find := c.FindVigil
+	if find == nil {
+		find = FindVigil
+	}
+	path := find()
+	if path == "" {
+		ch.State, ch.Detail = CheckInfo, "Vigil is not installed on this server, so scans use Nmap."
+		ch.Fix = []string{"To scan with Vigil, install it from https://github.com/jrsamsanchez/vigil (or set SIGNALITH_VIGIL to its path), then click Check again."}
+		return ch, ""
+	}
+	ver := c.VigilVersion
+	if ver == nil {
+		ver = VigilVersion
+	}
+	v, err := ver(ctx, path)
+	switch {
+	case err != nil:
+		ch.State, ch.Detail = CheckWarn, "Vigil is at "+path+" but did not start, so scans use Nmap: "+err.Error()
+		return ch, ""
+	case set.NmapOnly:
+		ch.State, ch.Detail = CheckInfo, fmt.Sprintf("Vigil %s is at %s, but the scan settings say to scan with Nmap.", v, path)
+		return ch, ""
+	}
+	ch.State, ch.Detail = CheckOK, fmt.Sprintf("Vigil %s at %s. Scans use Vigil, with Nmap as the fallback.", v, path)
+	return ch, path
 }
 
 // Ready reports whether every required check passed.
