@@ -17,6 +17,7 @@ import (
 
 	"github.com/jrsamsanchez/signalith/internal/cluster"
 	"github.com/jrsamsanchez/signalith/internal/endpoint"
+	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/store"
 	"github.com/jrsamsanchez/signalith/internal/vulnscan"
 )
@@ -519,5 +520,59 @@ func TestVulnServersRemoved(t *testing.T) {
 	list = s.vulnServers(vulnscan.Settings{}, []*vulnscan.Report{{Server: "siem-x", Ready: true}}, false)
 	if len(list) != 1 || list[0].Name != "siem-x" || list[0].Ready == nil || !*list[0].Ready || list[0].Report != nil {
 		t.Errorf("alone %+v", list)
+	}
+}
+
+// Networks the Vigil scanner sent results for are listed apart from the
+// scanned ones, their hosts with the others, and an admin can remove them.
+func TestVulnsPageVigil(t *testing.T) {
+	f := newVulnsFixture(t, nil)
+	f.seed()
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Second)
+	ev, ok := ingest.ParseVigil(map[string]any{"category": "vulnerability", "dest": "web-9", "dest_ip": "10.5.0.9", "dest_port": json.Number("443"),
+		"transport": "tcp", "cve": "CVE-2021-41773", "cvss": json.Number("7.5"), "severity": "high", "known_exploited": "true",
+		"scan_network": "Branch office", "scan_id": "v1"})
+	if !ok {
+		t.Fatal("not a Vigil event")
+	}
+	ev.Time = at
+	if err := f.st.ImportVigil(ctx, []ingest.Event{ev}, nil); err != nil {
+		t.Fatal(err)
+	}
+	code, out := f.call("GET", "/api/vulns", "")
+	if code != http.StatusOK {
+		t.Fatalf("vulns %d %v", code, out)
+	}
+	imported := out["imported"].([]any)
+	if len(imported) != 1 || len(out["targets"].([]any)) != 2 {
+		t.Fatalf("imported %v", imported)
+	}
+	n := imported[0].(map[string]any)
+	id := vulnscan.VigilTarget("Branch office")
+	if n["id"] != id || n["name"] != "Branch office" || n["source"] != "vigil" || n["hosts"] != float64(1) || n["scan_id"] != "v1" ||
+		n["counts"].(map[string]any)["kev"] != float64(1) {
+		t.Errorf("vigil network %v", n)
+	}
+	if tot := out["totals"].(map[string]any); tot["hosts"] != float64(4) || tot["kev"] != float64(2) {
+		t.Errorf("totals %v", tot)
+	}
+	found := false
+	for _, h := range out["hosts"].([]any) {
+		if h := h.(map[string]any); h["target_id"] == id && h["address"] == "10.5.0.9" && h["top_cve"] == "CVE-2021-41773" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Vigil's host not listed: %v", out["hosts"])
+	}
+	if code, _ := f.call("DELETE", "/api/vulns/vigil/office", ""); code != http.StatusNotFound {
+		t.Errorf("a scanned network removed as Vigil's: %d", code)
+	}
+	if code, out := f.call("DELETE", "/api/vulns/vigil/"+id, ""); code != http.StatusOK || out["removed"] != float64(1) {
+		t.Errorf("remove %d %v", code, out)
+	}
+	if _, out := f.call("GET", "/api/vulns", ""); len(out["imported"].([]any)) != 0 {
+		t.Errorf("still listed %v", out["imported"])
 	}
 }

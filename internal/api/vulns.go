@@ -61,6 +61,9 @@ func (s *Server) routeVulns(api *router) {
 	api.sensitive("PUT /api/vulns/settings", s.handleSaveVulnSettings)
 	api.admin("POST /api/vulns/networks/{id}/scan", s.handleVulnScanNow)
 	api.admin("POST /api/vulns/scans/{id}/stop", s.handleVulnStop)
+	// Results the Vigil scanner sent: removing a network's hosts from
+	// the page (its events stay).
+	api.admin("DELETE /api/vulns/vigil/{id}", s.handleVulnDropVigil)
 }
 
 func (s *Server) vulnsMissing(w http.ResponseWriter) bool {
@@ -83,6 +86,18 @@ type vulnTarget struct {
 	Active *vulnscan.Scan  `json:"active,omitempty"`
 	Hosts  int             `json:"hosts"`
 	Counts vulnscan.Counts `json:"counts"`
+}
+
+// vulnImported is a network another scanner (Vigil) scanned and sent
+// results for: not scanned by Signalith, so it has no settings.
+type vulnImported struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Source   string          `json:"source"`
+	Hosts    int             `json:"hosts"`
+	Counts   vulnscan.Counts `json:"counts"`
+	ScanID   string          `json:"scan_id,omitempty"`
+	LastSeen time.Time       `json:"last_seen"`
 }
 
 // vulnHostRow is a host in the list, without its services.
@@ -149,6 +164,9 @@ func (s *Server) handleVulns(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var total vulnscan.Counts
+	// The networks Vigil scanned and sent results for, by their ID.
+	imported := []*vulnImported{}
+	byImported := map[string]*vulnImported{}
 	rows := make([]vulnHostRow, 0, len(hosts))
 	for _, h := range hosts {
 		row := vulnHostRow{ID: h.ID, TargetID: h.TargetID, TargetName: h.TargetName, Address: h.Address, Hostname: h.Hostname,
@@ -166,6 +184,25 @@ func (s *Server) handleVulns(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows = append(rows, row)
+		if vulnscan.IsVigilTarget(h.TargetID) {
+			n := byImported[h.TargetID]
+			if n == nil {
+				n = &vulnImported{ID: h.TargetID, Name: h.TargetName, Source: "vigil", ScanID: h.ScanID}
+				byImported[h.TargetID] = n
+				imported = append(imported, n)
+			}
+			n.Hosts++
+			n.Counts.Critical += h.Counts.Critical
+			n.Counts.High += h.Counts.High
+			n.Counts.Medium += h.Counts.Medium
+			n.Counts.Low += h.Counts.Low
+			n.Counts.KEV += h.Counts.KEV
+			n.Counts.Likely += h.Counts.Likely
+			n.Counts.Services += h.Counts.Services
+			if h.LastSeen.After(n.LastSeen) {
+				n.LastSeen, n.ScanID = h.LastSeen, h.ScanID
+			}
+		}
 		if i, ok := byTarget[h.TargetID]; ok {
 			targets[i].Hosts++
 			c := &targets[i].Counts
@@ -187,7 +224,7 @@ func (s *Server) handleVulns(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{
 		"settings": set, "version": v.String(), "targets": targets, "hosts": rows, "totals": total, "scans": recent,
-		"scans_here": s.scansHere(),
+		"scans_here": s.scansHere(), "imported": imported,
 	}
 	if x := s.Vulns.Scanner; x != nil && x.Exploits != nil {
 		kev, epss := x.Exploits.Status(ctx)
@@ -476,7 +513,7 @@ func (s *Server) handleSaveVulnSettings(w http.ResponseWriter, r *http.Request) 
 	for _, t := range set.Targets {
 		nets = append(nets, t.Name)
 	}
-	s.audit(r, "vulnerability scan settings saved", "networks", nets, "cve_lookup", set.CVELookup, "changes", vulnChanges(saved, set))
+	s.audit(r, "vulnerability scan settings saved", "networks", nets, "cve_lookup", set.CVELookup, "nmap_only", set.NmapOnly, "changes", vulnChanges(saved, set))
 	s.handleVulns(w, r)
 }
 
@@ -589,6 +626,26 @@ func (s *Server) handleVulnStop(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "vulnerability scan stopped", "network", sc.TargetName, "scan", sc.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"stopping": sc.ID})
+}
+
+// handleVulnDropVigil removes the hosts of a network Vigil scanned from
+// the page. Vigil's next results for it bring it back.
+func (s *Server) handleVulnDropVigil(w http.ResponseWriter, r *http.Request) {
+	if s.vulnsMissing(w) {
+		return
+	}
+	id := r.PathValue("id")
+	n, err := s.Vulns.Store.DropVigilNetwork(r.Context(), id)
+	if errors.Is(err, vulnscan.ErrNotFound) {
+		writeError(w, http.StatusNotFound, errors.New("no such network from Vigil"))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	s.audit(r, "Vigil results removed from the Vulnerabilities page", "network", id, "hosts", n)
+	writeJSON(w, http.StatusOK, map[string]any{"removed": n})
 }
 
 // vulnChanges says what a save changed in each network: what it scans

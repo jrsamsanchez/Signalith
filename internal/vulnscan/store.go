@@ -66,8 +66,12 @@ type Scan struct {
 	RequestedBy string `json:"requested_by,omitempty"`
 	// Scanner names the server that ran the scan, and ScannerID is its
 	// node ID.
-	Scanner    string    `json:"scanner,omitempty"`
-	ScannerID  string    `json:"scanner_id,omitempty"`
+	Scanner   string `json:"scanner,omitempty"`
+	ScannerID string `json:"scanner_id,omitempty"`
+	// Engine is the program that found the hosts, nmap or vigil, and
+	// EngineNote why Nmap scanned where Vigil is installed.
+	Engine     string    `json:"engine,omitempty"`
+	EngineNote string    `json:"engine_note,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
@@ -190,6 +194,9 @@ type Vuln struct {
 	Name     string   `json:"name,omitempty"`
 	CVEs     []string `json:"cves,omitempty"`
 	Solution string   `json:"solution,omitempty"`
+	// Check is the ID of the Vigil check that found a weakness with no
+	// CVE (Source vigil), such as host:23:vigil-telnet.
+	Check string `json:"check,omitempty"`
 }
 
 // ConfidenceVersionOnly is the vuln_confidence of a CVE matched by the
@@ -199,12 +206,15 @@ const ConfidenceVersionOnly = "version_only"
 // SourceOpenVAS marks a weakness OpenVAS found.
 const SourceOpenVAS = "openvas"
 
-// Key names the weakness: its CVE, or OpenVAS's test.
+// Key names the weakness: its CVE, OpenVAS's test, or Vigil's check.
 func (v Vuln) Key() string {
 	if v.CVE != "" {
 		return v.CVE
 	}
-	return v.OID
+	if v.OID != "" {
+		return v.OID
+	}
+	return v.Check
 }
 
 // Report is what a scanner found when it checked itself: whether Nmap is
@@ -602,8 +612,8 @@ const SampleTarget = "sample-data"
 const PackagesTarget = "installed-packages"
 
 // DropHosts deletes the hosts of networks no longer listed, but for the
-// sample data's (SampleTarget) and the installed packages'
-// (PackagesTarget).
+// sample data's (SampleTarget), the installed packages' (PackagesTarget)
+// and the networks Vigil scanned (IsVigilTarget).
 func (s *Store) DropHosts(ctx context.Context, targets map[string]bool) error {
 	docs, err := s.hostDocs(ctx, "")
 	if err != nil {
@@ -611,7 +621,7 @@ func (s *Store) DropHosts(ctx context.Context, targets map[string]bool) error {
 	}
 	for _, d := range docs {
 		var h Host
-		if json.Unmarshal(d.Source, &h) == nil && !targets[h.TargetID] && h.TargetID != SampleTarget && h.TargetID != PackagesTarget {
+		if json.Unmarshal(d.Source, &h) == nil && !targets[h.TargetID] && h.TargetID != SampleTarget && h.TargetID != PackagesTarget && !IsVigilTarget(h.TargetID) {
 			if err := s.Docs.DeleteIf(ctx, s.Index, d.ID, d.Version, false); err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrConflict) {
 				return err
 			}

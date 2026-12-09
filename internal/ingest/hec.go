@@ -134,8 +134,26 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 	batch := make([]Event, 0, min(n, batchEvents))
 	ids := make([]string, 0, cap(batch))
 	size, done, pos := 0, 0, 0
+	// The Vigil results of the batch, for VigilResults: taken before the
+	// write, which may add events of its own to the batch.
+	var vig []Event
 	flush := func() error {
+		if p.VigilResults != nil {
+			vig = vig[:0]
+			for i := range batch {
+				if IsVigilEvent(&batch[i]) {
+					vig = append(vig, batch[i])
+				}
+			}
+		}
 		res, err := p.write(ctx, batch, ids)
+		if err == nil && len(vig) > 0 {
+			// The events are stored: keep their results for the page even
+			// if the sender goes away meanwhile.
+			vctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vigilImportTimeout)
+			p.VigilResults(vctx, vig)
+			cancel()
+		}
 		done += len(batch)
 		clear(batch)
 		batch, ids, size = batch[:0], ids[:0], 0
@@ -146,8 +164,11 @@ func (p *Pipeline) writeHEC(ctx context.Context, seedTag string, body []byte, n 
 		total.add(res)
 		return nil
 	}
+	// Only a token made for Vigil files Vigil's events under
+	// Vulnerabilities (see ParseVigil).
+	vigil := OriginFrom(ctx).Purpose == PurposeVigil
 	err := walk(func(it *hecItem) error {
-		ev, drop := p.hecEvent(it, p.now())
+		ev, drop := p.hecEvent(it, p.now(), vigil)
 		pos++
 		if drop {
 			return nil
@@ -373,8 +394,9 @@ func walkHECRaw(body []byte, meta HECMeta, fn func(*hecItem) error) error {
 	return nil
 }
 
-// hecEvent turns a HEC event into a Signalith event.
-func (p *Pipeline) hecEvent(it *hecItem, now time.Time) (Event, bool) {
+// hecEvent turns a HEC event into a Signalith event. vigil is true when
+// a token made for Vigil sent it.
+func (p *Pipeline) hecEvent(it *hecItem, now time.Time, vigil bool) (Event, bool) {
 	st := strings.ToLower(it.meta.Sourcetype)
 	rec := it.record
 	if rec == nil && (st == "_json" || st == "json") {
@@ -389,8 +411,15 @@ func (p *Pipeline) hecEvent(it *hecItem, now time.Time) (Event, bool) {
 		}
 	}
 	var ev Event
-	var drop bool
-	if rec != nil {
+	var drop, parsed bool
+	if vigil && rec != nil && st == VigilSourcetype {
+		if ev, parsed = ParseVigil(rec); parsed {
+			ev.Time, ev.arrival = now, it.meta.Time.IsZero()
+		}
+	}
+	if parsed {
+		// A Vigil result.
+	} else if rec != nil {
 		ev, drop = p.normalize(hecTag(st), rec, now)
 		if drop {
 			return Event{}, true
@@ -423,6 +452,10 @@ func (p *Pipeline) hecEvent(it *hecItem, now time.Time) (Event, bool) {
 	}
 	if m.Index != "" {
 		f["orig_index"] = m.Index
+	}
+	if parsed {
+		// Only the fields ParseVigil checked.
+		return ev, false
 	}
 	for k, v := range it.fields {
 		if _, taken := f[k]; taken || !ValidFieldName(k) {
