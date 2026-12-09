@@ -68,8 +68,12 @@ func values(doc map[string]any) []string {
 }
 
 func TestIngestParsesEveryRecord(t *testing.T) {
+	seeds := []uint64{1, 2, 3, 4, 5, 6, 7, 8}
+	if quick() {
+		seeds = seeds[:2]
+	}
 	for _, tag := range []string{"final", "custom.final-exam", "exam"} {
-		for _, seed := range []uint64{1, 2, 3, 4, 5, 6, 7, 8} {
+		for _, seed := range seeds {
 			p := mustPlan(t, seed, end1)
 			docs := ingestPlan(t, p, tag)
 			times := eventTimes(t, p.Events())
@@ -104,8 +108,8 @@ func TestIngestParsesEveryRecord(t *testing.T) {
 // present is in a stored field, every other one in none.
 func TestIngestAnswersAreInParsedFields(t *testing.T) {
 	seeds := []uint64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
-	if testing.Short() {
-		seeds = seeds[:4]
+	if quick() {
+		seeds = seeds[:2]
 	}
 	for _, seed := range seeds {
 		p := mustPlan(t, seed, end1)

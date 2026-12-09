@@ -60,7 +60,7 @@ const manySeeds = 2000
 
 func many(t *testing.T) []*Plan {
 	t.Helper()
-	if testing.Short() {
+	if quick() {
 		t.Skip("builds 2000 scenarios")
 	}
 	manyOnce.Do(func() {
@@ -557,7 +557,7 @@ func TestPlanRoundTrip(t *testing.T) {
 func TestNewPlanNeverPanics(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	n := 300
-	if testing.Short() {
+	if quick() {
 		n = 30
 	}
 	for range n {
@@ -615,3 +615,7 @@ func TestQuestionTextsShowNoAnswers(t *testing.T) {
 		}
 	}
 }
+
+// quick reports whether the large sweeps should be cut down: in -short
+// runs and under the race detector (see raceOn).
+func quick() bool { return testing.Short() || raceOn }
