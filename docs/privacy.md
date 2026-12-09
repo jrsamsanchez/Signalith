@@ -69,6 +69,15 @@ no access log.
 the lessons open without asking again. It holds only when it was issued and when
 it ends, not your address. No cookies are set for learners.
 
+**The final exam and badge** (once they open). For each attempt the server keeps
+when it started and ended, its result, how many cool-down days apply, and the
+scenario it gave you, encrypted and wiped when the attempt ends. Attempts that did
+not pass are deleted after 90 days; all of them go when your address is deleted.
+The name you type for a badge goes into the badge and the mail that carries it, and
+is not kept: the server keeps only a hash of the signed badge, so it can answer
+whether a badge is real. The badge check page at `signalith.io/learn/badge/` sends
+that hash, never the badge or the name, to `learn.signalith.io`.
+
 **How long.** An address that is never confirmed is deleted after a day. A confirmed
 one is kept until you delete it, or deleted on its own after a year without use.
 **Delete my data** on any course page, or the link in any course mail, removes it at

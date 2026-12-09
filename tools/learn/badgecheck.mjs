@@ -256,6 +256,15 @@ for (const [name, want] of [['Marie Curie', true], ['Ng', true], ['Иван Пе
     console.error(`nameOK(${name}) = ${nameOK(name)}, want ${want}`);
   }
 }
+// Every name the sign-up server accepts unchanged must pass here too
+// (TestBadgeNamesMatchThePage checks the server side).
+const serverNames = JSON.parse(readFileSync(join(here, 'badge-names.json'), 'utf8')).names;
+for (const name of serverNames) {
+  if (!nameOK(name)) {
+    bad += 1;
+    console.error(`nameOK(${name}) refuses a name the server accepts`);
+  }
+}
 
 if (bad) process.exit(1);
-console.log(`badgecheck: ${cases.length + 2 + lists.length + verdicts.length + keyFiles.length + 6} cases pass`);
+console.log(`badgecheck: ${cases.length + 2 + lists.length + verdicts.length + keyFiles.length + 6 + serverNames.length} cases pass`);
