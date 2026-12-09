@@ -505,6 +505,81 @@ findings show them with asset context, unless your own list or the
 [Endpoints page](endpoints.md) already has them. A [network sensor](network-sensor.md#hosts-in-the-asset-list)
 adds the hosts it sees the same way, as `category=discovered`.
 
+## Results from Vigil
+
+[Vigil](https://github.com/jrsamsanchez/vigil) is a separate open source vulnerability
+scanner from the same maintainer. It runs on its own machine and schedule, and can send what
+it finds to Signalith's [HEC intake](hec.md). Signalith files those results with its own:
+they are events of the **Vulnerabilities** data model, so the searches above, the
+**Vulnerabilities** dashboard and the five vulnerability detections read them. Each
+network Vigil names is listed on the **Vulnerabilities** page with a **Vigil** badge, and
+its hosts are listed with the others, ranked the same way: known exploited (KEV) first,
+then likely exploited (EPSS 10% or more), then CVSS. A CVE matched by version alone on a
+build a Linux distribution made shows **Version only** and does not raise the critical
+CVE or likely exploited detections, as with Signalith's own scans. Vigil does not name the
+service on a port (`app`), so the dashboard's open-services panels and the Telnet detection
+count Signalith's own scans only; Vigil reports an open Telnet port as a finding of its own.
+
+### Set it up
+
+1. In Signalith, turn on HEC: **Settings > Server**, **General** card, **Splunk HEC
+   senders**, then **Save**.
+2. Open **Add data**, and under **Agent tokens** choose **New token**. Name it (for
+   example *Vigil scanner*), tick **For the Vigil vulnerability scanner**, and **Create
+   token**. Copy the token: it is shown once. (From the command line:
+   `signalith tokens create -purpose vigil "Vigil scanner"`.)
+3. On the Vigil machine, put the token in the `VIGIL_SIGNALITH_TOKEN` environment variable,
+   and run the scan with Signalith's agent port and a name for the network:
+
+    ```sh
+    export VIGIL_SIGNALITH_TOKEN=sgl_...
+    vigil scan --scope scope.yaml --signalith https://siem.example.com:7779 \
+      --network "Office LAN" 192.0.2.0/24
+    ```
+
+Use HTTPS for anything but a scanner on the Signalith server itself: Vigil refuses a plain
+`http://` address other than `localhost` or `127.0.0.1`, and Signalith refuses plain-HTTP
+HEC requests while it serves HTTPS. Vigil checks the server's certificate against the machine's
+trusted certificates: add Signalith's CA certificate from `https://<server>:7779/api/tls/ca.pem`
+to them, or give Signalith a certificate the machine already trusts (see [HTTPS](https.md)). Keep the token out of
+shell history and scripts that others can read: an environment file only Vigil's account
+can read is best. Revoke it under **Agent tokens** if it leaks.
+
+### Why it needs its own token
+
+A finding on the **Vulnerabilities** page can raise an alert and add risk to a host, so
+Signalith files `vigil:scan` events under Vulnerabilities only when they come with a token
+made for Vigil. The same events sent with an ordinary HEC token are kept as **Other**
+events with `sourcetype=vigil:scan`: still searchable, but not on the page and not
+raising detections, so no other sender holding a HEC token can plant findings. A Vigil
+token is taken on HEC only, not by agents or osquery.
+
+Signalith keeps only the fields it knows from each Vigil event, and checks each one: a CVE
+must look like a CVE, CVSS must be 0 to 10, EPSS 0 to 1, severity one of Signalith's.
+Anything else is left out. The NVD link is built from the CVE, never taken from the
+event. Each event records the token it came with (`signalith_token`,
+`signalith_token_purpose=vigil`), and Vigil's own `vuln_source=vigil` and
+`vendor_product="Vigil scan"`:
+
+```
+datamodel=Vulnerabilities vuln_source=vigil category=vulnerability known_exploited=true
+| table dest, dest_port, cve, cvss, epss, scan_network
+```
+
+### How the page keeps Vigil's results
+
+Vigil sends a scan's results in batches, each with the scan's time. Results from a newer
+scan of a network replace the hosts an older one found there; results that arrive late
+from an older scan are left out. The known exploited and EPSS marks come from Vigil, and
+Signalith's own KEV and EPSS copies update them, as they do for its own scans. To take a
+network off the page, open **Vulnerabilities > Networks** and choose **Remove** on its
+card (admins). Its events stay searchable, and Vigil's next results for that network bring
+it back. The page keeps up to 200 Vigil networks, 4,096 hosts per network and 20,000 in
+all, 1,000 open ports per host, and 1,000 findings per port and 5,000 per host. Past those
+limits the events are still stored and searchable, and the server log says what the page
+left out. A scan time ahead of the server's clock counts as the time the results arrived,
+so a wrong clock on the scanner cannot hide later scans.
+
 ## Scanning each network zone from inside it
 
 A scan only sees the hosts and ports its server can reach. For a network behind a

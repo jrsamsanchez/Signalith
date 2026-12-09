@@ -79,6 +79,10 @@ func purposeFits(intake string, who agenttokens.Identity) bool {
 	if who.Legacy || who.Purpose == "" {
 		return true
 	}
+	if who.Purpose == agenttokens.PurposeVigil {
+		// Vigil sends its results to HEC, and nothing else.
+		return intake == ingest.IntakeHEC
+	}
 	switch intake {
 	case ingest.IntakeOTLP:
 		return who.Purpose == agenttokens.PurposeOTel
