@@ -265,6 +265,7 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	if w := j.packageWarning(ctx, now); w != "" {
 		b.WriteString("\nWARNING: " + w + "\n")
 	}
+	fmt.Fprintf(&b, "\nCourse pass key id: %s (the course pages must list exactly this id)\n", j.Keys.PassKeyID())
 	fmt.Fprintf(&b, "\nEvent log: %d entries, head %s\nCompare the head with yesterday's digest if anything looks wrong.\n", entries, head)
 	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
 		if now.UTC().Weekday() == time.Monday {

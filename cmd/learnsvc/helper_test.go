@@ -288,6 +288,33 @@ func TestNotesAndFailedJobs(t *testing.T) {
 	}
 }
 
+// After setup the daily check warns the owner when root's password is no
+// longer locked, or when it cannot tell; before setup and while root is
+// locked it says nothing.
+func TestRootLockWarning(t *testing.T) {
+	newHelperFS(t)
+	old := rootLocked
+	t.Cleanup(func() { rootLocked = old })
+	rootLocked = func() (bool, error) { return false, nil }
+	if w := rootLockWarning(); w != "" {
+		t.Fatalf("warned before setup finished: %q", w)
+	}
+	if err := os.WriteFile(latchFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := rootLockWarning(); !strings.Contains(w, "NO LONGER LOCKED") {
+		t.Fatalf("unlocked root: %q", w)
+	}
+	rootLocked = func() (bool, error) { return false, errors.New("no passwd") }
+	if w := rootLockWarning(); !strings.Contains(w, "could not tell") {
+		t.Fatalf("failed check: %q", w)
+	}
+	rootLocked = func() (bool, error) { return true, nil }
+	if w := rootLockWarning(); w != "" {
+		t.Fatalf("locked root warned: %q", w)
+	}
+}
+
 // The offered version lives in a root-owned file, and the daily check
 // writes or clears it.
 func TestOfferedVersionFile(t *testing.T) {
