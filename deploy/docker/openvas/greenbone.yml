@@ -124,6 +124,11 @@ services:
   openvas-login:
     image: registry.community.greenbone.net/community/gvmd:stable@sha256:ac6038804a1c6ab7f8aa6138377b1a742ceaf92ea8783a0f153715a52362c3ed
     user: "0:0"
+    environment:
+      # Who may read the password file: Signalith's user. 65532 in the
+      # Docker quick start; deploy/linux/openvas-setup.sh sets the
+      # package's signalith user.
+      SIGNALITH_OPENVAS_OWNER: ${SIGNALITH_OPENVAS_OWNER:-65532:65532}
     entrypoint: ["sh", "-c", "tr -d '\\r' < /signalith/openvas-login.sh > /tmp/openvas-login.sh && exec sh /tmp/openvas-login.sh"]
     network_mode: none
     cap_drop:
