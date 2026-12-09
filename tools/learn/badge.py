@@ -5,8 +5,9 @@
 A badge is a compact JWS mailed to whoever passed the final, as a link
 https://signalith.io/learn/badge/#<jws> and as badge.jws. The page checks it
 in the browser (site/assets/learn-badge.js): the signature against the keys
-in /learn/badge-keys.json, then the issued and revoked list on the sign-up
-server. It loads no visit counter, and nothing on it is written as HTML from
+in /learn/badge-keys.json, then the issued and revoked lists: live on the
+sign-up server first, and the copies the Website workflow publishes
+(/learn/issued.json, /learn/revoked.json) when the server cannot answer. It loads no visit counter, and nothing on it is written as HTML from
 the badge: every field is shown as text.
 """
 from learnlib import BADGE_KEYS, LISTS_ORIGIN, icon, page
@@ -59,7 +60,7 @@ def build():
       <input type="file" accept=".jws,text/plain" data-file hidden>
       <p class="vcheck__busy" data-busy role="status" aria-live="polite"></p>
     </div>
-    <p class="vcheck__fine">The check runs in this browser. To see whether the badge was issued and not revoked, it sends the badge&rsquo;s SHA-256 hash, not the badge or the name, to learn.signalith.io.</p>
+    <p class="vcheck__fine">The check runs in this browser. To see whether the badge was issued and not revoked, it sends the badge&rsquo;s SHA-256 hash, not the badge or the name, to learn.signalith.io, and reads the copy of our lists this site publishes.</p>
   </section>
 
   <section class="vlimits" aria-labelledby="vlimits-h">
@@ -68,12 +69,12 @@ def build():
       <li>{icon("i-check")}<div><b>It is a completion badge.</b> It shows that an attempt of the Signalith Fundamentals practical final passed, and that the attempt was tied to an email address verified with a link.</div></li>
       <li>{icon("i-check")}<div><b>It is not proof of identity.</b> The name is the holder&rsquo;s own statement. We do not check it, and we do not keep it. The badge does not show who sat at the keyboard.</div></li>
       <li>{icon("i-check")}<div><b>It is not a certification.</b> The final&rsquo;s events run on the learner&rsquo;s own machine, so it is not proof against a determined cheat. When Signalith reaches 1.0, the final grows into a certification exam with an identity check.</div></li>
-      <li>{icon("i-check")}<div><b>How it is checked.</b> The signature is checked in this browser against the keys we publish in <a href="../badge-keys.json">badge-keys.json</a>. Then our list of issued and revoked badges on learn.signalith.io decides: a badge must be on it, and not revoked, to be valid.</div></li>
+      <li>{icon("i-check")}<div><b>How it is checked.</b> The signature is checked in this browser against the keys we publish in <a href="../badge-keys.json">badge-keys.json</a>. Then our list of issued and revoked badges decides: a badge must be on it, and not revoked, to be valid. The page asks learn.signalith.io, and reads the copy this site publishes every six hours (<code>/learn/issued.json</code> and <code>/learn/revoked.json</code>) when the server cannot answer; revoked in either wins.</div></li>
     </ul>
   </section>
 </div>
 '''
-    script = f'<script src="{{a}}learn-badge.js" data-keys="../badge-keys.json" data-lists="{LISTS_ORIGIN}/v1/lists/check" defer></script>'
+    script = f'<script src="{{a}}learn-badge.js" data-keys="../badge-keys.json" data-lists="{LISTS_ORIGIN}/v1/lists/check" data-issued="../issued.json" data-revoked="../revoked.json" defer></script>'
     page('learn/badge/index.html', 'Check a badge · Signalith Fundamentals',
          'Check a Signalith Fundamentals completion badge: whether we issued it, and what it shows.',
          'https://signalith.io/learn/badge/', body, '../../', badge=script)

@@ -234,8 +234,8 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	onOff := map[bool]string{true: "on", false: "off"}
 	fmt.Fprintf(&b, "Final exam: %s; badges: %s\nFinal in the last day: %d started, %d passed, %d failed, %d ran out of time; %d badges issued\nAll time: %d passes, %d badges issued (%d revoked)\n",
 		onOff[fc.FinalOn], onOff[fc.BadgeOn], fc.Started, fc.Passed, fc.Failed, fc.Expired, fc.Badges, fc.PassedTotal, fc.BadgesTotal, fc.RevokedTotal)
-	if fc.BadgesTotal > fc.PassedTotal {
-		fmt.Fprintf(&b, "\nWARNING: more badges were issued (%d) than attempts ever passed (%d). Pause the service and follow the compromise runbook.\n", fc.BadgesTotal, fc.PassedTotal)
+	if fc.BadgesTotal-fc.RevokedTotal > fc.PassedTotal {
+		fmt.Fprintf(&b, "\nWARNING: more badges stand (%d issued, not revoked) than attempts ever passed (%d). Pause the service and follow the compromise runbook.\n", fc.BadgesTotal-fc.RevokedTotal, fc.PassedTotal)
 	}
 	if paused, _ := (&Gate{Store: j.Store}).Paused(ctx); paused {
 		v, _, _ := j.Store.GetState(ctx, "paused")

@@ -116,6 +116,33 @@ func (s *Server) finalRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"state": state})
 	})
+	// Both lists in full, for the website workflow to publish as static
+	// files (.github/scripts/learn-lists.py, D5). Pulled, so the server
+	// holds no GitHub credential; read-only and public, so it is served
+	// while paused too. No CORS: only the workflow reads it.
+	mux.HandleFunc("GET /v1/lists", func(w http.ResponseWriter, r *http.Request) {
+		if !s.limits.allow("lists-all", network(r), 30, time.Hour) {
+			s.answerError(w, ErrBusy)
+			return
+		}
+		if len(r.URL.Query()) != 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "this route takes no query"})
+			return
+		}
+		lists, err := f.Lists(r.Context())
+		if errors.Is(err, errListsTooLong) {
+			if s.Log != nil {
+				s.Log.Error("the badge lists are over their cap", "max", listsMax)
+			}
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "the lists are larger than this route may answer"})
+			return
+		}
+		if err != nil {
+			s.answerError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, lists)
+	})
 	// The badge key's public half, for the owner to copy into the site's
 	// keys file. It is made by the owner turning badges on, not by this
 	// route.
