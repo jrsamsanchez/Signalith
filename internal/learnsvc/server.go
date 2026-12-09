@@ -359,14 +359,14 @@ func (s *Server) ownerAPI(fn apiFunc) http.HandlerFunc {
 
 var errNeedHardware = errors.New("this change needs your hardware key, not the phone's passkey")
 
+// checksPerDay caps "Check for updates now" on the owner page.
+const checksPerDay = 6
+
 // hardwareActions are the changes that need the hardware key itself, so a
 // synced passkey taken with a Google account cannot make them (G-09).
 // Opening the final, starting badges and revoking a badge are among them
 // (FB-01): a revoke cannot be undone. Closing the final and stopping
 // badges, like pausing, take any passkey.
-// checksPerDay caps "Check for updates now" on the owner page.
-const checksPerDay = 6
-
 var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true,
 	"final-on": true, "badge-on": true, "revoke-badge": true}
 
