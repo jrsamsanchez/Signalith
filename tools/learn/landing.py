@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """The course landing page, /learn/."""
-from learnlib import CHECKED_VERSION, MEDAL, MIN_VERSION, icon, page, start_href
+from learnlib import BADGE_KEYS, CHECKED_VERSION, FINAL_URL, MEDAL, MIN_VERSION, icon, page, start_href
 
 MODULES = [
     ('1', 'get-running', 'Get Signalith running',
@@ -25,7 +25,42 @@ MODULES = [
 ]
 
 
+def final_parts():
+    """What the landing page says about the final: "coming soon" while no
+    badge key is published, links to the final and the badge check once one is."""
+    if not BADGE_KEYS:
+        return {
+            'row': f'''<h3>Practical final</h3>
+          <p>An intrusion built for each attempt, loaded into your own Signalith, to find, scope and answer against the clock, graded by a service rather than the page. It is coming soon.</p>
+          <div class="mod-row__meta"><span>{icon("i-clock")}About 4 hours, one sitting</span><span>{icon("i-award")}Pass to earn the badge</span></div>
+        </div>
+        <div class="mod-row__end"><span class="pill pill--soon">Coming soon</span></div>''',
+            'card': 'The practical final is the only part that earns the badge. Its answers are graded by a service, not the page, and its scenario changes between attempts. It is coming soon.',
+            'medal': 'The completion badge, coming with the final',
+            'h2': 'Final exam: coming soon.',
+            'lede': 'The final and its badge are not open yet. This is how they will work, and what the badge will mean.',
+            'cta': '',
+        }
+    return {
+        'row': f'''<h3><a href="{FINAL_URL}">Practical final</a></h3>
+          <p>An intrusion built for your attempt, loaded into your own Signalith, to find, scope and answer against the clock, graded by a service rather than the page.</p>
+          <div class="mod-row__meta"><span>{icon("i-clock")}4 hours, one sitting</span><span>{icon("i-award")}8 of 10 to earn the badge</span></div>
+        </div>
+        <div class="mod-row__end"><span class="pill pill--open">Open</span><a class="btn btn--primary btn--sm" href="{FINAL_URL}">Take the final{icon("i-arrow-right")}</a></div>''',
+        'card': 'The practical final is the only part that earns the badge. Its answers are graded by a service, not the page, and its scenario changes between attempts. Take it once the six modules are behind you.',
+        'medal': 'The completion badge, earned in the final',
+        'h2': 'Take the final, earn the badge.',
+        'lede': 'Finish the six modules first. The final is taken on learn.signalith.io with the address you verified, and the badge is sent there.',
+        'cta': f'''
+    <div class="hero__cta final-cta">
+      <a class="btn btn--primary" href="{FINAL_URL}">Take the final{icon("i-arrow-right")}</a>
+      <a class="btn btn--soft" href="badge/">Check a badge</a>
+    </div>''',
+    }
+
+
 def build():
+    fin = final_parts()
     rows = []
     for num, slug, t, d, dur, lab in MODULES:
         rows.append(f'''      <li class="mod-row">
@@ -40,11 +75,7 @@ def build():
     rows.append(f'''      <li class="mod-row mod-row--final">
         <span class="mod-row__num" aria-hidden="true">{icon("i-target")}</span>
         <div>
-          <h3>Practical final</h3>
-          <p>Planned: an intrusion on your own Signalith, built for each attempt, to find, scope and report against the clock, with answers graded by a service rather than the page. It opens once its design has passed a security review.</p>
-          <div class="mod-row__meta"><span>{icon("i-clock")}About 4 hours, one sitting</span><span>{icon("i-award")}Pass to earn the badge</span></div>
-        </div>
-        <div class="mod-row__end"><span class="pill pill--soon">Being designed</span></div>
+          {fin["row"]}
       </li>''')
     ROWS = '\n'.join(rows)
 
@@ -67,7 +98,7 @@ def build():
     </div>
     <div class="medal">
       {MEDAL}
-      <p class="medal__cap">The completion badge, coming with the final</p>
+      <p class="medal__cap">{fin["medal"]}</p>
     </div>
   </div>
 </section>
@@ -93,7 +124,7 @@ def build():
       <article class="card">
         <span class="card__icon">{icon("i-award")}</span>
         <h3>A final you will have to work for</h3>
-        <p>The practical final, once it opens, is the only part that earns the badge. It is being designed so answers are graded by a service, not the page, and so the scenario changes between attempts. It opens after a security review.</p>
+        <p>{fin["card"]}</p>
       </article>
     </div>
   </div>
@@ -103,7 +134,7 @@ def build():
   <div class="wrap">
     <div class="section__head">
       <p class="kicker">Course outline</p>
-      <h2>Six modules, and a final to come.</h2>
+      <h2>Six modules, and a final.</h2>
       <p class="section__lede">Take them in order: each lab builds on the install, data and work of the one before. The labs need Signalith {MIN_VERSION} or later, with the sample data loaded on it. The lab answers were last checked against Signalith {CHECKED_VERSION}, and a test in the repository checks them against the sample data on every change.</p>
     </div>
     <ol class="outline">
@@ -116,15 +147,15 @@ def build():
 <section class="section" id="badge">
   <div class="wrap">
     <div class="section__head">
-      <p class="kicker">The final and the badge</p>
-      <h2>What we are building, and what it will mean.</h2>
-      <p class="section__lede">This is the plan; it changes only to get safer in the security review, and nothing here is live yet.</p>
+      <p class="kicker">Final exam and badge</p>
+      <h2>{fin["h2"]}</h2>
+      <p class="section__lede">{fin["lede"]}</p>{fin["cta"]}
     </div>
     <ul class="ticks ticks--cols">
       <li>{icon("i-check")}<div><b>Earned in the final only.</b> Finishing the modules is not enough.</div></li>
       <li>{icon("i-check")}<div><b>Graded by a service.</b> The answer key is kept on the grading server, never sent to your browser.</div></li>
       <li>{icon("i-check")}<div><b>Different each attempt.</b> The scenario is built for each attempt, so last week&rsquo;s answers are no help.</div></li>
-      <li>{icon("i-check")}<div><b>Signed and checkable.</b> Anyone you show it to will be able to check it on signalith.io.</div></li>
+      <li>{icon("i-check")}<div><b>Signed and checkable.</b> Anyone you show it to can check it on signalith.io, against our published key and our list of issued and revoked badges.</div></li>
       <li>{icon("i-check")}<div><b>An e-mail address, verified.</b> Starting the course will ask for one, confirmed with a link. It is what lets you take the final, limits retries, and is where the badge is sent. The lessons stay readable without it. The badge also carries the name you type. Nothing else, and no sign-up agreement.</div></li>
       <li>{icon("i-check")}<div><b>Honest about what it proves.</b> That an attempt tied to a verified e-mail address passed the final, not who sat it. The final&rsquo;s events are on your own machine, so it is a completion badge, not proof against a determined cheat. When Signalith reaches 1.0, the final grows into a certification exam.</div></li>
     </ul>
