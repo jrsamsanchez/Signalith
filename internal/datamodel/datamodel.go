@@ -484,7 +484,7 @@ var Models = []Model{
 	},
 	{
 		Name:        "Vulnerabilities",
-		Description: "Vulnerabilities and open services that network scans found: one event per open port, and one per known vulnerability (CVE) in the software on it. Also one per CVE in a package installed on a Linux host that runs osquery, older than the version its distribution fixed it in.",
+		Description: "Vulnerabilities and open services that network scans found: one event per open port, and one per known vulnerability (CVE) in the software on it. Also one per CVE in a package installed on a Linux host that runs osquery, older than the version its distribution fixed it in. Also the results the Vigil scanner sends to the HEC intake (sourcetype vigil:scan).",
 		Fields: []Field{
 			{Name: "category", Type: "string", Description: "Kind of result: open_port (a port that answered) or vulnerability (a CVE that applies to the software on it)", Examples: []string{"open_port", "vulnerability"}},
 			{Name: "dest", Type: "string", Description: "Host that was scanned: its name when it has one, else its address", Examples: []string{"web-01.corp.example"}},

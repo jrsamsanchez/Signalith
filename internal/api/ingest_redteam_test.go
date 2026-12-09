@@ -67,6 +67,7 @@ func TestAgentTokenPurposePerIntake(t *testing.T) {
 		{"agent", 200, 403, 403, true},
 		{"otel", 403, 200, 200, true},
 		{"osquery", 403, 403, 403, true},
+		{"vigil", 403, 403, 200, true},
 		{"", 200, 200, 200, false},
 	} {
 		_, secret := makeToken(t, ts, "Purpose "+c.purpose, c.purpose)
@@ -94,6 +95,27 @@ func TestAgentTokenPurposePerIntake(t *testing.T) {
 	refused := s.Pipeline.RefusedSenders(time.Now().Add(-time.Hour))
 	if len(refused) == 0 || refused[0].Reason != ingest.RefusedPurpose {
 		t.Errorf("refused senders: %+v", refused)
+	}
+}
+
+// Vigil's results are filed under Vulnerabilities only when they come
+// with a token made for Vigil: an ordinary HEC token's are Other events,
+// so a sender cannot plant findings that raise the vulnerability
+// detections.
+func TestVigilResultsNeedAVigilToken(t *testing.T) {
+	ts, _, fos := newIntakeServer(t)
+	_, vigil := makeToken(t, ts, "Vigil", "vigil")
+	_, shared := makeToken(t, ts, "Apps", "")
+	ev := `{"sourcetype":"vigil:scan","event":{"category":"vulnerability","dest":"192.0.2.20","dest_ip":"192.0.2.20","dest_port":443,` +
+		`"cve":"CVE-2021-41773","cvss":7.5,"severity":"high","known_exploited":"true","scan_network":"Office LAN"}}`
+	for _, c := range []struct{ token, model string }{{vigil, "Vulnerabilities"}, {shared, "Other"}} {
+		if code, body := agentSend(t, ts.URL, "/services/collector/event", c.token, ev, nil); code != 200 {
+			t.Fatalf("%d %s", code, body)
+		}
+		doc := fos.bulk[len(fos.bulk)-1].Doc
+		if doc["datamodel"] != c.model || doc["sourcetype"] != "vigil:scan" {
+			t.Errorf("want %s: %v", c.model, doc)
+		}
 	}
 }
 

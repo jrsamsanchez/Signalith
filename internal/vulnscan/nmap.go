@@ -133,6 +133,9 @@ type Runner struct {
 	Exec func(ctx context.Context, path string, args []string) (stdout io.ReadCloser, wait func() (stderr []byte, err error), err error)
 }
 
+// ready reports whether r can run Nmap.
+func (r *Runner) ready() bool { return r != nil && (r.Path != "" || r.Exec != nil) }
+
 func execNmap(ctx context.Context, path string, args []string) (io.ReadCloser, func() ([]byte, error), error) {
 	cmd := exec.CommandContext(ctx, path, args...)
 	var stderr limitedBuffer
@@ -241,6 +244,9 @@ type Service struct {
 	// Tunnel is ssl when the service runs over TLS.
 	Tunnel string   `json:"tunnel,omitempty"`
 	CPEs   []string `json:"cpes,omitempty"`
+	// Found are the weaknesses Vigil's own checks found on the port (see
+	// VigilRunner), added to its CVEs when the scan is assessed.
+	Found []Vuln `json:"-"`
 }
 
 // Nmap's XML (-oX), the parts read here.

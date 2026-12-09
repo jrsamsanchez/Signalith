@@ -148,6 +148,10 @@ type Pipeline struct {
 	Store  Bulker
 	Prefix string
 	Now    func() time.Time
+	// VigilResults, when set, is given the Vigil results of each HEC
+	// batch once they are stored (see parseVigil), for the
+	// Vulnerabilities page. It runs before the sender is answered.
+	VigilResults func(ctx context.Context, events []Event)
 	// MaxEventAge is how old an event's own time may be and still be its
 	// event time (zero: DefaultMaxEventAge); see TimeUsable.
 	MaxEventAge time.Duration

@@ -68,6 +68,10 @@ const (
 	// PurposeAgent is the Signalith Agent, which runs the collectors of
 	// the computers installed from one Add data line.
 	PurposeAgent = "agent"
+	// PurposeVigil is the Vigil vulnerability scanner, sending its results
+	// to the HEC intake. Only its events are filed under Vulnerabilities
+	// (ingest.PurposeVigil), and it sends to no other intake.
+	PurposeVigil = "vigil"
 )
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -130,7 +134,7 @@ const OldExampleName = "Old example token"
 // ValidPurpose reports whether p is a purpose a token may have.
 func ValidPurpose(p string) bool {
 	switch p {
-	case "", PurposeLinux, PurposeWindows, PurposeOTel, PurposeOsquery, PurposeSensor, PurposeAgent:
+	case "", PurposeLinux, PurposeWindows, PurposeOTel, PurposeOsquery, PurposeSensor, PurposeAgent, PurposeVigil:
 		return true
 	}
 	return false
