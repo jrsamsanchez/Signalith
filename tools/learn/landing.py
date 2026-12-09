@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """The course landing page, /learn/."""
-from learnlib import CHECKED_VERSION, MEDAL, MIN_VERSION, icon, page, start_href
+from learnlib import CHECKED_VERSION, MEDAL, MIN_VERSION, PASS_KEYS, icon, page, start_href
 
 MODULES = [
     ('1', 'get-running', 'Get Signalith running',
@@ -23,6 +23,17 @@ MODULES = [
      'Roles and least privilege, required two-step sign-in, break-glass recovery, the audit log and its alerts, tokens and keys, backups you have restored, upgrades and retention.',
      '2 to 3 hours', 'Lab: lock it down, then restore a backup and prove what came back'),
 ]
+
+# What the landing page says about reading without an address depends on
+# whether the email step is on (a pass key is listed).
+if PASS_KEYS:
+    OPEN_NOTE = 'The course is open source, so its pages can also be read in the public repository.'
+    OPEN_FAQ = 'The course is open source, so the lessons can also be read in the public repository without it.'
+    ASKS, ASK = 'asks', 'asks'
+else:
+    OPEN_NOTE = 'The lessons stay readable without it.'
+    OPEN_FAQ = 'The lessons themselves stay open to everyone, with or without it.'
+    ASKS, ASK = 'will ask', 'will ask'
 
 
 def build():
@@ -125,7 +136,7 @@ def build():
       <li>{icon("i-check")}<div><b>Graded by a service.</b> The answer key is kept on the grading server, never sent to your browser.</div></li>
       <li>{icon("i-check")}<div><b>Different each attempt.</b> The scenario is built for each attempt, so last week&rsquo;s answers are no help.</div></li>
       <li>{icon("i-check")}<div><b>Signed and checkable.</b> Anyone you show it to will be able to check it on signalith.io.</div></li>
-      <li>{icon("i-check")}<div><b>An e-mail address, verified.</b> Starting the course will ask for one, confirmed with a link. It is what lets you take the final, limits retries, and is where the badge is sent. The lessons stay readable without it. The badge also carries the name you type. Nothing else, and no sign-up agreement.</div></li>
+      <li>{icon("i-check")}<div><b>An e-mail address, verified.</b> Starting the course {ASKS} for one, confirmed with a link. It is what lets you take the final, limits retries, and is where the badge is sent. {OPEN_NOTE} The badge also carries the name you type. Nothing else, and no sign-up agreement.</div></li>
       <li>{icon("i-check")}<div><b>Honest about what it proves.</b> That an attempt tied to a verified e-mail address passed the final, not who sat it. The final&rsquo;s events are on your own machine, so it is a completion badge, not proof against a determined cheat. When Signalith reaches 1.0, the final grows into a certification exam.</div></li>
     </ul>
   </div>
@@ -140,7 +151,7 @@ def build():
     <div class="faq">
       <details><summary>Who is it for?</summary><p>Anyone who will run or use a SIEM: analysts starting out, IT staff who have been handed security monitoring, and experienced people who want to know Signalith before they trust it. You should be comfortable typing commands into a terminal. You do not need to know Signalith already.</p></details>
       <details><summary>What do I need?</summary><p>A computer with 8&nbsp;GB of memory or more (16&nbsp;GB is comfortable) and room for Docker&rsquo;s images and data, running Windows, macOS or Linux, with <a href="https://www.docker.com/products/docker-desktop/">Docker</a> and <a href="https://git-scm.com/downloads">Git</a>. An authenticator app on your phone, or a passkey. <code>curl</code>, which Windows 10 and later, macOS and Linux include. Module 2 is closer to the real thing with a second computer or a virtual machine for the agent.</p></details>
-      <details><summary>Does it cost anything, or need an account?</summary><p>No. The course and Signalith are free, with no sign-up agreement. The course will ask for an e-mail address, confirmed with a link, when you start: the final and the badge need it, and the badge is sent there. The lessons themselves stay open to everyone, with or without it. Your progress is kept only in your browser, and <a href="../docs/privacy/">Privacy</a> says how to clear it.</p></details>
+      <details><summary>Does it cost anything, or need an account?</summary><p>No. The course and Signalith are free, with no sign-up agreement. The course {ASK} for an e-mail address, confirmed with a link, when you start: the final and the badge need it, and the badge is sent there. {OPEN_FAQ} Your progress is kept only in your browser, and <a href="../docs/privacy/">Privacy</a> says how to clear it.</p></details>
       <details><summary>Can I use the live demo instead of installing?</summary><p>For looking around, yes: the <a href="https://demo.signalith.io">live demo</a> has the same sample data and needs no install. The labs need an admin account on your own Signalith, so the course is done on an install of your own.</p></details>
       <details><summary>How hard is it?</summary><p>Hard enough to be worth it. Module 1 is the gentlest. The labs ask you to use what the lessons taught on things they did not show you, the parser suggestion in module 2 is wrong on purpose, and a knowledge check says only whether you passed, reshuffling its options after a miss. Expect to get things wrong and go back.</p></details>
       <details><summary>What does it not cover?</summary><p>It is a fundamentals course. It touches dashboards, notifications and the incident lifecycle without going deep, and leaves out sizing and scaling, several servers sharing one OpenSearch, single sign-on and directory setup, compliance reporting, writing playbooks, and the network sensor. The <a href="../docs/">documentation</a> covers each.</p></details>
