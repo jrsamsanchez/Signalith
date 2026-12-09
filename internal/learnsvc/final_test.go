@@ -960,7 +960,7 @@ func TestDigestCountsTheFinalAndWarnsOnExcessBadges(t *testing.T) {
 	if n := mailsWith(f.sender.sent[before:], "More badges were issued (2) than attempts passed (1)"); n != 1 {
 		t.Fatalf("%d excess alerts", n)
 	}
-	if n := mailsWith(f.sender.sent[before:], "WARNING: more badges were issued"); n != 1 {
+	if n := mailsWith(f.sender.sent[before:], "WARNING: more badges stand"); n != 1 {
 		t.Fatal("the digest does not warn")
 	}
 }

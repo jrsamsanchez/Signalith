@@ -379,6 +379,24 @@ func TestCourseBadgeCheck(t *testing.T) {
 	}
 }
 
+// TestLearnListsScript: the Website workflow's badge list puller
+// (.github/scripts/learn-lists.py) refuses every list it must refuse, and
+// its published files are what the badge page reads (learn-lists-test.py,
+// with every fetch faked).
+func TestLearnListsScript(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("python3 is needed to check learn-lists.py")
+		}
+		t.Skip("python3 not installed")
+	}
+	cmd := exec.Command(py, "-I", filepath.Join("..", "..", ".github", "scripts", "learn-lists-test.py"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // TestCourseFinalAndBadge: with no badge key listed (as committed until the
 // owner turns the final on) the pages say "coming soon" and link to neither
 // the final nor the badge check; with one listed they link to both. The badge
@@ -486,8 +504,8 @@ func TestCourseFinalAndBadge(t *testing.T) {
 		if regexp.MustCompile(`<script(?:\s[^>]*)?>[^<]`).MatchString(page) || regexp.MustCompile(`\son[a-z]+=`).MatchString(page) {
 			t.Error("the badge check page has inline script")
 		}
-		if !strings.Contains(page, `<script src="../../assets/learn-badge.js" data-keys="../badge-keys.json" data-lists="https://learn.signalith.io/v1/lists/check" defer></script>`) {
-			t.Error("the badge check page does not load learn-badge.js with its keys and lists check")
+		if !strings.Contains(page, `<script src="../../assets/learn-badge.js" data-keys="../badge-keys.json" data-lists="https://learn.signalith.io/v1/lists/check" data-issued="../issued.json" data-revoked="../revoked.json" defer></script>`) {
+			t.Error("the badge check page does not load learn-badge.js with its keys, lists check and published lists")
 		}
 		if got := strings.Contains(page, "The final has not opened yet"); got != (badge == off) {
 			t.Errorf("the badge check page's not-open note: shown %v with keys %s", got, badge)

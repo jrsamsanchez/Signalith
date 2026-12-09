@@ -16,8 +16,8 @@ if (start < 0 || end < 0) {
   console.error('badgecheck: could not find the badge checking part of learn-badge.js');
   process.exit(1);
 }
-const core = new Function(`${js.slice(start, end)}\n  return { readBadge, checkBadge, listState, verdict, parseKeys, nameOK, statementFor };`)();
-const { checkBadge, listState, verdict, parseKeys, nameOK, statementFor } = core;
+const core = new Function(`${js.slice(start, end)}\n  return { readBadge, checkBadge, listState, parseList, staticState, lookup, verdict, parseKeys, nameOK, statementFor };`)();
+const { checkBadge, listState, parseList, staticState, lookup, verdict, parseKeys, nameOK, statementFor } = core;
 
 const subtle = webcrypto.subtle;
 const b64u = (b) => Buffer.from(b).toString('base64url');
@@ -192,7 +192,7 @@ for (const [name, jws, list, want, why] of cases) {
 // A good badge: what it reports, and the hash the lists check is asked for.
 const ok = await checkBadge(good, keys, now, subtle);
 const wantHash = createHash('sha256').update(Buffer.from(good.split('.')[1], 'base64url')).digest('hex');
-if (ok.hash !== wantHash || ok.kid !== a.pub.kid || ok.badge.name !== 'Ada Lovelace' || ok.badge.date !== new Date(iat * 1000).toISOString().slice(0, 10)) {
+if (ok.hash !== wantHash || ok.iat !== iat || ok.kid !== a.pub.kid || ok.badge.name !== 'Ada Lovelace' || ok.badge.date !== new Date(iat * 1000).toISOString().slice(0, 10)) {
   bad += 1;
   console.error('a good badge reports the wrong hash, key or fields', ok);
 }
@@ -262,6 +262,109 @@ for (const [check, list, want] of verdicts) {
   }
 }
 
+// The published lists (issued.json, revoked.json) as learn-lists.py
+// writes them, and broken copies.
+const hx = (i) => i.toString(16).padStart(64, '0');
+const lf = (updated, hs) => `${JSON.stringify({ updated, hashes: hs.map(hx) })}\n`;
+const listFiles = [
+  ['as written', 200, lf(now, [1, 2, 3]), true],
+  ['without the newline', 200, lf(now, [1]).trim(), true],
+  ['empty', 200, lf(now, []), true],
+  ['a 404', 404, lf(now, [1]), false],
+  ['a 500', 500, lf(now, [1]), false],
+  ['an HTML page', 200, '<!doctype html>', false],
+  ['not sorted', 200, lf(now, [2, 1]), false],
+  ['a duplicate', 200, lf(now, [1, 1]), false],
+  ['upper case', 200, `${JSON.stringify({ updated: now, hashes: [hx(10).toUpperCase()] })}\n`, false],
+  ['63 hex', 200, `${JSON.stringify({ updated: now, hashes: [hx(1).slice(1)] })}\n`, false],
+  ['a number', 200, `${JSON.stringify({ updated: now, hashes: [1] })}\n`, false],
+  ['keys the other way round', 200, `${JSON.stringify({ hashes: [], updated: now })}\n`, false],
+  ['an extra key', 200, `${JSON.stringify({ updated: now, hashes: [], more: 1 })}\n`, false],
+  ['a key twice', 200, `{"updated":1,"updated":${now},"hashes":[]}\n`, false],
+  ['spaced out', 200, `{"updated": ${now}, "hashes": []}\n`, false],
+  ['updated as text', 200, `${JSON.stringify({ updated: String(now), hashes: [] })}\n`, false],
+  ['updated zero', 200, lf(0, []), false],
+  ['updated fractional', 200, `{"updated":1.5,"hashes":[]}\n`, false],
+  ['too large', 200, lf(now, [1]) + ' '.repeat(4 << 20), false],
+];
+for (const [name, status, body, want] of listFiles) {
+  if ((parseList(status, body) !== null) !== want) {
+    bad += 1;
+    console.error(`list file, ${name}: accepted ${parseList(status, body) !== null}, want ${want}`);
+  }
+}
+{
+  const issued = parseList(200, lf(now, [1, 2, 3]));
+  const revoked = parseList(200, lf(now, [2]));
+  const stale = parseList(200, lf(now - 6 * 3600, [1, 2, 3]));
+  const staleRev = parseList(200, lf(now - 6 * 3600, [2]));
+  const orphan = parseList(200, lf(now, [9]));
+  // [what, issued, revoked, hash, iat, want]
+  const statics = [
+    ['issued', issued, revoked, hx(1), iat, 'issued'],
+    ['revoked', issued, revoked, hx(2), iat, 'revoked'],
+    ['not listed, older than the lists', issued, revoked, hx(7), now - 3600, 'unknown'],
+    ['not listed, newer than the lists', stale, staleRev, hx(7), now - 3600, null],
+    ['not listed, within the lag', issued, revoked, hx(7), now - 60, null],
+    ['listed, newer than the lists', stale, staleRev, hx(1), now, 'issued'],
+    ['revoked, newer than the lists', stale, staleRev, hx(2), now, 'revoked'],
+    ['issued.json did not load', null, revoked, hx(1), iat, null],
+    ['revoked.json did not load', issued, null, hx(1), iat, null],
+    ['revoked not a subset of issued', issued, orphan, hx(1), iat, null],
+  ];
+  for (const [what, i, r, hash, when, want] of statics) {
+    if (staticState(i, r, hash, when) !== want) {
+      bad += 1;
+      console.error(`staticState, ${what}: ${staticState(i, r, hash, when)}, want ${want}`);
+    }
+  }
+}
+// The live answer first, the published lists when it cannot answer, and
+// revoked in either wins. [live, static, want]
+const lookups = [
+  ['issued', 'issued', 'issued'],
+  ['issued', null, 'issued'],
+  ['issued', 'unknown', 'issued'],
+  ['issued', 'revoked', 'revoked'],
+  ['revoked', 'issued', 'revoked'],
+  ['revoked', null, 'revoked'],
+  ['unknown', null, 'unknown'],
+  ['unknown', 'unknown', 'unknown'],
+  ['unknown', 'revoked', 'revoked'],
+  ['unknown', 'issued', 'issued'],
+  ['unavailable', 'issued', 'issued'],
+  ['unavailable', 'revoked', 'revoked'],
+  ['unavailable', 'unknown', 'unknown'],
+  ['unavailable', null, null],
+  [null, 'issued', 'issued'],
+  [null, 'revoked', 'revoked'],
+  [null, 'unknown', 'unknown'],
+  [null, null, null],
+];
+for (const [live, stat, want] of lookups) {
+  if (lookup(live, stat) !== want) {
+    bad += 1;
+    console.error(`lookup(${live}, ${stat}) = ${lookup(live, stat)}, want ${want}`);
+  }
+}
+// What the page then shows, end to end: a static file that fails to load
+// with the server down is "Signature valid, could not check"; a compromised
+// key's badge then shows nothing.
+for (const [check, live, stat, want] of [
+  [{ state: 'signed', keyStatus: 'active' }, null, null, 'unchecked'],
+  [{ state: 'signed', keyStatus: 'active' }, 'unavailable', null, 'unchecked'],
+  [{ state: 'signed', keyStatus: 'active' }, null, 'issued', 'valid'],
+  [{ state: 'signed', keyStatus: 'active' }, null, 'unknown', 'notours'],
+  [{ state: 'signed', keyStatus: 'active' }, 'issued', 'revoked', 'revoked'],
+  [{ state: 'signed', keyStatus: 'compromised' }, null, null, 'keyunchecked'],
+  [{ state: 'signed', keyStatus: 'compromised' }, null, 'issued', 'valid'],
+]) {
+  if (verdict(check, lookup(live, stat)) !== want) {
+    bad += 1;
+    console.error(`verdict(${check.keyStatus}, lookup(${live}, ${stat})) = ${verdict(check, lookup(live, stat))}, want ${want}`);
+  }
+}
+
 // badge-keys.json as the build writes it, and broken copies of it.
 const kf = (k) => JSON.stringify({ keys: k });
 const keyFiles = [
@@ -307,4 +410,4 @@ for (const name of serverNames) {
 }
 
 if (bad) process.exit(1);
-console.log(`badgecheck: ${cases.length + 4 + lists.length + verdicts.length + keyFiles.length + 11 + serverNames.length} cases pass`);
+console.log(`badgecheck: ${cases.length + 4 + lists.length + verdicts.length + listFiles.length + 10 + lookups.length + 7 + keyFiles.length + 11 + serverNames.length} cases pass`);

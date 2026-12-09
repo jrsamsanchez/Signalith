@@ -64,8 +64,9 @@ func (s *refusingSender) Send(ctx context.Context, m Message) error {
 	return s.fakeSender.Send(ctx, m)
 }
 
-// FB-02: a dropped badge mail takes the badge off the list, lets the pass
-// ask again, and tells the owner.
+// FB-02: a dropped badge mail moves the badge to the revoked list (the
+// published issued list only grows), lets the pass ask again, and tells
+// the owner.
 func TestRegress_FB02_DroppedBadgeMailReopensTheBadge(t *testing.T) {
 	f := newFinalRig(t)
 	ctx := context.Background()
@@ -83,7 +84,7 @@ func TestRegress_FB02_DroppedBadgeMailReopensTheBadge(t *testing.T) {
 		}
 	}
 	var badges, issued, queued int
-	f.st.db.QueryRow(`SELECT count(*) FROM badges`).Scan(&badges)
+	f.st.db.QueryRow(`SELECT count(*) FROM badges WHERE revoked_at = 0`).Scan(&badges)
 	f.st.db.QueryRow(`SELECT badge_issued FROM attempts WHERE status = 'passed'`).Scan(&issued)
 	f.st.db.QueryRow(`SELECT count(*) FROM mail_queue WHERE kind = 'badge'`).Scan(&queued)
 	if badges != 0 || issued != 0 || queued != 0 {
@@ -91,6 +92,10 @@ func TestRegress_FB02_DroppedBadgeMailReopensTheBadge(t *testing.T) {
 	}
 	if n := mailsWith(refusing.sent, "A badge mail could not be delivered and was dropped. The badge "); n != 1 {
 		t.Fatalf("%d owner alerts about the dropped badge", n)
+	}
+	dropped, err := f.final.Lists(ctx)
+	if err != nil || len(dropped.Issued) != 1 || len(dropped.Revoked) != 1 || dropped.Revoked[0] != dropped.Issued[0] {
+		t.Fatalf("lists after the drop: %+v %v", dropped, err)
 	}
 	// The learner asks again with a new link, and gets the badge.
 	f.mailer.Sender = f.sender
@@ -105,6 +110,13 @@ func TestRegress_FB02_DroppedBadgeMailReopensTheBadge(t *testing.T) {
 	}
 	if n := f.drain(t); n != 1 || f.sender.last(t).AttachName != "badge.jws" {
 		t.Fatal("no badge mail after the drop")
+	}
+	// The second badge stands; the revoked first one raises no excess alert.
+	if l, _ := f.final.Lists(ctx); len(l.Issued) != 2 || len(l.Revoked) != 1 {
+		t.Fatalf("lists after the second badge: %+v", l)
+	}
+	if n := mailsWith(f.sender.sent, "More badges were issued"); n != 0 {
+		t.Fatal("a dropped and re-issued badge raised the excess alert")
 	}
 	// Badge mails are tried badgeMailTries times, about two weeks.
 	if badgeMailTries < 21 {

@@ -4,8 +4,10 @@
 // compact JWS signed with Ed25519 by learn.signalith.io after a passed final.
 // This page checks it here, in the browser: the form, strictly; the
 // signature, against the keys this site publishes (badge-keys.json, chosen
-// by kid only); then the issued and revoked list on learn.signalith.io,
-// which decides. Every field of a badge is shown as text, never as HTML.
+// by kid only); then the issued and revoked lists, which decide: live on
+// learn.signalith.io first, and the copies this site publishes
+// (/learn/issued.json, /learn/revoked.json) when that cannot answer.
+// Every field of a badge is shown as text, never as HTML.
 // No dependencies, no visit counter, nothing stored.
 'use strict';
 
@@ -228,6 +230,7 @@
       kid: r.key.kid,
       keyStatus: r.key.status,
       hash: hex(await subtle.digest('SHA-256', r.payload)),
+      iat: r.body.iat,
       badge: { name: r.body.name, date: day(r.body.iat), course: r.body.course, courseVersion: r.body.course_version, statement: r.body.statement },
     };
   }
@@ -241,11 +244,59 @@
     return o && ['issued', 'revoked', 'unknown', 'unavailable'].includes(o.state) ? o.state : null;
   }
 
+  // parseList reads a published list file (issued.json or revoked.json) in
+  // the one form the website workflow writes (.github/scripts/
+  // learn-lists.py): {"updated":<unix>,"hashes":[...]}, compact, hashes
+  // sorted, unique, lowercase 64-hex. It returns { updated, set } or null.
+  const MAX_LIST_FILE = 4 << 20;
+  const MAX_LIST = 50000;
+  const HEX64 = /^[0-9a-f]{64}$/;
+  function parseList(status, text) {
+    if (status !== 200 || typeof text !== 'string' || text.length > MAX_LIST_FILE) return null;
+    let o;
+    try { o = JSON.parse(text); } catch (_) { return null; }
+    if (o === null || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).join() !== 'updated,hashes') return null;
+    if (!Number.isSafeInteger(o.updated) || o.updated <= 0 || !Array.isArray(o.hashes) || o.hashes.length > MAX_LIST) return null;
+    for (let i = 0; i < o.hashes.length; i += 1) {
+      const h = o.hashes[i];
+      if (typeof h !== 'string' || !HEX64.test(h) || (i > 0 && o.hashes[i - 1] >= h)) return null;
+    }
+    // Exactly as written, so a key given twice cannot hide.
+    if (text !== `${JSON.stringify(o)}\n` && text !== JSON.stringify(o)) return null;
+    return { updated: o.updated, set: new Set(o.hashes) };
+  }
+
+  // staticState answers from the published lists (parseList's answers, null
+  // for a file that did not load): 'issued', 'revoked', 'unknown', or null
+  // when either file is missing or broken, revoked is not a subset of
+  // issued, or the badge is dated after the lists were made (badges issued
+  // since are only on the server).
+  const LIST_LAG = 600; // seconds of clock difference allowed for
+  function staticState(issued, revoked, hash, iat) {
+    if (!issued || !revoked) return null;
+    for (const h of revoked.set) if (!issued.set.has(h)) return null;
+    if (revoked.set.has(hash)) return 'revoked';
+    if (issued.set.has(hash)) return 'issued';
+    if (!Number.isSafeInteger(iat) || iat > Math.min(issued.updated, revoked.updated) - LIST_LAG) return null;
+    return 'unknown';
+  }
+
+  // lookup joins the live answer (listState's) and the static one into one
+  // list answer: 'issued', 'revoked', 'unknown', or null (could not check).
+  // Revoked in either wins; issued in either otherwise; the live answer
+  // decides "unknown" when it gives one, the static lists when it cannot.
+  function lookup(live, stat) {
+    if (live === 'revoked' || stat === 'revoked') return 'revoked';
+    if (live === 'issued' || stat === 'issued') return 'issued';
+    if (live === 'unknown') return 'unknown';
+    return stat === 'unknown' ? 'unknown' : null;
+  }
+
   // verdict is the one state the page shows: 'valid', 'unchecked' (signature
   // valid but could not check), 'keyunchecked' (a compromised key's badge
   // that could not be checked: shown with none of its fields), 'notours',
-  // 'revoked', 'notvalid', or 'unsupported'. list is listState's answer, or
-  // null if the check failed.
+  // 'revoked', 'notvalid', or 'unsupported'. list is lookup's answer, or
+  // null if neither source could answer.
   function verdict(check, list) {
     if (check.state !== 'signed') return check.state;
     if (list === 'issued') return 'valid';
@@ -266,10 +317,12 @@
   const busy = $('[data-busy]');
   const checkBtn = $('[data-check]');
   const LISTS = me.dataset.lists;
+  const ISSUED = me.dataset.issued;
+  const REVOKED = me.dataset.revoked;
 
   const STATES = {
     valid: ['Valid', 'i-badge-ok', 'We issued this badge, and it has not been revoked. It shows that an attempt of the Signalith Fundamentals final, tied to a verified email address, passed. The name on it is the holder’s own statement.'],
-    unchecked: ['Signature valid, but could not check', 'i-badge-warn', 'It is signed with our key, but this page could not check our list of issued and revoked badges on learn.signalith.io. So it cannot say the badge was issued or that it has not been revoked. Try again later.'],
+    unchecked: ['Signature valid, but could not check', 'i-badge-warn', 'It is signed with our key, but this page could not check our list of issued and revoked badges, neither on learn.signalith.io nor in the copy this site publishes. So it cannot say the badge was issued or that it has not been revoked. Try again later.'],
     notours: ['Not issued by us', 'i-badge-x', ''],
     revoked: ['Revoked', 'i-badge-ban', 'We issued this badge and later revoked it, so it no longer stands for a pass. A badge is revoked when its holder asks for a new name on it, or when it was issued in error.'],
     notvalid: ['Not valid', 'i-badge-x', 'It names a signing key we have marked as compromised, and is dated after the compromise, so anyone holding that key could have made it. It does not stand for a pass.'],
@@ -317,6 +370,25 @@
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // The published lists, same origin. null for a file that did not load or
+  // is not in the published form.
+  async function readList(url) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const r = await fetch(url, { cache: 'no-cache', credentials: 'omit', redirect: 'error', signal: ctl.signal });
+      return parseList(r.status, await r.text());
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function askStatic(hash, iat) {
+    const [issued, revoked] = await Promise.all([readList(ISSUED), readList(REVOKED)]);
+    return staticState(issued, revoked, hash, iat);
   }
 
   function show(state, text, badge, how) {
@@ -369,19 +441,22 @@
         return;
       }
       busy.textContent = 'Checking our list of issued badges…';
-      const list = await askList(c.hash);
+      // Both sources at once: the live list decides when it can answer,
+      // the published copies when it cannot, and revoked in either wins.
+      const [live, stat] = await Promise.all([askList(c.hash), askStatic(c.hash, c.iat)]);
       if (run_ !== running) return;
-      const v = verdict(c, list);
+      const v = verdict(c, lookup(live, stat));
       const how = [
         `Signature: valid, made with our key ${c.kid} (${c.keyStatus}).`,
-        `Issued list on learn.signalith.io: ${list === null ? 'could not be reached' : { issued: 'issued, not revoked', revoked: 'revoked', unknown: 'not found', unavailable: 'not available right now' }[list]}.`,
+        `Issued list on learn.signalith.io: ${live === null ? 'could not be reached' : { issued: 'issued, not revoked', revoked: 'revoked', unknown: 'not found', unavailable: 'not available right now' }[live]}.`,
+        `Published lists on this site: ${stat === null ? 'could not be read, or older than the badge' : { issued: 'issued, not revoked', revoked: 'revoked', unknown: 'not found' }[stat]}.`,
         `Badge hash (SHA-256): ${c.hash}`,
       ];
       if (c.keyStatus === 'compromised') how.splice(1, 0, 'That key was later marked compromised; the badge is dated before that, so the issued list alone decides.');
       if (v === 'notours') {
         show('notours', WHY.unlisted, null, how);
       } else if (v === 'keyunchecked') {
-        show('error', 'It names a signing key we have marked as compromised, so only our list of issued badges can say whether we made it, and this page could not check that list on learn.signalith.io. Until it can, it does not stand for a pass. Try again later.', null, how);
+        show('error', 'It names a signing key we have marked as compromised, so only our list of issued badges can say whether we made it, and this page could not check that list, on learn.signalith.io or in the copy this site publishes. Until it can, it does not stand for a pass. Try again later.', null, how);
       } else {
         const b = c.badge;
         show(v, '', { name: b.name, date: b.date, course: `Signalith Fundamentals (${b.course}, version ${b.courseVersion})`, statement: b.statement }, how);

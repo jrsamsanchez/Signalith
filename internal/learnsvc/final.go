@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
@@ -15,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -910,14 +912,16 @@ func badgeTotals(q interface {
 	return
 }
 
-// excessAlert mails the owner when more badges were issued than attempts
-// ever passed, which only a forger with the database could cause.
+// excessAlert mails the owner when more badges stand (issued and not
+// revoked) than attempts ever passed, which only a forger with the
+// database could cause. Revoked badges do not count: a dropped badge mail
+// revokes its badge and lets the pass ask again.
 func excessAlert(tx *sql.Tx, k *Keys, now time.Time) error {
-	issued, _, passed := badgeTotals(tx)
-	if issued <= passed {
+	issued, revoked, passed := badgeTotals(tx)
+	if issued-revoked <= passed {
 		return nil
 	}
-	return alert(tx, k, now, "badge.excess", fmt.Sprintf("More badges were issued (%d) than attempts passed (%d). Pause the service and follow the compromise runbook.", issued, passed))
+	return alert(tx, k, now, "badge.excess", fmt.Sprintf("More badges were issued (%d) than attempts passed (%d). Pause the service and follow the compromise runbook.", issued-revoked, passed))
 }
 
 // CheckBadge answers the verify page: issued, revoked, unknown (not
@@ -944,6 +948,63 @@ func (f *Final) CheckBadge(ctx context.Context, h string) (string, error) {
 		return "revoked", nil
 	}
 	return "issued", nil
+}
+
+// listsMax caps the badges /v1/lists answers with, and so its size (about
+// 67 bytes a hash). learn-lists.py and the badge page cap the files they
+// read to match; past it the lists need a new format, not a bigger answer.
+const listsMax = 50000
+
+var errListsTooLong = errors.New("learnsvc: more badges than the lists may hold")
+
+// BadgeLists are the issued and revoked lists, for the site's workflow to
+// publish as /learn/issued.json and /learn/revoked.json (D5). Issued holds
+// every badge, revoked ones too; Complete is the badge_list rule above.
+type BadgeLists struct {
+	Issued   []string `json:"issued"`
+	Revoked  []string `json:"revoked"`
+	Complete bool     `json:"complete"`
+}
+
+// Lists reads both lists: sorted, unique, lowercase hex.
+func (f *Final) Lists(ctx context.Context) (*BadgeLists, error) {
+	out := &BadgeLists{Issued: []string{}, Revoked: []string{}}
+	if v, ok, err := f.Store.GetState(ctx, badgeListKey); err != nil {
+		return nil, err
+	} else if ok && string(v) == badgeListComplete {
+		out.Complete = true
+	}
+	rows, err := f.Store.db.QueryContext(ctx, `SELECT hash, revoked_at FROM badges ORDER BY hash LIMIT ?`, listsMax+1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b []byte
+		var revoked int64
+		if err := rows.Scan(&b, &revoked); err != nil {
+			return nil, err
+		}
+		if len(b) != sha256.Size {
+			return nil, fmt.Errorf("learnsvc: a badge hash of %d bytes", len(b))
+		}
+		h := hex.EncodeToString(b)
+		out.Issued = append(out.Issued, h)
+		if revoked > 0 {
+			out.Revoked = append(out.Revoked, h)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out.Issued) > listsMax {
+		return nil, errListsTooLong
+	}
+	// SQLite orders blobs bytewise, which is hex order; sorted anyway, so
+	// the answer never depends on that.
+	sort.Strings(out.Issued)
+	sort.Strings(out.Revoked)
+	return out, nil
 }
 
 // Revoke moves an issued badge to the revoked list.
@@ -1056,11 +1117,14 @@ func badgeMailDropped(tx *sql.Tx, k *Keys, now time.Time, addr int64, sealed []b
 	}
 	text := "A badge mail could not be delivered and was dropped."
 	if hash != "" {
+		// Revoked, not deleted: the published issued list only grows
+		// (learn-lists.py refuses a hash that leaves it), and if the mail
+		// did arrive after all, its badge must show as revoked, not valid.
 		b, _ := hex.DecodeString(hash)
-		if _, err := tx.Exec(`DELETE FROM badges WHERE hash = ?`, b); err != nil {
+		if _, err := tx.Exec(`UPDATE badges SET revoked_at = ? WHERE hash = ? AND revoked_at = 0`, now.Unix(), b); err != nil {
 			return err
 		}
-		text += " The badge " + hash + " was taken off the issued list"
+		text += " The badge " + hash + " was moved to the revoked list"
 	} else {
 		text += " Its badge could not be read, so it is still on the issued list"
 	}

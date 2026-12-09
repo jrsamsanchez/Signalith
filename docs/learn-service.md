@@ -118,8 +118,9 @@ shows "Final exam: coming soon" until the badge key is in the site's keys file.
   gets one badge. The name is never stored: only the SHA-256 of the signed payload is
   kept, on the issued list, which is not linked to the address. A badge mail is tried
   for about two weeks; if it is dropped (refused for good, the address deleted, or out
-  of tries), the badge comes off the issued list, the pass may ask for a badge again
-  from the final page, and the owner gets an alert.
+  of tries), the badge moves to the revoked list (the published issued list only
+  grows), the pass may ask for a badge again from the final page, and the owner gets
+  an alert.
 - **Checking a badge.** The badge page asks
   `https://learn.signalith.io/v1/lists/check?h=<hash>`, which answers `issued`,
   `revoked`, `unknown` (not issued by us) or `unavailable` (the page says it could not
@@ -132,7 +133,8 @@ shows "Final exam: coming soon" until the badge key is in the site's keys file.
   the first one). A restore marks it incomplete for good, since badges issued after
   the backup are not in it; making a new key on the same database (rotation) does
   not change it. The owner page shows whether it is complete. The owner page revokes
-  a badge by its hash, with the hardware key; a revoke cannot be undone.
+  a badge by its hash, with the hardware key; a revoke cannot be undone. When the
+  server cannot answer, the page reads the copies the website publishes (below).
 - **The badge key.** An Ed25519 key in its own file, `/var/lib/learnsvc/badge.key`
   (mode 0600), made by the service when badges are first turned on. It is **never in a
   backup** and never leaves the server. When it is made, the owner gets a mail with its
@@ -147,8 +149,8 @@ shows "Final exam: coming soon" until the badge key is in the site's keys file.
   badge is next needed (or badges are next turned on), and its kid and fingerprint
   are mailed to you. Add it to the keys file and mark the old one retired.
 - **Alerts.** The daily digest counts attempts started, passed and failed and badges
-  issued, and warns (and mails at once) if more badges were ever issued than attempts
-  passed.
+  issued, and warns (and mails at once) if more badges stand (issued and not revoked)
+  than attempts ever passed.
 
 What the badge shows is limited, and the final page says so: it is a completion
 badge, not a certification; it shows that an attempt tied to a verified address
@@ -164,9 +166,63 @@ Deliberate differences from the design (for the security review):
   mail; the mail is the confirmation.
 - D4. The badge key is a file of the service itself, not a separate signing process;
   the issued list is what a badge is trusted by.
-- D5. The badge page checks the live list route; static issued and revoked lists
-  pulled into the site are a follow-up.
+- D5. The badge page checks the live list route first and the static lists the
+  Website workflow pulls (below) when it cannot answer. The workflow writes the
+  lists into the site it deploys instead of committing them, so it needs no write
+  access to the repository.
 - D6. Everything is off until the owner turns it on.
+
+## The published badge lists
+
+The badge page asks the server first. When the server cannot answer (it is down, or
+its list is not known to be complete), it reads two files the website publishes:
+`https://signalith.io/learn/issued.json` and `/learn/revoked.json`, each
+`{"updated":<unix time>,"hashes":[...]}` with sorted lowercase SHA-256 hashes. A
+badge revoked in either source is revoked. If either file does not load, or the
+badge is dated after the files were made, the page says "Signature valid, could not
+check".
+
+The files are **pulled**, so the server holds no GitHub credential. The Website
+workflow (`.github/workflows/pages.yml`) runs every six hours, on every push to the
+site and after each release; before it uploads the site, its build job (read-only,
+no secrets) runs `.github/scripts/learn-lists.py`, which:
+
+- does nothing while `tools/learn/badge-keys.json` lists no key;
+- reads `GET https://learn.signalith.io/v1/lists` (both lists and whether the issued
+  list is complete; 30 requests an hour per network, served while paused) over https
+  with a timeout, a size cap and no redirects;
+- reads the copies signalith.io serves now, and checks everything strictly: sorted,
+  unique, lowercase 64-hex hashes, at most 50,000; revoked a subset of issued; the
+  issued and revoked lists only grow; and at most 5 new badges an hour and 20 a day
+  since the published copy was made. While the server says its list is not complete
+  (after a restore), hashes that only the published copy holds are kept;
+- writes both files into the site. With no published copy yet, it publishes only
+  from a complete list (the first publication).
+
+**When it fails, the website is not deployed** (not even a docs change), the
+**Website** run goes red, and CI alerts opens an issue, which GitHub mails to you.
+Read the failed run's "Publish the badge lists" step:
+
+- *the server answered something that is not a valid list*: check
+  `https://learn.signalith.io/v1/up` and the owner page. Until it is fixed no site
+  change deploys.
+
+If the server simply does not answer (down, or an error page), the run does not
+fail: it publishes the lists already on signalith.io again, unchanged and with their
+own date, and logs a warning. Badges newer than that date then show "could not
+check" on the badge page until the server is back. The Learn server watch tells you
+the server is down. If the published lists are more than two days old, or nothing is
+published yet, an unreachable server fails the run, so CI alerts mails you. To deploy an
+urgent site fix meanwhile, run the Website workflow by hand with **allow growth**
+ticked: it publishes the old lists with their old date.
+- *hashes left the issued or revoked list*: a complete server lost badges it once
+  listed. Do not work around it: pause the service and treat it as a break-in (below).
+- *more new badges than expected*: check the owner page's counts against the passes,
+  and the mails about badges. If the badges are real, run the Website workflow by hand
+  (Actions, Website, Run workflow) with **allow growth** ticked; the ceiling then only
+  warns. If they are not, pause and follow the break-in runbook.
+- *nothing is published yet and the list is not complete*: the first publication must
+  come from a server whose list is complete; see the owner page.
 
 ## Building the server
 
@@ -328,9 +384,10 @@ before the loss may come back with the backup.
 **A mail says badges were issued that nobody passed, or a badge key you did not
 expect.** Pause with the link in that mail (it also stops new badges), and treat it as
 a break-in below. In `tools/learn/badge-keys.json`, mark the server's badge key
-`compromised` with `not_after` set to the last time you trust. Until the static issued
-list (D5) is built, the issued list lives only on the server and in its backups: a
-server rebuilt without a restore starts with an empty list. On such a server, tick
+`compromised` with `not_after` set to the last time you trust. The issued list lives
+on the server, in its backups and in the published copy on signalith.io, which keeps
+every hash it ever listed; but a server rebuilt without a restore starts with an empty
+list. On such a server, tick
 **An earlier server issued badges** on the owner page before you first start issuing
 badges, so earlier badges show as "could not check" on the badge page rather than
 "not issued by us".
