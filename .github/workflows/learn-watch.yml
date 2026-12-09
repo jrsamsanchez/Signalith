@@ -12,7 +12,7 @@ name: Learn server watch
 # signal.
 on:
   schedule:
-    - cron: '7-59/15 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 # The job only reads a public URL; it may not push, comment or change settings.
