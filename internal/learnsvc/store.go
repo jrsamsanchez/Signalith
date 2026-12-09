@@ -93,6 +93,27 @@ CREATE TABLE IF NOT EXISTS events (
 	detail TEXT NOT NULL,
 	hash BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS attempts (
+	id BLOB PRIMARY KEY,
+	address_id INTEGER NOT NULL,
+	seed INTEGER NOT NULL,
+	plan BLOB NOT NULL,
+	issued_at INTEGER NOT NULL,
+	loaded_at INTEGER NOT NULL DEFAULT 0,
+	deadline INTEGER NOT NULL,
+	downloads INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL,
+	restart_used INTEGER NOT NULL DEFAULT 0,
+	badge_issued INTEGER NOT NULL DEFAULT 0,
+	badge_hash BLOB,
+	finished_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS attempts_address ON attempts(address_id);
+CREATE TABLE IF NOT EXISTS badges (
+	hash BLOB PRIMARY KEY,
+	issued_at INTEGER NOT NULL,
+	revoked_at INTEGER NOT NULL DEFAULT 0
+);
 `
 
 // OpenStore opens (and if needed creates) the database at path.
@@ -175,6 +196,7 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 			args []any
 		}{
 			{`DELETE FROM tokens WHERE address_id IN (SELECT id FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?))`, []any{n - 86400, n - 365*86400}},
+			{`DELETE FROM attempts WHERE address_id IN (SELECT id FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?))`, []any{n - 86400, n - 365*86400}},
 			{`DELETE FROM mail_queue WHERE address_id IN (SELECT id FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?))`, []any{n - 86400, n - 365*86400}},
 			{`DELETE FROM addresses WHERE (verified_at = 0 AND created_at < ?) OR (verified_at > 0 AND last_used < ?)`, []any{n - 86400, n - 365*86400}},
 			{`DELETE FROM tokens WHERE expires < ?`, []any{n}},
@@ -184,6 +206,10 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 			{`DELETE FROM net_log WHERE at < ?`, []any{n - 86400}},
 			{`DELETE FROM limit_log WHERE at < ?`, []any{n - 7*86400}},
 			{`DELETE FROM owner_fails WHERE at < ?`, []any{n - 86400}},
+			// Finished attempts that are not passes are kept 90 days, for
+			// the cool-downs; a pass is kept with its address.
+			{`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'' WHERE status IN ('issued', 'loaded') AND deadline < ?`, []any{n}},
+			{`DELETE FROM attempts WHERE status IN ('failed', 'expired', 'restarted') AND finished_at < ?`, []any{n - 90*86400}},
 		} {
 			if _, err := tx.Exec(q.sql, q.args...); err != nil {
 				return err

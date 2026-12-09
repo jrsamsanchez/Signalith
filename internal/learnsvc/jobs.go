@@ -227,6 +227,16 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	var sent24, new24 int
 	j.Store.db.QueryRowContext(ctx, `SELECT count(*), count(CASE WHEN verified = 0 THEN 1 END) FROM mail_log WHERE at > ?`, now.Add(-24*time.Hour).Unix()).Scan(&sent24, &new24)
 	fmt.Fprintf(&b, "Sign-up mails in the last day: %d (budget %d new, %d verified)\n", sent24, budgetNew, budgetVerified)
+	fc, err := j.Store.FinalCounts(ctx, now, now.Add(-24*time.Hour))
+	if err != nil {
+		return err
+	}
+	onOff := map[bool]string{true: "on", false: "off"}
+	fmt.Fprintf(&b, "Final exam: %s; badges: %s\nFinal in the last day: %d started, %d passed, %d failed, %d ran out of time; %d badges issued\nAll time: %d passes, %d badges issued (%d revoked)\n",
+		onOff[fc.FinalOn], onOff[fc.BadgeOn], fc.Started, fc.Passed, fc.Failed, fc.Expired, fc.Badges, fc.PassedTotal, fc.BadgesTotal, fc.RevokedTotal)
+	if fc.BadgesTotal > fc.PassedTotal {
+		fmt.Fprintf(&b, "\nWARNING: more badges were issued (%d) than attempts ever passed (%d). Pause the service and follow the compromise runbook.\n", fc.BadgesTotal, fc.PassedTotal)
+	}
 	if paused, _ := (&Gate{Store: j.Store}).Paused(ctx); paused {
 		v, _, _ := j.Store.GetState(ctx, "paused")
 		fmt.Fprintf(&b, "\nNEW SIGN-UPS ARE PAUSED: %s\n", v)
@@ -263,6 +273,9 @@ func (j *Jobs) Digest(ctx context.Context) error {
 				return err
 			}
 			b.WriteString("\nWeekly check: open this link and press \"I'm here\", or new sign-ups pause themselves after 21 days:\nhttps://learn.signalith.io/owner/here/#t=" + here + "\n")
+		}
+		if err := excessAlert(tx, j.Keys, now); err != nil {
+			return err
 		}
 		return queueOwner(tx, j.Keys, now, "Signalith learn: daily digest", b.String())
 	})

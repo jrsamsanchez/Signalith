@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Final exam · Signalith Fundamentals</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/gate.css">
+<script src="/assets/gate.js" defer></script>
+</head>
+<body data-page="final">
+<header class="top"><a href="https://signalith.io/learn/" class="brand"><img src="/assets/favicon.svg" alt="" width="22" height="22"> Signalith Fundamentals</a></header>
+<main class="card card--wide">
+<h1>The final exam</h1>
+
+<section id="f-intro">
+<p>The final is practical. You get a file of events from a made-up company's network, load it into your own Signalith exactly as in the module 2 lab, and answer 10 questions from what you find. 8 correct answers pass. The answers are checked here, on the server; this page only ever hears <b>pass</b> or <b>fail</b>, never a score.</p>
+<ul>
+<li>The clock is <b>4 hours</b> from when you press <b>I've loaded it</b>. If you never press it, the attempt ends 24 hours after you start it.</li>
+<li>You can <b>restart once</b>, with a new scenario.</li>
+<li>After a fail, a new attempt opens after 24 hours; after a second, 72 hours; after that, 7 days. Every attempt is a new scenario.</li>
+<li>Answers are kept only on this page until you submit, so keep the tab open. If you lose it, ask for a new link: your attempt and its clock carry on.</li>
+</ul>
+<h2>What the badge shows, and what it does not</h2>
+<ul class="small">
+<li>It is a <b>completion badge, not a certification</b>. It shows that an attempt tied to a verified email address passed. It does not show who sat at the keyboard.</li>
+<li>The name on it is your own statement. We check it for a few rules, sign it, mail it, and do not keep it.</li>
+<li>The exam's events are on your own machine, so someone could solve them with a script instead of Signalith. Every attempt is a different scenario, which makes that real work, not impossible.</li>
+<li>Making new email addresses is cheap, so the waits between attempts slow a determined person down but do not stop them.</li>
+</ul>
+</section>
+
+<form id="f" hidden novalidate>
+<h2>Get your link</h2>
+<p>Type the address you confirmed when you started the course. If it is confirmed, we mail it a link that opens the final.</p>
+<label for="email">Email address</label>
+<input id="email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
+<button class="btn" type="submit">Send the link</button>
+</form>
+
+<section id="f-ready" hidden>
+<p>Your link works. Starting makes your attempt and its scenario. Read the rules above first: once started, the 24 hours run.</p>
+<button class="btn" id="f-start" type="button">Start or continue my attempt</button>
+</section>
+
+<section id="f-attempt" hidden>
+<p id="f-clock" class="clock"></p>
+<h2>1. Get the file</h2>
+<p>Each attempt has its own file. It can be downloaded 5 times.</p>
+<button class="btn" id="f-dl" type="button">Download the file</button>
+<p class="small" id="f-dl-left"></p>
+
+<h2>2. Load it into your Signalith</h2>
+<p>As in module 2: make an agent token under <b>Add data &gt; Agent tokens</b> (for example <code>final-exam</code>), open a terminal in the folder where you saved the file, run the commands for your system, and paste the token when it waits. They unpack the file, use the certificate you checked in module 1, and never put the token on a command line.</p>
+<h3>Linux or macOS</h3>
+<pre class="code" id="f-cmd-sh"></pre>
+<h3>Windows PowerShell 5.1</h3>
+<pre class="code" id="f-cmd-ps"></pre>
+<p class="small">The reply counts what was stored; <code>duplicates</code> means a batch was already there. Then search for the events in Signalith before you go on.</p>
+<button class="btn" id="f-loaded" type="button">I've loaded it: start my 4 hours</button>
+
+<h2>3. Briefing</h2>
+<h3>Assets and people</h3>
+<div class="scroll"><table class="tbl" id="f-assets"><thead><tr><th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Owner</th><th scope="col">Priority</th></tr></thead><tbody></tbody></table></div>
+<h3>Threat intel</h3>
+<div class="scroll"><table class="tbl" id="f-intel"><thead><tr><th scope="col">Kind</th><th scope="col">Value</th><th scope="col">Note</th></tr></thead><tbody></tbody></table></div>
+<h3>How to write answers</h3>
+<ul id="f-rules"></ul>
+
+<h2>4. Questions</h2>
+<form id="f-q" novalidate>
+<div id="f-qs"></div>
+<button class="btn" type="submit" id="f-submit">Submit my answers</button>
+</form>
+<h2>Start over</h2>
+<p class="small">Once per attempt you can drop this scenario and get a new one. It cannot be undone.</p>
+<button class="btn btn--ghost" id="f-restart" type="button">Restart with a new scenario</button>
+</section>
+
+<section id="f-result" hidden>
+<p id="f-result-text" class="result"></p>
+</section>
+
+<section id="f-badge" hidden>
+<h2>Your badge</h2>
+<p>Type your name as the badge should show it. It is signed, mailed to your address with the badge file attached, and not kept here. A pass gets one badge, so check it carefully.</p>
+<label for="f-name">Your name</label>
+<input id="f-name" maxlength="64" autocomplete="name" spellcheck="false">
+<p class="small">2 to 64 characters: letters, spaces and <code>. ' -</code>. Latin letters and at most one other script. No digits, addresses or links, and nothing that claims to speak for the project or a vendor.</p>
+<button class="btn" id="f-issue" type="button">Mail me my badge</button>
+</section>
+
+<p id="msg" class="msg" role="status" aria-live="polite"></p>
+<noscript><p class="msg is-bad">This page needs JavaScript.</p></noscript>
+</main>
+<footer class="foot"><a href="https://signalith.io/docs/privacy/#signalith-fundamentals">Privacy</a> · <a href="/leave/">Delete my data</a></footer>
+</body>
+</html>

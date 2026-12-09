@@ -31,6 +31,21 @@
 <a id="o-notes" hidden rel="noopener noreferrer" target="_blank">What changed in this release</a>
 <p id="o-awaiting" class="small" hidden></p>
 </div>
+<h2>Final exam and badges</h2>
+<p class="small">Both are off until you turn them on. Each switch asks for a passkey and mails you.</p>
+<dl id="o-final" class="counts"></dl>
+<div class="actions">
+<button class="btn btn--small" data-act="final-on" type="button">Open the final</button>
+<button class="btn btn--small btn--ghost" data-act="final-off" type="button">Close the final</button>
+<button class="btn btn--small" data-act="badge-on" type="button">Start issuing badges</button>
+<button class="btn btn--small btn--ghost" data-act="badge-off" type="button">Stop issuing badges</button>
+</div>
+<h3>Badge signing key</h3>
+<p class="small">Copy these into tools/learn/badge-keys.json only after checking them against the mail you got when the key was made. The key is never in a backup.</p>
+<p class="code" id="o-badge-key">No badge key yet: it is made when you start issuing badges.</p>
+<h3>Revoke a badge</h3>
+<label for="o-revoke-hash">The badge's hash (64 hex characters, from its verify page)</label>
+<input id="o-revoke-hash" maxlength="64" autocomplete="off" spellcheck="false"> <button class="btn btn--small btn--bad" id="o-revoke" type="button">Revoke</button>
 <h2>Recovery code check</h2>
 <p class="small">Paste your recovery code. Your browser checks it against the backup key; nothing is sent.</p>
 <input id="o-code" autocomplete="off" spellcheck="false"> <button class="btn btn--small" id="o-check" type="button">Check</button>

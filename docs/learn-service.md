@@ -6,7 +6,8 @@ description: How the Signalith Fundamentals sign-up server works, how it is buil
 
 `learn.signalith.io` runs the sign-up for the free
 Signalith Fundamentals course (signalith.io/learn): a learner types an
-email address, confirms it from a mail, and gets a signed course pass. It is a small
+email address, confirms it from a mail, and gets a signed course pass; later it runs
+the course's final exam and mails the completion badge. It is a small
 Go program, `learnsvc` (`cmd/learnsvc`, `internal/learnsvc`), on one server. What it
 keeps about learners is on the [Privacy](privacy.md#signalith-fundamentals) page.
 
@@ -73,6 +74,71 @@ the Go module proxy's copy of that version is the same commit. Pressing
   and a failed update or helper job mails the owner.
 - **Events.** Every owner-visible event is kept in a hash-chained log, so a gap or an
   edit shows.
+
+## The final exam and the badge
+
+The same server runs the course's practical final and mails its completion badge.
+Both are **off** until the owner turns them on: on the owner page, **Open the
+final** and **Start issuing badges** (each asks for a passkey, like every change,
+and mails the owner). **Close the final** and **Stop issuing badges** turn them off
+again; pausing sign-ups also stops new attempts and badges. The course site shows
+"Final exam: coming soon" until the badge key is in the site's keys file.
+
+- **Getting in.** On `https://learn.signalith.io/final/` a learner types the address
+  they confirmed when they started the course, with the same proof-of-work and the
+  same limits as the start page. Only a confirmed address that is not on the
+  never-mail list gets a one-time link (30 minutes); every other address hears the
+  same "check your inbox". The link opens an 8-hour session tied to that address.
+  There are no learner accounts.
+- **An attempt.** Starting makes a new scenario from a random seed and keeps its plan,
+  encrypted, on the server; the page gets the briefing and the 10 questions, never
+  the answers. The learner downloads the attempt's file (at most 5 times), loads it
+  into their own Signalith with an agent token exactly as in the module 2 lab, and
+  presses **I've loaded it**, which starts a 4-hour clock (an attempt never loaded
+  ends 24 hours after it started). One restart with a new scenario is allowed.
+  Answers are submitted once and the page hears only **pass** or **fail**. After a
+  fail the address waits 24 hours, after a second 72 hours, then 7 days; an attempt
+  that runs out of time counts as a fail. Starts are also limited per network.
+- **The badge.** After a pass the learner types a name. It must follow the name rules
+  (letters, spaces and `. ' -`, Latin plus at most one other script, no digits, links
+  or invisible characters, and no word that claims to speak for the project or a
+  vendor). The server signs a badge (a JWS, EdDSA) and mails it to the address, as a
+  link to `https://signalith.io/learn/badge/` and as the attached `badge.jws`. A pass
+  gets one badge. The name is never stored: only the SHA-256 of the signed payload is
+  kept, on the issued list.
+- **Checking a badge.** The badge page asks
+  `https://learn.signalith.io/v1/lists/check?h=<hash>`, which answers `issued`,
+  `revoked` or `unknown`. It is the only route another site (signalith.io) may read.
+  The owner page revokes a badge by its hash.
+- **The badge key.** An Ed25519 key in its own file, `/var/lib/learnsvc/badge.key`
+  (mode 0600), made by the service when badges are first turned on. It is **never in a
+  backup** and never leaves the server. When it is made, the owner gets a mail with its
+  `kid` and fingerprint; `https://learn.signalith.io/v1/badge-key` and the owner page
+  show its public half, to copy into `tools/learn/badge-keys.json` after checking it
+  against that mail. If the server is lost, the new server makes a new key: add it to
+  the keys file and mark the old one retired. Badges the old key signed still check
+  against the issued list, which is in the backups.
+- **Alerts.** The daily digest counts attempts started, passed and failed and badges
+  issued, and warns (and mails at once) if more badges were ever issued than attempts
+  passed.
+
+What the badge shows is limited, and the final page says so: it is a completion
+badge, not a certification; it shows that an attempt tied to a verified address
+passed, not who took it; the exam's events are on the learner's machine.
+
+Deliberate differences from the design (for the security review):
+
+- D1. No Signalith change: the exam file is a JSONL file loaded through `/api/ingest`
+  like the module 2 lab; questions are answered from events, never from finding ids.
+- D2. The final is reached by typing a confirmed address and following a mailed
+  one-time link, not with a learner token.
+- D3. The badge is issued from the attempt's session after a pass and goes only by
+  mail; the mail is the confirmation.
+- D4. The badge key is a file of the service itself, not a separate signing process;
+  the issued list is what a badge is trusted by.
+- D5. The badge page checks the live list route; static issued and revoked lists
+  pulled into the site are a follow-up.
+- D6. Everything is off until the owner turns it on.
 
 ## Building the server
 
@@ -164,6 +230,14 @@ that has never finished setup. On its setup page, choose
 The server restarts with the old list and keys; register two passkeys and make a new
 backup key, since the old ones are not restored. A deletion from the last day
 before the loss may come back with the backup.
+
+**A mail says badges were issued that nobody passed, or a badge key you did not
+expect.** Pause with the link in that mail (it also stops new badges), and treat it as
+a break-in below. In `tools/learn/badge-keys.json`, mark the server's badge key
+`compromised` with `not_after` set to the last time you trust. Until the static issued
+list (D5) is built, the issued list lives only on the server and in its backups: a
+server rebuilt without a restore starts with an empty list, so earlier badges show as
+unknown on the badge page.
 
 **The server may have been broken into.** Pause sign-ups with the link in any alert,
 then delete the server in the Hetzner Console. Build a new one and do **not** restore

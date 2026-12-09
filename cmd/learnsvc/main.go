@@ -5,7 +5,8 @@
 
 // Command learnsvc runs the email gate for the Signalith Fundamentals
 // course on learn.signalith.io: sign-up with a verified address, the owner
-// page, backups and alerts. See docs/learn-service.md.
+// page, backups and alerts, and the course's final exam and completion
+// badge. See docs/learn-service.md.
 //
 //	learnsvc serve                 the service (systemd, user learnsvc)
 //	learnsvc init-keys             first boot, root: make the data keys
@@ -74,6 +75,7 @@ func requestsDir() string    { return "/run/learnsvc/requests" }
 func codeFile() string       { return filepath.Join(stateDir, "setup-code") }
 func restoredFile() string   { return filepath.Join(stateDir, "restored") }
 func helperNoteFile() string { return filepath.Join(stateDir, "helper-note") }
+func badgeKeyPath() string   { return filepath.Join(stateDir, "badge.key") }
 
 func version() string {
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
@@ -189,7 +191,11 @@ func serve(log *slog.Logger) error {
 			Password: func(ctx context.Context) (string, error) { return st.MailPassword(ctx, keys) },
 		},
 	}
-	srv := &learnsvc.Server{Gate: &learnsvc.Gate{Store: st, Keys: keys}, Owner: owner, Setup: setup, Jobs: jobs, Origin: origin, Requests: requestsDir(), Version: version(), Log: log, Hold: filepath.Join(stateDir, holdName)}
+	gate := &learnsvc.Gate{Store: st, Keys: keys}
+	// The badge key is its own file in the state folder, never a
+	// credential and never in a backup (D4).
+	final := &learnsvc.Final{Store: st, Keys: keys, Gate: gate, Badge: &learnsvc.BadgeKey{Path: badgeKeyPath()}}
+	srv := &learnsvc.Server{Gate: gate, Final: final, Owner: owner, Setup: setup, Jobs: jobs, Origin: origin, Requests: requestsDir(), Version: version(), Log: log, Hold: filepath.Join(stateDir, holdName)}
 	if err := os.MkdirAll(jobs.TmpDir, 0o700); err != nil {
 		return err
 	}

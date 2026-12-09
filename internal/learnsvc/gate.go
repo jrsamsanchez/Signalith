@@ -220,10 +220,13 @@ func (g *Gate) RequestLeave(ctx context.Context, rawAddr, ch, solution string, n
 }
 
 func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch, solution string, network []byte) error {
-	if kind == "verify" {
+	if kind == "verify" || kind == "final" {
 		if paused, _ := g.Paused(ctx); paused {
 			return ErrPaused
 		}
+	}
+	if kind == "final" && !switchOn(ctx, g.Store, finalSwitch) {
+		return ErrFinalOff
 	}
 	addr, err := CleanAddress(rawAddr)
 	if err != nil {
@@ -332,7 +335,10 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 			return errSilent
 		}
 		switch {
-		case errors.Is(err, sql.ErrNoRows) && kind == "leave":
+		case errors.Is(err, sql.ErrNoRows) && (kind == "leave" || kind == "final"):
+			return errSilent
+		case kind == "final" && verified == 0:
+			// The final link goes only to a confirmed address (D2).
 			return errSilent
 		case errors.Is(err, sql.ErrNoRows):
 			enc, err := g.Keys.SealEmail(addr, lookup)
@@ -370,6 +376,12 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 			return err
 		}
 		tok := ""
+		if kind == "final" {
+			tok = NewToken()
+			if _, err := tx.Exec(`INSERT INTO tokens(hash, kind, address_id, expires) VALUES(?, 'final', ?, ?)`, g.Keys.TokenHash("final", tok), id, now.Add(finalLinkTTL).Unix()); err != nil {
+				return err
+			}
+		}
 		if kind == "verify" {
 			tok = NewToken()
 			tk := "verify"
@@ -522,7 +534,7 @@ func (g *Gate) Leave(ctx context.Context, kind, tok string) error {
 }
 
 func deleteAddress(tx *sql.Tx, id int64, lookup []byte, suppress bool, n int64) error {
-	for _, q := range []string{`DELETE FROM tokens WHERE address_id = ?`, `DELETE FROM mail_queue WHERE address_id = ?`, `DELETE FROM mail_log WHERE address_id = ?`, `DELETE FROM addresses WHERE id = ?`} {
+	for _, q := range []string{`DELETE FROM tokens WHERE address_id = ?`, `DELETE FROM mail_queue WHERE address_id = ?`, `DELETE FROM attempts WHERE address_id = ?`, `DELETE FROM mail_log WHERE address_id = ?`, `DELETE FROM addresses WHERE id = ?`} {
 		if _, err := tx.Exec(q, id); err != nil {
 			return err
 		}
