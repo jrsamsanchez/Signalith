@@ -166,3 +166,79 @@ func TestSigningSecretsOnlyInProtectedEnvironments(t *testing.T) {
 		}
 	}
 }
+
+// TestPagesPublishesBadgeLists: the Website workflow pulls the course
+// badge lists every six hours (docs/learn-service.md) in its read-only
+// build job, after the site is copied and before it is uploaded, with no
+// secret in reach; the six-hourly runs stop early while no badge key is
+// listed; and the twice-weekly repository run is kept.
+func TestPagesPublishesBadgeLists(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "pages.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type step struct {
+		Name string            `yaml:"name"`
+		Uses string            `yaml:"uses"`
+		Run  string            `yaml:"run"`
+		Env  map[string]string `yaml:"env"`
+	}
+	var doc struct {
+		On struct {
+			Schedule []struct {
+				Cron string `yaml:"cron"`
+			} `yaml:"schedule"`
+		} `yaml:"on"`
+		Jobs map[string]struct {
+			Needs       yaml.Node         `yaml:"needs"`
+			If          string            `yaml:"if"`
+			Permissions map[string]string `yaml:"permissions"`
+			Environment yaml.Node         `yaml:"environment"`
+			Steps       []step            `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var crons []string
+	for _, s := range doc.On.Schedule {
+		crons = append(crons, s.Cron)
+	}
+	if !slices.Contains(crons, "41 5 * * 1,4") || !slices.Contains(crons, "23 */6 * * *") {
+		t.Errorf("pages.yml schedules %v; want the twice-weekly run and the six-hourly one", crons)
+	}
+	if !strings.Contains(string(b), `[ "$SCHEDULE" = '23 */6 * * *' ]`) {
+		t.Error("the when job does not name the six-hourly cron as pages.yml schedules it")
+	}
+	build := doc.Jobs["build"]
+	if len(build.Permissions) != 1 || build.Permissions["contents"] != "read" || build.Environment.Kind != 0 {
+		t.Errorf("the build job must only read contents, with no environment: %v", build.Permissions)
+	}
+	for _, j := range []string{"build", "repos"} {
+		if doc.Jobs[j].Needs.Value != "when" || !strings.HasPrefix(doc.Jobs[j].If, "needs.when.outputs.run == 'true'") {
+			t.Errorf("the %s job does not wait for the when job's answer", j)
+		}
+	}
+	copied, lists, upload := -1, -1, -1
+	for i, s := range build.Steps {
+		switch {
+		case strings.Contains(s.Run, `cp -R site "$RUNNER_TEMP/pages"`):
+			copied = i
+		case strings.Contains(s.Run, ".github/scripts/learn-lists.py"):
+			lists = i
+			if s.Run != `python3 -I .github/scripts/learn-lists.py --out "$RUNNER_TEMP/pages/learn"` {
+				t.Errorf("the badge lists step runs %q", s.Run)
+			}
+			for k, v := range s.Env {
+				if strings.Contains(v, "secrets.") {
+					t.Errorf("the badge lists step reads a secret in %s", k)
+				}
+			}
+		case strings.HasPrefix(s.Uses, "actions/upload-artifact@"):
+			upload = i
+		}
+	}
+	if copied < 0 || lists < 0 || upload < 0 || !(copied < lists && lists < upload) {
+		t.Errorf("pages.yml build steps: site copied at %d, badge lists at %d, upload at %d; want them in that order", copied, lists, upload)
+	}
+}
