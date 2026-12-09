@@ -70,7 +70,7 @@ Each event is filed under a data model (see [What each source becomes](sending-d
   from an agent, so Windows events, AWS CloudTrail (`aws:cloudtrail`), Microsoft 365,
   Okta, Google Cloud, Azure and GitHub audit records get their usual fields and
   detections.
-- `vigil:scan` (from the release after 0.4.6), sent with a token made for the Vigil scanner: Vulnerabilities (see
+- `vigil:scan` (0.4.7 or later), sent with a token made for the Vigil scanner: Vulnerabilities (see
   [Results from Vigil](vulnerabilities.md#results-from-vigil)). From any other token
   these events are Other events.
 - Anything else: an Other event with the text in `message` and the sender's

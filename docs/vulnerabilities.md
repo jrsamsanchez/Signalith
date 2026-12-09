@@ -224,8 +224,8 @@ type reaches Nmap's command line as an option.
 
 ### Scanning with Vigil in place of Nmap
 
-!!! note "Arriving with the next release"
-    Scanning with Vigil is on `main` and comes with the release after 0.4.6.
+!!! note
+    Scanning with Vigil needs Signalith 0.4.7 or later.
 
 If [Vigil](https://github.com/jrsamsanchez/vigil), an open source vulnerability scanner,
 is installed on a scanning server, Signalith runs it in place of Nmap to find the hosts,
@@ -565,8 +565,8 @@ adds the hosts it sees the same way, as `category=discovered`.
 
 ## Results from Vigil
 
-!!! note "Arriving with the next release"
-    Vigil results over HEC are on `main` and come with the release after 0.4.6.
+!!! note
+    Vigil results over HEC need Signalith 0.4.7 or later.
 
 [Vigil](https://github.com/jrsamsanchez/vigil) is a separate open source vulnerability
 scanner from the same maintainer. It runs on its own machine and schedule, and can send what
