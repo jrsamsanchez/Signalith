@@ -828,16 +828,19 @@ func TestBadgeKeyFileAndBackup(t *testing.T) {
 		t.Fatalf("%d mails name the new key; want 1 with kid and fingerprint", n)
 	}
 	fi, err := os.Lstat(f.final.Badge.Path)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (keyModeMask != 0 && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("badge.key mode %v, %v", fi.Mode(), err)
 	}
 	seed, _ := os.ReadFile(f.final.Badge.Path)
-	// A key file others can read is refused.
-	os.Chmod(f.final.Badge.Path, 0o644)
-	if _, err := (&BadgeKey{Path: f.final.Badge.Path}).Info(); err == nil {
-		t.Fatal("a key file readable by others was used")
+	// A key file others can read is refused (Unix modes only; the service
+	// runs on Linux).
+	if keyModeMask != 0 {
+		os.Chmod(f.final.Badge.Path, 0o644)
+		if _, err := (&BadgeKey{Path: f.final.Badge.Path}).Info(); err == nil {
+			t.Fatal("a key file readable by others was used")
+		}
+		os.Chmod(f.final.Badge.Path, 0o600)
 	}
-	os.Chmod(f.final.Badge.Path, 0o600)
 	link := filepath.Join(f.dir, "link.key")
 	os.Symlink(f.final.Badge.Path, link)
 	if _, err := (&BadgeKey{Path: link}).Info(); err == nil {

@@ -83,7 +83,7 @@ func (b *BadgeKey) load() error {
 	if err != nil {
 		return err
 	}
-	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || fi.Size() > badgeKeyFileMax {
+	if !fi.Mode().IsRegular() || fi.Mode().Perm()&keyModeMask != 0 || fi.Size() > badgeKeyFileMax {
 		return fmt.Errorf("learnsvc: %s must be a plain file of mode 0600", b.Path)
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, badgeKeyFileMax+1))

@@ -26,3 +26,6 @@ func syncDir(dir string) error {
 	}
 	return serr
 }
+
+// keyModeMask: the key file may not be readable or writable by group or others.
+const keyModeMask = 0o077
