@@ -310,6 +310,15 @@ func RequestUpdate(requests string) error {
 	return os.WriteFile(filepath.Join(requests, "update"), nil, 0o600)
 }
 
+// RequestUpdateCheck asks the root helper to look for a newer release now,
+// as its daily timer does; it installs nothing.
+func RequestUpdateCheck(requests string) error {
+	if err := os.MkdirAll(requests, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(requests, "update"), []byte("check\n"), 0o600)
+}
+
 // OwnerMailWaiting counts owner mails that failed at least once.
 func OwnerMailWaiting(ctx context.Context, st *Store) int {
 	var n int

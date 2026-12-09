@@ -364,6 +364,9 @@ var errNeedHardware = errors.New("this change needs your hardware key, not the p
 // Opening the final, starting badges and revoking a badge are among them
 // (FB-01): a revoke cannot be undone. Closing the final and stopping
 // badges, like pausing, take any passkey.
+// checksPerDay caps "Check for updates now" on the owner page.
+const checksPerDay = 6
+
 var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true,
 	"final-on": true, "badge-on": true, "revoke-badge": true}
 
@@ -425,6 +428,28 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 		return ok, s.Final.SetSwitch(ctx, which, on, on && which == "badge" && earlier)
 	case "revoke-badge":
 		return ok, s.Final.Revoke(ctx, str(in, "hash"))
+	case "check-updates":
+		// Any passkey: it only looks, as the daily timer does, and installs
+		// nothing. At most checksPerDay a day, so the page cannot spend the
+		// server's unsigned GitHub allowance.
+		err := s.Owner.Store.Tx(ctx, func(tx *sql.Tx) error {
+			n := time.Now().Unix()
+			over, err := overLimit(tx, limitCheck{"update-check", []byte("owner"), n - 86400, checksPerDay})
+			if err != nil {
+				return err
+			}
+			if over {
+				return ownerError(fmt.Sprintf("The server was asked to look for updates %d times today. The daily check runs at 06:17 UTC.", checksPerDay))
+			}
+			if err := logLimit(tx, n, []string{"update-check"}, []byte("owner")); err != nil {
+				return err
+			}
+			return event(tx, time.Unix(n, 0), "update.check", "owner page")
+		})
+		if err != nil {
+			return nil, err
+		}
+		return ok, RequestUpdateCheck(s.Requests)
 	case "install":
 		if err := RequestUpdate(s.Requests); err != nil {
 			return nil, err

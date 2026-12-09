@@ -59,6 +59,9 @@ the Go module proxy's copy of that version is the same commit. Pressing
   whose only reviewer is the owner. The server reads that approval from GitHub and
   checks it was given by the owner's account, for that tag and commit. Until then
   the owner page and the digest say that the release waits for approval.
+  **Check for updates now** on the owner page (any passkey, at most six times a
+  day) runs the same check at once instead of waiting for the daily one; it only
+  looks, and installing still needs **Install** and the hardware key.
   **What this means, in plain words:** the owner's GitHub account can put code on
   this server that runs as root. That includes any token or app that acts as the
   account: a classic personal access token with the `repo` scope, a fine-grained
