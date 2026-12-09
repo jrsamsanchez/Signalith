@@ -67,6 +67,9 @@ if [ "${1:-}" = "-remove" ]; then
   systemctl daemon-reload
   systemctl try-restart signalith
   echo "OpenVAS is stopped and Signalith no longer uses it."
+  echo "Its feed is kept in Docker's volumes and its login in $state/login/password."
+  echo "To delete them too: docker volume rm \$(docker volume ls -q --filter label=com.docker.compose.project=$project)"
+  echo "and then: rm -r $state"
   exit 0
 fi
 [ $# -eq 0 ] || die "usage: $0 [-remove]"

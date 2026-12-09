@@ -114,7 +114,9 @@ and turn on **Also scan with OpenVAS**.
 
 If the download stops with `not found` for an image such as `notus-data`, your copy of
 the add-on is from Signalith 0.4.6 or 0.4.7, which pinned Greenbone's daily feed images
-to versions Greenbone has since removed. Run `git pull`, then the command again.
+to versions Greenbone has since removed. Run `git pull`, then the command again. If
+`git pull` says you are not on a branch, you checked out a release tag: run
+`git checkout main` first.
 
 Greenbone's download server sometimes stops partway through its largest image. If the
 command sits on one image for more than about 10 minutes, press Ctrl+C and run it again:
