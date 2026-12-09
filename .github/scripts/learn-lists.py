@@ -160,6 +160,9 @@ def parse_static(data, what):
     return u, hashes(o['hashes'], what)
 
 
+STALE_AFTER = 2 * 86400  # seconds an outage may keep the published lists before the run fails
+
+
 def allowed_growth(elapsed):
     """How many new badges may appear in elapsed seconds."""
     elapsed = max(elapsed, 1)
@@ -253,6 +256,11 @@ def run(out, keys_path, get=fetch, now=None, allow_growth=False):
         if deployed is None:
             raise
         subset(deployed[1][1], deployed[0][1], 'the published lists')
+        if now - deployed[0][0] > STALE_AFTER:
+            # A warning alone opens no alert; after two days of outage the
+            # run fails so CI alerts mails the owner.
+            raise Fail(f'could not reach the course server ({e}), and the published lists are '
+                       f'{(now - deployed[0][0]) // 3600} hours old')
         print(f'::warning::learn-lists: could not reach the course server ({e}); '
               'publishing the deployed lists again unchanged.', file=sys.stderr)
         return write(out, deployed[0][0], deployed[0][1], deployed[1][1], deployed)

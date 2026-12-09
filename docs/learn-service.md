@@ -211,7 +211,8 @@ If the server simply does not answer (down, or an error page), the run does not
 fail: it publishes the lists already on signalith.io again, unchanged and with their
 own date, and logs a warning. Badges newer than that date then show "could not
 check" on the badge page until the server is back. The Learn server watch tells you
-the server is down. With nothing published yet, an unreachable server fails the run.
+the server is down. If the published lists are more than two days old, or nothing is
+published yet, an unreachable server fails the run, so CI alerts mails you.
 - *hashes left the issued or revoked list*: a complete server lost badges it once
   listed. Do not work around it: pause the service and treat it as a break-in (below).
 - *more new badges than expected*: check the owner page's counts against the passes,
