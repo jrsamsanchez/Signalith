@@ -222,6 +222,11 @@ func AfterRestore(ctx context.Context, st *Store, k *Keys, now time.Time) error 
 				return err
 			}
 		}
+		// Badges issued after the backup was made are not in it, so the
+		// issued list is never again known to be complete (FB-07).
+		if err := setState(tx, badgeListKey, []byte(badgeListIncomplete)); err != nil {
+			return err
+		}
 		return event(tx, now, "restored", "restored from a backup; passkeys and backup key must be set again")
 	})
 }

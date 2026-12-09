@@ -467,7 +467,7 @@
         }));
         const f = status.final || {};
         const onOff = (v) => (v ? 'on' : 'off');
-        const frows = [['Final exam', onOff(f.final_on)], ['Badges', onOff(f.badge_on)], ['Attempts started, last day', f.started], ['Passed, last day', f.passed], ['Failed, last day', f.failed], ['Ran out of time, last day', f.expired], ['Badges issued, last day', f.badges], ['Open attempts', f.open_attempts], ['Passes, all time', f.passed_total], ['Badges issued, all time', f.badges_total], ['Badges revoked', f.revoked_total]];
+        const frows = [['Final exam', onOff(f.final_on)], ['Badges', onOff(f.badge_on)], ['Attempts started, last day', f.started], ['Passed, last day', f.passed], ['Failed, last day', f.failed], ['Ran out of time, last day', f.expired], ['Badges issued, last day', f.badges], ['Open attempts', f.open_attempts], ['Passes, all time', f.passed_total], ['Badges issued, all time', f.badges_total], ['Badges revoked', f.revoked_total], ['Issued list complete', f.list_complete ? 'yes' : 'no: unknown badges show as "could not check"']];
         $('o-final').replaceChildren(...frows.flatMap(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = String(v === undefined ? '' : v); return [dt, dd]; }));
         const bk = status.badge_key;
         $('o-badge-key').textContent = bk ? `kid ${bk.kid}\nx ${bk.x}\nnot_before ${bk.not_before}\nSHA-256 ${bk.sha256}` : 'No badge key yet: it is made when you start issuing badges.';
@@ -480,7 +480,7 @@
         await show();
       }));
       document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => busy(b, async () => {
-        await act(b.dataset.act);
+        await act(b.dataset.act, b.dataset.act === 'badge-on' ? { earlier_badges: $('o-earlier-badges').checked } : undefined);
         say('Done.', 'ok');
         await show();
       })));

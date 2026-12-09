@@ -173,8 +173,8 @@ func TestDeterministic(t *testing.T) {
 	}
 }
 
-// Golden digests: a change to any of these means scenarios changed,
-// which needs a new Format (and the server keeps the previous one).
+// Golden digests (Format 2): a change to any of these means scenarios
+// changed, which needs a new Format.
 func TestGolden(t *testing.T) {
 	cases := []struct {
 		seed          uint64
@@ -202,16 +202,39 @@ func TestGolden(t *testing.T) {
 }
 
 const (
-	goldenShape1    = "webshell/wscript/sam/winrm/task@target/ftp/3|miner,phish|adminpsexec,newsvc"
-	goldenEvents1   = "bd1aa5e71d913560443ef438dcae1472e02b20d30f78759d8de48e6e96c5da44"
-	goldenItems1    = "c33f30b5c449adc7e223bacb509f99dc7904504c7d8aa1287e3505236a09c9c2"
-	goldenShape42   = "iso/regsvr32/sam/wmi/account@target/dns/1|lockout|scanner,mgmtps,newsvc"
-	goldenEvents42  = "bb96cd1e11c94097d712cc211c566e4f91c8a97270f98e9d0771e1e04801d9a9"
-	goldenItems42   = "090f163b90f26dee1f0536106be7bec7ba88d31fc527d63e451461d76d00e3ad"
-	goldenShapeBig  = "link/regsvr32/comsvcs/psexec/service@first/cloud/2|phish,lockout|scanner,certutil,adminpsexec"
-	goldenEventsBig = "a0ea763500b2b9580f9adb6fedb6bafc837fd53c9a0aef76e7c69b3ade1181fa"
-	goldenItemsBig  = "12dd54f8cb79d479e74365c62e125cbd76e16b07a4f88ebdfa988b17aa65dcb0"
+	goldenShape1    = "link/mshta/procdump/rdp/account@first/dns/2|lockout|certutil,adminpsexec,scanner"
+	goldenEvents1   = "38947d2baba4eb0e95c0271470f9f44b155a4a08dc2603520debd31ce7e6dfe6"
+	goldenItems1    = "1c8e5696471ce20d645283adb07722f1e4ae7d6d4c297c24239ea7b7488b4569"
+	goldenShape42   = "webshell/regsvr32/kerberoast/winrm/service@first/ransom/3|miner|stalepw,backup,adminpsexec"
+	goldenEvents42  = "3dca8aa898fc653dc63dfd6523a83e8afe107c77474921e63c40108df08bde65"
+	goldenItems42   = "44f31ff9abdba5647140a76bfb26aa415e143fc8ca3af144d43b4544e90e01f9"
+	goldenShapeBig  = "iso/wscript/procdump/winrm/account@first/c2/2|miner,phish|newsvc,scanner,adminpsexec"
+	goldenEventsBig = "3a3d7d6fc95e6bda486f73f53d08d2d06e3b9a7cc9e14b5ce218c70cff7e63d3"
+	goldenItemsBig  = "c6611ec74993d6d3b292a5c818f668543e24363b49a2a762f14b406d80be3f52"
 )
+
+// FB-08: the generator is ChaCha8 keyed by SHA-256 over a label and the
+// seed, so the file's random values do not give the seed away.
+func TestRNGIsKeyedChaCha8(t *testing.T) {
+	if Format != 2 {
+		t.Fatalf("Format %d: the ChaCha8 generator is Format 2", Format)
+	}
+	key := sha256.Sum256(append([]byte("signalith learnfinal rng v2\x00"), 0, 0, 0, 0, 0, 0, 0, 42))
+	want := rand.New(rand.NewChaCha8(key))
+	g := newRNG(42)
+	for i := 0; i < 64; i++ {
+		if a, b := g.r.Uint64(), want.Uint64(); a != b {
+			t.Fatalf("output %d: %x, want %x", i, a, b)
+		}
+	}
+	// The raw seed is not the key: a ChaCha8 keyed by the seed's own bytes
+	// gives other output.
+	var raw [32]byte
+	raw[31] = 42
+	if newRNG(42).r.Uint64() == rand.New(rand.NewChaCha8(raw)).Uint64() {
+		t.Error("the generator is keyed by the bare seed")
+	}
+}
 
 func TestPlanShape(t *testing.T) {
 	p := mustPlan(t, 3, end1)

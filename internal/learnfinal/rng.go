@@ -4,23 +4,38 @@
 package learnfinal
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"math/rand/v2"
 	"time"
 )
 
-// rng is the only source of chance in a scenario: a PCG generator seeded
-// from the plan's seed, read in a fixed order, so the same (seed, end)
-// always gives the same scenario, byte for byte. Nothing in the package
-// iterates a map where the order could reach the output.
+// rng is the only source of chance in a scenario: a ChaCha8 generator
+// keyed from the plan's seed, read in a fixed order, so the same (seed,
+// end) always gives the same scenario, byte for byte. Nothing in the
+// package iterates a map where the order could reach the output.
+//
+// ChaCha8 is a cryptographic generator: the many random values the exam
+// file shows (GUIDs, hashes, names) do not give its state, or the seed,
+// away, as a PCG's outputs would (FB-08). Format 1 used a PCG; no Format
+// 1 plan was ever stored by a running server.
 type rng struct{ r *rand.Rand }
 
-// pcgStream is the PCG's second seed word: a constant, so the plan's seed
-// alone chooses the scenario. Changing it changes every scenario, which
-// needs a new Format.
-const pcgStream = 0x51a1_17f1_4a1e_c0de
+// rngLabel separates the generator's key from any other use of a seed.
+// Changing it changes every scenario, which needs a new Format.
+const rngLabel = "signalith learnfinal rng v2\x00"
 
-func newRNG(seed uint64) *rng { return &rng{rand.New(rand.NewPCG(seed, pcgStream))} }
+// rngKey is the generator's 256-bit key: SHA-256 over the label and the
+// seed, big-endian.
+func rngKey(seed uint64) [32]byte {
+	b := make([]byte, 0, len(rngLabel)+8)
+	b = append(b, rngLabel...)
+	b = binary.BigEndian.AppendUint64(b, seed)
+	return sha256.Sum256(b)
+}
+
+func newRNG(seed uint64) *rng { return &rng{rand.New(rand.NewChaCha8(rngKey(seed)))} }
 
 // intn is a number in [0, n).
 func (g *rng) intn(n int) int { return g.r.IntN(n) }

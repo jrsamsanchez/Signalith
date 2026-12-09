@@ -35,7 +35,10 @@ import (
 const (
 	// Format is the plan and file format. A change to what a seed makes
 	// (new stories, other names, other record shapes) needs a new one.
-	Format = 1
+	// Format 2 moved the generator from a PCG to ChaCha8 (FB-08). No
+	// Format 1 plan was ever stored by a running server, so only the
+	// current Format is graded and rendered.
+	Format = 2
 	// NumQuestions is how many questions a plan asks.
 	NumQuestions = 10
 	// PassMark is how many must be right to pass.

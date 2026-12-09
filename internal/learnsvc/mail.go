@@ -293,20 +293,27 @@ func (m *Mailer) Drain(ctx context.Context, max int) (int, error) {
 			}
 			m.Log.Warn("owner mail failed; will retry", "in_s", wait, "smtp", smtpCode(err))
 			_, err = m.Store.db.ExecContext(ctx, `UPDATE mail_queue SET attempts = attempts + 1, next_try = ? WHERE id = ?`, n+wait, it.id)
-		case errors.As(err, &perm) || (it.attempts >= 8 && it.kind != "badge") || it.attempts >= 16 || errors.Is(err, errGone) || ((it.kind == "verify" || it.kind == "final") && n-it.created > int64(verifyTTL/time.Second)):
+		case errors.As(err, &perm) || (it.attempts >= 8 && it.kind != "badge") || it.attempts+1 >= badgeMailTries || errors.Is(err, errGone) || ((it.kind == "verify" || it.kind == "final") && n-it.created > int64(verifyTTL/time.Second)):
 			// A learner mail whose link has died is not worth sending.
 			m.Log.Warn("mail dropped", "kind", it.kind, "smtp", smtpCode(err))
-			m.Store.Tx(ctx, func(tx *sql.Tx) error {
-				if it.addr != 0 && errors.As(err, &perm) {
+			sendErr := err
+			err = m.Store.Tx(ctx, func(tx *sql.Tx) error {
+				if it.addr != 0 && errors.As(sendErr, &perm) {
 					tx.Exec(`UPDATE addresses SET refusals = refusals + 1 WHERE id = ?`, it.addr)
 				}
-				_, err := tx.Exec(`DELETE FROM mail_queue WHERE id = ?`, it.id)
-				return err
+				if _, err := tx.Exec(`DELETE FROM mail_queue WHERE id = ?`, it.id); err != nil {
+					return err
+				}
+				// A dropped badge is undone, so the pass can ask again.
+				if it.kind == "badge" {
+					return badgeMailDropped(tx, m.Keys, m.now(), it.addr, it.payload)
+				}
+				return nil
 			})
-			err = nil
 		default:
 			// A badge is issued once and not kept, so its mail is tried
-			// for longer: daily after the first day, about two weeks.
+			// for longer: daily after the first day, badgeMailTries in
+			// all, about two weeks.
 			wait := int64(30) << min(it.attempts, 8)
 			if it.kind == "badge" && it.attempts >= 8 {
 				wait = 86400
@@ -380,7 +387,7 @@ func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed 
 		return Message{To: to, Subject: "Your link to the Signalith Fundamentals final",
 			Body: "Open this link to start or continue the Signalith Fundamentals final exam:\n\n" +
 				m.BaseURL + "/final/#t=" + p.Verify + "\n\n" +
-				"The link works once and for 30 minutes, and opens the final for 8 hours on that device. If you did not ask for it, ignore this mail: nothing happens." + leave}, nil
+				"The link works once and for 30 minutes. It opens the final in that browser tab for up to 8 hours; if the tab is closed or reloaded, ask for a new link on the final page, and your attempt carries on. If you did not ask for it, ignore this mail: nothing happens." + leave}, nil
 	case "badge":
 		if p.Badge == "" {
 			return Message{}, PermanentError{errors.New("badge mail without a badge")}

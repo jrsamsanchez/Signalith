@@ -79,10 +79,13 @@ the Go module proxy's copy of that version is the same commit. Pressing
 
 The same server runs the course's practical final and mails its completion badge.
 Both are **off** until the owner turns them on: on the owner page, **Open the
-final** and **Start issuing badges** (each asks for a passkey, like every change,
-and mails the owner). **Close the final** and **Stop issuing badges** turn them off
-again; pausing sign-ups also stops new attempts and badges. The course site shows
-"Final exam: coming soon" until the badge key is in the site's keys file.
+final** and **Start issuing badges** (each needs the hardware key, and mails the
+owner). **Close the final** and **Stop issuing badges** turn them off again with
+any passkey; pausing sign-ups also stops new attempts and badges. An attempt that
+is already open is never cut off: while the final is closed or paused, a link
+request mails a link only to an address with an open attempt (every address hears
+the same reply), and that attempt can be resumed and finished. The course site
+shows "Final exam: coming soon" until the badge key is in the site's keys file.
 
 - **Getting in.** On `https://learn.signalith.io/final/` a learner types the address
   they confirmed when they started the course, with the same proof-of-work and the
@@ -99,17 +102,37 @@ again; pausing sign-ups also stops new attempts and badges. The course site show
   Answers are submitted once and the page hears only **pass** or **fail**. After a
   fail the address waits 24 hours, after a second 72 hours, then 7 days; an attempt
   that runs out of time counts as a fail. Starts are also limited per network.
+  **Delete my data** does not end a running cool-down: the server keeps, under the
+  address's lookup hash (like the never-mail list), only when it ends and how many
+  fails led to it, and sweeps that row when it ends. An attempt still open when its
+  address is deleted counts as a fail.
+- **The scenario's seed.** Each attempt row holds a random ref; the scenario's seed
+  is an HMAC of it under the token key, so the database alone never gives a seed,
+  and the seed itself is kept only inside the encrypted plan. The ref and the plan
+  are wiped when the attempt ends. The generator is ChaCha8 (plan format 2).
 - **The badge.** After a pass the learner types a name. It must follow the name rules
   (letters, spaces and `. ' -`, Latin plus at most one other script, no digits, links
   or invisible characters, and no word that claims to speak for the project or a
   vendor). The server signs a badge (a JWS, EdDSA) and mails it to the address, as a
   link to `https://signalith.io/learn/badge/` and as the attached `badge.jws`. A pass
   gets one badge. The name is never stored: only the SHA-256 of the signed payload is
-  kept, on the issued list.
+  kept, on the issued list, which is not linked to the address. A badge mail is tried
+  for about two weeks; if it is dropped (refused for good, the address deleted, or out
+  of tries), the badge comes off the issued list, the pass may ask for a badge again
+  from the final page, and the owner gets an alert.
 - **Checking a badge.** The badge page asks
   `https://learn.signalith.io/v1/lists/check?h=<hash>`, which answers `issued`,
-  `revoked` or `unknown`. It is the only route another site (signalith.io) may read.
-  The owner page revokes a badge by its hash.
+  `revoked`, `unknown` (not issued by us) or `unavailable` (the page says it could not
+  check). It is the only route another site (signalith.io) may read. A hash the list
+  does not hold is `unknown` only while the issued list is known to be complete;
+  otherwise it is `unavailable`. The rule: the list is marked complete once, when
+  the first badge key is made on a database that never had a badge key or a badge
+  and was never restored, unless the owner ticked "An earlier server issued badges"
+  before starting badges (a server rebuilt without a restore cannot tell itself from
+  the first one). A restore marks it incomplete for good, since badges issued after
+  the backup are not in it; making a new key on the same database (rotation) does
+  not change it. The owner page shows whether it is complete. The owner page revokes
+  a badge by its hash, with the hardware key; a revoke cannot be undone.
 - **The badge key.** An Ed25519 key in its own file, `/var/lib/learnsvc/badge.key`
   (mode 0600), made by the service when badges are first turned on. It is **never in a
   backup** and never leaves the server. When it is made, the owner gets a mail with its
@@ -117,7 +140,12 @@ again; pausing sign-ups also stops new attempts and badges. The course site show
   show its public half, to copy into `tools/learn/badge-keys.json` after checking it
   against that mail. If the server is lost, the new server makes a new key: add it to
   the keys file and mark the old one retired. Badges the old key signed still check
-  against the issued list, which is in the backups.
+  against the issued list, which is in the backups. The service opens the key without
+  following links and refuses anything but a plain file of mode 0600; it syncs the
+  folder after making the key. **To rotate the key**, delete the file
+  (`/var/lib/learnsvc/badge.key`) and restart the service: a new key is made when a
+  badge is next needed (or badges are next turned on), and its kid and fingerprint
+  are mailed to you. Add it to the keys file and mark the old one retired.
 - **Alerts.** The daily digest counts attempts started, passed and failed and badges
   issued, and warns (and mails at once) if more badges were ever issued than attempts
   passed.
@@ -236,8 +264,10 @@ expect.** Pause with the link in that mail (it also stops new badges), and treat
 a break-in below. In `tools/learn/badge-keys.json`, mark the server's badge key
 `compromised` with `not_after` set to the last time you trust. Until the static issued
 list (D5) is built, the issued list lives only on the server and in its backups: a
-server rebuilt without a restore starts with an empty list, so earlier badges show as
-unknown on the badge page.
+server rebuilt without a restore starts with an empty list. On such a server, tick
+**An earlier server issued badges** on the owner page before you first start issuing
+badges, so earlier badges show as "could not check" on the badge page rather than
+"not issued by us".
 
 **The server may have been broken into.** Pause sign-ups with the link in any alert,
 then delete the server in the Hetzner Console. Build a new one and do **not** restore

@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS attempts (
 	id BLOB PRIMARY KEY,
 	address_id INTEGER NOT NULL,
-	seed INTEGER NOT NULL,
+	ref BLOB NOT NULL,
 	plan BLOB NOT NULL,
 	issued_at INTEGER NOT NULL,
 	loaded_at INTEGER NOT NULL DEFAULT 0,
@@ -105,10 +105,10 @@ CREATE TABLE IF NOT EXISTS attempts (
 	status TEXT NOT NULL,
 	restart_used INTEGER NOT NULL DEFAULT 0,
 	badge_issued INTEGER NOT NULL DEFAULT 0,
-	badge_hash BLOB,
 	finished_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS attempts_address ON attempts(address_id);
+CREATE TABLE IF NOT EXISTS cooldowns (lookup BLOB PRIMARY KEY, until INTEGER NOT NULL, fails INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS badges (
 	hash BLOB PRIMARY KEY,
 	issued_at INTEGER NOT NULL,
@@ -208,8 +208,10 @@ func (s *Store) Sweep(ctx context.Context, now time.Time) error {
 			{`DELETE FROM owner_fails WHERE at < ?`, []any{n - 86400}},
 			// Finished attempts that are not passes are kept 90 days, for
 			// the cool-downs; a pass is kept with its address.
-			{`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'' WHERE status IN ('issued', 'loaded') AND deadline < ?`, []any{n}},
+			{`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'', ref = x'' WHERE status IN ('issued', 'loaded') AND deadline < ?`, []any{n}},
 			{`DELETE FROM attempts WHERE status IN ('failed', 'expired', 'restarted') AND finished_at < ?`, []any{n - 90*86400}},
+			// A cool-down kept past a deletion goes when it ends (FB-11).
+			{`DELETE FROM cooldowns WHERE until <= ?`, []any{n}},
 		} {
 			if _, err := tx.Exec(q.sql, q.args...); err != nil {
 				return err

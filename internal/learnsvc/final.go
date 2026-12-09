@@ -9,12 +9,14 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/learnfinal"
@@ -51,6 +53,10 @@ var (
 	ErrNoRestart   = learnerError("This attempt was restarted once already.")
 	ErrFinalPassed = learnerError("This address has passed the final already, and its badge was mailed.")
 	ErrBadgeDone   = learnerError("This pass has its badge already; it was mailed to you.")
+
+	// ErrFinalClosed is every address's reply to a link request while the
+	// final is closed or paused: a link goes only to finish an open attempt.
+	ErrFinalClosed = learnerError("The final exam is not open to new attempts right now. If you have an attempt in progress, a link to finish it is on its way to your inbox.")
 )
 
 // learnerError is a refusal whose text is safe and useful to show.
@@ -98,10 +104,10 @@ func (f *Final) Request(ctx context.Context, rawAddr, ch, solution string, netwo
 
 // OpenSession spends a final link and returns an attempt session token,
 // tied to the address the link was mailed to.
+//
+// It works while the final is closed: a link is mailed then only to an
+// address with an open attempt, so it can be finished (FB-04).
 func (f *Final) OpenSession(ctx context.Context, tok string) (string, error) {
-	if !switchOn(ctx, f.Store, finalSwitch) {
-		return "", ErrFinalOff
-	}
 	if tok == "" || len(tok) > 64 {
 		return "", ErrLink
 	}
@@ -156,7 +162,7 @@ func (f *Final) session(tx *sql.Tx, sess string, n int64) (int64, error) {
 
 type attemptRow struct {
 	hash                   []byte
-	seed                   int64
+	ref                    []byte
 	plan                   []byte
 	issued, loaded, dead   int64
 	downloads              int
@@ -175,11 +181,11 @@ func (a *attemptRow) state(n int64) string {
 
 func (a *attemptRow) open(n int64) bool { s := a.state(n); return s == "issued" || s == "loaded" }
 
-const attemptCols = `id, seed, plan, issued_at, loaded_at, deadline, downloads, status, restart_used, badge_issued`
+const attemptCols = `id, ref, plan, issued_at, loaded_at, deadline, downloads, status, restart_used, badge_issued`
 
 func scanAttempt(row interface{ Scan(...any) error }) (*attemptRow, error) {
 	a := &attemptRow{}
-	err := row.Scan(&a.hash, &a.seed, &a.plan, &a.issued, &a.loaded, &a.dead, &a.downloads, &a.status, &a.restartUsed, &a.badgeDone)
+	err := row.Scan(&a.hash, &a.ref, &a.plan, &a.issued, &a.loaded, &a.dead, &a.downloads, &a.status, &a.restartUsed, &a.badgeDone)
 	return a, err
 }
 
@@ -203,28 +209,45 @@ func newAttemptID() string {
 	return b64(b)
 }
 
-func newSeed() uint64 {
-	var b [8]byte
+// An attempt's scenario seed is never stored on its own (FB-03, FB-08).
+// The row keeps a random ref, and the seed is an HMAC of it under the
+// token key, so the database alone does not give the seed; the seed is
+// kept only inside the sealed plan. Both the ref and the plan are wiped
+// when the attempt ends, so a later copy of the database (or a backup,
+// which holds the keys too) cannot rebuild a finished attempt's answers.
+const attemptRefSize = 16
+
+// newAttemptRef returns a random ref and the seed it gives, never 0.
+func (f *Final) newAttemptRef() ([]byte, uint64) {
 	for {
-		if _, err := rand.Read(b[:]); err != nil {
+		ref := make([]byte, attemptRefSize)
+		if _, err := rand.Read(ref); err != nil {
 			panic(err)
 		}
-		if s := binary.BigEndian.Uint64(b[:]); s != 0 {
-			return s
+		if s := f.attemptSeed(ref); s != 0 {
+			return ref, s
 		}
 	}
 }
 
-func (f *Final) sealPlan(seed int64, p *learnfinal.Plan) ([]byte, error) {
+// attemptSeed is the scenario seed of an attempt's ref.
+func (f *Final) attemptSeed(ref []byte) uint64 {
+	return binary.BigEndian.Uint64(mac(f.Keys.Token[:], "final-seed", string(ref)))
+}
+
+func (f *Final) sealPlan(ref []byte, p *learnfinal.Plan) ([]byte, error) {
 	b, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
 	}
-	return f.Keys.SealSecret("plan:"+strconv.FormatInt(seed, 10), b)
+	return f.Keys.SealSecret("plan:"+hex.EncodeToString(ref), b)
 }
 
 func (f *Final) openPlan(a *attemptRow) (*learnfinal.Plan, error) {
-	b, err := f.Keys.OpenSecret("plan:"+strconv.FormatInt(a.seed, 10), a.plan)
+	if len(a.ref) != attemptRefSize {
+		return nil, ErrAttempt
+	}
+	b, err := f.Keys.OpenSecret("plan:"+hex.EncodeToString(a.ref), a.plan)
 	if err != nil {
 		return nil, err
 	}
@@ -235,10 +258,11 @@ func (f *Final) openPlan(a *attemptRow) (*learnfinal.Plan, error) {
 	return p, nil
 }
 
-// fileName is the attempt's download name: fixed for the attempt, and
-// telling nothing about its id or seed.
+// fileName is the attempt's download name: fixed for the attempt (its id
+// changes on every start, its ref does not), and telling nothing about
+// its id, ref or seed.
 func (f *Final) fileName(a *attemptRow) string {
-	return "final-" + hex.EncodeToString(mac(f.Keys.Token[:], "file", strconv.FormatInt(a.seed, 10))[:4]) + ".jsonl.gz"
+	return "final-" + hex.EncodeToString(mac(f.Keys.Token[:], "file", string(a.ref))[:4]) + ".jsonl.gz"
 }
 
 // AttemptView is what the final page gets: never an answer, a seed or a
@@ -329,12 +353,15 @@ func cooldown(fails int) time.Duration {
 
 // Start returns the address's open attempt (or its pass that waits for a
 // badge) under a new id, or, past the cool-down, makes a new attempt.
+// Closing the final or pausing sign-ups stops only new attempts: an open
+// attempt can still be resumed and finished, so it does not run out into
+// a fail and a cool-down while the owner has the final closed (FB-04).
 func (f *Final) Start(ctx context.Context, sess string, network []byte) (*AttemptView, error) {
+	var closedErr error
 	if !switchOn(ctx, f.Store, finalSwitch) {
-		return nil, ErrFinalOff
-	}
-	if paused, _ := f.Gate.Paused(ctx); paused {
-		return nil, ErrPaused
+		closedErr = ErrFinalOff
+	} else if paused, _ := f.Gate.Paused(ctx); paused {
+		closedErr = ErrPaused
 	}
 	now := f.now()
 	n := now.Unix()
@@ -345,7 +372,7 @@ func (f *Final) Start(ctx context.Context, sess string, network []byte) (*Attemp
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'' WHERE address_id = ? AND status IN ('issued', 'loaded') AND deadline < ?`, addr, n); err != nil {
+		if _, err := tx.Exec(`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'', ref = x'' WHERE address_id = ? AND status IN ('issued', 'loaded') AND deadline < ?`, addr, n); err != nil {
 			return err
 		}
 		for _, q := range []string{
@@ -369,12 +396,14 @@ func (f *Final) Start(ctx context.Context, sess string, network []byte) (*Attemp
 			out, err = f.view(tx, id, a, n)
 			return err
 		}
-		var fails int
-		var last int64
-		if err := tx.QueryRow(`SELECT count(*), coalesce(max(finished_at), 0) FROM attempts WHERE address_id = ? AND status IN ('failed', 'expired')`, addr).Scan(&fails, &last); err != nil {
+		if closedErr != nil {
+			return closedErr
+		}
+		wait, err := f.cooldownUntil(tx, addr)
+		if err != nil {
 			return err
 		}
-		if wait := time.Unix(last, 0).Add(cooldown(fails)); fails > 0 && now.Before(wait) {
+		if now.Before(wait) {
 			return learnerError("You can start a new attempt after " + wait.UTC().Format("Monday 2 January 15:04 UTC") + ". Each attempt is a new scenario.")
 		}
 		if err := f.startLimits(tx, network, n); err != nil {
@@ -398,6 +427,61 @@ func (f *Final) Start(ctx context.Context, sess string, network []byte) (*Attemp
 		return nil, ErrBusy
 	}
 	return out, err
+}
+
+// cooldownUntil is when the address may start a new attempt: after its
+// failed and expired attempts' cool-down, and after any cool-down that
+// outlived a "Delete my data" of the same address (FB-11).
+func (f *Final) cooldownUntil(tx *sql.Tx, addr int64) (time.Time, error) {
+	var fails int
+	var last int64
+	if err := tx.QueryRow(`SELECT count(*), coalesce(max(finished_at), 0) FROM attempts WHERE address_id = ? AND status IN ('failed', 'expired')`, addr).Scan(&fails, &last); err != nil {
+		return time.Time{}, err
+	}
+	var kept, keptFails int64
+	err := tx.QueryRow(`SELECT c.until, c.fails FROM cooldowns c JOIN addresses a ON a.lookup = c.lookup WHERE a.id = ?`, addr).Scan(&kept, &keptFails)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, err
+	}
+	var wait time.Time
+	if fails > 0 {
+		wait = time.Unix(last, 0).Add(cooldown(fails + int(keptFails)))
+	}
+	if k := time.Unix(kept, 0); kept > 0 && k.After(wait) {
+		wait = k
+	}
+	return wait, nil
+}
+
+// keepCooldown is called as an address is deleted: a cool-down that is
+// still running is kept under the address's lookup value, as the
+// never-mail list is, holding only when it ends and how many fails led
+// to it, so "Delete my data" cannot be used to skip it (FB-11). The row
+// is swept when the cool-down ends.
+//
+// An attempt still open when its address is deleted is abandoned, and
+// counts as a fail ending now, so deleting is not a free restart.
+func keepCooldown(tx *sql.Tx, addr int64, lookup []byte, n int64) error {
+	var fails int
+	var last int64
+	if err := tx.QueryRow(`SELECT count(*), coalesce(max(CASE WHEN status IN ('failed', 'expired') THEN finished_at WHEN deadline < ? THEN deadline ELSE ? END), 0)
+		FROM attempts WHERE address_id = ? AND status IN ('failed', 'expired', 'issued', 'loaded')`, n, n, addr).Scan(&fails, &last); err != nil {
+		return err
+	}
+	var kept, keptFails int64
+	err := tx.QueryRow(`SELECT until, fails FROM cooldowns WHERE lookup = ?`, lookup).Scan(&kept, &keptFails)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	until := kept
+	if fails > 0 {
+		until = max(until, time.Unix(last, 0).Add(cooldown(fails+int(keptFails))).Unix())
+	}
+	if until <= n {
+		return nil
+	}
+	_, err = tx.Exec(`INSERT INTO cooldowns(lookup, until, fails) VALUES(?, ?, ?) ON CONFLICT(lookup) DO UPDATE SET until = excluded.until, fails = excluded.fails`, lookup, until, int64(fails)+keptFails)
+	return err
 }
 
 // startLimits counts a start against its network and the day; a busy
@@ -426,19 +510,19 @@ func (f *Final) startLimits(tx *sql.Tx, network []byte, n int64) error {
 }
 
 func (f *Final) newAttempt(tx *sql.Tx, addr int64, restartUsed int, now time.Time) (string, *attemptRow, error) {
-	seed := newSeed()
+	ref, seed := f.newAttemptRef()
 	p, err := learnfinal.NewPlan(seed, now.UTC().Truncate(time.Minute))
 	if err != nil {
 		return "", nil, err
 	}
-	a := &attemptRow{seed: int64(seed), issued: now.Unix(), dead: now.Add(finalBackstop).Unix(), status: "issued", restartUsed: restartUsed}
-	if a.plan, err = f.sealPlan(a.seed, p); err != nil {
+	a := &attemptRow{ref: ref, issued: now.Unix(), dead: now.Add(finalBackstop).Unix(), status: "issued", restartUsed: restartUsed}
+	if a.plan, err = f.sealPlan(a.ref, p); err != nil {
 		return "", nil, err
 	}
 	id := newAttemptID()
 	a.hash = f.Keys.TokenHash("attempt", id)
-	_, err = tx.Exec(`INSERT INTO attempts(id, address_id, seed, plan, issued_at, deadline, status, restart_used) VALUES(?, ?, ?, ?, ?, ?, 'issued', ?)`,
-		a.hash, addr, a.seed, a.plan, a.issued, a.dead, restartUsed)
+	_, err = tx.Exec(`INSERT INTO attempts(id, address_id, ref, plan, issued_at, deadline, status, restart_used) VALUES(?, ?, ?, ?, ?, ?, 'issued', ?)`,
+		a.hash, addr, a.ref, a.plan, a.issued, a.dead, restartUsed)
 	return id, a, err
 }
 
@@ -552,7 +636,7 @@ func (f *Final) Restart(ctx context.Context, sess, id string, network []byte) (*
 			}
 			return err
 		}
-		res, err := tx.Exec(`UPDATE attempts SET status = 'restarted', finished_at = ?, plan = x'' WHERE id = ? AND status IN ('issued', 'loaded') AND restart_used = 0`, n, a.hash)
+		res, err := tx.Exec(`UPDATE attempts SET status = 'restarted', finished_at = ?, plan = x'', ref = x'' WHERE id = ? AND status IN ('issued', 'loaded') AND restart_used = 0`, n, a.hash)
 		if err != nil {
 			return err
 		}
@@ -614,7 +698,7 @@ func (f *Final) Submit(ctx context.Context, sess, id string, answers map[string]
 				return ErrAttempt
 			}
 			result = "expired"
-			_, err := tx.Exec(`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'' WHERE id = ? AND status IN ('issued', 'loaded')`, a.hash)
+			_, err := tx.Exec(`UPDATE attempts SET status = 'expired', finished_at = deadline, plan = x'', ref = x'' WHERE id = ? AND status IN ('issued', 'loaded')`, a.hash)
 			return err
 		case "issued", "loaded":
 		default:
@@ -635,7 +719,7 @@ func (f *Final) Submit(ctx context.Context, sess, id string, answers map[string]
 		if gradePlan(p, asked) >= learnfinal.PassMark {
 			status, kind = "passed", "final.pass"
 		}
-		res, err := tx.Exec(`UPDATE attempts SET status = ?, finished_at = ?, plan = x'' WHERE id = ? AND status IN ('issued', 'loaded')`, status, n, a.hash)
+		res, err := tx.Exec(`UPDATE attempts SET status = ?, finished_at = ?, plan = x'', ref = x'' WHERE id = ? AND status IN ('issued', 'loaded')`, status, n, a.hash)
 		if err != nil {
 			return err
 		}
@@ -664,17 +748,63 @@ func addState(tx *sql.Tx, key string, d int64) error {
 	return setState(tx, key, []byte(strconv.FormatInt(cur+d, 10)))
 }
 
+// The issued list is complete when this database holds every badge any
+// key of the course ever signed; only then may /v1/lists/check say
+// "unknown" (not issued by us) for a hash it does not hold. Otherwise it
+// says "unavailable", and the badge page says it could not check (FB-07).
+//
+// The rule, kept in the state key badge_list:
+//   - It is set once, when the first badge key is announced on this
+//     database: to "complete" if the database has never had a badge key
+//     or a badge, was never restored, and the owner did not say, when
+//     turning badges on, that an earlier server issued badges (a server
+//     rebuilt without a restore); to "incomplete" otherwise.
+//   - A restore sets it to "incomplete" for good (AfterRestore): badges
+//     issued after the backup was made are not in it.
+//   - A new key on the same database (the key file was deleted to
+//     rotate it) does not change it: the list is still this database's.
+//
+// A server rebuilt without a restore cannot tell itself from a first
+// server, which is why the owner page asks before badges are first
+// turned on.
+const (
+	badgeListKey        = "badge_list"
+	badgeListComplete   = "complete"
+	badgeListIncomplete = "incomplete"
+)
+
 // EnsureBadgeKey makes the badge key if there is none, and mails the owner
-// its kid and fingerprint the first time this server uses it.
-func (f *Final) EnsureBadgeKey(ctx context.Context) (BadgeKeyInfo, error) {
+// its kid and fingerprint the first time this server uses it. earlier is
+// the owner's word, as badges are turned on, that an earlier server
+// issued badges this database does not hold.
+func (f *Final) EnsureBadgeKey(ctx context.Context, earlier bool) (BadgeKeyInfo, error) {
 	now := f.now()
 	info, _, err := f.Badge.Ensure(now)
 	if err != nil {
 		return info, err
 	}
 	return info, f.Store.Tx(ctx, func(tx *sql.Tx) error {
-		var told []byte
+		var told, list []byte
 		tx.QueryRow(`SELECT value FROM state WHERE key = 'badge_key_announced'`).Scan(&told)
+		tx.QueryRow(`SELECT value FROM state WHERE key = ?`, badgeListKey).Scan(&list)
+		if len(list) == 0 {
+			var badges int
+			if err := tx.QueryRow(`SELECT count(*) FROM badges`).Scan(&badges); err != nil {
+				return err
+			}
+			v := badgeListIncomplete
+			if len(told) == 0 && badges == 0 && !earlier {
+				v = badgeListComplete
+			}
+			if err := setState(tx, badgeListKey, []byte(v)); err != nil {
+				return err
+			}
+		} else if earlier && string(list) == badgeListComplete {
+			// The owner says so: a list believed complete is not.
+			if err := setState(tx, badgeListKey, []byte(badgeListIncomplete)); err != nil {
+				return err
+			}
+		}
 		if string(told) == info.Kid {
 			return nil
 		}
@@ -701,7 +831,7 @@ func (f *Final) IssueBadge(ctx context.Context, sess, id, rawName string, networ
 	if err != nil {
 		return err
 	}
-	if _, err := f.EnsureBadgeKey(ctx); err != nil {
+	if _, err := f.EnsureBadgeKey(ctx, false); err != nil {
 		return err
 	}
 	now := f.now()
@@ -743,7 +873,9 @@ func (f *Final) IssueBadge(ctx context.Context, sess, id, rawName string, networ
 		}
 		sum := BadgeHash(payload)
 		hash, _ := hex.DecodeString(sum)
-		res, err := tx.Exec(`UPDATE attempts SET badge_issued = 1, badge_hash = ? WHERE id = ? AND status = 'passed' AND badge_issued = 0`, hash, a.hash)
+		// Only the issued list holds the hash; the attempt (which is tied
+		// to the address) only notes that its badge was issued (FB-12).
+		res, err := tx.Exec(`UPDATE attempts SET badge_issued = 1 WHERE id = ? AND status = 'passed' AND badge_issued = 0`, a.hash)
 		if err != nil {
 			return err
 		}
@@ -788,7 +920,9 @@ func excessAlert(tx *sql.Tx, k *Keys, now time.Time) error {
 	return alert(tx, k, now, "badge.excess", fmt.Sprintf("More badges were issued (%d) than attempts passed (%d). Pause the service and follow the compromise runbook.", issued, passed))
 }
 
-// CheckBadge answers the verify page: issued, revoked or unknown.
+// CheckBadge answers the verify page: issued, revoked, unknown (not
+// issued by us), or unavailable when the hash is not on a list that is
+// not known to be complete (FB-07, see badgeListKey).
 func (f *Final) CheckBadge(ctx context.Context, h string) (string, error) {
 	if !validHashHex(h) {
 		return "", learnerError("h must be 64 lowercase hex characters")
@@ -798,6 +932,11 @@ func (f *Final) CheckBadge(ctx context.Context, h string) (string, error) {
 	err := f.Store.db.QueryRowContext(ctx, `SELECT revoked_at FROM badges WHERE hash = ?`, b).Scan(&revoked)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		if v, ok, err := f.Store.GetState(ctx, badgeListKey); err != nil {
+			return "", err
+		} else if !ok || string(v) != badgeListComplete {
+			return "unavailable", nil
+		}
 		return "unknown", nil
 	case err != nil:
 		return "", err
@@ -827,13 +966,15 @@ func (f *Final) Revoke(ctx context.Context, h string) error {
 }
 
 // SetSwitch turns the final or the badge on or off from the owner page.
-func (f *Final) SetSwitch(ctx context.Context, which string, on bool) error {
+// earlier is the owner's word, as badges are turned on, that an earlier
+// server issued badges (see badgeListKey).
+func (f *Final) SetSwitch(ctx context.Context, which string, on, earlier bool) error {
 	key, what := finalSwitch, "The final exam"
 	if which == "badge" {
 		key, what = badgeSwitch, "Badge issuing"
 	}
 	if on && which == "badge" {
-		if _, err := f.EnsureBadgeKey(ctx); err != nil {
+		if _, err := f.EnsureBadgeKey(ctx, earlier); err != nil {
 			return err
 		}
 	}
@@ -865,12 +1006,16 @@ type FinalCounts struct {
 	BadgesTotal   int64 `json:"badges_total"`
 	RevokedTotal  int64 `json:"revoked_total"`
 	OpenAttempts  int   `json:"open_attempts"`
+	ListComplete  bool  `json:"list_complete"`
 	BadgeKeyKnown bool  `json:"-"`
 }
 
 // FinalCounts counts the final's attempts and badges since a time.
 func (s *Store) FinalCounts(ctx context.Context, now, since time.Time) (FinalCounts, error) {
 	c := FinalCounts{FinalOn: switchOn(ctx, s, finalSwitch), BadgeOn: switchOn(ctx, s, badgeSwitch)}
+	if v, ok, _ := s.GetState(ctx, badgeListKey); ok && string(v) == badgeListComplete {
+		c.ListComplete = true
+	}
 	n, from := now.Unix(), since.Unix()
 	err := s.db.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM attempts WHERE issued_at > ?),
@@ -885,4 +1030,48 @@ func (s *Store) FinalCounts(ctx context.Context, now, since time.Time) (FinalCou
 	}
 	c.BadgesTotal, c.RevokedTotal, c.PassedTotal = badgeTotals(s.db)
 	return c, nil
+}
+
+// badgeMailTries is how often a badge mail is tried before it is dropped:
+// eight quick tries over about two hours, then daily, about two weeks in
+// all (FB-02).
+const badgeMailTries = 22
+
+// badgeMailDropped undoes a badge whose mail was dropped (refused for
+// good, the address deleted, or out of tries): the badge comes off the
+// issued list, the pass may ask for a badge again, and the owner is told.
+// Without it the learner would be left with a pass, no badge, and no way
+// to ask again (FB-02).
+func badgeMailDropped(tx *sql.Tx, k *Keys, now time.Time, addr int64, sealed []byte) error {
+	hash := ""
+	if raw, err := k.OpenSecret("mail", sealed); err == nil {
+		var p mailPayload
+		if json.Unmarshal(raw, &p) == nil {
+			if parts := strings.Split(p.Badge, "."); len(parts) == 3 {
+				if payload, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+					hash = BadgeHash(payload)
+				}
+			}
+		}
+	}
+	text := "A badge mail could not be delivered and was dropped."
+	if hash != "" {
+		b, _ := hex.DecodeString(hash)
+		if _, err := tx.Exec(`DELETE FROM badges WHERE hash = ?`, b); err != nil {
+			return err
+		}
+		text += " The badge " + hash + " was taken off the issued list"
+	} else {
+		text += " Its badge could not be read, so it is still on the issued list"
+	}
+	res, err := tx.Exec(`UPDATE attempts SET badge_issued = 0 WHERE address_id = ? AND status = 'passed' AND badge_issued = 1`, addr)
+	if err != nil {
+		return err
+	}
+	if rows, _ := res.RowsAffected(); rows > 0 {
+		text += ", and the learner can ask for a badge again from the final page."
+	} else {
+		text += "; the address was deleted, so no badge waits."
+	}
+	return alert(tx, k, now, "badge.mail-dropped", text)
 }

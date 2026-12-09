@@ -220,13 +220,18 @@ func (g *Gate) RequestLeave(ctx context.Context, rawAddr, ch, solution string, n
 }
 
 func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch, solution string, network []byte) error {
-	if kind == "verify" || kind == "final" {
+	if kind == "verify" {
 		if paused, _ := g.Paused(ctx); paused {
 			return ErrPaused
 		}
 	}
-	if kind == "final" && !switchOn(ctx, g.Store, finalSwitch) {
-		return ErrFinalOff
+	// While the final is closed or sign-ups are paused, a final link still
+	// goes to an address with an open attempt, so it can be finished, and
+	// every address hears the same reply (FB-04).
+	closed := false
+	if kind == "final" {
+		paused, _ := g.Paused(ctx)
+		closed = paused || !switchOn(ctx, g.Store, finalSwitch)
 	}
 	addr, err := CleanAddress(rawAddr)
 	if err != nil {
@@ -243,7 +248,7 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 	// replayed against an address limit for free.
 	silent, busy := false, false
 	err = g.Store.Tx(ctx, func(tx *sql.Tx) error {
-		err := g.sendTx(tx, kind, addr, updates, ch, solution, now, lookup, canonKey, domainKey, netKey)
+		err := g.sendTx(tx, kind, addr, updates, ch, solution, now, lookup, canonKey, domainKey, netKey, closed)
 		switch err {
 		case errSilent:
 			silent = true
@@ -256,6 +261,9 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 		}
 		return err
 	})
+	if closed && err == nil && !busy {
+		return ErrFinalClosed
+	}
 	if silent {
 		return nil
 	}
@@ -265,7 +273,7 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 	return err
 }
 
-func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution string, now time.Time, lookup, canonKey, domainKey, netKey []byte) error {
+func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution string, now time.Time, lookup, canonKey, domainKey, netKey []byte, closed bool) error {
 	n := now.Unix()
 	{
 		if err := g.checkChallenge(tx, ch, solution); err != nil {
@@ -340,6 +348,15 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		case kind == "final" && verified == 0:
 			// The final link goes only to a confirmed address (D2).
 			return errSilent
+		case kind == "final" && closed:
+			// Closed: only to finish an attempt that is open.
+			var open int
+			if err := tx.QueryRow(`SELECT count(*) FROM attempts WHERE address_id = ? AND status IN ('issued', 'loaded') AND deadline >= ?`, id, n).Scan(&open); err != nil {
+				return err
+			}
+			if open == 0 {
+				return errSilent
+			}
 		case errors.Is(err, sql.ErrNoRows):
 			enc, err := g.Keys.SealEmail(addr, lookup)
 			if err != nil {
@@ -534,6 +551,9 @@ func (g *Gate) Leave(ctx context.Context, kind, tok string) error {
 }
 
 func deleteAddress(tx *sql.Tx, id int64, lookup []byte, suppress bool, n int64) error {
+	if err := keepCooldown(tx, id, lookup, n); err != nil {
+		return err
+	}
 	for _, q := range []string{`DELETE FROM tokens WHERE address_id = ?`, `DELETE FROM mail_queue WHERE address_id = ?`, `DELETE FROM attempts WHERE address_id = ?`, `DELETE FROM mail_log WHERE address_id = ?`, `DELETE FROM addresses WHERE id = ?`} {
 		if _, err := tx.Exec(q, id); err != nil {
 			return err

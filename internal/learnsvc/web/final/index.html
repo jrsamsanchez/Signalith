@@ -17,6 +17,7 @@
 
 <section id="f-intro">
 <p>The final is practical. You get a file of events from a made-up company's network, load it into your own Signalith exactly as in the module 2 lab, and answer 10 questions from what you find. 8 correct answers pass. The answers are checked here, on the server; this page only ever hears <b>pass</b> or <b>fail</b>, never a score.</p>
+<p><b>Use your practice install only:</b> the one you set up in module 1, never a shared or work Signalith. The exam's events are a realistic intrusion, so they raise realistic findings and alerts, and on a shared install they would reach other people and anyone notified about them. How to clear them afterwards is under step 2.</p>
 <ul>
 <li>The clock is <b>4 hours</b> from when you press <b>I've loaded it</b>. If you never press it, the attempt ends 24 hours after you start it.</li>
 <li>You can <b>restart once</b>, with a new scenario.</li>
@@ -60,6 +61,8 @@
 <pre class="code" id="f-cmd-ps"></pre>
 <p class="small">The reply counts what was stored; <code>duplicates</code> means a batch was already there. Then search for the events in Signalith before you go on.</p>
 <button class="btn" id="f-loaded" type="button">I've loaded it: start my 4 hours</button>
+<h3>Afterwards: clearing the exam's data</h3>
+<p class="small">When you are done, revoke the agent token you made for the exam (<b>Add data &gt; Agent tokens</b>) and close the findings its events raised. Signalith has no way to delete one file's events: they stay searchable until your retention settings (<b>Settings &gt; Data retention</b>) delete them. To be rid of them at once, start your practice install over: in its folder, <code>docker compose -f deploy/docker/docker-compose.yml down -v</code> deletes <b>all</b> of its data, not only the exam's, and you then install and lock it down again as in module 1.</p>
 
 <h2>3. Briefing</h2>
 <h3>Assets and people</h3>

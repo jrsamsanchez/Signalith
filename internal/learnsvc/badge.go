@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,7 +61,9 @@ type BadgeKeyInfo struct {
 var errNoBadgeKey = errors.New("learnsvc: no badge key yet")
 
 // load reads the key file if it exists. It refuses a file that is not a
-// plain file, is readable by anyone but the service, or is malformed.
+// plain file, is readable by anyone but the service, or is malformed. The
+// file is opened without following a link and checked on the open file
+// itself, so it cannot be swapped between the check and the read (FB-13).
 func (b *BadgeKey) load() error {
 	if b.priv != nil {
 		return nil
@@ -68,22 +71,22 @@ func (b *BadgeKey) load() error {
 	if b.Path == "" {
 		return errors.New("learnsvc: no badge key path")
 	}
-	fi, err := os.Lstat(b.Path)
+	f, err := os.OpenFile(b.Path, os.O_RDONLY|keyOpenFlags, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return errNoBadgeKey
 	}
+	if err != nil {
+		return fmt.Errorf("learnsvc: %s must be a plain file of mode 0600: %w", b.Path, err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
 	if err != nil {
 		return err
 	}
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || fi.Size() > badgeKeyFileMax {
 		return fmt.Errorf("learnsvc: %s must be a plain file of mode 0600", b.Path)
 	}
-	f, err := os.OpenFile(b.Path, os.O_RDONLY, 0)
-	if err != nil {
-		return err
-	}
 	raw, err := io.ReadAll(io.LimitReader(f, badgeKeyFileMax+1))
-	f.Close()
 	if err != nil {
 		return err
 	}
@@ -137,6 +140,11 @@ func (b *BadgeKey) Ensure(now time.Time) (info BadgeKeyInfo, made bool, err erro
 		}
 		if cerr := fh.Close(); werr == nil {
 			werr = cerr
+		}
+		// The new name is made durable too: the directory is synced, so a
+		// crash cannot leave a key that signed badges but is gone (FB-13).
+		if werr == nil {
+			werr = syncDir(filepath.Dir(b.Path))
 		}
 		if werr != nil {
 			os.Remove(b.Path)
@@ -223,6 +231,9 @@ type nameError string
 func (e nameError) Error() string { return string(e) }
 func (nameError) Showable()       {}
 
+// maxMarksPerLetter is how many combining marks one letter may carry.
+const maxMarksPerLetter = 3
+
 // The words a name may not have, as a whole word or a confusable of one,
 // because they claim to speak for the project or a vendor.
 var denyWords = []string{"signalith", "anthropic", "admin", "administrator", "official", "support", "staff", "moderator", "verified", "http", "https", "www"}
@@ -264,12 +275,21 @@ func CleanBadgeName(raw string) (string, error) {
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r == ' ' }), " ")
 	n := 0
 	letters := 0
+	marks := 0 // combining marks on the current letter
 	for _, r := range s {
 		n++
+		if !unicode.Is(unicode.M, r) {
+			marks = 0
+		}
 		switch {
 		case unicode.IsLetter(r):
 			letters++
 		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):
+			// Stacked marks can draw over the lines around a name; no
+			// script needs more than a few on one letter (FB-09).
+			if marks++; marks > maxMarksPerLetter {
+				return "", nameError("A letter of a name has at most 3 accents or other marks.")
+			}
 		case r == ' ' || r == '.' || r == '\'' || r == '-':
 		case unicode.IsDigit(r) || unicode.IsNumber(r):
 			return "", nameError("A name has no digits.")

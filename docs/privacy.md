@@ -73,9 +73,15 @@ it ends, not your address. No cookies are set for learners.
 when it started and ended, its result, how many cool-down days apply, and the
 scenario it gave you, encrypted and wiped when the attempt ends. Attempts that did
 not pass are deleted after 90 days; all of them go when your address is deleted.
+If a cool-down is still running when you delete your data, the server keeps, under
+the same keyed hash of your address as the never-mail list, only when that cool-down
+ends and how many attempts led to it, so deleting cannot skip it; that row is
+deleted when the cool-down ends. An attempt still open when you delete your data
+counts as not passed.
 The name you type for a badge goes into the badge and the mail that carries it, and
-is not kept: the server keeps only a hash of the signed badge, so it can answer
-whether a badge is real. The badge check page at `signalith.io/learn/badge/` sends
+is not kept: the server keeps only a hash of the signed badge, on a list of issued
+badges that is not linked to your address, so it can answer whether a badge is
+real. The badge check page at `signalith.io/learn/badge/` sends
 that hash, never the badge or the name, to `learn.signalith.io`.
 
 **How long.** An address that is never confirmed is deleted after a day. A confirmed

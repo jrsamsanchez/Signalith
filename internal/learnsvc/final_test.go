@@ -70,7 +70,7 @@ func newFinalRig(t *testing.T) *frig {
 func (f *frig) on(which ...string) {
 	f.t.Helper()
 	for _, w := range which {
-		if err := f.final.SetSwitch(context.Background(), w, true); err != nil {
+		if err := f.final.SetSwitch(context.Background(), w, true, false); err != nil {
 			f.t.Fatal(err)
 		}
 	}
@@ -261,13 +261,14 @@ func TestFinalEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	events, _ := io.ReadAll(zr)
-	var seed int64
+	var ref []byte
 	var issued int64
-	f.st.db.QueryRow(`SELECT seed, issued_at FROM attempts`).Scan(&seed, &issued)
-	if seed == 0 {
-		t.Fatal("seed 0")
+	f.st.db.QueryRow(`SELECT ref, issued_at FROM attempts`).Scan(&ref, &issued)
+	seed := f.final.attemptSeed(ref)
+	if len(ref) != 16 || seed == 0 {
+		t.Fatalf("ref %x, seed %d", ref, seed)
 	}
-	plan, _ := learnfinal.NewPlan(uint64(seed), time.Unix(issued, 0).UTC().Truncate(time.Minute))
+	plan, _ := learnfinal.NewPlan(seed, time.Unix(issued, 0).UTC().Truncate(time.Minute))
 	if !bytes.Equal(events, plan.Events()) {
 		t.Fatal("the file is not the plan's events")
 	}
@@ -331,11 +332,10 @@ func TestFinalEndToEnd(t *testing.T) {
 	}
 	sum := sha256.Sum256(payload)
 	h := hex.EncodeToString(sum[:])
-	var badgeHash []byte
 	var issuedFlag int
-	f.st.db.QueryRow(`SELECT badge_hash, badge_issued FROM attempts`).Scan(&badgeHash, &issuedFlag)
-	if hex.EncodeToString(badgeHash) != h || issuedFlag != 1 {
-		t.Fatal("the attempt does not hold the badge's hash")
+	f.st.db.QueryRow(`SELECT badge_issued FROM attempts`).Scan(&issuedFlag)
+	if issuedFlag != 1 {
+		t.Fatal("the attempt does not note its badge")
 	}
 	w, st := f.do("GET", "/v1/lists/check?h="+h, nil, "192.0.2.10")
 	if w.Code != 200 || st["state"] != "issued" {
@@ -406,7 +406,7 @@ func TestFinalIsOffByDefault(t *testing.T) {
 	if switchOn(ctx, f.st, badgeSwitch) {
 		t.Fatal("badges came on with the final")
 	}
-	if err := f.final.SetSwitch(ctx, "final", false); err != nil || switchOn(ctx, f.st, finalSwitch) {
+	if err := f.final.SetSwitch(ctx, "final", false, false); err != nil || switchOn(ctx, f.st, finalSwitch) {
 		t.Fatalf("final off: %v", err)
 	}
 	f.drain(t)
@@ -792,7 +792,8 @@ func TestBadgeNameRules(t *testing.T) {
 		"Ada\uFE0F Lovelace",      // variation selector
 		"Ada\u3164Lovelace",       // Hangul filler
 		"Ada\tLovelace", "Ada\nLovelace", "Ada\x00",
-		"\u0301Ada", // starts with a mark
+		"\u0301Ada",                            // starts with a mark
+		"Ada\u0346\u034A\u034B\u034C Lovelace", // four marks on one letter (FB-09)
 		"Ada <b>", "Ada & Co", "Ada \"Lady\"", "Ada_Lovelace", "Ada!", "Ada (Lady)",
 		"Иван Ἀλέξανδρος", // two other scripts
 		"Ivan Иванов Ἀλέξανδρος",
@@ -815,11 +816,11 @@ func TestBadgeNameRules(t *testing.T) {
 func TestBadgeKeyFileAndBackup(t *testing.T) {
 	f := newFinalRig(t)
 	ctx := context.Background()
-	info, err := f.final.EnsureBadgeKey(ctx)
+	info, err := f.final.EnsureBadgeKey(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := f.final.EnsureBadgeKey(ctx); err != nil || again != info {
+	if again, err := f.final.EnsureBadgeKey(ctx, false); err != nil || again != info {
 		t.Fatalf("the key changed: %v", err)
 	}
 	f.drain(t)
@@ -989,7 +990,7 @@ func TestOwnerTurnsTheFinalOnAndRevokes(t *testing.T) {
 	}
 	p.signIn(phone)
 	for _, a := range []string{"final-on", "badge-on"} {
-		if c, o := p.action(phone, a, nil); c != 200 {
+		if c, o := p.action(hw, a, nil); c != 200 {
 			t.Fatalf("%s: %d %v", a, c, o)
 		}
 	}
@@ -1008,10 +1009,10 @@ func TestOwnerTurnsTheFinalOnAndRevokes(t *testing.T) {
 	h := strings.Repeat("cd", 32)
 	b, _ := hex.DecodeString(h)
 	p.st.db.Exec(`INSERT INTO badges(hash, issued_at) VALUES(?, ?)`, b, time.Now().Unix())
-	if c, o := p.action(phone, "revoke-badge", map[string]any{"hash": h}); c != 200 {
+	if c, o := p.action(hw, "revoke-badge", map[string]any{"hash": h}); c != 200 {
 		t.Fatalf("revoke: %d %v", c, o)
 	}
-	if c, _ := p.action(phone, "revoke-badge", map[string]any{"hash": "nope"}); c != 400 {
+	if c, _ := p.action(hw, "revoke-badge", map[string]any{"hash": "nope"}); c != 400 {
 		t.Fatal("revoke of a malformed hash")
 	}
 	if c, o := p.action(phone, "final-off", nil); c != 200 {

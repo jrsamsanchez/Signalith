@@ -361,7 +361,11 @@ var errNeedHardware = errors.New("this change needs your hardware key, not the p
 
 // hardwareActions are the changes that need the hardware key itself, so a
 // synced passkey taken with a Google account cannot make them (G-09).
-var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true}
+// Opening the final, starting badges and revoking a badge are among them
+// (FB-01): a revoke cannot be undone. Closing the final and stopping
+// badges, like pausing, take any passkey.
+var hardwareActions = map[string]bool{"resume": true, "backup-key": true, "add-passkey": true, "remove-passkey": true, "install": true, "mail-password": true,
+	"final-on": true, "badge-on": true, "revoke-badge": true}
 
 func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	ctx := r.Context()
@@ -417,7 +421,8 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 		if !on {
 			which = strings.TrimSuffix(action, "-off")
 		}
-		return ok, s.Final.SetSwitch(ctx, which, on)
+		earlier, _ := in["earlier_badges"].(bool)
+		return ok, s.Final.SetSwitch(ctx, which, on, on && which == "badge" && earlier)
 	case "revoke-badge":
 		return ok, s.Final.Revoke(ctx, str(in, "hash"))
 	case "install":
