@@ -63,6 +63,13 @@ const retired = newKey('retired', 1700000000, now - 30 * 86400);
 const comp = newKey('compromised', 1700000000, iat - 3600);
 const future = newKey('active', now + 86400, null);
 const p0 = payload('Ada Lovelace', iat);
+// A payload with iat spelt as given and a statement that cannot be rebuilt
+// from it (the date is out of Date's range or below zero).
+const handIat = (iatText) => `{"badge_id":"${b64u(randomBytes(16))}","course":"signalith-fundamentals","course_version":"1","iat":${iatText},"name":"Ada Lovelace","statement":${JSON.stringify(statementFor('Ada Lovelace', iat))}}`;
+// Four combining marks on one letter, and three (still NFKC: none of them
+// compose with the letter).
+const marks4 = 'Ada Lova\u0346\u034a\u034b\u034clace';
+const marks3 = 'Ada Lova\u0346\u034a\u034blace';
 const hand = (name, extra = '') => `{"badge_id":"${b64u(randomBytes(16))}","course":"signalith-fundamentals","course_version":"1","iat":${iat},"name":${JSON.stringify(name)},"statement":${JSON.stringify(statementFor(name, iat))}${extra}}`;
 
 // [what, badge, keys, want state from checkBadge, want why (optional)]
@@ -73,6 +80,7 @@ const cases = [
   ['a compromised key, dated before not_after', signRaw(comp, header(comp), payload('Grace Hopper', iat - 7200)), [comp.pub], 'signed'],
   ['a name in another script plus Latin', signRaw(a, header(a), payload('Zoë Παπαδοπούλου', iat)), keys, 'signed'],
   ['a Japanese name', signRaw(a, header(a), payload('山田 はなこ', iat)), keys, 'signed'],
+  ['three combining marks on one letter', signRaw(a, header(a), payload(marks3, iat)), keys, 'signed'],
   ['a name with . \' and -', signRaw(a, header(a), payload("Seán O'Neil-Smith Jr.", iat)), keys, 'signed'],
   ['JSON whitespace the server might add', signRaw(a, header(a), JSON.stringify(payload('Ada Lovelace', iat), null, 1)), keys, 'signed'],
 
@@ -138,9 +146,15 @@ const cases = [
   ['a name in three scripts', signRaw(a, header(a), payload('Ada Αδα Ада', iat)), keys, 'notours', 'name'],
   ['a name claiming to be staff', signRaw(a, header(a), payload('Signalith Support', iat)), keys, 'notours', 'name'],
   ['a name with a lookalike of admin', signRaw(a, header(a), payload('Ada Аdmin', iat)), keys, 'notours', 'name'],
+  ['four combining marks on one letter', signRaw(a, header(a), payload(marks4, iat)), keys, 'notours', 'name'],
   ['a name with a line break', signRaw(a, header(a), payload('Ada\nLovelace', iat)), keys, 'notours', 'name'],
 
   ['dated in the future', signRaw(a, header(a), payload('Ada Lovelace', now + 3600)), keys, 'notours', 'future'],
+  ['dated past what a date can hold (iat 9e12)', signRaw(a, header(a), handIat('9000000000000')), keys, 'notours', 'future'],
+  ['iat 1e20', signRaw(a, header(a), handIat('100000000000000000000')), keys, 'notours', 'payload'],
+  ['iat 1e20 in exponent form', signRaw(a, header(a), handIat('1e20')), keys, 'notours', 'payload'],
+  ['a negative iat', signRaw(a, header(a), handIat('-86400')), keys, 'notours', 'payload'],
+  ['iat zero', signRaw(a, header(a), handIat('0')), keys, 'notours', 'payload'],
   ['dated before its key was in use', signRaw(future, header(future), payload('Ada Lovelace', iat)), [future.pub], 'notours', 'window'],
   ['a retired key, dated after not_after', signRaw(retired, header(retired), payload('Grace Hopper', iat)), [retired.pub], 'notours', 'window'],
   ['a compromised key, dated after not_after', signRaw(comp, header(comp), payload('Grace Hopper', iat)), [comp.pub], 'notvalid'],
@@ -190,11 +204,23 @@ if ((await checkBadge(good, keys, now, none)).state !== 'unsupported') {
   console.error('a browser without Ed25519 must answer unsupported');
 }
 
+// A compromised key's badge, backdated before not_after: the signature
+// checks, but nothing about it may be shown without the issued list.
+const backdated = await checkBadge(signRaw(comp, header(comp), payload('Mallory Smith', iat - 7200)), [comp.pub], now, subtle);
+if (backdated.state !== 'signed' || backdated.keyStatus !== 'compromised' || verdict(backdated, null) !== 'keyunchecked') {
+  bad += 1;
+  console.error('a backdated badge of a compromised key with no list answer must not show as signature valid', backdated);
+}
+
 // The lists check answer, and the one state the page shows.
 const lists = [
   [200, '{"state":"issued"}', 'issued'],
   [200, '{"state":"revoked"}', 'revoked'],
   [200, '{"state":"unknown"}', 'unknown'],
+  [200, '{"state":"unavailable"}', 'unavailable'],
+  [200, '{"state":"Unavailable"}', null],
+  [200, '{"state":"unavailable","retry":60}', null],
+  [503, '{"state":"unavailable"}', null],
   [200, '{ "state" : "issued" }\n', 'issued'],
   [200, '{"state":"Issued"}', null],
   [200, '{"state":"issued","extra":1}', null],
@@ -216,7 +242,15 @@ const verdicts = [
   [{ state: 'signed' }, 'issued', 'valid'],
   [{ state: 'signed' }, 'revoked', 'revoked'],
   [{ state: 'signed' }, 'unknown', 'notours'],
-  [{ state: 'signed' }, null, 'unchecked'],
+  [{ state: 'signed', keyStatus: 'active' }, null, 'unchecked'],
+  [{ state: 'signed', keyStatus: 'active' }, 'unavailable', 'unchecked'],
+  [{ state: 'signed', keyStatus: 'retired' }, null, 'unchecked'],
+  [{ state: 'signed', keyStatus: 'compromised' }, 'issued', 'valid'],
+  [{ state: 'signed', keyStatus: 'compromised' }, 'revoked', 'revoked'],
+  [{ state: 'signed', keyStatus: 'compromised' }, 'unknown', 'notours'],
+  [{ state: 'signed', keyStatus: 'compromised' }, null, 'keyunchecked'],
+  [{ state: 'signed', keyStatus: 'compromised' }, 'unavailable', 'keyunchecked'],
+  [{ state: 'signed' }, null, 'keyunchecked'],
   [{ state: 'notours' }, 'issued', 'notours'],
   [{ state: 'notvalid' }, 'issued', 'notvalid'],
   [{ state: 'unsupported' }, 'issued', 'unsupported'],
@@ -250,7 +284,13 @@ for (const [name, body, want] of keyFiles) {
     console.error(`keys file, ${name}: accepted ${parseKeys(body) !== null}, want ${want}`);
   }
 }
-for (const [name, want] of [['Marie Curie', true], ['Ng', true], ['Иван Петров', true], ['Admin', false], ['Ver1fied', false], ['Ofﬁcial Person', false]]) {
+// The marks cap counts each letter's run of marks: three is fine, four is
+// not, and marks the NFKC form composes into the letter do not count.
+if (marks4.normalize('NFKC') !== marks4 || marks3.normalize('NFKC') !== marks3) {
+  bad += 1;
+  console.error('the combining mark test names are not in NFKC');
+}
+for (const [name, want] of [['Marie Curie', true], [marks3, true], [marks4, false], ['A\u0346\u034a\u034b\u034c', false], ['Nguye\u0302\u0303n Va\u0306n'.normalize('NFKC'), true], ['Ada Lovelace\u0346\u034a\u034b\u034c\u034d', false], ['Ng', true], ['Иван Петров', true], ['Admin', false], ['Ver1fied', false], ['Ofﬁcial Person', false]]) {
   if (nameOK(name) !== want) {
     bad += 1;
     console.error(`nameOK(${name}) = ${nameOK(name)}, want ${want}`);
@@ -267,4 +307,4 @@ for (const name of serverNames) {
 }
 
 if (bad) process.exit(1);
-console.log(`badgecheck: ${cases.length + 2 + lists.length + verdicts.length + keyFiles.length + 6 + serverNames.length} cases pass`);
+console.log(`badgecheck: ${cases.length + 4 + lists.length + verdicts.length + keyFiles.length + 11 + serverNames.length} cases pass`);

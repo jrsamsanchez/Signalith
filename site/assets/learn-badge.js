@@ -105,8 +105,9 @@
 
   // nameOK: the issuing rules, enough to be sure the name is plain text a
   // person could have typed: NFKC, 2 to 64 characters, letters, marks,
-  // spaces and . ' - only, Latin plus at most one other script (Japanese
-  // and Korean writing count as one), and no word claiming to be us.
+  // spaces and . ' - only, at most MAX_MARKS combining marks on one letter,
+  // Latin plus at most one other script (Japanese and Korean writing count
+  // as one), and no word claiming to be us.
   const SCRIPTS = ['Greek', 'Cyrillic', 'Armenian', 'Hebrew', 'Arabic', 'Syriac', 'Thaana', 'Nko', 'Devanagari', 'Bengali',
     'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Thai', 'Lao', 'Tibetan',
     'Myanmar', 'Georgian', 'Hangul', 'Ethiopic', 'Cherokee', 'Canadian_Aboriginal', 'Khmer', 'Mongolian', 'Han',
@@ -118,11 +119,13 @@
     const s = Array.from(word.toLowerCase(), (c) => LOOKALIKE[c] || c).join('');
     return s.normalize('NFD').replace(/\p{M}/gu, '').replace(/0/g, 'o').replace(/[1|]/g, 'l').replace(/rn/g, 'm').replace(/vv/g, 'w');
   }
+  const MAX_MARKS = 3; // the sign-up server refuses more, too
   function nameOK(name) {
     if (typeof name !== 'string' || name !== name.normalize('NFKC')) return false;
     const n = Array.from(name).length;
     if (n < 2 || n > 64) return false;
     if (!/^[\p{L}\p{M} .'-]+$/u.test(name) || !/\p{L}/u.test(name)) return false;
+    if (new RegExp(`\\p{M}{${MAX_MARKS + 1}}`, 'u').test(name)) return false;
     const scripts = new Set();
     for (const c of name) {
       if (!/\p{L}/u.test(c) || /\p{sc=Latin}/u.test(c) || /\p{sc=Common}|\p{sc=Inherited}/u.test(c)) continue;
@@ -181,9 +184,11 @@
     const id = typeof body.badge_id === 'string' && /^[A-Za-z0-9_-]{22}$/.test(body.badge_id) ? unb64(body.badge_id) : null;
     if (!id || id.length !== 16 || body.course !== COURSE || body.course_version !== COURSE_VERSION) return no('payload');
     if (!Number.isSafeInteger(body.iat) || body.iat <= 0 || typeof body.name !== 'string' || typeof body.statement !== 'string') return no('payload');
+    // Before anything formats the date: a date past what Date can hold
+    // would throw there.
+    if (body.iat > now + SKEW) return no('future');
     if (!nameOK(body.name)) return no('name');
     if (body.statement !== statementFor(body.name, body.iat)) return no('statement');
-    if (body.iat > now + SKEW) return no('future');
     const key = keys.find((k) => k.kid === head.kid);
     if (!key) return no(keys.length ? 'key' : 'nokeys');
     if (key.status === 'compromised') {
@@ -228,21 +233,27 @@
   }
 
   // listState reads the answer of GET /v1/lists/check: 'issued', 'revoked',
-  // 'unknown', or null when it is anything else.
+  // 'unknown', 'unavailable' (the server cannot answer yet), or null when it
+  // is anything else.
   function listState(status, text) {
     if (status !== 200 || typeof text !== 'string' || text.length > 256) return null;
     const o = strictObject(text, ['state']);
-    return o && ['issued', 'revoked', 'unknown'].includes(o.state) ? o.state : null;
+    return o && ['issued', 'revoked', 'unknown', 'unavailable'].includes(o.state) ? o.state : null;
   }
 
   // verdict is the one state the page shows: 'valid', 'unchecked' (signature
-  // valid but could not check), 'notours', 'revoked', 'notvalid', or
-  // 'unsupported'. list is listState's answer, or null if the check failed.
+  // valid but could not check), 'keyunchecked' (a compromised key's badge
+  // that could not be checked: shown with none of its fields), 'notours',
+  // 'revoked', 'notvalid', or 'unsupported'. list is listState's answer, or
+  // null if the check failed.
   function verdict(check, list) {
     if (check.state !== 'signed') return check.state;
     if (list === 'issued') return 'valid';
     if (list === 'revoked') return 'revoked';
     if (list === 'unknown') return 'notours';
+    // A compromised key's signature says nothing on its own (its date can be
+    // backdated), so without the list the badge stands for nothing.
+    if (check.keyStatus !== 'active' && check.keyStatus !== 'retired') return 'keyunchecked';
     return 'unchecked';
   }
   // End of badge checking -----------------------------------------------------
@@ -258,7 +269,7 @@
 
   const STATES = {
     valid: ['Valid', 'i-badge-ok', 'We issued this badge, and it has not been revoked. It shows that an attempt of the Signalith Fundamentals final, tied to a verified email address, passed. The name on it is the holder’s own statement.'],
-    unchecked: ['Signature valid, but could not check', 'i-badge-warn', 'It is signed with our key, but this page could not reach learn.signalith.io to check our list of issued and revoked badges. So it cannot say the badge was issued or that it has not been revoked. Try again later.'],
+    unchecked: ['Signature valid, but could not check', 'i-badge-warn', 'It is signed with our key, but this page could not check our list of issued and revoked badges on learn.signalith.io. So it cannot say the badge was issued or that it has not been revoked. Try again later.'],
     notours: ['Not issued by us', 'i-badge-x', ''],
     revoked: ['Revoked', 'i-badge-ban', 'We issued this badge and later revoked it, so it no longer stands for a pass. A badge is revoked when its holder asks for a new name on it, or when it was issued in error.'],
     notvalid: ['Not valid', 'i-badge-x', 'It names a signing key we have marked as compromised, and is dated after the compromise, so anyone holding that key could have made it. It does not stand for a pass.'],
@@ -363,12 +374,14 @@
       const v = verdict(c, list);
       const how = [
         `Signature: valid, made with our key ${c.kid} (${c.keyStatus}).`,
-        `Issued list on learn.signalith.io: ${list === null ? 'could not be reached' : { issued: 'issued, not revoked', revoked: 'revoked', unknown: 'not found' }[list]}.`,
+        `Issued list on learn.signalith.io: ${list === null ? 'could not be reached' : { issued: 'issued, not revoked', revoked: 'revoked', unknown: 'not found', unavailable: 'not available right now' }[list]}.`,
         `Badge hash (SHA-256): ${c.hash}`,
       ];
       if (c.keyStatus === 'compromised') how.splice(1, 0, 'That key was later marked compromised; the badge is dated before that, so the issued list alone decides.');
       if (v === 'notours') {
         show('notours', WHY.unlisted, null, how);
+      } else if (v === 'keyunchecked') {
+        show('error', 'It names a signing key we have marked as compromised, so only our list of issued badges can say whether we made it, and this page could not check that list on learn.signalith.io. Until it can, it does not stand for a pass. Try again later.', null, how);
       } else {
         const b = c.badge;
         show(v, '', { name: b.name, date: b.date, course: `Signalith Fundamentals (${b.course}, version ${b.courseVersion})`, statement: b.statement }, how);
