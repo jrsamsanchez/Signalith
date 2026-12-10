@@ -941,6 +941,30 @@ func restoreSaved(state *os.Root) error {
 	return err
 }
 
+// markFromEarlierBoot says whether the pending mark was written before
+// this boot: then the update was cut short by a reboot, whatever the helper
+// is doing now. Marks from older versions carry no boot ID, so the file's
+// time is compared with the boot time. A variable so tests can answer.
+var markFromEarlierBoot = defaultMarkFromEarlierBoot
+
+func defaultMarkFromEarlierBoot() bool {
+	fi, err := os.Lstat(filepath.Join(rollbackDir, "pending"))
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "btime "); ok {
+			sec, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+			return err == nil && fi.ModTime().Before(time.Unix(sec, 0))
+		}
+	}
+	return false
+}
+
 // updateRunning says whether the helper is installing an update right
 // now. The service pulls the recover step in at every start, so the
 // helper's own "systemctl start" during an update runs it too; that is
@@ -990,7 +1014,7 @@ func helperRecover() error {
 	if err != nil {
 		return err
 	}
-	if updateRunning() {
+	if !markFromEarlierBoot() && updateRunning() {
 		// The helper started the new version itself and checks it: a
 		// rollback here would pull the binary away under it, and asking
 		// systemd to start the service from inside this step, which the

@@ -176,6 +176,8 @@ type helperFS struct {
 	dir      string
 	cmds     []string
 	updating bool // what updateRunning answers
+	// earlierBoot is what markFromEarlierBoot answers.
+	earlierBoot bool
 }
 
 func newHelperFS(t *testing.T) *helperFS {
@@ -190,12 +192,12 @@ func newHelperFS(t *testing.T) *helperFS {
 	for i, p := range saved {
 		old[i] = *p
 	}
-	oldRun, oldEuid, oldUpdating := run, geteuid, updateRunning
+	oldRun, oldEuid, oldUpdating, oldEarlier := run, geteuid, updateRunning, markFromEarlierBoot
 	t.Cleanup(func() {
 		for i, p := range saved {
 			*p = old[i]
 		}
-		run, geteuid, updateRunning = oldRun, oldEuid, oldUpdating
+		run, geteuid, updateRunning, markFromEarlierBoot = oldRun, oldEuid, oldUpdating, oldEarlier
 	})
 	stateDir = filepath.Join(h.dir, "state")
 	binPath = filepath.Join(h.dir, "bin", "learnsvc")
@@ -213,6 +215,7 @@ func newHelperFS(t *testing.T) *helperFS {
 		return nil
 	}
 	updateRunning = func() bool { return h.updating }
+	markFromEarlierBoot = func() bool { return h.earlierBoot }
 	return h
 }
 
@@ -309,7 +312,21 @@ func TestRecoverLeavesARunningUpdateAlone(t *testing.T) {
 	if len(h.cmds) != 0 {
 		t.Fatalf("recover ran commands during an update: %v", h.cmds)
 	}
+	// A mark from before a reboot is an interrupted update even while the
+	// helper runs for something else.
+	h.earlierBoot = true
+	if err := helperRecover(); err != nil {
+		t.Fatal(err)
+	}
+	if h.read(t, binPath) != "old binary" {
+		t.Fatal("an update cut short by a reboot was not rolled back")
+	}
 	// Once the helper is gone (it crashed), the next start rolls back.
+	if err := saveForRollback(state, "v0.4.6", "v0.4.7"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(binPath, []byte("new binary"), 0o755)
+	h.earlierBoot = false
 	h.updating = false
 	if err := helperRecover(); err != nil {
 		t.Fatal(err)
@@ -527,5 +544,28 @@ func TestUpdateRequestKind(t *testing.T) {
 		if got != want || (want == "") != (err != nil) {
 			t.Errorf("updateRequestKind(%q) = %q, %v; want %q", body, got, err, want)
 		}
+	}
+}
+
+// A mark written now is from this boot; one dated before the boot time is
+// from an earlier boot.
+func TestMarkFromEarlierBoot(t *testing.T) {
+	newHelperFS(t)
+	markFromEarlierBoot = defaultMarkFromEarlierBoot
+	if _, err := os.Stat("/proc/stat"); err != nil {
+		t.Skip("no /proc/stat")
+	}
+	p := filepath.Join(rollbackDir, "pending")
+	if markFromEarlierBoot() {
+		t.Fatal("no mark counted as an earlier boot's")
+	}
+	os.WriteFile(p, []byte("v0.4.6 v0.4.7\n"), 0o600)
+	if markFromEarlierBoot() {
+		t.Fatal("a mark written now counted as an earlier boot's")
+	}
+	old := time.Unix(86400, 0)
+	os.Chtimes(p, old, old)
+	if !markFromEarlierBoot() {
+		t.Fatal("a mark from 1970 counted as this boot's")
 	}
 }
