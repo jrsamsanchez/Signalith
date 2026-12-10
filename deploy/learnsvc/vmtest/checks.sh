@@ -183,5 +183,8 @@ fi
 # was built from this commit, so its recover step is the one under test).
 check "an update's own start of the service finishes" update_start_finishes
 check "an abandoned update is rolled back at the next start" crash_is_rolled_back
-check "the service answers after the update checks" sh -c "curl -fsS -m 10 http://127.0.0.1:8475/v1/up | grep -q '\"up\":true'"
+# The service was just started: give it a moment to listen.
+check "the service answers after the update checks" sh -c "for i in \$(seq 30); do curl -fsS -m 5 http://127.0.0.1:8475/v1/up | grep -q '\"up\":true' && exit 0; sleep 2; done; exit 1"
+echo "VMTEST note: learnsvc $(systemctl is-active learnsvc.service) after the update checks"
+journalctl -u learnsvc.service -u learnsvc-recover.service --no-pager -n 15 -o cat | grep -v '@' | sed 's/^/VMTEST log: /'
 finish "PASSED"
