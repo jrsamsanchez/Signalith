@@ -15,6 +15,7 @@ What it proves:
 - The setup code is on the login screen, and never on the serial line.
 - The service user can reach the mail port and nothing else; the server itself can fetch updates.
 - After a reboot everything is back, the first-boot script did not run again, and a new setup code is shown.
+- Updates: the start of the new version during an owner-page update finishes (the recover step leaves a running update to the helper instead of waiting on the service), and an update abandoned by a crashed helper is rolled back at the next start.
 - With a wrong signing key for Caddy, first boot stops, the login screen says where, and nothing is left running.
 
 What it cannot prove: anything that needs the real name and address (the Let's Encrypt certificate, mail delivery), passkeys, and Hetzner's "Reset root password". `prepare.py` lists the few lines it changes for the test.
