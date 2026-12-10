@@ -252,8 +252,10 @@ If the environment is made after a release was tagged, that release's run passed
 without asking anyone: open its **Learn server release** run, press **Re-run all
 jobs**, and approve.
 
-The outside watch (`.github/workflows/learn-watch.yml`) checks the server every 15
-minutes.
+The outside watch (`.github/workflows/learn-watch.yml`) is scheduled every 15
+minutes, but GitHub starts scheduled jobs when it has room: in this repository that
+has meant hours late, and in practice about one run a day. Count on the daily digest
+as the dependable signal, and on the watch as a second one.
 
 The first release that can build the server is the one after 0.4.5.
 
@@ -352,12 +354,12 @@ moved to Trash can still be taken out of Trash for 30 days.
 ## Runbook
 
 **GitHub opened a "Red on main: Learn server watch" issue, or the daily digest did
-not arrive.** A GitHub workflow checks the server from outside every 15 minutes and
-opens that issue once when it does not answer or its mail is stuck; it closes the
-issue when the server is fine again. GitHub turns that schedule off after 60 days
-without activity in the repository (and mails you); the digest is the second
-signal. A missing digest (it comes at 13:00 UTC) is the other
-sign. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
+not arrive.** A GitHub workflow checks the server from outside when GitHub runs its
+schedule (set to every 15 minutes, in practice often hours apart) and opens that
+issue once when the server does not answer or its mail is stuck; it closes the issue
+when the server is fine again. GitHub turns that schedule off after 60 days without
+activity in the repository (and mails you). A missing digest (it comes at 13:00 UTC)
+is the other sign, and the one to rely on. Open `https://learn.signalith.io/v1/up`: no answer means the server is down
 (restart it in the Hetzner Console); `"mail_ok":false` means mail is stuck (check the
 mail account's app password on the owner page).
 
