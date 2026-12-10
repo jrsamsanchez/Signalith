@@ -295,8 +295,7 @@ login and password made for Signalith that nobody needs to see. Then wait for it
 turn on **Also scan with OpenVAS** for a network. [Adding OpenVAS for deeper
 scans](docker.md#adding-openvas-for-deeper-scans) has the details.
 
-**On a server installed from the Linux packages, it is one step too** (from the release
-after 0.4.7), once Docker (with
+**On a server installed from the Linux packages, it is one step too** (0.4.8 or later), once Docker (with
 its Compose plugin) is installed there:
 
 ```sh

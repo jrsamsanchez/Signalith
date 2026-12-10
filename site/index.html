@@ -44,7 +44,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.4.7",
+      "softwareVersion": "0.4.8",
       "keywords": "SIEM, open source SIEM, security monitoring, log management, threat detection, Sigma rules, MITRE ATT&CK, OpenSearch, Fluent Bit, risk-based alerting, AI",
       "featureList": ["Pipe-style search language and plain-English questions", "More than 3,900 tested SigmaHQ and Splunk Security Content detection rules", "Findings queue, risk-based alerting and investigation cases", "Threat intel feeds and vulnerability scanning", "Investigate with AI and a read-only MCP server for AI tools", "HTTPS, encryption, roles, single sign-on and audit logging by default"],
       "sameAs": ["https://github.com/jrsamsanchez/Signalith"],
@@ -547,7 +547,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
 
       <div class="start__panel" role="tabpanel" id="sp-windows" aria-labelledby="s-windows" hidden>
         <ol class="steps">
-          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.7/signalith-0.4.7-x64.msi">signalith-0.4.7-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest">latest release</a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
+          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.8/signalith-0.4.8-x64.msi">signalith-0.4.8-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest">latest release</a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
           <li><p>Double-click it and follow the steps. It downloads and sets up OpenSearch 3.9 on this computer, then installs and starts the <b>Signalith</b> and <b>SignalithOpenSearch</b> services, each under its own account. The first install downloads about 1 GB.</p></li>
           <li><p>Open a new PowerShell as Administrator and show the admin password, then open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning.</p>
 <div class="code"><pre><code>signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Windows password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
