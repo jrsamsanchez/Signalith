@@ -34,10 +34,6 @@ Ideas and requests are welcome as
 :   Installs outside the lab running for 30 days, and a published false-positive rate
     for the starter rule set on a real network.
 
-**The next release**
-:   Finished and waiting for the next release: one-step OpenVAS on servers installed from
-    the Linux packages (see [Vulnerabilities](vulnerabilities.md)).
-
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a
@@ -117,6 +113,12 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.4.8**
+
+- Course sign-up server updates that finish instead of hanging, and **Check for updates
+  now** on its owner page. The Docker quick start's OpenVAS add-on starts again (it had
+  pinned Greenbone feed images that Greenbone deletes after a day).
 
 **Released in 0.4.7**
 
