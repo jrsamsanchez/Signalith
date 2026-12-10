@@ -909,6 +909,14 @@ func validUnit(u string) bool {
 // start the service again. With nothing saved it only restarts it.
 func rollBack(state *os.Root) error {
 	run("systemctl", "stop", "learnsvc.service")
+	err := restoreSaved(state)
+	return errors.Join(err, run("systemctl", "start", "learnsvc.service"))
+}
+
+// restoreSaved puts the saved binary and database back, if an update left
+// them, and drops the hold. It starts and stops nothing: the recover step
+// calls it while systemd holds the service's start until it is done.
+func restoreSaved(state *os.Root) error {
 	var err error
 	if _, perr := os.Lstat(filepath.Join(rollbackDir, "pending")); perr == nil {
 		err = copyFile(filepath.Join(rollbackDir, "learnsvc"), binPath)
@@ -930,11 +938,33 @@ func rollBack(state *os.Root) error {
 	if err != nil {
 		note("A rollback failed: " + err.Error() + ". The saved copy is kept in " + rollbackDir + ".")
 	}
-	return errors.Join(err, run("systemctl", "start", "learnsvc.service"))
+	return err
 }
 
-// helperRecover runs at boot before the service: an update that a reboot
-// or a crash interrupted is rolled back.
+// updateRunning says whether the helper is installing an update right
+// now. The service pulls the recover step in at every start, so the
+// helper's own "systemctl start" during an update runs it too; that is
+// not an interrupted update and must be left to the helper. It asks
+// systemd only for a unit's state, which never waits on a job. A variable
+// so tests can answer.
+var updateRunning = func() bool {
+	out, err := exec.Command("systemctl", "show", "-p", "ActiveState", "--value", "learnsvc-helper.service").Output()
+	if err != nil {
+		// Unknown: leave the saved copy alone rather than undo an update
+		// that may be under way. The next boot decides.
+		return true
+	}
+	switch strings.TrimSpace(string(out)) {
+	case "inactive", "failed":
+		return false
+	}
+	return true
+}
+
+// helperRecover runs before every start of the service (at boot, and
+// whenever the service is started): an update that a reboot or a crash
+// interrupted is rolled back. It never asks systemd to start or stop the
+// service, which waits for it.
 func helperRecover() error {
 	if geteuid() != 0 {
 		return errors.New("the helper runs as root")
@@ -960,8 +990,16 @@ func helperRecover() error {
 	if err != nil {
 		return err
 	}
+	if updateRunning() {
+		// The helper started the new version itself and checks it: a
+		// rollback here would pull the binary away under it, and asking
+		// systemd to start the service from inside this step, which the
+		// service waits for, would never finish.
+		return nil
+	}
 	from, to, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
-	err = rollBack(state)
+	// The service is not running: systemd starts it once this step ends.
+	err = restoreSaved(state)
 	if err == nil {
 		note("An update to " + to + " was interrupted and was rolled back to " + from + ".")
 	}

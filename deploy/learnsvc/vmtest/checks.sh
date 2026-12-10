@@ -7,7 +7,7 @@
 # otherwise check by hand on the server's console, and reports on the
 # serial line, which the runner records. It never prints the setup code.
 set -u
-mode=$1    # boot1, boot2 or wrongkey
+mode=$1    # boot1, boot2, wrongkey or emulate-update
 exec >/dev/ttyS0 2>&1
 bad=0
 ok() { echo "VMTEST ok: $1"; }
@@ -43,6 +43,50 @@ listeners_ok() {
   echo "$out" | awk '{a=$4; p=a; sub(/.*:/,"",p); h=a; sub(/:[^:]*$/,"",h);
     lo = (h ~ /^127\./ || h == "[::1]" || h ~ /%lo$/);
     if (p == 22 || p == 80 || (!lo && p != 443)) bad=1 } END { exit bad }'
+}
+
+rb=/var/lib/learnsvc-rollback
+# save_like_update: what the helper saves before it swaps the binary: the
+# database, the binary, and last the "pending" mark. The service is stopped.
+save_like_update() {
+  install -d -m 0700 "$rb" &&
+  cp /var/lib/learnsvc/learn.db "$rb/learn.db" && chmod 600 "$rb/learn.db" &&
+  cp /usr/local/bin/learnsvc "$rb/learnsvc" &&
+  printf 'v0.0.1 v0.0.2\n' > "$rb/pending" && chmod 600 "$rb/pending"
+}
+if [ "$mode" = emulate-update ]; then
+  # Runs as learnsvc-helper.service (a test drop-in replaces its command):
+  # the steps an update takes around the new binary's start. Starting the
+  # service pulls in the recover step, which must leave a running update
+  # alone and must not wait on the service.
+  exec >>/run/learnsvc-vmtest-emulate.log 2>&1
+  systemctl stop learnsvc.service || exit 1
+  save_like_update || exit 1
+  timeout 90 systemctl start learnsvc.service || { echo "start did not finish"; exit 1; }
+  test -e "$rb/pending" || { echo "recover rolled back a running update"; exit 1; }
+  rm -f "$rb/pending" "$rb/learn.db" "$rb/learnsvc"
+  echo "emulated update finished"
+  exit 0
+fi
+# update_start_finishes: the helper's own "systemctl start" during an
+# update finishes, and the update is left to the helper.
+update_start_finishes() {
+  local d=/run/systemd/system/learnsvc-helper.service.d r
+  mkdir -p "$d"
+  printf '[Service]\nExecStart=\nExecStart=/usr/local/sbin/learnsvc-vmtest emulate-update\n' > "$d/vmtest.conf"
+  systemctl daemon-reload
+  timeout 150 systemctl start learnsvc-helper.service; r=$?
+  rm -rf "$d"; systemctl daemon-reload
+  sed 's/^/VMTEST emulate: /' /run/learnsvc-vmtest-emulate.log 2>/dev/null
+  [ "$r" -eq 0 ] && systemctl is-active -q learnsvc.service
+}
+# crash_is_rolled_back: an update left pending with no helper running (it
+# crashed) is undone at the next start of the service, which then runs.
+crash_is_rolled_back() {
+  systemctl stop learnsvc.service && save_like_update || return 1
+  timeout 90 systemctl start learnsvc.service || return 1
+  ! test -e "$rb/pending" && systemctl is-active -q learnsvc.service &&
+    grep -q 'v0.0.2 was interrupted and was rolled back to v0.0.1' /var/lib/learnsvc/helper-note
 }
 
 if [ "$mode" = wrongkey ]; then
@@ -135,4 +179,9 @@ if [ "$mode" = boot1 ]; then
   systemctl reboot
   exit 0
 fi
+# Updates: the start steps an owner-page update takes (the service itself
+# was built from this commit, so its recover step is the one under test).
+check "an update's own start of the service finishes" update_start_finishes
+check "an abandoned update is rolled back at the next start" crash_is_rolled_back
+check "the service answers after the update checks" sh -c "curl -fsS -m 10 http://127.0.0.1:8475/v1/up | grep -q '\"up\":true'"
 finish "PASSED"

@@ -173,8 +173,9 @@ func TestTouchesLearnsvc(t *testing.T) {
 // helperFS points every helper path into a temporary folder and records
 // the system commands instead of running them.
 type helperFS struct {
-	dir  string
-	cmds []string
+	dir      string
+	cmds     []string
+	updating bool // what updateRunning answers
 }
 
 func newHelperFS(t *testing.T) *helperFS {
@@ -189,12 +190,12 @@ func newHelperFS(t *testing.T) *helperFS {
 	for i, p := range saved {
 		old[i] = *p
 	}
-	oldRun, oldEuid := run, geteuid
+	oldRun, oldEuid, oldUpdating := run, geteuid, updateRunning
 	t.Cleanup(func() {
 		for i, p := range saved {
 			*p = old[i]
 		}
-		run, geteuid = oldRun, oldEuid
+		run, geteuid, updateRunning = oldRun, oldEuid, oldUpdating
 	})
 	stateDir = filepath.Join(h.dir, "state")
 	binPath = filepath.Join(h.dir, "bin", "learnsvc")
@@ -211,6 +212,7 @@ func newHelperFS(t *testing.T) *helperFS {
 		h.cmds = append(h.cmds, name+" "+strings.Join(args, " "))
 		return nil
 	}
+	updateRunning = func() bool { return h.updating }
 	return h
 }
 
@@ -260,6 +262,11 @@ func TestInterruptedUpdateIsRolledBackAtBoot(t *testing.T) {
 	if n := h.read(t, filepath.Join(stateDir, "helper-note")); !strings.Contains(n, "v0.4.7 was interrupted and was rolled back to v0.4.6") {
 		t.Fatalf("note = %q", n)
 	}
+	// The service waits for the recover step, so the step itself never
+	// asks systemd to start or stop it: that would wait forever.
+	if len(h.cmds) != 0 {
+		t.Fatalf("recover ran commands: %v", h.cmds)
+	}
 	// With nothing pending, recover only clears a stale hold.
 	writeOwned(state, holdName, nil)
 	if err := helperRecover(); err != nil {
@@ -267,6 +274,48 @@ func TestInterruptedUpdateIsRolledBackAtBoot(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(stateDir, holdName)); err == nil {
 		t.Fatal("a stale hold was kept")
+	}
+}
+
+// During an update the helper starts the new version itself, and the
+// service pulls the recover step in at that start. The step must then
+// leave everything to the helper: no rollback under it, no systemd calls.
+func TestRecoverLeavesARunningUpdateAlone(t *testing.T) {
+	h := newHelperFS(t)
+	os.WriteFile(binPath, []byte("old binary"), 0o755)
+	os.WriteFile(filepath.Join(stateDir, "learn.db"), []byte("old db"), 0o600)
+	state, err := openState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	if err := saveForRollback(state, "v0.4.6", "v0.4.7"); err != nil {
+		t.Fatal(err)
+	}
+	writeOwned(state, holdName, nil)
+	os.WriteFile(binPath, []byte("new binary"), 0o755)
+	h.updating = true
+	if err := helperRecover(); err != nil {
+		t.Fatal(err)
+	}
+	if h.read(t, binPath) != "new binary" {
+		t.Fatal("recover rolled back an update the helper is still checking")
+	}
+	for _, kept := range []string{filepath.Join(rollbackDir, "pending"), filepath.Join(rollbackDir, "learnsvc"), filepath.Join(stateDir, holdName)} {
+		if _, err := os.Lstat(kept); err != nil {
+			t.Errorf("%s removed during an update: %v", kept, err)
+		}
+	}
+	if len(h.cmds) != 0 {
+		t.Fatalf("recover ran commands during an update: %v", h.cmds)
+	}
+	// Once the helper is gone (it crashed), the next start rolls back.
+	h.updating = false
+	if err := helperRecover(); err != nil {
+		t.Fatal(err)
+	}
+	if h.read(t, binPath) != "old binary" {
+		t.Fatal("an update the helper abandoned was not rolled back")
 	}
 }
 
