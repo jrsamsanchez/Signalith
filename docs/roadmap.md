@@ -34,6 +34,10 @@ Ideas and requests are welcome as
 :   Installs outside the lab running for 30 days, and a published false-positive rate
     for the starter rule set on a real network.
 
+**The next release**
+:   Finished and waiting for the next release: one-step OpenVAS on servers installed from
+    the Linux packages (see [Vulnerabilities](vulnerabilities.md)).
+
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a
