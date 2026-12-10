@@ -42,6 +42,24 @@ contents:
     dst: /usr/share/signalith/agents/
     file_info:
       mode: 0644
+  # OpenVAS, added with: sudo sh /usr/share/signalith/openvas/setup.sh
+  # (deploy/linux/openvas-setup.sh; it needs Docker).
+  - src: ./openvas/greenbone.yml
+    dst: /usr/share/signalith/openvas/greenbone.yml
+    file_info:
+      mode: 0644
+  - src: ./openvas/openvas-login.sh
+    dst: /usr/share/signalith/openvas/openvas-login.sh
+    file_info:
+      mode: 0644
+  - src: ./openvas/start-gvmd.sh
+    dst: /usr/share/signalith/openvas/start-gvmd.sh
+    file_info:
+      mode: 0644
+  - src: ./openvas/setup.sh
+    dst: /usr/share/signalith/openvas/setup.sh
+    file_info:
+      mode: 0755
   - src: ./LICENSE
     dst: /usr/share/doc/signalith/LICENSE
   - src: ./NOTICE

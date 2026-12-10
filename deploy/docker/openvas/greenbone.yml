@@ -8,13 +8,15 @@
 # Used by docker-compose.openvas.yml (the quick start's OpenVAS add-on)
 # and by the weekly OpenVAS check in CI (deploy/ci/greenbone/compose.yaml).
 # Greenbone's images are open source (GPL and AGPL) and come from
-# Greenbone's own registry; Signalith does not copy or ship them. Each is
-# pinned by digest, so an "up" runs exactly what the weekly CI check ran;
-# the feed images (vulnerability tests, SCAP and CERT data) move to newer
-# digests with Signalith's updates.
+# Greenbone's own registry; Signalith does not copy or ship them. The
+# programs (gvmd, the scanner, PostgreSQL, Redis) and the feed's signing
+# key (gpg-data) are pinned by digest. The feed images (vulnerability
+# tests, SCAP and CERT data) are not: Greenbone publishes a new one every
+# day and removes the old digests, so a pinned one stops downloading.
+# The scanner checks the tests against the pinned signing key.
 services:
   vulnerability-tests:
-    image: registry.community.greenbone.net/community/vulnerability-tests:latest@sha256:2d9933f7575260a0506f65bb024dde44b266dc22a1fd0dbd119aaba6c03533dc
+    image: registry.community.greenbone.net/community/vulnerability-tests:latest
     networks: [greenbone]
     environment:
       FEED_RELEASE: "24.10"
@@ -23,7 +25,7 @@ services:
       - vt_data_vol:/mnt
 
   notus-data:
-    image: registry.community.greenbone.net/community/notus-data:latest@sha256:2887d7697883c8cb9e9f45c06e82fee69484fad74e228604cef9be62ef88d6b2
+    image: registry.community.greenbone.net/community/notus-data:latest
     networks: [greenbone]
     environment:
       KEEP_ALIVE: 1
@@ -31,7 +33,7 @@ services:
       - notus_data_vol:/mnt
 
   scap-data:
-    image: registry.community.greenbone.net/community/scap-data:latest@sha256:84c0c1359e964d1e3098ae8be8da55fcaeaa935d06f90e7537ed0b263743ebf4
+    image: registry.community.greenbone.net/community/scap-data:latest
     networks: [greenbone]
     environment:
       KEEP_ALIVE: 1
@@ -39,7 +41,7 @@ services:
       - scap_data_vol:/mnt
 
   cert-bund-data:
-    image: registry.community.greenbone.net/community/cert-bund-data:latest@sha256:45ef5d6031620de80b7eb4648326bd9e2e2793aa7987483f37b07bd2a5eb9a36
+    image: registry.community.greenbone.net/community/cert-bund-data:latest
     networks: [greenbone]
     environment:
       KEEP_ALIVE: 1
@@ -47,7 +49,7 @@ services:
       - cert_data_vol:/mnt
 
   dfn-cert-data:
-    image: registry.community.greenbone.net/community/dfn-cert-data:latest@sha256:ce6304c8b24dc7597a7a6e4ca384af12074e4bb18610ce144cace83f290299e3
+    image: registry.community.greenbone.net/community/dfn-cert-data:latest
     networks: [greenbone]
     environment:
       KEEP_ALIVE: 1
@@ -58,7 +60,7 @@ services:
         condition: service_healthy
 
   data-objects:
-    image: registry.community.greenbone.net/community/data-objects:latest@sha256:924dea4b31bb2f1d640a761b415e790de3ba6132a71459b3688748057d64c1f0
+    image: registry.community.greenbone.net/community/data-objects:latest
     networks: [greenbone]
     environment:
       FEED_RELEASE: "24.10"
@@ -67,7 +69,7 @@ services:
       - data_objects_vol:/mnt
 
   report-formats:
-    image: registry.community.greenbone.net/community/report-formats:latest@sha256:8fb7d104ab0eb301a190dfb51480caa4a6dec6e2ff9ed024854943930ff33d72
+    image: registry.community.greenbone.net/community/report-formats:latest
     networks: [greenbone]
     environment:
       FEED_RELEASE: "24.10"
@@ -124,6 +126,11 @@ services:
   openvas-login:
     image: registry.community.greenbone.net/community/gvmd:stable@sha256:ac6038804a1c6ab7f8aa6138377b1a742ceaf92ea8783a0f153715a52362c3ed
     user: "0:0"
+    environment:
+      # Who may read the password file: Signalith's user. 65532 in the
+      # Docker quick start; deploy/linux/openvas-setup.sh sets the
+      # package's signalith user.
+      SIGNALITH_OPENVAS_OWNER: ${SIGNALITH_OPENVAS_OWNER:-65532:65532}
     entrypoint: ["sh", "-c", "tr -d '\\r' < /signalith/openvas-login.sh > /tmp/openvas-login.sh && exec sh /tmp/openvas-login.sh"]
     network_mode: none
     cap_drop:

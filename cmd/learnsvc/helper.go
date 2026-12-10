@@ -237,12 +237,35 @@ func helperRun(log *slog.Logger) error {
 		}
 		return nil
 	}
-	if _, ok, err := takeRequest(req, "update", 0); err != nil {
+	if b, ok, err := takeRequest(req, "update", 16); err != nil {
 		log.Error("update request", "err", err)
 	} else if ok {
+		kind, err := updateRequestKind(b)
+		if err != nil {
+			log.Error("update request", "err", err)
+			return nil
+		}
+		if kind == "check" {
+			// "Check for updates now" on the owner page: the same check
+			// as the daily timer, nothing installed.
+			return helperCheck(log)
+		}
 		return update(log)
 	}
 	return nil
+}
+
+// updateRequestKind reads an update request: empty asks to install the
+// offered release, "check" only to look for one now. Anything else is
+// refused, so the request file carries no other meaning.
+func updateRequestKind(b []byte) (string, error) {
+	switch strings.TrimSpace(string(b)) {
+	case "":
+		return "install", nil
+	case "check":
+		return "check", nil
+	}
+	return "", errors.New("unknown update request")
 }
 
 // restore installs a restored bundle, only on a server that has never
@@ -644,11 +667,43 @@ func newer(ctx context.Context, cur string) (string, error) {
 	return latest, nil
 }
 
+// rootLocked reports whether root's password is locked; tests replace it.
+var rootLocked = func() (bool, error) {
+	out, err := exec.Command("passwd", "-S", "root").Output()
+	f := strings.Fields(string(out))
+	if err != nil || len(f) < 2 {
+		return false, fmt.Errorf("passwd -S root: %v", err)
+	}
+	return f[1] == "L", nil
+}
+
+// rootLockWarning is the owner's daily alarm for the one change the setup
+// checks cannot see: root's password being set again after setup (a
+// provider's "reset root password" or rescue system does that). It is
+// empty before setup has finished and while root is locked.
+func rootLockWarning() string {
+	if _, err := os.Lstat(latchFile); err != nil {
+		return ""
+	}
+	locked, err := rootLocked()
+	switch {
+	case err != nil:
+		return "WARNING: the daily check could not tell whether root's password is still locked (" + err.Error() + ")."
+	case !locked:
+		return "WARNING: root's password is NO LONGER LOCKED on the server. If you did not reset it yourself just now, treat the server as broken into: pause sign-ups and follow the runbook (rebuild without restore)."
+	}
+	return ""
+}
+
 // helperCheck runs daily: it records the version on offer in a root-owned
 // file that the owner page shows with its release notes and an Update
 // button.
 func helperCheck(log *slog.Logger) error {
 	syncLatch()
+	if msg := rootLockWarning(); msg != "" {
+		log.Warn(msg)
+		note(msg)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	v, err := newer(ctx, version())

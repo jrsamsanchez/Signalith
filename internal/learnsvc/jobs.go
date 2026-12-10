@@ -265,6 +265,7 @@ func (j *Jobs) Digest(ctx context.Context) error {
 	if w := j.packageWarning(ctx, now); w != "" {
 		b.WriteString("\nWARNING: " + w + "\n")
 	}
+	fmt.Fprintf(&b, "\nCourse pass key id: %s (the course pages must list exactly this id)\n", j.Keys.PassKeyID())
 	fmt.Fprintf(&b, "\nEvent log: %d entries, head %s\nCompare the head with yesterday's digest if anything looks wrong.\n", entries, head)
 	return j.Store.Tx(ctx, func(tx *sql.Tx) error {
 		if now.UTC().Weekday() == time.Monday {
@@ -308,6 +309,15 @@ func RequestUpdate(requests string) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(requests, "update"), nil, 0o600)
+}
+
+// RequestUpdateCheck asks the root helper to look for a newer release now,
+// as its daily timer does; it installs nothing.
+func RequestUpdateCheck(requests string) error {
+	if err := os.MkdirAll(requests, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(requests, "update"), []byte("check\n"), 0o600)
 }
 
 // OwnerMailWaiting counts owner mails that failed at least once.

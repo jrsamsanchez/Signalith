@@ -35,8 +35,8 @@ Ideas and requests are welcome as
     for the starter rule set on a real network.
 
 **The next release**
-:   Finished and waiting for the next release: [Vigil](vulnerabilities.md#scanning-with-vigil-in-place-of-nmap)
-    scans in place of Nmap where it is installed, and Vigil's own results taken in over HEC.
+:   Finished and waiting for the next release: one-step OpenVAS on servers installed from
+    the Linux packages (see [Vulnerabilities](vulnerabilities.md)).
 
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
@@ -117,6 +117,12 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.4.7**
+
+- [Vigil](vulnerabilities.md#scanning-with-vigil-in-place-of-nmap) scans in place of Nmap
+  where it is installed, Vigil's own results taken in over HEC, and a practical final exam
+  and completion badge for the course sign-up server (off until its owner turns them on).
 
 **Released in 0.4.6**
 

@@ -13,7 +13,8 @@
 #   - makes the user signalith with the role User, not Admin, with a
 #     random password gvmd makes itself, and
 #   - writes that password to /run/signalith-openvas/password, readable
-#     only by Signalith's user (65532), the file
+#     only by Signalith's user (65532 in Docker; SIGNALITH_OPENVAS_OWNER,
+#     uid:gid, for a server installed from the Linux packages), the file
 #     SIGNALITH_OPENVAS_PASSWORD_FILE names.
 #
 # No password is ever on a command line: gvmd --create-user given no
@@ -23,6 +24,11 @@
 # password.
 set -eu
 
+reader=${SIGNALITH_OPENVAS_OWNER:-65532:65532}
+if ! printf '%s\n' "$reader" | grep -qx '[0-9]\{1,10\}:[0-9]\{1,10\}'; then
+  echo "SIGNALITH_OPENVAS_OWNER must be uid:gid in numbers, not $reader" >&2
+  exit 1
+fi
 out=/run/signalith-openvas
 file=$out/password
 name=signalith
@@ -81,6 +87,6 @@ printf '%s' "$pw" >"$file.new"
 # chmod before chown: once the file is Signalith's, root without
 # CAP_FOWNER may no longer change its mode.
 chmod 400 "$file.new"
-chown 65532:65532 "$file.new"
+chown "$reader" "$file.new"
 mv -f "$file.new" "$file"
 echo "Made Signalith's OpenVAS login, signalith, and its password file"

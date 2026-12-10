@@ -55,6 +55,12 @@ if [ "$mode" = wrongkey ]; then
   done
   refuse "the service was not built" test -e /usr/local/bin/learnsvc
   check "root is locked" root_locked
+# The daily root check (learnsvc-check.service) warns the owner when root is
+# unlocked after setup; its sandbox must be able to read the lock state.
+check "the daily check's sandbox can read root's lock state" systemd-run --quiet --wait --pipe \
+  -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes \
+  -p ProtectKernelModules=yes -p ProtectKernelLogs=yes -p ProtectControlGroups=yes \
+  sh -c '[ "$(passwd -S root | cut -d" " -f2)" = L ]'
   check "no SSH server process" no_sshd
   finish "PASSED wrongkey"
 fi
@@ -93,6 +99,12 @@ echo "VMTEST note: $(systemd-analyze security learnsvc.service --no-pager 2>/dev
 
 check "listeners: 443 only from outside, nothing on 22 or 80" listeners_ok
 check "root is locked" root_locked
+# The daily root check (learnsvc-check.service) warns the owner when root is
+# unlocked after setup; its sandbox must be able to read the lock state.
+check "the daily check's sandbox can read root's lock state" systemd-run --quiet --wait --pipe \
+  -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes \
+  -p ProtectKernelModules=yes -p ProtectKernelLogs=yes -p ProtectControlGroups=yes \
+  sh -c '[ "$(passwd -S root | cut -d" " -f2)" = L ]'
 check "no SSH server process" no_sshd
 refuse "the SSH server cannot be started" systemctl start ssh.service
 check "the serial login is masked" test "$(systemctl is-enabled serial-getty@ttyS0.service 2>/dev/null)" = masked

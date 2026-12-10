@@ -6,7 +6,12 @@ name: Pins
 # - the Signalith image the load balancer lab runs
 #   (deploy/docker/docker-compose.cluster.yml), which must be the latest
 #   release. After a release, run .github/scripts/pin-cluster-image.sh
-#   <version> and commit the change (docs/releasing.md).
+#   <version> and commit the change (docs/releasing.md);
+# - the Greenbone images of the Docker quick start's OpenVAS add-on
+#   (deploy/docker/openvas/greenbone.yml). The log shows the diff that
+#   moves every pin to its tag's current digest; the job fails when a
+#   program image (not just the daily feed) is behind. Apply it with
+#   .github/scripts/pin-greenbone-images.sh.
 on:
   schedule:
     - cron: '23 6 * * 1'
@@ -47,3 +52,13 @@ jobs:
           fi
           grep -q "signalith:$latest@sha256:[0-9a-f]\{64\}}" deploy/docker/docker-compose.cluster.yml ||
             { echo "::error::the lab's image is not pinned by digest. Run: .github/scripts/pin-cluster-image.sh $latest"; exit 1; }
+
+  greenbone-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The OpenVAS add-on's Greenbone images are current
+        run: sh .github/scripts/pin-greenbone-images.sh -check

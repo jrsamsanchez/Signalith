@@ -45,7 +45,7 @@ if grep -aq 'setup code (works until' serial.log; then
 fi
 want="VMTEST RESULT: PASSED"
 if [ "$mode" = wrongkey ]; then want="VMTEST RESULT: PASSED wrongkey"; fi
-if ! tr -d '\r' < serial.log | grep -aqx "$want" || grep -aq 'VMTEST FAIL' serial.log; then
+if ! tr -d '\r' < serial.log | grep -ax "$want" >/dev/null || grep -aq 'VMTEST FAIL' serial.log; then
   echo "run.sh: the VM test did not pass"
   exit 1
 fi
