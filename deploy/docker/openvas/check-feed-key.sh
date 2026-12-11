@@ -31,6 +31,13 @@ fail() {
 command -v gpg >/dev/null 2>&1 || fail "gpg is not in this image"
 [ -d "$keyring" ] || fail "no keyring at $keyring (gpg-data did not run)"
 
+# Options that change what the scanner trusts beyond the keyring's keys.
+for conf in "$keyring/gpg.conf" "$keyring/common.conf"; do
+  if [ -f "$conf" ] && grep -Eq '^[[:space:]]*(trust-model|keyring|primary-keyring|no-default-keyring)([[:space:]]|$)' "$conf"; then
+    fail "$conf sets trust-model or keyring options"
+  fi
+done
+
 # gpg needs to write lock files, and the keyring stays read-only.
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT

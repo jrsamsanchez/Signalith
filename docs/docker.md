@@ -143,8 +143,9 @@ How it is set up:
   (`deploy/docker/openvas/check-feed-key.sh`) makes sure the keyring holds that one key
   and nothing else, by its fingerprint as Greenbone publishes it
   (`8AE4BE429B60A59B311C2E739823FAA60ED1E580`). If it does not match, the scanner does
-  not start. Greenbone's programs and the other feed data (SCAP, CERT, report formats)
-  are trusted as they come from Greenbone's registry.
+  not start. This pins the feed's signing key; it does not verify the registry itself.
+  Greenbone's programs, including the one that runs this check, and the other feed data
+  (SCAP, CERT, report formats) are trusted as they come from Greenbone's registry.
 - Greenbone runs on a Docker network of its own and publishes no port. Signalith reaches
   gvmd only through its socket, in a volume that only the two of them mount.
 - There is no `admin`/`admin` login. gvmd's feed owner, `admin`, gets a random password
