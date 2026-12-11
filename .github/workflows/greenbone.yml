@@ -112,7 +112,7 @@ jobs:
         if: failure() || cancelled()
         run: |
           $COMPOSE ps -a
-          for s in openvas-login gvmd ospd-openvas openvasd pg-gvm; do echo "::group::$s"; $COMPOSE logs --tail 300 $s; echo "::endgroup::"; done
+          for s in feed-key-check openvas-login gvmd ospd-openvas openvasd pg-gvm; do echo "::group::$s"; $COMPOSE logs --tail 300 $s; echo "::endgroup::"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
