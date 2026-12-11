@@ -112,9 +112,10 @@ OpenVAS loads its tests for about 40 minutes the first time. **Settings > Scanne
 "still loading its feed" until then. Then edit a network on the **Vulnerabilities** page
 and turn on **Also scan with OpenVAS**.
 
-If the download stops with `not found` for an image such as `notus-data`, your copy of
-the add-on is from Signalith 0.4.6 or 0.4.7, which pinned Greenbone's daily feed images
-to versions Greenbone has since removed. Run `git pull`, then the command again. If
+If the download stops with `not found` for an image such as `notus-data` or `pg-gvm`,
+your copy of the add-on is from Signalith 0.4.6, 0.4.7 or 0.4.8, which pinned Greenbone's
+images to exact versions that Greenbone has since removed. Run `git pull`, then the
+command again. If
 `git pull` says you are not on a branch, you checked out a release tag: run
 `git checkout main` first.
 
@@ -128,12 +129,14 @@ A command with only the first file leaves OpenVAS out.
 
 How it is set up:
 
-- Greenbone's images come from Greenbone's own registry. They are open source (GPL and
-  AGPL), and Signalith does not copy or ship them. Greenbone's programs and the key
-  that signs its feed are pinned to the exact versions Signalith's OpenVAS check ran.
-  The feed of vulnerability tests is not pinned, because Greenbone publishes a new one
-  every day and removes the old ones. To get the newest tests, run the command above
-  with `pull` in place of `up -d`, then with `up -d` again.
+- Greenbone's images come from Greenbone's own registry over HTTPS. They are open source
+  (GPL and AGPL), and Signalith does not copy or ship them. They use the same tags as
+  Greenbone's own setup (`stable` for its programs, `latest` for its feed), not exact
+  versions: Greenbone replaces the images behind its tags often and removes the old
+  ones within days, so an exact version soon stops downloading. Signalith's CI checks
+  every week that each tag still downloads and scans with them. To get Greenbone's
+  newest programs and tests, run the command above with `pull` in place of `up -d`,
+  then with `up -d` again.
 - Greenbone runs on a Docker network of its own and publishes no port. Signalith reaches
   gvmd only through its socket, in a volume that only the two of them mount.
 - There is no `admin`/`admin` login. gvmd's feed owner, `admin`, gets a random password
