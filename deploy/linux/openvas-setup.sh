@@ -19,8 +19,8 @@
 #   - gives gvmd's socket and that file to Signalith with a systemd
 #     drop-in (signalith.service.d/openvas.conf), and restarts Signalith.
 #
-# Run it again after an update of Signalith to move to the Greenbone
-# images that version pins. To take OpenVAS away again:
+# Run it again to move to Greenbone's newest images. To take OpenVAS
+# away again:
 #
 #   sudo sh /usr/share/signalith/openvas/setup.sh -remove
 #

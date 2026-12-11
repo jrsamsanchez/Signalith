@@ -8,12 +8,13 @@
 # Used by docker-compose.openvas.yml (the quick start's OpenVAS add-on)
 # and by the weekly OpenVAS check in CI (deploy/ci/greenbone/compose.yaml).
 # Greenbone's images are open source (GPL and AGPL) and come from
-# Greenbone's own registry; Signalith does not copy or ship them. The
-# programs (gvmd, the scanner, PostgreSQL, Redis) and the feed's signing
-# key (gpg-data) are pinned by digest. The feed images (vulnerability
-# tests, SCAP and CERT data) are not: Greenbone publishes a new one every
-# day and removes the old digests, so a pinned one stops downloading.
-# The scanner checks the tests against the pinned signing key.
+# Greenbone's own registry over HTTPS; Signalith does not copy or ship
+# them. They use the same tags as Greenbone's own compose file (stable for
+# the programs, latest for the feed) and are NOT pinned by digest:
+# Greenbone republishes its tags often and removes the old digests within
+# days, so a pinned image soon stops downloading (Signalith 0.4.6 to 0.4.8
+# pinned them and broke). The weekly check in CI makes sure every tag
+# still downloads, and the OpenVAS workflow scans with them.
 services:
   vulnerability-tests:
     image: registry.community.greenbone.net/community/vulnerability-tests:latest
@@ -81,13 +82,13 @@ services:
         condition: service_healthy
 
   gpg-data:
-    image: registry.community.greenbone.net/community/gpg-data:latest@sha256:a77ed07a7ec9111aaab272c5434199f8ce07cfa57347488bc59dd2c9059fd228
+    image: registry.community.greenbone.net/community/gpg-data:latest
     networks: [greenbone]
     volumes:
       - gpg_data_vol:/mnt
 
   redis-server:
-    image: registry.community.greenbone.net/community/redis-server:latest@sha256:6da6a7c7221aa3ab231961fd6ca001d552b6a2c7727ac6201c6d8a360baa963a
+    image: registry.community.greenbone.net/community/redis-server:latest
     networks: [greenbone]
     deploy:
       restart_policy:
@@ -96,7 +97,7 @@ services:
       - redis_socket_vol:/run/redis/
 
   pg-gvm:
-    image: registry.community.greenbone.net/community/pg-gvm:stable@sha256:a18d9e2f0cbba7839e65547a2331ce8f984500e8c4fbe91d08f9a48036d03fa2
+    image: registry.community.greenbone.net/community/pg-gvm:stable
     networks: [greenbone]
     deploy:
       restart_policy:
@@ -109,7 +110,7 @@ services:
         condition: service_completed_successfully
 
   pg-gvm-migrator:
-    image: registry.community.greenbone.net/community/pg-gvm-migrator:stable@sha256:8fc1cc11cac0481674527e01ec7610a8195110cf117d700bd47fe3af7012b34d
+    image: registry.community.greenbone.net/community/pg-gvm-migrator:stable
     networks: [greenbone]
     deploy:
       restart_policy:
@@ -124,7 +125,7 @@ services:
   # for the feed to load. Root at first, to give the password file to
   # Signalith's user; gvmd's own commands run as gvmd.
   openvas-login:
-    image: registry.community.greenbone.net/community/gvmd:stable@sha256:ac6038804a1c6ab7f8aa6138377b1a742ceaf92ea8783a0f153715a52362c3ed
+    image: registry.community.greenbone.net/community/gvmd:stable
     user: "0:0"
     environment:
       # Who may read the password file: Signalith's user. 65532 in the
@@ -156,7 +157,7 @@ services:
     restart: "no"
 
   gvmd:
-    image: registry.community.greenbone.net/community/gvmd:stable@sha256:ac6038804a1c6ab7f8aa6138377b1a742ceaf92ea8783a0f153715a52362c3ed
+    image: registry.community.greenbone.net/community/gvmd:stable
     networks: [greenbone]
     deploy:
       restart_policy:
@@ -195,7 +196,7 @@ services:
   # and changes log output to /var/log/openvas instead /var/log/gvm
   # to reduce likelihood of unwanted log interferences
   configure-openvas:
-    image: registry.community.greenbone.net/community/openvas-scanner:stable@sha256:139b37f344cffc5f7b69f347ce68cf40e33b40808ffff9b49c895d1849dd8720
+    image: registry.community.greenbone.net/community/openvas-scanner:stable
     networks: [greenbone]
     volumes:
       - openvas_data_vol:/mnt
@@ -212,7 +213,7 @@ services:
         chmod 666 /var/log/openvas/openvas.log
 
   openvas:
-    image: registry.community.greenbone.net/community/openvas-scanner:stable@sha256:139b37f344cffc5f7b69f347ce68cf40e33b40808ffff9b49c895d1849dd8720
+    image: registry.community.greenbone.net/community/openvas-scanner:stable
     networks: [greenbone]
     volumes:
       - openvas_data_vol:/etc/openvas
@@ -228,7 +229,7 @@ services:
         condition: service_completed_successfully
 
   openvasd:
-    image: registry.community.greenbone.net/community/openvas-scanner:stable@sha256:139b37f344cffc5f7b69f347ce68cf40e33b40808ffff9b49c895d1849dd8720
+    image: registry.community.greenbone.net/community/openvas-scanner:stable
     deploy:
       restart_policy:
         condition: any
@@ -261,7 +262,7 @@ services:
           - openvasd
 
   ospd-openvas:
-    image: registry.community.greenbone.net/community/ospd-openvas:stable@sha256:31a85272abc77521c98451ce6834ed7d2f887e98ff1b26ff3fd94f00d000b169
+    image: registry.community.greenbone.net/community/ospd-openvas:stable
     networks: [greenbone]
     deploy:
       restart_policy:
