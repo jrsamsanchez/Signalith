@@ -47,6 +47,9 @@ g() { gpg --homedir "$home" --batch --no-autostart --with-colons "$@" 2>/dev/nul
 
 keys=$(g --fingerprint | awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10 } { p = 0 }')
 [ -n "$keys" ] || fail "the keyring holds no key"
+if [ "$keys" != "$FEED_KEY" ]; then
+  g --list-keys | awk -F: '$1 == "pub" || $1 == "fpr" || $1 == "uid" { print "feed key check: keyring " $1 ": " ($1 == "fpr" ? $10 : $1 == "uid" ? $10 : $5 " created " $6 " expires " $7) }' >&2
+fi
 [ "$keys" = "$FEED_KEY" ] || fail "the keyring holds $(echo "$keys" | tr '\n' ' ')but only $FEED_KEY, Greenbone's Community Feed integrity key, is expected"
 [ -z "$(g --list-secret-keys | grep '^sec' || true)" ] || fail "the keyring holds a secret key"
 trusted=$(gpg --homedir "$home" --batch --no-autostart --export-ownertrust 2>/dev/null | grep -v '^#' | cut -d: -f1 | grep . || true)
