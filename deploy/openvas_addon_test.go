@@ -200,7 +200,8 @@ func TestOpenVASAddOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Greenbone's published fingerprint; see the source cited in the script.
-	if !strings.Contains(string(key), "\nFEED_KEY=8AE4BE429B60A59B311C2E739823FAA60ED1E580\n") {
+	// Windows checkouts may have CRLF line ends.
+	if !strings.Contains(strings.ReplaceAll(string(key), "\r\n", "\n"), "\nFEED_KEY=8AE4BE429B60A59B311C2E739823FAA60ED1E580\n") {
 		t.Error("check-feed-key.sh does not pin Greenbone's Community Feed integrity key")
 	}
 
