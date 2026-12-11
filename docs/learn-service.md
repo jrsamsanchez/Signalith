@@ -131,6 +131,8 @@ shows "Final exam: coming soon" until the badge key is in the site's keys file.
   the payload, and only if it hashes to a badge on the issued list that is not
   revoked is that same badge signed and mailed again. Another name gets nothing, and
   nothing new is listed. Asks are limited to 5 a day per pass, wrong names included.
+  Names are easy to guess, so someone holding both the database and its data key
+  can test name guesses for an address against the issued list.
   A badge signed before the current key cannot be mailed again from the page (the
   badge page accepts a badge only inside its key's window); nor can a badge from
   before this feature, or a revoked one.

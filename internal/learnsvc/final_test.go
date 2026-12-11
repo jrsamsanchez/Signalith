@@ -1091,10 +1091,14 @@ func TestLostBadgeIsMailedAgain(t *testing.T) {
 		}
 	}
 	// A day's reissue asks per pass, wrong names included, are limited:
-	// three wrong and one right so far, one more is allowed.
+	// three wrong and one right so far, one more is allowed. The limit is
+	// checked before the name, so a sixth ask is refused as too often
+	// whether its name is right or wrong.
 	f.must("/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": "Grace Hopper"})
-	if w, body := f.do("POST", "/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": "Grace Hopper"}, "192.0.2.10"); w.Code == 200 || !strings.Contains(body["error"].(string), "too often") {
-		t.Fatalf("sixth reissue ask: %d %v", w.Code, body)
+	for _, name := range []string{"Ada Lovelace", "Grace Hopper"} {
+		if w, body := f.do("POST", "/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": name}, "192.0.2.10"); w.Code == 200 || !strings.Contains(body["error"].(string), "too often") {
+			t.Fatalf("reissue ask past the limit as %q: %d %v", name, w.Code, body)
+		}
 	}
 	f.drain(t)
 	// A revoked badge is not mailed again.
