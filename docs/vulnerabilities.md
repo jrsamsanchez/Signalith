@@ -307,7 +307,12 @@ It runs the same Greenbone containers as the Docker add-on, makes Signalith's lo
 same way, and tells the Signalith service where to find them (a systemd drop-in,
 `signalith.service.d/openvas.conf`). Run it again to move to Greenbone's newest images,
 and `setup.sh -remove` takes OpenVAS away again.
-From a checkout of the code it is `sudo sh deploy/linux/openvas-setup.sh`.
+From a checkout of the code it is `sudo sh deploy/linux/openvas-setup.sh`. On Rocky Linux,
+RHEL and other systems with SELinux, Docker Engine from Docker's own repository does not
+turn on its SELinux support by default, so SELinux does not confine the containers even
+when it is enforcing. If you have turned it on (`"selinux-enabled": true`
+in `/etc/docker/daemon.json`), the containers may be refused access to
+`/var/lib/signalith-openvas`.
 
 Elsewhere, set it up by hand as below. Greenbone runs only on Linux, so a Windows server cannot run OpenVAS
 itself: give that network to a Linux scanning server
