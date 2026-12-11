@@ -6,6 +6,7 @@ package deploy
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,14 +161,14 @@ func TestOpenVASAddOn(t *testing.T) {
 		t.Error("gvmd does not wait for openvas-login")
 	}
 
-	// The scanners trust gpg-data's keyring only after it is checked
-	// against Greenbone's published feed key (F-GB1): the images are not
-	// pinned, so the keyring comes from the same registry as the feed.
+	// The scanners trust a keyring built from gpg-data's with only
+	// Greenbone's published feed key (F-GB1): the images are not pinned,
+	// so gpg-data's keyring comes from the same registry as the feed.
 	check, ok := gb.Services["feed-key-check"]
 	if !ok {
 		t.Fatal("greenbone.yml has no feed-key-check service")
 	}
-	if check.NetworkMode != "none" || strings.Join(check.CapDrop, ",") != "ALL" || strings.Join(check.CapAdd, ",") != "DAC_READ_SEARCH" ||
+	if check.NetworkMode != "none" || strings.Join(check.CapDrop, ",") != "ALL" || strings.Join(check.CapAdd, ",") != "DAC_OVERRIDE,FOWNER" ||
 		!strings.Contains(strings.Join(check.SecurityOpt, ","), "no-new-privileges:true") {
 		t.Errorf("feed-key-check is not locked down: network %q, cap_drop %v, cap_add %v, security_opt %v",
 			check.NetworkMode, check.CapDrop, check.CapAdd, check.SecurityOpt)
@@ -177,12 +178,21 @@ func TestOpenVASAddOn(t *testing.T) {
 			t.Errorf("%s does not wait for feed-key-check, so it may trust an unchecked keyring", name)
 		}
 	}
+	// gpg-data's own keyring is read only by the check; the scanners
+	// mount the checked one, read-only.
 	for name, s := range gb.Services {
 		for _, v := range s.Volumes {
-			if strings.HasPrefix(v, "gpg_data_vol:") && name != "gpg-data" && name != "feed-key-check" &&
-				!strings.Contains(yamlString(s.DependsOn), "feed-key-check") {
-				t.Errorf("%s mounts the feed keyring without waiting for feed-key-check", name)
+			if strings.HasPrefix(v, "gpg_data_vol:") && name != "gpg-data" && v != "gpg_data_vol:/signalith/gpg-data:ro" {
+				t.Errorf("%s mounts gpg-data's unchecked keyring (%s); the scanners use feed_key_vol", name, v)
 			}
+			if strings.HasPrefix(v, "feed_key_vol:") && name != "feed-key-check" && !strings.HasSuffix(v, ":ro") {
+				t.Errorf("%s mounts the checked feed keyring writable (%s)", name, v)
+			}
+		}
+	}
+	for _, name := range []string{"openvasd", "ospd-openvas"} {
+		if !slices.Contains(gb.Services[name].Volumes, "feed_key_vol:/etc/openvas/gnupg:ro") {
+			t.Errorf("%s does not use the checked feed keyring", name)
 		}
 	}
 	key, err := os.ReadFile("docker/openvas/check-feed-key.sh")

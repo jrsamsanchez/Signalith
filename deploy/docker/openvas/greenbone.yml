@@ -87,24 +87,29 @@ services:
     volumes:
       - gpg_data_vol:/mnt
 
-  # Fails closed unless gpg-data's keyring holds only Greenbone's
-  # Community Feed integrity key (check-feed-key.sh): the scanners below
-  # trust that keyring for the feed's signatures.
+  # Builds the scanners' keyring (feed_key_vol) from gpg-data's with only
+  # Greenbone's Community Feed integrity key, by its pinned fingerprint
+  # (check-feed-key.sh); fails closed without it. The scanners below trust
+  # that keyring, not gpg-data's, for the feed's signatures.
   feed-key-check:
     image: registry.community.greenbone.net/community/ospd-openvas:stable
-    # Root that can only read: the keyring's files belong to gvmd's user.
+    # Root, to read gpg-data's keyring (its files belong to gvmd's user)
+    # and replace feed_key_vol's; no network and nothing else mounted
+    # writable.
     user: "0:0"
     entrypoint: ["sh", "-c", "tr -d '\\r' < /signalith/check-feed-key.sh > /tmp/check-feed-key.sh && exec sh /tmp/check-feed-key.sh"]
     network_mode: none
     cap_drop:
       - ALL
     cap_add:
-      - DAC_READ_SEARCH
+      - DAC_OVERRIDE
+      - FOWNER
     security_opt:
       - no-new-privileges:true
     volumes:
       - ./check-feed-key.sh:/signalith/check-feed-key.sh:ro
-      - gpg_data_vol:/etc/openvas/gnupg:ro
+      - gpg_data_vol:/signalith/gpg-data:ro
+      - feed_key_vol:/etc/openvas/gnupg
     depends_on:
       gpg-data:
         condition: service_completed_successfully
@@ -265,7 +270,7 @@ services:
     volumes:
       - openvas_data_vol:/etc/openvas
       - openvas_log_data_vol:/var/log/openvas
-      - gpg_data_vol:/etc/openvas/gnupg
+      - feed_key_vol:/etc/openvas/gnupg:ro
       - notus_data_vol:/var/lib/notus
     # enable port forwarding when you want to use the http api from your host machine
     # ports:
@@ -311,7 +316,7 @@ services:
         "666",
       ]
     volumes:
-      - gpg_data_vol:/etc/openvas/gnupg
+      - feed_key_vol:/etc/openvas/gnupg:ro
       - vt_data_vol:/var/lib/openvas/plugins
       - notus_data_vol:/var/lib/notus
       - ospd_openvas_socket_vol:/run/ospd
@@ -340,6 +345,7 @@ networks:
 
 volumes:
   gpg_data_vol:
+  feed_key_vol:
   scap_data_vol:
   cert_data_vol:
   data_objects_vol:
