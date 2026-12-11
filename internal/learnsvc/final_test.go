@@ -348,9 +348,15 @@ func TestFinalEndToEnd(t *testing.T) {
 			t.Fatalf("the name is stored in %s", p)
 		}
 	}
-	// A passed and badged address cannot start again.
-	if w, _ := f.do("POST", "/v1/final/start", map[string]any{"session": sess}, "192.0.2.10"); w.Code == 200 {
-		t.Fatal("a passed address started a new attempt")
+	// A passed and badged address cannot start again: its page offers to
+	// mail the badge again instead.
+	if out := f.must("/v1/final/start", map[string]any{"session": sess}); out["status"] != "passed" || out["badge_issued"] != true || out["reissue"] != true || out["questions"] != nil {
+		t.Fatalf("start after a badge: %v", out)
+	}
+	var attempts int
+	f.st.db.QueryRow(`SELECT count(*) FROM attempts`).Scan(&attempts)
+	if attempts != 1 {
+		t.Fatalf("%d attempts after a passed address started again", attempts)
 	}
 	// Revoked from the owner side.
 	if err := f.final.Revoke(ctx, h); err != nil {
@@ -1028,5 +1034,108 @@ func TestOwnerTurnsTheFinalOnAndRevokes(t *testing.T) {
 	p.st.db.QueryRow(`SELECT group_concat(kind, ',') FROM events WHERE kind LIKE 'final.%' OR kind LIKE 'badge.%'`).Scan(&kinds)
 	if kinds != "badge.key,final.on,badge.on,badge.revoked,final.off" && kinds != "final.on,badge.key,badge.on,badge.revoked,final.off" {
 		t.Fatalf("events: %s", kinds)
+	}
+}
+
+// A lost badge is mailed again: the same badge, rebuilt from the kept badge
+// id and issue time and the name typed exactly as before. Another name
+// gets nothing, wrong names are limited, nothing new is listed, and a
+// revoked badge is not sent again (design section 6).
+func TestLostBadgeIsMailedAgain(t *testing.T) {
+	f := newFinalRig(t)
+	ctx := context.Background()
+	f.on("final", "badge")
+	for _, a := range []string{"Grace@example.org", "Ada@example.org", "Mary@example.org"} {
+		f.verified(a)
+	}
+	sess, att := f.passed("Grace@example.org")
+	f.must("/v1/badge/issue", map[string]any{"session": sess, "attempt": att, "name": "Grace Hopper"})
+	f.drain(t)
+	first := string(f.sender.last(t).Attach)
+
+	// The page comes back to the pass, under a new attempt id.
+	out := f.must("/v1/final/start", map[string]any{"session": sess})
+	if out["badge_issued"] != true || out["reissue"] != true {
+		t.Fatalf("start: %v", out)
+	}
+	att = out["attempt"].(string)
+
+	// Another name, or the same one typed differently, gets nothing.
+	for _, name := range []string{"Grace Brewster Hopper", "grace hopper", "Ada Lovelace"} {
+		w, body := f.do("POST", "/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": name}, "192.0.2.10")
+		if w.Code == 200 || !strings.Contains(body["error"].(string), "does not match") {
+			t.Fatalf("reissue as %q: %d %v", name, w.Code, body)
+		}
+	}
+	if n := f.drain(t); n != 0 {
+		t.Fatalf("%d mails after wrong names", n)
+	}
+	// The same name gets the same badge, by its own mail.
+	f.must("/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": "  Grace   Hopper "})
+	if n := f.drain(t); n != 1 {
+		t.Fatalf("%d mails after a reissue; want 1", n)
+	}
+	m := f.sender.last(t)
+	if string(m.Attach) != first || !strings.Contains(m.Subject, "again") || m.AttachName != "badge.jws" {
+		t.Fatalf("reissue mail: subject %q, same badge %v", m.Subject, string(m.Attach) == first)
+	}
+	// Nothing new on the lists, and the name is still not stored.
+	lists, err := f.final.Lists(ctx)
+	if err != nil || len(lists.Issued) != 1 || len(lists.Revoked) != 0 {
+		t.Fatalf("lists after a reissue: %+v %v", lists, err)
+	}
+	f.st.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	for _, p := range []string{"learn.db", "learn.db-wal"} {
+		if b, err := os.ReadFile(filepath.Join(f.dir, p)); err == nil && bytes.Contains(b, []byte("Hopper")) {
+			t.Fatalf("the name is stored in %s", p)
+		}
+	}
+	// A day's reissue asks per pass, wrong names included, are limited:
+	// three wrong and one right so far, one more is allowed.
+	f.must("/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": "Grace Hopper"})
+	if w, body := f.do("POST", "/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": "Grace Hopper"}, "192.0.2.10"); w.Code == 200 || !strings.Contains(body["error"].(string), "too often") {
+		t.Fatalf("sixth reissue ask: %d %v", w.Code, body)
+	}
+	f.drain(t)
+	// A revoked badge is not mailed again.
+	sess, att = f.passed("Ada@example.org")
+	f.must("/v1/badge/issue", map[string]any{"session": sess, "attempt": att, "name": "Ada Lovelace"})
+	f.drain(t)
+	_, payload, _ := decodeJWS(t, string(f.sender.last(t).Attach))
+	if err := f.final.Revoke(ctx, BadgeHash(payload)); err != nil {
+		t.Fatal(err)
+	}
+	att = f.must("/v1/final/start", map[string]any{"session": sess})["attempt"].(string)
+	if w, body := f.do("POST", "/v1/badge/reissue", map[string]any{"session": sess, "attempt": att, "name": "Ada Lovelace"}, "192.0.2.10"); w.Code == 200 || !strings.Contains(body["error"].(string), "cannot be mailed again") {
+		t.Fatalf("reissue of a revoked badge: %d %v", w.Code, body)
+	}
+	// A pass without a badge cannot ask for one this way.
+	sess2, att2 := f.passed("Mary@example.org")
+	if w, _ := f.do("POST", "/v1/badge/reissue", map[string]any{"session": sess2, "attempt": att2, "name": "Mary Somerville"}, "192.0.2.11"); w.Code == 200 {
+		t.Fatal("a pass without a badge got one through reissue")
+	}
+}
+
+// A database made before the badge reference existed gets the column when
+// it is opened, and its attempts read as passes that cannot be reissued.
+func TestOldDatabaseGetsTheBadgeRefColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	st, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`ALTER TABLE attempts DROP COLUMN badge_ref`); err != nil {
+		t.Fatal(err)
+	}
+	st.db.Exec(`INSERT INTO attempts(id, address_id, ref, plan, issued_at, deadline, status, badge_issued) VALUES(x'01', 1, x'', x'', 1, 2, 'passed', 1)`)
+	st.Close()
+	st, err = OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	a, err := scanAttempt(st.db.QueryRow(`SELECT ` + attemptCols + ` FROM attempts`))
+	if err != nil || a.badgeDone != 1 || len(a.badgeRef) != 0 {
+		t.Fatalf("old attempt: %+v %v", a, err)
 	}
 }

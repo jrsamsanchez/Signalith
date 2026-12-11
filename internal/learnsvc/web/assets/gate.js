@@ -215,6 +215,13 @@
     const result = (text, kind) => { show('f-result', true); $('f-result-text').textContent = text; $('f-result-text').className = 'result' + (kind ? ' is-' + kind : ''); };
     const badgeView = () => {
       show('f-attempt', false); show('f-ready', false);
+      if (att.badge_issued) {
+        if (att.reissue && att.badge_open) { show('f-again', true); return; }
+        result(att.reissue
+          ? 'You passed, and your badge was mailed. Badges are not being sent right now; to have it mailed again, come back later with a new link from this page.'
+          : 'You passed, and your badge was mailed to your address.', 'ok');
+        return;
+      }
       if (att.badge_open) { show('f-badge', true); return; }
       result('You passed. Badges are not being issued right now; your pass is kept. Come back later with a new link from this page to get your badge.', 'ok');
     };
@@ -334,6 +341,13 @@
       await call('/v1/badge/issue', body({ name }));
       show('f-badge', false);
       result('Your badge is on its way to your address, as a link and as the attached file badge.jws. We do not keep the name, so keep that mail.', 'ok');
+    }));
+    $('f-reissue').addEventListener('click', () => busy($('f-reissue'), async () => {
+      const name = $('f-again-name').value.trim();
+      if (!name) throw new Error('Type your name as it is on the badge.');
+      await call('/v1/badge/reissue', body({ name }));
+      show('f-again', false);
+      result('Your badge is on its way to your address again, as a link and as the attached file badge.jws.', 'ok');
     }));
   }
 

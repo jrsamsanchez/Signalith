@@ -81,7 +81,9 @@ counts as not passed.
 The name you type for a badge goes into the badge and the mail that carries it, and
 is not kept: the server keeps only a hash of the signed badge, on a list of issued
 badges that is not linked to your address, so it can answer whether a badge is
-real. The badge check page at `signalith.io/learn/badge/` sends
+real. So that a lost badge can be mailed again, your passed attempt also keeps the
+badge's random id and the time it was issued, encrypted; with the name you type
+again they rebuild the same badge, and they are deleted with your address. The badge check page at `signalith.io/learn/badge/` sends
 that hash, never the badge or the name, to `learn.signalith.io`.
 
 **How long.** An address that is never confirmed is deleted after a day. A confirmed

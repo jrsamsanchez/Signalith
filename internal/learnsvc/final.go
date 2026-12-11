@@ -39,6 +39,7 @@ const (
 	finalStartsDay  = 20
 	finalStartsAll  = 1000 // starts a day, service-wide
 	badgesPerNetDay = 10
+	reissuesPerDay  = 5 // reissue asks per pass, wrong names included
 )
 
 // Errors the final page may show. Each is only ever said to someone who
@@ -53,8 +54,10 @@ var (
 	ErrBadAnswers  = learnerError("Those answers could not be read.")
 	ErrNotLoaded   = learnerError("Download the file before you say it is loaded.")
 	ErrNoRestart   = learnerError("This attempt was restarted once already.")
-	ErrFinalPassed = learnerError("This address has passed the final already, and its badge was mailed.")
 	ErrBadgeDone   = learnerError("This pass has its badge already; it was mailed to you.")
+	ErrBadgeName   = learnerError("That name does not match this pass's badge. Type it exactly as it is on the badge, with the same capitals, spaces and accents.")
+	ErrNoReissue   = learnerError("This pass's badge cannot be mailed again from here. Write to the course owner at the address on the privacy page.")
+	ErrReissueBusy = learnerError("This pass asked for its badge again too often today. Try again tomorrow.")
 
 	// ErrFinalClosed is every address's reply to a link request while the
 	// final is closed or paused: a link goes only to finish an open attempt.
@@ -170,6 +173,7 @@ type attemptRow struct {
 	downloads              int
 	status                 string
 	restartUsed, badgeDone int
+	badgeRef               []byte // sealed badge id and issue time, for a reissue
 }
 
 // state is the attempt's status as of n: an open attempt past its
@@ -183,11 +187,11 @@ func (a *attemptRow) state(n int64) string {
 
 func (a *attemptRow) open(n int64) bool { s := a.state(n); return s == "issued" || s == "loaded" }
 
-const attemptCols = `id, ref, plan, issued_at, loaded_at, deadline, downloads, status, restart_used, badge_issued`
+const attemptCols = `id, ref, plan, issued_at, loaded_at, deadline, downloads, status, restart_used, badge_issued, badge_ref`
 
 func scanAttempt(row interface{ Scan(...any) error }) (*attemptRow, error) {
 	a := &attemptRow{}
-	err := row.Scan(&a.hash, &a.ref, &a.plan, &a.issued, &a.loaded, &a.dead, &a.downloads, &a.status, &a.restartUsed, &a.badgeDone)
+	err := row.Scan(&a.hash, &a.ref, &a.plan, &a.issued, &a.loaded, &a.dead, &a.downloads, &a.status, &a.restartUsed, &a.badgeDone, &a.badgeRef)
 	return a, err
 }
 
@@ -270,20 +274,24 @@ func (f *Final) fileName(a *attemptRow) string {
 // AttemptView is what the final page gets: never an answer, a seed or a
 // score.
 type AttemptView struct {
-	Attempt          string         `json:"attempt"`
-	Status           string         `json:"status"`
-	Format           int            `json:"format"`
-	Now              int64          `json:"now"`
-	IssuedAt         int64          `json:"issued_at"`
-	LoadedAt         int64          `json:"loaded_at"`
-	Deadline         int64          `json:"deadline"`
-	ClockHours       int            `json:"clock_hours"`
-	DownloadsLeft    int            `json:"downloads_left"`
-	RestartAvailable bool           `json:"restart_available"`
-	BadgeOpen        bool           `json:"badge_open"`
-	File             string         `json:"file,omitempty"`
-	Briefing         *BriefingView  `json:"briefing,omitempty"`
-	Questions        []QuestionView `json:"questions,omitempty"`
+	Attempt          string `json:"attempt"`
+	Status           string `json:"status"`
+	Format           int    `json:"format"`
+	Now              int64  `json:"now"`
+	IssuedAt         int64  `json:"issued_at"`
+	LoadedAt         int64  `json:"loaded_at"`
+	Deadline         int64  `json:"deadline"`
+	ClockHours       int    `json:"clock_hours"`
+	DownloadsLeft    int    `json:"downloads_left"`
+	RestartAvailable bool   `json:"restart_available"`
+	BadgeOpen        bool   `json:"badge_open"`
+	// BadgeIssued: this pass has its badge; the page offers to mail it
+	// again (Reissue) when the pass keeps what a reissue needs.
+	BadgeIssued bool           `json:"badge_issued,omitempty"`
+	Reissue     bool           `json:"reissue,omitempty"`
+	File        string         `json:"file,omitempty"`
+	Briefing    *BriefingView  `json:"briefing,omitempty"`
+	Questions   []QuestionView `json:"questions,omitempty"`
 }
 
 // BriefingView is the briefing as JSON.
@@ -304,7 +312,8 @@ type QuestionView struct {
 func (f *Final) view(tx *sql.Tx, id string, a *attemptRow, n int64) (*AttemptView, error) {
 	v := &AttemptView{Attempt: id, Status: a.state(n), Format: learnfinal.Format, Now: n, IssuedAt: a.issued, LoadedAt: a.loaded,
 		Deadline: a.dead, ClockHours: int(finalClock / time.Hour), DownloadsLeft: max(0, finalDownloads-a.downloads),
-		RestartAvailable: a.restartUsed == 0 && a.open(n), BadgeOpen: switchOnTx(tx, badgeSwitch)}
+		RestartAvailable: a.restartUsed == 0 && a.open(n), BadgeOpen: switchOnTx(tx, badgeSwitch),
+		BadgeIssued: a.status == "passed" && a.badgeDone == 1, Reissue: a.status == "passed" && a.badgeDone == 1 && len(a.badgeRef) > 0}
 	if !a.open(n) {
 		return v, nil
 	}
@@ -388,9 +397,8 @@ func (f *Final) Start(ctx context.Context, sess string, network []byte) (*Attemp
 			if err != nil {
 				return err
 			}
-			if a.status == "passed" && a.badgeDone == 1 {
-				return ErrFinalPassed
-			}
+			// A pass with its badge comes back too: its page offers to mail
+			// the badge again.
 			id, err := f.rotate(tx, a)
 			if err != nil {
 				return err
@@ -865,7 +873,11 @@ func (f *Final) IssueBadge(ctx context.Context, sess, id, rawName string, networ
 			return err
 		}
 		// Signed only now, for a session's own unbadged pass.
-		payload, err := makeBadgePayload(name, now)
+		payload, badgeID, err := makeBadgePayload(name, now)
+		if err != nil {
+			return err
+		}
+		ref, err := sealBadgeRef(f.Keys, badgeID, n)
 		if err != nil {
 			return err
 		}
@@ -877,7 +889,7 @@ func (f *Final) IssueBadge(ctx context.Context, sess, id, rawName string, networ
 		hash, _ := hex.DecodeString(sum)
 		// Only the issued list holds the hash; the attempt (which is tied
 		// to the address) only notes that its badge was issued (FB-12).
-		res, err := tx.Exec(`UPDATE attempts SET badge_issued = 1 WHERE id = ? AND status = 'passed' AND badge_issued = 0`, a.hash)
+		res, err := tx.Exec(`UPDATE attempts SET badge_issued = 1, badge_ref = ? WHERE id = ? AND status = 'passed' AND badge_issued = 0`, ref, a.hash)
 		if err != nil {
 			return err
 		}
@@ -897,6 +909,134 @@ func (f *Final) IssueBadge(ctx context.Context, sess, id, rawName string, networ
 	})
 	if busy && err == nil {
 		return ErrBusy
+	}
+	return err
+}
+
+// sealBadgeRef seals what a reissue needs, the badge id and its issue
+// time, under the data key. It is kept on the attempt, so it goes when the
+// address does. With the name it rebuilds the badge; without the name it
+// says nothing (the name is not stored).
+func sealBadgeRef(k *Keys, id []byte, iat int64) ([]byte, error) {
+	b := make([]byte, 0, badgeIDSize+8)
+	b = append(b, id...)
+	b = binary.BigEndian.AppendUint64(b, uint64(iat))
+	return k.SealSecret("badge-ref", b)
+}
+
+func openBadgeRef(k *Keys, sealed []byte) ([]byte, int64, error) {
+	b, err := k.OpenSecret("badge-ref", sealed)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(b) != badgeIDSize+8 {
+		return nil, 0, errors.New("learnsvc: a badge reference of the wrong size")
+	}
+	return b[:badgeIDSize], int64(binary.BigEndian.Uint64(b[badgeIDSize:])), nil
+}
+
+// ReissueBadge mails a pass's badge again, for a learner who lost the
+// mail. The badge is rebuilt from the kept badge id and issue time and the
+// name typed now, and sent only if it hashes to a badge on the issued list
+// that is not revoked: the same name gets the same badge back, and no
+// other name gets one (design section 6). Nothing is added to the lists.
+// Wrong names count toward a small daily limit per pass.
+func (f *Final) ReissueBadge(ctx context.Context, sess, id, rawName string, network []byte) error {
+	if !switchOn(ctx, f.Store, badgeSwitch) {
+		return ErrBadgeOff
+	}
+	if paused, _ := f.Gate.Paused(ctx); paused {
+		return ErrPaused
+	}
+	name, err := CleanBadgeName(rawName)
+	if err != nil {
+		return err
+	}
+	info, err := f.Badge.Info()
+	if errors.Is(err, errNoBadgeKey) {
+		return ErrNoReissue
+	}
+	if err != nil {
+		return err
+	}
+	now := f.now()
+	n := now.Unix()
+	netKey := mac(f.Keys.Token[:], "net", string(network))
+	var refusal error
+	err = f.Store.Tx(ctx, func(tx *sql.Tx) error {
+		addr, err := f.session(tx, sess, n)
+		if err != nil {
+			return err
+		}
+		a, err := f.attempt(tx, addr, id)
+		if err != nil {
+			return err
+		}
+		if a.status != "passed" || a.badgeDone != 1 {
+			return ErrAttempt
+		}
+		if len(a.badgeRef) == 0 {
+			return ErrNoReissue
+		}
+		// The pass's own key for the limit: its sealed reference is unique
+		// to it (a fresh nonce) and does not change.
+		passKey := mac(f.Keys.Token[:], "reissue", string(a.badgeRef))
+		for _, c := range []struct {
+			check limitCheck
+			err   error
+		}{
+			{limitCheck{"badge", netKey, n - 86400, badgesPerNetDay}, ErrBusy},
+			{limitCheck{"reissue", passKey, n - 86400, reissuesPerDay}, ErrReissueBusy},
+		} {
+			if over, err := overLimit(tx, c.check); err != nil {
+				return err
+			} else if over {
+				refusal = c.err
+				return nil
+			}
+		}
+		// Logged before the name is checked, and kept when it is wrong.
+		if err := logLimit(tx, n, []string{"badge", "reissue"}, netKey, passKey); err != nil {
+			return err
+		}
+		badgeID, iat, err := openBadgeRef(f.Keys, a.badgeRef)
+		if err != nil {
+			return err
+		}
+		payload, err := buildBadgePayload(badgeID, name, iat)
+		if err != nil {
+			return err
+		}
+		sum := BadgeHash(payload)
+		hash, _ := hex.DecodeString(sum)
+		var revoked int64
+		switch err := tx.QueryRow(`SELECT revoked_at FROM badges WHERE hash = ?`, hash).Scan(&revoked); {
+		case errors.Is(err, sql.ErrNoRows):
+			refusal = ErrBadgeName
+			return nil
+		case err != nil:
+			return err
+		case revoked > 0:
+			refusal = ErrNoReissue
+			return nil
+		}
+		// The verify page takes a badge only inside its key's window: a
+		// badge from before this key cannot be signed again with it.
+		if iat < info.NotBefore {
+			refusal = ErrNoReissue
+			return nil
+		}
+		jws, err := f.Badge.sign(payload)
+		if err != nil {
+			return err
+		}
+		if err := event(tx, now, "badge.reissued", "A badge was mailed again: "+sum); err != nil {
+			return err
+		}
+		return queueLearnerPayload(tx, f.Keys, "badge-again", addr, mailPayload{Badge: jws}, n)
+	})
+	if err == nil {
+		err = refusal
 	}
 	return err
 }

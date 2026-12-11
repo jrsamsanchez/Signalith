@@ -181,16 +181,34 @@ type badgePayload struct {
 	Statement     string `json:"statement"`
 }
 
-// makeBadgePayload builds the payload for a clean name.
-func makeBadgePayload(name string, now time.Time) ([]byte, error) {
-	id := make([]byte, 16)
+// makeBadgePayload builds the payload for a clean name, with a new random
+// badge id. It returns the id too, which the attempt keeps sealed so the
+// same badge can be rebuilt for a reissue.
+func makeBadgePayload(name string, now time.Time) ([]byte, []byte, error) {
+	id := make([]byte, badgeIDSize)
 	if _, err := rand.Read(id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	p, err := buildBadgePayload(id, name, now.Unix())
+	return p, id, err
+}
+
+// badgeIDSize is the random badge id's length in bytes (128 bits).
+const badgeIDSize = 16
+
+// buildBadgePayload is the payload for a badge id, a clean name and an
+// issue time. The same three always give the same bytes, so a reissue
+// with the name typed exactly as before gives the same badge (design
+// section 6).
+func buildBadgePayload(id []byte, name string, iat int64) ([]byte, error) {
+	if len(id) != badgeIDSize {
+		return nil, errors.New("learnsvc: a badge id is 16 bytes")
+	}
+	at := time.Unix(iat, 0).UTC()
 	p := badgePayload{
-		BadgeID: b64(id), Course: BadgeCourse, CourseVersion: BadgeCourseVersion, Iat: now.Unix(), Name: name,
+		BadgeID: b64(id), Course: BadgeCourse, CourseVersion: BadgeCourseVersion, Iat: iat, Name: name,
 		Statement: "The holder states their name is " + name + ". An attempt of the Signalith Fundamentals final, tied to a verified email address, passed on " +
-			now.UTC().Format("2006-01-02") + ". This is a completion badge, not a certification of identity.",
+			at.Format("2006-01-02") + ". This is a completion badge, not a certification of identity.",
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

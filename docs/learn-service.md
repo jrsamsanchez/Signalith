@@ -124,6 +124,16 @@ shows "Final exam: coming soon" until the badge key is in the site's keys file.
   of tries), the badge moves to the revoked list (the published issued list only
   grows), the pass may ask for a badge again from the final page, and the owner gets
   an alert.
+- **A lost badge.** The pass keeps its badge's random id and issue time, sealed with
+  the data key on the attempt (so they go when the address does), and never the
+  name. A learner who lost the mail asks for a final link, and the final page offers
+  **Mail my badge again**: the name typed there, with the kept id and time, rebuilds
+  the payload, and only if it hashes to a badge on the issued list that is not
+  revoked is that same badge signed and mailed again. Another name gets nothing, and
+  nothing new is listed. Asks are limited to 5 a day per pass, wrong names included.
+  A badge signed before the current key cannot be mailed again from the page (the
+  badge page accepts a badge only inside its key's window); nor can a badge from
+  before this feature, or a revoked one.
 - **Checking a badge.** The badge page asks
   `https://learn.signalith.io/v1/lists/check?h=<hash>`, which answers `issued`,
   `revoked`, `unknown` (not issued by us) or `unavailable` (the page says it could not

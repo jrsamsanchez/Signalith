@@ -127,7 +127,34 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("learnsvc: create schema: %w", err)
 	}
+	if err := addColumns(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("learnsvc: update schema: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// addedColumns are columns added after a table was first released, with
+// their definitions; a database made before gets them at open. An older
+// binary (after a rollback) reads such a database too, as it names the
+// columns it reads.
+var addedColumns = []struct{ table, column, def string }{
+	{"attempts", "badge_ref", "BLOB NOT NULL DEFAULT x''"},
+}
+
+func addColumns(db *sql.DB) error {
+	for _, c := range addedColumns {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.column + ` ` + c.def); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the database.
