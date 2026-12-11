@@ -87,6 +87,29 @@ services:
     volumes:
       - gpg_data_vol:/mnt
 
+  # Fails closed unless gpg-data's keyring holds only Greenbone's
+  # Community Feed integrity key (check-feed-key.sh): the scanners below
+  # trust that keyring for the feed's signatures.
+  feed-key-check:
+    image: registry.community.greenbone.net/community/ospd-openvas:stable
+    # Root that can only read: the keyring's files belong to gvmd's user.
+    user: "0:0"
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /signalith/check-feed-key.sh > /tmp/check-feed-key.sh && exec sh /tmp/check-feed-key.sh"]
+    network_mode: none
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./check-feed-key.sh:/signalith/check-feed-key.sh:ro
+      - gpg_data_vol:/etc/openvas/gnupg:ro
+    depends_on:
+      gpg-data:
+        condition: service_completed_successfully
+    restart: "no"
+
   redis-server:
     image: registry.community.greenbone.net/community/redis-server:latest
     networks: [greenbone]
@@ -254,6 +277,8 @@ services:
         condition: service_healthy
       configure-openvas:
         condition: service_completed_successfully
+      feed-key-check:
+        condition: service_completed_successfully
       gpg-data:
         condition: service_completed_successfully
     networks:
@@ -296,6 +321,8 @@ services:
     depends_on:
       redis-server:
         condition: service_started
+      feed-key-check:
+        condition: service_completed_successfully
       gpg-data:
         condition: service_completed_successfully
       configure-openvas:

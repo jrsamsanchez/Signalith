@@ -42,7 +42,7 @@ cp "$here"/nfpm.yaml "$here"/*.sh "$root/LICENSE" "$root/NOTICE" "$root/README.m
 # script that sets them up next to a package install.
 mkdir -p "$stage/openvas"
 cp "$root"/deploy/docker/openvas/greenbone.yml "$root"/deploy/docker/openvas/openvas-login.sh \
-  "$root"/deploy/docker/openvas/start-gvmd.sh "$stage/openvas/"
+  "$root"/deploy/docker/openvas/start-gvmd.sh "$root"/deploy/docker/openvas/check-feed-key.sh "$stage/openvas/"
 cp "$root/deploy/linux/openvas-setup.sh" "$stage/openvas/setup.sh"
 # The agent programs: those in SIGNALITH_AGENTS_DIR (the Packages workflow
 # builds them once for every package), else built here.

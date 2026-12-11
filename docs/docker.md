@@ -137,6 +137,14 @@ How it is set up:
   every week that each tag still downloads and scans with them. To get Greenbone's
   newest programs and tests, run the command above with `pull` in place of `up -d`,
   then with `up -d` again.
+- The scanner only accepts vulnerability tests signed by Greenbone's Community Feed
+  integrity key. Because the images are not pinned, the key comes from Greenbone's
+  registry too, so before the scanner starts, `feed-key-check`
+  (`deploy/docker/openvas/check-feed-key.sh`) makes sure the keyring holds that one key
+  and nothing else, by its fingerprint as Greenbone publishes it
+  (`8AE4BE429B60A59B311C2E739823FAA60ED1E580`). If it does not match, the scanner does
+  not start. Greenbone's programs and the other feed data (SCAP, CERT, report formats)
+  are trusted as they come from Greenbone's registry.
 - Greenbone runs on a Docker network of its own and publishes no port. Signalith reaches
   gvmd only through its socket, in a volume that only the two of them mount.
 - There is no `admin`/`admin` login. gvmd's feed owner, `admin`, gets a random password
