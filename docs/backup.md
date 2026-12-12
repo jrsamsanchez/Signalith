@@ -54,7 +54,7 @@ In a shell (Linux, macOS, WSL):
 ```sh
 docker compose -f deploy/docker/docker-compose.yml stop
 mkdir -p signalith-backup
-for v in opensearch-data opensearch-certs opensearch-snapshots signalith-data signalith-secrets; do
+for v in opensearch-data opensearch-certs opensearch-ca opensearch-crl opensearch-snapshots signalith-data signalith-secrets; do
   docker run --rm -v "docker_$v:/volume:ro" -v "$PWD/signalith-backup:/backup" busybox tar czf "/backup/$v.tar.gz" -C /volume .
 done
 docker compose -f deploy/docker/docker-compose.yml up -d
@@ -65,7 +65,7 @@ In PowerShell (Windows with Docker Desktop):
 ```powershell
 docker compose -f deploy/docker/docker-compose.yml stop
 New-Item -ItemType Directory -Force signalith-backup | Out-Null
-foreach ($v in "opensearch-data","opensearch-certs","opensearch-snapshots","signalith-data","signalith-secrets") {
+foreach ($v in "opensearch-data","opensearch-certs","opensearch-ca","opensearch-crl","opensearch-snapshots","signalith-data","signalith-secrets") {
   docker run --rm -v "docker_${v}:/volume:ro" -v "${PWD}/signalith-backup:/backup" busybox tar czf "/backup/$v.tar.gz" -C /volume .
 }
 docker compose -f deploy/docker/docker-compose.yml up -d
@@ -81,7 +81,7 @@ volume, then start.
 ```sh
 docker compose -f deploy/docker/docker-compose.yml down -v      # only on a computer whose Signalith you are replacing: deletes its volumes
 docker compose -f deploy/docker/docker-compose.yml up --no-start
-for v in opensearch-data opensearch-certs opensearch-snapshots signalith-data signalith-secrets; do
+for v in opensearch-data opensearch-certs opensearch-ca opensearch-crl opensearch-snapshots signalith-data signalith-secrets; do
   docker run --rm -v "docker_$v:/volume" -v "$PWD/signalith-backup:/backup:ro" busybox tar xzf "/backup/$v.tar.gz" -C /volume
 done
 docker compose -f deploy/docker/docker-compose.yml up -d
@@ -155,8 +155,8 @@ Run the `-f` paths from your Signalith folder, or give the full path to
   wanted, not changed behind its back. See
   [signalith cluster](cluster-cli.md#accept-restore).
 - On a new install, the built-in admin's password is the new install's
-  (`signalith initial-password` shows it) unless you changed it with
-  `signalith passwd`. Users added on the **Users** page come back with their passwords.
+  (`signalith initial-password` shows it), also when you had changed it in the browser,
+  unless you changed it with `signalith passwd`. Users added on the **Users** page come back with their passwords.
 - Agents set up with their own token (from **Add data**) keep working. Agents that use
   the older shared token need it again: reinstall them from **Add data**, or copy the
   volumes instead, which keeps it.
@@ -200,7 +200,27 @@ readable only by the account that made them, on Windows too. Options:
 
 ### OpenSearch snapshots
 
-OpenSearch writes snapshots to a folder named in `path.repo`. Once, on every
+**When Signalith installed OpenSearch**, as the Windows installer does and
+`signalith opensearch install` does on Linux, it keeps snapshots in a folder of its
+own, `/var/lib/signalith-opensearch/snapshots` or
+`C:\ProgramData\SignalithOpenSearch\snapshots`, and one command takes, lists,
+restores and deletes them. Run it as root, or in PowerShell as Administrator: it uses
+OpenSearch's admin certificate, which only they can read.
+
+```sh
+sudo signalith opensearch snapshot create        # can run while Signalith runs
+sudo signalith opensearch snapshot list
+sudo signalith opensearch snapshot delete <name>
+```
+
+`create` names the snapshot by date (`signalith-20261212-021500`), or by the name you
+give it, and holds Signalith's indices, not OpenSearch's own settings or security
+configuration. Later snapshots only copy what changed. The folder is on the same disk
+as OpenSearch's data, so copy it somewhere else after each snapshot, together with the
+`signalith backup` zip. Installs from before 0.5 get the folder when the update runs
+`signalith opensearch install`.
+
+**On an OpenSearch of your own**, OpenSearch writes snapshots to a folder named in `path.repo`. Once, on every
 OpenSearch node: make the folder, give it to OpenSearch's account, add it to
 `opensearch.yml` and restart OpenSearch.
 
@@ -262,8 +282,20 @@ too; run these from any computer that can reach OpenSearch.
     service's account. Files of this install that the backup does not have (such as a
     master key made when it was installed) are moved to a `before-restore-<time>` folder
     in the state folder, so nothing is lost. Archived days are never moved.
-3. Restore the snapshot. Signalith's indices must be closed to be restored over; this
-   closes them, restores the snapshot's, and opens the rest again:
+3. Restore the snapshot. When Signalith installed OpenSearch, on a new computer first
+   copy the snapshots into its snapshots folder (`/var/lib/signalith-opensearch/snapshots`
+   or `C:\ProgramData\SignalithOpenSearch\snapshots`) as root or an administrator,
+   without keeping the old computer's owners (`sudo cp -r`, not `cp -a`), then:
+
+    ```sh
+    sudo signalith opensearch snapshot list
+    sudo signalith opensearch snapshot restore <name>
+    ```
+
+    It gives the folder to OpenSearch's account, closes Signalith's indices, restores
+    the snapshot's and opens the rest again. On an OpenSearch of your own,
+    Signalith's indices must be closed to be restored over; this closes them, restores
+    the snapshot's, and opens the rest again:
 
     ```sh
     $CURL -X POST "$OS/signalith*/_close?expand_wildcards=open"
@@ -361,6 +393,11 @@ snapshot meanwhile.
     docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh register
     ```
 
+- With the OpenSearch that Signalith installed (the Windows installer and
+  `signalith opensearch install`), its snapshots folder is ready;
+  `signalith opensearch snapshot-role on`, as an administrator, registers it as the
+  repository `signalith` and gives Signalith the snapshot role (below).
+
 - On your own OpenSearch, register a folder named in `path.repo` (see
   [OpenSearch snapshots](#opensearch-snapshots)) or a bucket, by the name you give in
   the settings:
@@ -394,8 +431,8 @@ snapshots, the role is not given to Signalith until you want scheduled snapshots
   decides it without asking.
 - **Helm chart:** set `opensearch.snapshotRole: true`.
 - **OpenSearch from `signalith opensearch install`** (the Windows installer and the
-  Linux packages): run `signalith opensearch snapshot-role on` as an administrator
-  (`off` takes it away). OpenSearch keeps the mapping through updates, so an install from before 0.4.0 still has the role: run `signalith opensearch snapshot-role off` once if you do not use scheduled snapshots. The Security page flags the role while scheduled snapshots are off.
+  Linux packages): run `signalith opensearch snapshot-role on` as an administrator,
+  which also registers its snapshots folder (`off` takes the role away). OpenSearch keeps the mapping through updates, so an install from before 0.4.0 still has the role: run `signalith opensearch snapshot-role off` once if you do not use scheduled snapshots. The Security page flags the role while scheduled snapshots are off.
 
 Until then, the Health page says the role is missing once scheduled snapshots are
 turned on. Installs from before 0.4.0 had the role mapped from the start; the Docker

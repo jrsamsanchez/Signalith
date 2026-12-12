@@ -282,3 +282,7 @@ func homeInUse(err error) bool {
 	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
 		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 }
+
+// giveSnapshots is nothing on Windows: what is copied into the snapshots
+// folder takes its permissions, which OpenSearch's account has.
+func giveSnapshots(oslocal.Layout) error { return nil }

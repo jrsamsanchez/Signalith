@@ -63,7 +63,7 @@ command.
 
 **Easy to keep running**
 
-- [ ] Backup and restore for Docker, Linux and Windows, with a wipe-and-restore test in CI.
+- [x] Backup and restore for Docker, Linux and Windows, with a wipe-and-restore test in CI.
 - [ ] Upgrades from every release of the past 90 days tested in CI.
 - [x] A written promise of what settings, API and query language keep working after 1.0:
   the [stability promise](stability.md).
