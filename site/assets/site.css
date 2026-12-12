@@ -326,6 +326,7 @@ h2 { margin-top: 12px; font-size: clamp(30px, 4vw, 44px); font-weight: 650; line
 .steps > li { min-width: 0; position: relative; padding-left: 44px; counter-increment: s; }
 .steps > li::before { content: counter(s); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .steps p { color: var(--text-2); }
+.steps .code + p { margin-top: 12px; }
 .steps p b { color: var(--text); font-weight: 600; }
 .code { position: relative; margin-top: 10px; border-radius: var(--r-md); background: var(--code-bg); box-shadow: inset 0 0 0 1px rgba(148, 163, 209, .12); }
 .code pre code { overflow-wrap: normal; }
@@ -335,6 +336,8 @@ h2 { margin-top: 12px; font-size: clamp(30px, 4vw, 44px); font-weight: 650; line
 .copy:hover { color: #E8EBF4; background: rgba(148, 163, 209, .16); }
 .copy .icon { width: 15px; height: 15px; }
 .copy.is-done { color: #6EE7B7; }
+.start__intro { margin: 0 0 24px; color: var(--text-2); }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .start__more { display: block; margin-top: 22px; font-size: 15px; color: var(--text-2); text-align: center; }
 .start__more .icon { display: inline-block; vertical-align: -3px; margin-right: 8px; color: var(--text-3); }
 

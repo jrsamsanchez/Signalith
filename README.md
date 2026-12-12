@@ -67,7 +67,10 @@ a systemd unit or a container.
 
 ## Quick start
 
-It needs Docker Compose 2.20 or newer (Docker Desktop has it). Get the code and start it:
+It needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker
+Engine with Compose 2.20 or newer on Linux) and [Git](https://git-scm.com/downloads);
+[Getting started](https://signalith.io/docs/getting-started/#docker-quick-start) walks
+through installing both. Then get the code and start it:
 
 ```sh
 git clone https://github.com/jrsamsanchez/Signalith.git

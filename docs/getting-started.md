@@ -14,21 +14,49 @@ next to Signalith. Or try it first, with nothing to install, in the
 
 | Way to run it | Good for | Takes |
 | --- | --- | --- |
-| [Docker quick start](#docker-quick-start) | Trying Signalith, labs, small sites | Two commands |
+| [Docker quick start](#docker-quick-start) | Trying Signalith, labs, small sites | Two free installs, then two commands |
 | [Linux](#linux) | A systemd service on a server | A few commands, OpenSearch included |
 | [Windows](#windows) | A Windows service | One installer, OpenSearch included |
 
 ## Docker quick start
 
-It needs [Git](https://git-scm.com/downloads) and Docker Compose 2.20 or newer (Docker
-Desktop has it). Clone the repository and start it (later, run the commands from that folder):
+Docker runs OpenSearch and Signalith in containers on your own computer. You need two
+free programs, Docker Desktop and Git, and a computer with at least 8 GB of memory. Steps
+1 and 2 install them; skip either if you already have it. Then you download Signalith,
+start it and read the first admin password. Allow about half an hour the first time.
 
-```sh
-git clone https://github.com/jrsamsanchez/Signalith.git
-cd Signalith
-docker compose -f deploy/docker/docker-compose.yml up -d
-docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password
-```
+1. **Install Docker Desktop.** Download it from
+   [docker.com](https://www.docker.com/products/docker-desktop/){target="_blank" rel="noopener noreferrer"} for Windows or Mac
+   and run the installer with its default choices. Restart if it asks. Open **Docker
+   Desktop**, accept its terms (signing in to Docker is optional), and leave it open
+   until it says the engine is running. On Linux, install
+   [Docker Engine](https://docs.docker.com/engine/install/){target="_blank" rel="noopener noreferrer"} with the Compose plugin
+   (2.20 or newer) instead.
+2. **Install Git.** On Windows, get it from
+   [git-scm.com](https://git-scm.com/install/windows){target="_blank" rel="noopener noreferrer"} and keep the default choices. On
+   a Mac, typing `git` in Terminal offers to install it. On Linux, use
+   `sudo apt install git` or `sudo dnf install git`.
+3. **Open a new terminal** after both installs, so it can find them: PowerShell on
+   Windows (Start menu, type *PowerShell*), Terminal on a Mac or Linux. Check that both
+   answer with a version number:
+
+    ```sh
+    git --version
+    docker compose version
+    ```
+
+4. **Get the code and start it.** Later, run the commands from the `Signalith` folder
+   this makes:
+
+    ```sh
+    git clone https://github.com/jrsamsanchez/Signalith.git
+    cd Signalith
+    docker compose -f deploy/docker/docker-compose.yml up -d
+    docker compose -f deploy/docker/docker-compose.yml exec signalith signalith initial-password
+    ```
+
+    If `docker` says it cannot connect, Docker Desktop is not running: open it, wait
+    until the engine is running, and run the line again.
 
 The `up` command starts OpenSearch and Signalith. On the first start a setup step makes
 the admin password, the agents' ingest token and the certificates OpenSearch and
