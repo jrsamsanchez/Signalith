@@ -118,6 +118,9 @@ func compareQuery(c *query.Compare) (map[string]any, error) {
 		q := equalsQuery(c.Field, c.Value)
 		if c.Exact {
 			q = exactQuery(c.Field, c.Value)
+			if c.Cased {
+				q = casedQuery(q)
+			}
 		}
 		if c.Op == "!=" {
 			if c.Field == IndexField {
@@ -256,6 +259,31 @@ func exactQuery(field, value string) map[string]any {
 		return map[string]any{"term": map[string]any{field: map[string]any{"value": value}}}
 	}
 	return map[string]any{"term": map[string]any{field: map[string]any{"value": value, "case_insensitive": true}}}
+}
+
+// casedQuery drops case_insensitive from an exact term, so it matches the
+// value in its own letter case only.
+func casedQuery(q map[string]any) map[string]any {
+	term, ok := q["term"].(map[string]any)
+	if !ok {
+		return q
+	}
+	out := map[string]any{}
+	for f, v := range term {
+		spec, ok := v.(map[string]any)
+		if !ok {
+			out[f] = v
+			continue
+		}
+		cp := map[string]any{}
+		for k, x := range spec {
+			if k != "case_insensitive" {
+				cp[k] = x
+			}
+		}
+		out[f] = cp
+	}
+	return map[string]any{"term": out}
 }
 
 // cidrQuery matches an IPv4 range such as 10.0.0.0/8 against a field that
