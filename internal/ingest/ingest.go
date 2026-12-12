@@ -258,6 +258,8 @@ type Stats struct {
 	// ValuesNotIndexed counts field values kept in the event but not
 	// indexed, because the field holds another type in that index.
 	ValuesNotIndexed atomic.Int64
+	// ValuesCut counts events with a text value cut to MaxStoredValue.
+	ValuesCut atomic.Int64
 }
 
 // Snapshot is a JSON-friendly copy of Stats.
@@ -269,9 +271,11 @@ type Snapshot struct {
 	Retimed       int64 `json:"retimed"`
 	FieldsDropped int64 `json:"fields_dropped"`
 	// ValuesNotIndexed is as in Stats.
-	ValuesNotIndexed int64     `json:"values_not_indexed"`
-	LastSeen         time.Time `json:"last_seen,omitzero"`
-	LastIndexed      time.Time `json:"last_indexed,omitzero"`
+	ValuesNotIndexed int64 `json:"values_not_indexed"`
+	// ValuesCut is as in Stats.
+	ValuesCut   int64     `json:"values_cut"`
+	LastSeen    time.Time `json:"last_seen,omitzero"`
+	LastIndexed time.Time `json:"last_indexed,omitzero"`
 }
 
 // Stats returns current counters.
@@ -284,6 +288,7 @@ func (p *Pipeline) Stats() Snapshot {
 		Retimed:          p.stats.Retimed.Load(),
 		FieldsDropped:    p.stats.FieldsDropped.Load(),
 		ValuesNotIndexed: p.stats.ValuesNotIndexed.Load(),
+		ValuesCut:        p.stats.ValuesCut.Load(),
 	}
 	if ls := p.stats.LastSeen.Load(); ls > 0 {
 		s.LastSeen = time.Unix(ls, 0).UTC()
@@ -366,6 +371,12 @@ type Result struct {
 	// Retimed and FieldsDropped are as in Stats, for this call.
 	Retimed       int `json:"retimed,omitempty"`
 	FieldsDropped int `json:"fields_dropped,omitempty"`
+	// ValuesCut counts the events with a text value cut to
+	// MaxStoredValue.
+	ValuesCut int `json:"values_cut,omitempty"`
+	// CutSenders are the first few senders (token:ID or addr:address) of
+	// those events, for the warning.
+	CutSenders []string `json:"-"`
 	// Hosts are the first few host names in the events, to tell agents
 	// apart in Health page warnings (see NotePlaintext).
 	Hosts []string `json:"-"`
@@ -432,6 +443,12 @@ func (r *Result) add(o *Result) {
 	r.Temporary += o.Temporary
 	r.Retimed += o.Retimed
 	r.FieldsDropped += o.FieldsDropped
+	r.ValuesCut += o.ValuesCut
+	for _, c := range o.CutSenders {
+		if len(r.CutSenders) < 5 && !slices.Contains(r.CutSenders, c) {
+			r.CutSenders = append(r.CutSenders, c)
+		}
+	}
 	for _, e := range o.Errors {
 		if len(r.Errors) < maxErrors {
 			r.Errors = append(r.Errors, e)
@@ -609,6 +626,15 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		})
 		// The values of fields left out stay in the raw event (ING3-03).
 		keepDropped(ev.Fields, lost)
+		if cutLongValues(ev.Fields) {
+			res.ValuesCut++
+			if sender == "" {
+				sender = "unknown sender"
+			}
+			if len(res.CutSenders) < 5 && !slices.Contains(res.CutSenders, sender) {
+				res.CutSenders = append(res.CutSenders, sender)
+			}
+		}
 		res.FieldsDropped += n
 		if total := ev.DroppedFields + int64(n); total > 0 {
 			ev.Fields["dropped_fields"] = total
@@ -702,6 +728,12 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	if tooOld > 0 {
 		p.warn("retimed", "some events had a time too old or too far ahead; they were filed under the time they arrived, with their own time in device_time",
 			"events", tooOld, "max_event_age", p.maxAge().String(), "max_ahead", MaxEventAhead.String())
+	}
+	if res.ValuesCut > 0 {
+		p.stats.ValuesCut.Add(int64(res.ValuesCut))
+		// Throttled by sender, so a second sender's cuts are recorded too.
+		p.warn("valuescut|"+strings.Join(res.CutSenders, ","), fmt.Sprintf("some events had a text value longer than %d KB, or values that came to more than %d KB together; long values were stored with their start and end and a note \"Signalith cut\" between them that gives their size", MaxStoredValue>>10, MaxStoredEvent>>10),
+			"audit", true, "action", "ingest.values_cut", "events", res.ValuesCut, "senders", strings.Join(res.CutSenders, ", "), "hosts", strings.Join(res.Hosts, ", "))
 	}
 	if res.FieldsDropped > 0 {
 		p.warn("fields", "some event fields were not indexed (invalid names, too many fields, or too many new field names for one day); their values stay in the raw event",
@@ -1107,6 +1139,10 @@ func containsInt(xs []int, x int) bool {
 }
 
 // warn logs at most once a minute per kind.
+// maxWarnKinds is how many kinds of warning warn keeps the time of
+// before it forgets old ones.
+const maxWarnKinds = 1000
+
 func (p *Pipeline) warn(kind, msg string, args ...any) {
 	if p.Log == nil {
 		return
@@ -1120,6 +1156,14 @@ func (p *Pipeline) warn(kind, msg string, args ...any) {
 	if seen && now.Sub(last) < time.Minute {
 		p.warnMu.Unlock()
 		return
+	}
+	if len(p.warned) >= maxWarnKinds {
+		// Kinds keyed by sender: forget those not seen this minute.
+		for k, t := range p.warned {
+			if now.Sub(t) >= time.Minute {
+				delete(p.warned, k)
+			}
+		}
 	}
 	p.warned[kind] = now
 	p.warnMu.Unlock()

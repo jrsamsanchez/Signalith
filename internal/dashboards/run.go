@@ -78,6 +78,10 @@ func (r *Runner) Run(ctx context.Context, panels []Panel, timeRange string) []Pa
 		n = DefaultConcurrency
 	}
 	out := make([]PanelResult, len(panels))
+	// The panels share one budget of what their searches read, as one
+	// request (DATA-05).
+	ctx, done := search.WithRequestBudget(ctx)
+	defer done()
 	budget := new(atomic.Int64)
 	budget.Store(MaxRunBytes)
 	sem := make(chan struct{}, n)
@@ -149,30 +153,36 @@ func (r *Runner) runPanel(ctx context.Context, p Panel, timeRange string, budget
 		cur.Rows = slices.Clone(cur.Rows[:max])
 		cur.Truncated = true
 	}
-	capRows(cur, budget)
+	if err := capRows(cur, budget); err != nil {
+		res.Error = err.Error()
+		return res
+	}
 	res.Result = cur
 	return res
 }
 
 // capRows drops the rows of res that would take its reply past
 // MaxPanelBytes, or past what is left of budget, as written out, and
-// takes what the rest use from budget.
-func capRows(res *search.Result, budget *atomic.Int64) {
+// takes what the rest use from budget. The rows and the rest of the
+// result, its columns too, are measured without being written
+// (DATA-03, DATA-04). A result whose columns alone do not fit is
+// refused.
+func capRows(res *search.Result, budget *atomic.Int64) error {
 	head := *res
-	head.Rows = nil
-	hb, _ := json.Marshal(&head)
+	head.Rows, head.Columns = nil, nil
+	hb, err := json.Marshal(&head)
+	if err != nil {
+		return err
+	}
+	headSize := int64(len(hb)) + int64(search.JSONSize(res.Columns))
 	sizes := make([]int64, 0, len(res.Rows))
 	for _, row := range res.Rows {
-		b, err := json.Marshal(row)
-		if err != nil {
-			break
-		}
-		sizes = append(sizes, int64(len(b))+1)
+		sizes = append(sizes, int64(search.RowJSONSize(row))+1)
 	}
 	// fit is how many rows fit in limit, and the bytes they and the
 	// rest of the result take.
 	fit := func(limit int64) (int, int64) {
-		used := int64(len(hb))
+		used := headSize
 		for i, n := range sizes {
 			if used+n > limit {
 				return i, used
@@ -186,8 +196,11 @@ func capRows(res *search.Result, budget *atomic.Int64) {
 		left := budget.Load()
 		var used int64
 		keep, used = fit(min(left, MaxPanelBytes))
+		if headSize > MaxPanelBytes {
+			return errHeadTooLarge
+		}
 		if used > left {
-			used = left
+			return errRunFull
 		}
 		if budget.CompareAndSwap(left, left-used) {
 			break
@@ -197,7 +210,16 @@ func capRows(res *search.Result, budget *atomic.Int64) {
 		res.Rows = slices.Clone(res.Rows[:keep])
 		res.Truncated = true
 	}
+	return nil
 }
+
+// errHeadTooLarge is a panel result whose columns take more room than a
+// panel's reply may.
+var errHeadTooLarge = errors.New("the panel's search makes more columns, or longer column names, than a panel can show; keep fewer fields (fields, table)")
+
+// errRunFull is a panel result that does not fit in what is left of the
+// dashboard's reply.
+var errRunFull = errors.New("the dashboard's other panels already return as much as one dashboard may; open this panel in Search")
 
 // capValue keeps a single value panel's value only if it is small enough
 // to show.

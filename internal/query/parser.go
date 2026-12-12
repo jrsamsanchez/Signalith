@@ -46,10 +46,91 @@ type parser struct {
 	// evals are the eval(...) expressions of the command being read,
 	// each to be computed into its aggregation's AS name first.
 	evals []Assign
+	// nest is how deep in NOT and parentheses the term being read is,
+	// and terms how many terms the search has read (DATA-06).
+	nest, terms int
 }
 
+// Limits on a query, so that parsing it, printing it back and building
+// its drilldown stay quick on every route that takes one, the ones that
+// never run it included (DATA-06). The longest built-in detection is
+// under 6 KB.
+//
+// A query that parses prints as text that parses back to the same query
+// (FuzzParse), so the limits are on what printing keeps the same: the
+// printed length, how deep NOT, AND and OR nest, and how many terms and
+// commands there are. The text typed may be longer than the printed form
+// (spaces, comments) up to maxQueryInput, and its parentheses may nest
+// up to maxSyntaxNesting deep, enough for any printed form within the
+// limits.
+const (
+	// MaxQueryBytes caps a query's printed (canonical) text.
+	MaxQueryBytes = 128 << 10
+	// maxQueryInput caps the text as typed, before it is parsed.
+	maxQueryInput = 2 * MaxQueryBytes
+	// maxSearchNesting caps how deep NOT, AND and OR nest in a search,
+	// and maxSearchTerms how many terms it has.
+	maxSearchNesting = 100
+	maxSearchTerms   = 10000
+	// maxSyntaxNesting caps how deep NOT and parentheses nest as typed,
+	// so parsing never recurses far.
+	maxSyntaxNesting = 1000
+	// maxCommands caps the commands of one query.
+	maxCommands = 1000
+)
+
 // Parse parses a query.
-func Parse(src string) (*Query, error) { return parseAt(src, 0, 0) }
+func Parse(src string) (*Query, error) {
+	if len(src) > maxQueryInput {
+		return nil, errorf(0, "the query is too long (%d KB; the limit is %d KB)", len(src)>>10, MaxQueryBytes>>10)
+	}
+	q, err := parseAt(src, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	if exprDepth(q.Search) > maxSearchNesting {
+		return nil, errorf(0, "NOT, AND and OR nest more than %d deep in the search", maxSearchNesting)
+	}
+	for _, c := range q.Commands {
+		if w, ok := c.(*Where); ok && exprDepth(w.Expr) > maxSearchNesting {
+			return nil, errorf(0, "NOT, AND and OR nest more than %d deep in a %s command", maxSearchNesting, w.Name())
+		}
+	}
+	// Printing is linear and the printed form is at most a few times
+	// the length of the text, so short queries are not printed here.
+	if len(src) > MaxQueryBytes/8 {
+		if n := len(q.String()); n > MaxQueryBytes {
+			return nil, errorf(0, "the query is too long (%d KB written out; the limit is %d KB)", n>>10, MaxQueryBytes>>10)
+		}
+	}
+	return q, nil
+}
+
+// exprDepth is how deep NOT, AND and OR nest in e, subsearches' searches
+// included.
+func exprDepth(e Expr) int {
+	switch e := e.(type) {
+	case *Not:
+		return 1 + exprDepth(e.Child)
+	case *And:
+		return 1 + exprsDepth(e.Children)
+	case *Or:
+		return 1 + exprsDepth(e.Children)
+	case *Subsearch:
+		if e.Query != nil {
+			return exprDepth(e.Query.Search)
+		}
+	}
+	return 0
+}
+
+func exprsDepth(es []Expr) int {
+	d := 0
+	for _, c := range es {
+		d = max(d, exprDepth(c))
+	}
+	return d
+}
 
 // parseAt parses a query that starts at byte base of the text the user
 // wrote, depth subsearches deep.
@@ -78,6 +159,9 @@ func parseAt(src string, base, depth int) (*Query, error) {
 	for p.peek().kind == tokPipe {
 		p.next()
 		at := p.peek().pos
+		if len(q.Commands) >= maxCommands {
+			return nil, errorf(at, "a query can have at most %d commands", maxCommands)
+		}
 		cmd, err := p.parseCommand()
 		if err != nil {
 			return nil, err
@@ -281,6 +365,12 @@ func (p *parser) parseOrTerm(search bool) (Expr, error) {
 }
 
 func (p *parser) parseUnary(search bool) (Expr, error) {
+	if p.isKeyword("NOT") || p.peek().kind == tokLParen {
+		if p.nest++; p.nest > maxSyntaxNesting {
+			return nil, errorf(p.peek().pos, "NOT and parentheses nest more than %d deep", maxSyntaxNesting)
+		}
+		defer func() { p.nest-- }()
+	}
 	if p.isKeyword("NOT") {
 		p.next()
 		at := p.peek().pos
@@ -331,6 +421,9 @@ func (p *parser) parseUnary(search bool) (Expr, error) {
 
 func (p *parser) parseAtom(search bool) (Expr, error) {
 	t := p.peek()
+	if p.terms++; p.terms > maxSearchTerms {
+		return nil, errorf(t.pos, "the search has more than %d terms", maxSearchTerms)
+	}
 	switch t.kind {
 	case tokSubsearch:
 		if !search {
@@ -1151,6 +1244,12 @@ func (p *parser) parseWhereAnd() (Expr, error) {
 }
 
 func (p *parser) parseWhereUnary() (Expr, error) {
+	if p.isKeywordFold("NOT") || p.peek().kind == tokLParen {
+		if p.nest++; p.nest > maxSyntaxNesting {
+			return nil, errorf(p.peek().pos, "NOT and parentheses nest more than %d deep", maxSyntaxNesting)
+		}
+		defer func() { p.nest-- }()
+	}
 	if p.isKeywordFold("NOT") {
 		p.next()
 		e, err := p.parseWhereUnary()

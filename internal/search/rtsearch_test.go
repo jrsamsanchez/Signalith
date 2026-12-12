@@ -57,9 +57,10 @@ func TestRexStopsAtTheDeadline(t *testing.T) {
 // interrupted, so one that would run for seconds is refused before it
 // starts, with an error that says what to do.
 func TestOneSlowRegexCallIsRefused(t *testing.T) {
-	text := strings.Repeat("a", 250_000)
+	// 250 KB of a, built in the search: a query's text is at most 64 KB.
+	text := strings.Repeat("a", 31_250)
 	start := time.Now()
-	_, err := (&Engine{}).Run(context.Background(), `| makeresults | eval a="`+text+`" | rex field=a "`+slowRex+`"`)
+	_, err := (&Engine{}).Run(context.Background(), `| makeresults | eval a="`+text+`" | eval a=a . a | eval a=a . a | eval a=a . a | rex field=a "`+slowRex+`"`)
 	var qe *QueryError
 	if !errors.As(err, &qe) || !strings.Contains(qe.Msg, "would take too long") {
 		t.Errorf("err = %v, want the regular expression refused", err)
@@ -73,7 +74,7 @@ func TestOneSlowRegexCallIsRefused(t *testing.T) {
 // counting it, a cheap way to give rex megabytes of text to scan. Each
 // copy now counts against the search's budget, as eval's do.
 func TestFillnullValueIsCharged(t *testing.T) {
-	big := strings.Repeat("b", 100_000)
+	big := strings.Repeat("b", 60_000)
 	_, err := (&Engine{}).Run(context.Background(), `| makeresults count=10000 | fillnull value="`+big+`" a | stats count`)
 	var qe *QueryError
 	if !errors.As(err, &qe) || !strings.Contains(qe.Msg, "256 MB") {

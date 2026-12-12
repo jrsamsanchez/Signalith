@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path"
 	"runtime/debug"
 	"slices"
@@ -265,6 +266,10 @@ type Result struct {
 	// the search could take: it is how many, the newest, they ran over.
 	// Their rows (counts, groups, filters) cover only those.
 	Sampled int `json:"sampled,omitempty"`
+	// ReadFewer is set when the matching events were too large to read
+	// as many as the search asks for (fetchFewer): it is how many, the
+	// newest, it read. A detection's run says so (DATA-05).
+	ReadFewer int `json:"read_fewer,omitempty"`
 	// Approximate is set when OpenSearch could not be sure the series
 	// a timechart split by a field shows are those with the most events.
 	Approximate bool `json:"approximate,omitempty"`
@@ -989,6 +994,8 @@ var ErrInternal = errors.New("the search stopped on an internal error; the detai
 
 func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 	start := time.Now()
+	ctx, doneBudget := WithRequestBudget(ctx)
+	defer doneBudget()
 	ctx, notes := withNotes(ctx)
 	// A search a search runs (a subsearch, map) keeps its time zone.
 	if z := zoneFrom(ctx); q.TimeZone == "" && z != time.UTC {
@@ -1022,10 +1029,11 @@ func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 	}
 	// The result is written out after the search frees its slot, so a
 	// user's search may answer with only so much, however little the
-	// search built: rows can share one value many times (RT-02).
+	// search built: rows can share one value many times (RT-02), and one
+	// row or its field names can be as large as many (DATA-03, DATA-04).
 	if bg, _ := ctx.Value(backgroundKey{}).(bool); !bg {
-		if n := resultBytes(res); n > MaxResultBytes {
-			return nil, &QueryError{Msg: fmt.Sprintf("the search's results come to about %d MB, more than the %d MB a search may return; narrow it, keep fewer fields (fields, table) or fewer rows (head)", n>>20, MaxResultBytes>>20)}
+		if err := checkResultSize(res); err != nil {
+			return nil, err
 		}
 	}
 	evaluatorFor(ctx).sub.mark(res)
@@ -1088,9 +1096,28 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 	return res, nil
 }
 
-// MaxResultBytes caps a user's search result, as resultBytes measures it:
-// what the API writes out after the search has freed its slot. 10,000
-// events of several KB each fit.
+// fetchFewer fetches an event search's events again, a quarter as many
+// each time, when their answer is larger than the search may read, or was
+// given up for searches waiting on each other (errStuck): large
+// events must not make a search, or a detection, fail (the newest of
+// them are read, and the result is marked truncated).
+func (e *Engine) fetchFewer(ctx context.Context, p *Plan) (map[string]any, error) {
+	size, _ := p.Body["size"].(int)
+	for size > 1 {
+		size = max(1, size/4)
+		body := maps.Clone(p.Body)
+		body["size"] = size
+		resp, err := e.searchStore(ctx, p.Index, body)
+		if !errors.Is(err, errAnswersTooLarge) && !errors.Is(err, errStuck) {
+			return resp, err
+		}
+	}
+	return nil, errAnswersTooLarge
+}
+
+// MaxResultBytes caps a user's search result written out as JSON
+// (ResultJSONSize): what the API writes after the search has freed its
+// slot. 10,000 events of several KB each fit.
 const MaxResultBytes = 128 << 20
 
 // maxResultGrowth caps how much a search's commands may add to the rows
@@ -1163,10 +1190,15 @@ func (e *Engine) post(ctx context.Context, res *Result, cmds []query.Command, q 
 func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	o := e.opts()
 	resp, err := e.searchStore(ctx, p.Index, p.Body)
+	fewer := false
+	if p.Mode == "events" && (errors.Is(err, errAnswersTooLarge) || errors.Is(err, errStuck)) {
+		resp, err = e.fetchFewer(ctx, p)
+		fewer = true
+	}
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries}
+	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries, Truncated: fewer}
 	summed := p.sum != nil
 	if summed {
 		aggs, _ := resp["aggregations"].(map[string]any)
@@ -1177,6 +1209,9 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 		res.Kind = "events"
 		res.Rows, res.Columns = eventRows(resp)
 		res.IDs = eventIDs(resp)
+		if fewer {
+			res.ReadFewer = len(res.Rows)
+		}
 		return res, nil
 	case "stats":
 		st := p.transform.(*query.Stats)
