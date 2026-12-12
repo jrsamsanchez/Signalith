@@ -104,6 +104,7 @@
 .callout { display: flex; gap: 14px; margin-top: 22px; padding: 16px 18px; border-radius: var(--r-lg); font-size: 15px; line-height: 1.6; color: var(--text-2); background: var(--sheet); box-shadow: inset 3px 0 0 var(--accent), 0 0 0 1px var(--line); }
 .callout .icon { margin-top: 2px; color: var(--accent); }
 .callout b { color: var(--text); }
+.callout--start { max-width: 860px; margin: 0 auto 28px; }
 .callout--why { box-shadow: inset 3px 0 0 var(--brand-cyan), 0 0 0 1px var(--line); }
 .callout--why .icon { color: var(--brand-cyan); }
 

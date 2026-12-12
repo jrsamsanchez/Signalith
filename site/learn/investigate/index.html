@@ -92,7 +92,7 @@
 
 <section class="mhead">
   <div class="wrap">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 5 of 6</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../" target="_blank" rel="noopener noreferrer">Signalith Fundamentals<span class="vh"> (opens in a new tab)</span></a><span aria-hidden="true">/</span><span>Module 5 of 6</span></nav>
     <h1>Investigate and respond</h1>
     <p class="mhead__lede">A finding is a question, not an answer. Triage the queue with discipline, follow the attacker from one finding to the whole incident, build a case someone else can read, and decide when to act.</p>
     <div class="chips-row">
@@ -110,7 +110,7 @@
       <h2 id="gate-h">Verify your email to start</h2>
       <p>Signalith Fundamentals is free. Starting it asks for an email address, confirmed with a link we send you. It is what lets you take the final later and is where the badge is sent. No password and no account.</p>
       <p><a class="btn btn--primary" href="https://learn.signalith.io/start/">Verify my email<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></p>
-      <p class="gate__fine">Verified before? The step is remembered per browser, so do it once in this one. The course is open source: its pages are also in the <a href="https://github.com/jrsamsanchez/Signalith/tree/main/site/learn">public repository</a>. What happens to your address is on the <a href="../../docs/privacy/#signalith-fundamentals">privacy page</a>.</p>
+      <p class="gate__fine">Verified before? The step is remembered per browser, so do it once in this one. The course is open source: its pages are also in the <a href="https://github.com/jrsamsanchez/Signalith/tree/main/site/learn" target="_blank" rel="noopener noreferrer">public repository<span class="vh"> (opens in a new tab)</span></a>. What happens to your address is on the <a href="../../docs/privacy/#signalith-fundamentals" target="_blank" rel="noopener noreferrer">privacy page<span class="vh"> (opens in a new tab)</span></a>.</p>
     </div>
   </div>
 </section>
@@ -202,8 +202,8 @@
         <li><b>Watch</b> only when you can see everything they do, and their next step costs you nothing you cannot undo.</li>
         <li>Either way, write the decision, the reason and who agreed in the case, at the time, not afterwards.</li>
       </ul>
-      <p>Containment is not the end. A complete response goes on to remove what the attacker left (accounts, tasks, services), recover what they broke, and finish with what you learned: which detection caught it, which one should have caught it sooner, and what to change. That is the incident lifecycle of <a href="https://csrc.nist.gov/pubs/sp/800/61/r2/final">NIST SP 800-61 Revision 2</a>; Revision 3 (2025) folds the same work into the functions of the NIST Cybersecurity Framework 2.0. Either way, the case is where you record each step.</p>
-      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Try a response safely.</b> A webhook action to an address you control shows the whole flow (the confirm step, the password, the timeline entry, the audit line) without touching anything real. The easiest target is a public request inspector: it receives the case ID, your user name and your reason, which is fine for sample data and not for a real case. A listener on your own computer needs its network address, not <code>localhost</code>: inside Docker, localhost is the Signalith container itself, and Signalith refuses its own addresses unless <b>Allow this server&rsquo;s own addresses</b> is ticked. See <a href="../../docs/response-actions/#send-a-webhook">Send a webhook</a>.</div></div>
+      <p>Containment is not the end. A complete response goes on to remove what the attacker left (accounts, tasks, services), recover what they broke, and finish with what you learned: which detection caught it, which one should have caught it sooner, and what to change. That is the incident lifecycle of <a href="https://csrc.nist.gov/pubs/sp/800/61/r2/final" target="_blank" rel="noopener noreferrer">NIST SP 800-61 Revision 2<span class="vh"> (opens in a new tab)</span></a>; Revision 3 (2025) folds the same work into the functions of the NIST Cybersecurity Framework 2.0. Either way, the case is where you record each step.</p>
+      <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Try a response safely.</b> A webhook action to an address you control shows the whole flow (the confirm step, the password, the timeline entry, the audit line) without touching anything real. The easiest target is a public request inspector: it receives the case ID, your user name and your reason, which is fine for sample data and not for a real case. A listener on your own computer needs its network address, not <code>localhost</code>: inside Docker, localhost is the Signalith container itself, and Signalith refuses its own addresses unless <b>Allow this server&rsquo;s own addresses</b> is ticked. See <a href="../../docs/response-actions/#send-a-webhook" target="_blank" rel="noopener noreferrer">Send a webhook<span class="vh"> (opens in a new tab)</span></a>.</div></div>
     </article>
 
     <section class="lab" id="lab" aria-labelledby="lab-h">
