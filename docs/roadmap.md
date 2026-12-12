@@ -41,7 +41,8 @@ command.
 
 **Trust**
 
-- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)),
+- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
+  and the [December 2026 review](security-review-2026-12.md)),
   every high and critical finding fixed and retested, and the docs saying plainly that
   Signalith has not been independently audited. An independent audit comes after 1.0.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver

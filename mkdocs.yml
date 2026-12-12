@@ -197,6 +197,7 @@ nav:
       - Key management: key-management.md
       - Secrets from a cloud store: cloud-secrets.md
       - Code signing policy: code-signing.md
+      - Security review, December 2026: security-review-2026-12.md
   - Roadmap: roadmap.md
   - Stability promise: stability.md
   - Project:

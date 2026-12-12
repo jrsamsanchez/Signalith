@@ -63,6 +63,11 @@ than they said. Those were fixed, and Mythos checked the code again after each r
 fixes. The fourth check, on 3 December, found nothing medium or higher. All of it shipped in
 [0.4.3](https://github.com/jrsamsanchez/Signalith/releases/tag/v0.4.3).
 
+On 12 December 2026 Mythos also reviewed the 0.4.9 code while the public test lab was
+tested live, and checked each fix. What it found and what
+[0.5.0](https://github.com/jrsamsanchez/Signalith/releases/tag/v0.5.0) fixed is on
+[Security review, December 2026](security-review-2026-12.md).
+
 Mythos only reviewed the code: the fixes were written by other Claude models, the same way
 as the rest of Signalith. It is still a review done with AI, so the limits below apply to
 it too.
