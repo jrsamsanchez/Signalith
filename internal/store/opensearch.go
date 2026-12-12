@@ -96,6 +96,15 @@ func WithMaxResponse(ctx context.Context, n int64) context.Context {
 	return context.WithValue(ctx, maxResponseKey{}, n)
 }
 
+type readMeterKey struct{}
+
+// WithReadMeter returns ctx that adds the size of each answer read for a
+// request made with it to m, so a caller can hold a budget of what its
+// requests read.
+func WithReadMeter(ctx context.Context, m *atomic.Int64) context.Context {
+	return context.WithValue(ctx, readMeterKey{}, m)
+}
+
 // maxResponse is the cap on one answer to a request made with ctx; 0 for
 // none.
 func (c *Client) maxResponse(ctx context.Context) int64 {
@@ -507,6 +516,9 @@ func (c *Client) doOne(ctx context.Context, e *endpoint, method, path string, ra
 	if limit > 0 && int64(len(data)) > limit {
 		return fmt.Errorf("%s at %s: %w", path, e.shown, ErrResponseTooLarge), failNone
 	}
+	if m, ok := ctx.Value(readMeterKey{}).(*atomic.Int64); ok && m != nil {
+		m.Add(int64(len(data)))
+	}
 	if resp.StatusCode/100 == 3 {
 		return fmt.Errorf("opensearch at %s answered with a redirect (%d) to %q; Signalith does not follow redirects, so set opensearch.url to the address OpenSearch is really at",
 			e.shown, resp.StatusCode, redact.URL(resp.Header.Get("Location"))), failNone
@@ -770,6 +782,10 @@ func (c *Client) Bulk(ctx context.Context, docs []IndexedDoc) ([]BulkItemError, 
 func encodeBulk(docs []IndexedDoc) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
+	// Without HTML escaping, which writes <, > and & as six bytes each: a
+	// stored event takes about the room it arrived in, and searches read
+	// no more than that back.
+	enc.SetEscapeHTML(false)
 	for _, d := range docs {
 		meta := map[string]any{"_index": d.Index}
 		if d.ID != "" {

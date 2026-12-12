@@ -438,6 +438,9 @@ func (s *Server) handleRunNotebook(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
+	// The cells share one budget of what their searches read (DATA-05).
+	ctx, done := search.WithRequestBudget(ctx)
+	defer done()
 	user := userOf(r)
 	results := map[string]*notebooks.Result{}
 	queries := map[string]string{}

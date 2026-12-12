@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path"
 	"runtime/debug"
 	"slices"
@@ -977,6 +978,8 @@ var ErrInternal = errors.New("the search stopped on an internal error; the detai
 
 func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 	start := time.Now()
+	ctx, doneBudget := WithRequestBudget(ctx)
+	defer doneBudget()
 	ctx, notes := withNotes(ctx)
 	// A search a search runs (a subsearch, map) keeps its time zone.
 	if z := zoneFrom(ctx); q.TimeZone == "" && z != time.UTC {
@@ -1077,6 +1080,24 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 	return res, nil
 }
 
+// fetchFewer fetches an event search's events again, a quarter as many
+// each time, when their answer is larger than the search may read: large
+// events must not make a search, or a detection, fail (the newest of
+// them are read, and the result is marked truncated).
+func (e *Engine) fetchFewer(ctx context.Context, p *Plan) (map[string]any, error) {
+	size, _ := p.Body["size"].(int)
+	for size > 1 {
+		size = max(1, size/4)
+		body := maps.Clone(p.Body)
+		body["size"] = size
+		resp, err := e.searchStore(ctx, p.Index, body)
+		if !errors.Is(err, errAnswersTooLarge) {
+			return resp, err
+		}
+	}
+	return nil, errAnswersTooLarge
+}
+
 // MaxResultBytes caps a user's search result written out as JSON
 // (ResultJSONSize): what the API writes after the search has freed its
 // slot. 10,000 events of several KB each fit.
@@ -1152,10 +1173,15 @@ func (e *Engine) post(ctx context.Context, res *Result, cmds []query.Command, q 
 func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	o := e.opts()
 	resp, err := e.searchStore(ctx, p.Index, p.Body)
+	fewer := false
+	if p.Mode == "events" && errors.Is(err, errAnswersTooLarge) {
+		resp, err = e.fetchFewer(ctx, p)
+		fewer = true
+	}
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries}
+	res := &Result{Matched: totalHits(resp), Summaries: p.Summaries, Truncated: fewer}
 	summed := p.sum != nil
 	if summed {
 		aggs, _ := resp["aggregations"].(map[string]any)

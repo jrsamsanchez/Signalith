@@ -78,6 +78,10 @@ func (r *Runner) Run(ctx context.Context, panels []Panel, timeRange string) []Pa
 		n = DefaultConcurrency
 	}
 	out := make([]PanelResult, len(panels))
+	// The panels share one budget of what their searches read, as one
+	// request (DATA-05).
+	ctx, done := search.WithRequestBudget(ctx)
+	defer done()
 	budget := new(atomic.Int64)
 	budget.Store(MaxRunBytes)
 	sem := make(chan struct{}, n)

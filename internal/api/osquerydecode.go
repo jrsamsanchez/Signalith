@@ -31,6 +31,9 @@ const (
 	// osqueryMaxColumns is the most columns kept of one row of a live
 	// query's answer.
 	osqueryMaxColumns = 500
+	// osqueryMaxRows is the most rows kept of all the answers in one
+	// request.
+	osqueryMaxRows = 10000
 )
 
 // errOsqueryTooBig is a request past the limits above.
@@ -89,12 +92,15 @@ type osqueryWriteRequest struct {
 
 // decodeOsqueryWrite builds a distributed write request of an
 // authenticated host, keeping at most osqueryMaxIDs answers, the rows of
-// each the endpoint store keeps, and osqueryMaxColumns columns of a row.
+// each the endpoint store keeps, osqueryMaxRows rows in all, and
+// osqueryMaxColumns columns of a row.
 func decodeOsqueryWrite(body []byte) (*osqueryWriteRequest, error) {
 	req := &osqueryWriteRequest{Queries: map[string][]map[string]string{}, Statuses: map[string]json.Number{}, Messages: map[string]string{}}
 	dec := json.NewDecoder(bytes.NewReader(body))
-	// ids counts the answers kept across the three members.
+	// ids counts the answers kept across the three members, and total
+	// the rows kept of all of them.
 	ids := map[string]bool{}
+	total := 0
 	keep := func(id string) bool {
 		if len(id) > 64 {
 			return false
@@ -114,12 +120,13 @@ func decodeOsqueryWrite(body []byte) (*osqueryWriteRequest, error) {
 				}
 				rows := req.Queries[id]
 				err := walkArray(dec, func() error {
-					if len(rows) >= endpoint.MaxResultRows {
+					if len(rows) >= endpoint.MaxResultRows || total >= osqueryMaxRows {
 						return skipValue(dec)
 					}
 					row, err := decodeOsqueryRow(dec)
 					if err == nil {
 						rows = append(rows, row)
+						total++
 					}
 					return err
 				})

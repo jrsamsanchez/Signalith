@@ -86,6 +86,26 @@ func TestOsqueryDecodeLimits(t *testing.T) {
 	if len(req.Queries) != osqueryMaxIDs || req.Queries["big"] != nil {
 		t.Errorf("kept %d answers (big kept: %v), want %d", len(req.Queries), req.Queries["big"] != nil, osqueryMaxIDs)
 	}
+	b.Reset()
+	b.WriteString(`{"queries":{`)
+	for i := range osqueryMaxRows/endpoint.MaxResultRows + 2 {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `"q%d":[%s]`, i, strings.TrimSuffix(strings.Repeat(`{"a":"1"},`, endpoint.MaxResultRows), ","))
+	}
+	b.WriteString(`}}`)
+	many, err := decodeOsqueryWrite([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, rows := range many.Queries {
+		total += len(rows)
+	}
+	if total != osqueryMaxRows {
+		t.Errorf("kept %d rows in all, want %d", total, osqueryMaxRows)
+	}
 	if _, ok := req.Statuses["other"]; ok || req.Statuses["q1"] != "0" || req.Messages["q1"] != "m" {
 		t.Errorf("statuses %v messages %v", req.Statuses, req.Messages)
 	}

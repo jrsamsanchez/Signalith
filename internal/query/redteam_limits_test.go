@@ -15,7 +15,7 @@ func TestQueryShapeLimits(t *testing.T) {
 	for name, src := range map[string]string{
 		"long":     "a=" + strings.Repeat("x", MaxQueryBytes),
 		"not":      strings.Repeat("NOT ", maxSearchNesting+1) + "a=1",
-		"parens":   strings.Repeat("(", maxSearchNesting+1) + "a=1" + strings.Repeat(")", maxSearchNesting+1),
+		"parens":   strings.Repeat("(", maxSyntaxNesting+1) + "a=1" + strings.Repeat(")", maxSyntaxNesting+1),
 		"or":       strings.Repeat("(a=1 OR ", maxSearchNesting+1) + "a=1" + strings.Repeat(")", maxSearchNesting+1),
 		"terms":    strings.Repeat("a ", maxSearchTerms+1),
 		"commands": "a" + strings.Repeat(" | head 1", maxCommands+1),
@@ -55,5 +55,31 @@ func TestPrintingDeepSearchIsQuick(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("printing took %s", d)
+	}
+}
+
+// Printing a query never takes it past the limits: what prints is what
+// the limits measure, so a query that parsed once parses again from its
+// printed form (M-02).
+func TestPrintedQueriesStayWithinLimits(t *testing.T) {
+	for name, src := range limitEdgeQueries() {
+		q, err := Parse(src)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if _, err := Parse(q.String()); err != nil {
+			t.Errorf("%s printed (%d bytes) does not parse: %v", name, len(q.String()), err)
+		}
+	}
+}
+
+// limitEdgeQueries are queries at the limits whose printed form is deeper
+// or longer than the text: printing adds parentheses and AND.
+func limitEdgeQueries() map[string]string {
+	return map[string]string{
+		"implicit and in or": strings.Repeat("NOT ", 97) + "(x=1 OR a=1 b=2)",
+		"long where":         "* | where " + strings.Repeat("a=1 AND ", 2000) + "a=1",
+		"long search":        strings.Repeat("a b ", MaxQueryBytes/8/4) + "(x OR y z)",
 	}
 }

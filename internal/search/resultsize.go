@@ -72,20 +72,32 @@ func JSONSize(v any) int {
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return 20
 	case []any:
+		if x == nil {
+			return 4 // null
+		}
 		n := 2
 		for _, e := range x {
 			n += JSONSize(e) + 1
 		}
 		return n
 	case []string:
+		if x == nil {
+			return 4
+		}
 		n := 2
 		for _, e := range x {
 			n += JSONStringSize(e) + 1
 		}
 		return n
 	case map[string]any:
+		if x == nil {
+			return 4
+		}
 		return objectSize(x)
 	case Row:
+		if x == nil {
+			return 4
+		}
 		return objectSize(x)
 	}
 	b, err := json.Marshal(v)
@@ -104,7 +116,7 @@ func objectSize(m map[string]any) int {
 }
 
 // RowJSONSize is how many bytes r takes written as JSON.
-func RowJSONSize(r Row) int { return objectSize(r) }
+func RowJSONSize(r Row) int { return JSONSize(r) }
 
 // ResultJSONSize is how many bytes res's rows and columns take written as
 // JSON, the most of a result that can grow with what the search finds.
@@ -126,6 +138,9 @@ func checkResultSize(res *Result) error {
 			return errLongName(c)
 		}
 		n += JSONStringSize(c) + 1
+	}
+	if res.Columns == nil {
+		n = 4
 	}
 	tooMuch := &QueryError{Msg: fmt.Sprintf("the search's results come to more than the %d MB a search may return; narrow it, keep fewer fields (fields, table) or fewer rows (head)", MaxResultBytes>>20)}
 	if n > MaxResultBytes {

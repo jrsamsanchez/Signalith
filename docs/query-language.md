@@ -375,12 +375,17 @@ The AI assistant can also be set on the **Settings** page (see
   field and column names; 10,000 events of several KB each fit. One row may come to at most
   16 MB, and a field or column name to at most 1,024 bytes. Keep fewer fields with `fields`
   or `table`, or fewer rows with `head`.
-- What OpenSearch sends back for one search (events, or groups for `stats`) may come to at
-  most 128 MB, for detections too; past that the search fails with an error saying so.
-  Narrow it with a shorter time range or more search terms, or count with `stats` right
-  after the search.
-- A query's text is at most 64 KB, with at most 1,000 commands, 10,000 search terms, and
-  `NOT` and parentheses nested at most 100 deep.
+- What OpenSearch sends back to one search (events, or groups for `stats`) may come to at
+  most 128 MB in all, its subsearches and `append`s included, and to 128 MB for one
+  dashboard run or notebook run; all running searches together, detections included, hold
+  at most 512 MB of it, and a search past that waits its turn. A search for events whose
+  answer would be larger reads fewer of them, the newest, and its result is marked
+  truncated; other searches fail with an error saying so. Narrow them with a shorter time
+  range or more search terms, or count with `stats` right after the search.
+- A text value of a stored event is cut to 64 KB when the event arrives.
+- A query is at most 128 KB as Signalith writes it back (Explain shows that form), with at
+  most 1,000 commands, 10,000 search terms, and `NOT`, `AND` and `OR` nested at most 100
+  deep.
 - One user may start 60 searches at once and one a second after that (the Search page
   sends a few for each search you run); past that the answer is `429` with `Retry-After`.
   Explain, the query builder and parsing a query have a rate of their own, as large.

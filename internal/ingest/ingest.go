@@ -366,6 +366,9 @@ type Result struct {
 	// Retimed and FieldsDropped are as in Stats, for this call.
 	Retimed       int `json:"retimed,omitempty"`
 	FieldsDropped int `json:"fields_dropped,omitempty"`
+	// ValuesCut counts the events with a text value cut to
+	// MaxStoredValue.
+	ValuesCut int `json:"values_cut,omitempty"`
 	// Hosts are the first few host names in the events, to tell agents
 	// apart in Health page warnings (see NotePlaintext).
 	Hosts []string `json:"-"`
@@ -609,6 +612,9 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		})
 		// The values of fields left out stay in the raw event (ING3-03).
 		keepDropped(ev.Fields, lost)
+		if cutLongValues(ev.Fields) {
+			res.ValuesCut++
+		}
 		res.FieldsDropped += n
 		if total := ev.DroppedFields + int64(n); total > 0 {
 			ev.Fields["dropped_fields"] = total

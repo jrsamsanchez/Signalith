@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
@@ -206,19 +207,43 @@ const MaxStoreAnswer = 128 << 20
 // maxStoreAnswer is MaxStoreAnswer, lower in tests.
 var maxStoreAnswer int64 = MaxStoreAnswer
 
+// errAnswersTooLarge is a search whose answers from OpenSearch come to
+// more than its budgets allow. An event search meeting it reads fewer
+// events instead (fetchFewer).
+var errAnswersTooLarge = &QueryError{Msg: fmt.Sprintf("the events or groups this search reads come to more than the %d MB one search may read; narrow it with a shorter time range or more search terms, or count with stats right after the search", MaxRequestAnswers>>20)}
+
 func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	// An empty list, or one that starts with an exclusion, means every
 	// index the login can read.
 	if index == "" || strings.HasPrefix(index, "-") {
 		return nil, fmt.Errorf("search: no index to search in %q", index)
 	}
-	// What OpenSearch answers is read whole and then built into values
-	// several times its size, and the events it returns are as large as
-	// their senders made them: one answer may be only so large, for
-	// every search, background ones included (DATA-05).
-	resp, err := e.Store.Search(store.WithMaxResponse(ctx, maxStoreAnswer), index, body)
+	// Each answer draws from the request's and the server's budgets of
+	// answer bytes (answerbudget.go), and is capped at what is left of
+	// them and at maxStoreAnswer, for every search, background ones
+	// included (DATA-05).
+	b := requestBudgetFrom(ctx)
+	if b == nil {
+		var done func()
+		ctx, done = WithRequestBudget(ctx)
+		defer done()
+		b = requestBudgetFrom(ctx)
+	}
+	want := min(maxStoreAnswer, b.left.Load())
+	if want <= 0 {
+		return nil, errAnswersTooLarge
+	}
+	if err := answersInFlight.reserve(ctx, want, e.opts().QueueWait); err != nil {
+		return nil, err
+	}
+	var read atomic.Int64
+	resp, err := e.Store.Search(store.WithReadMeter(store.WithMaxResponse(ctx, want), &read), index, body)
+	n := read.Load()
+	answersInFlight.release(want - n)
+	b.held.Add(n)
+	b.left.Add(-n)
 	if errors.Is(err, store.ErrResponseTooLarge) {
-		return nil, &QueryError{Msg: fmt.Sprintf("the events or groups this search reads come to more than the %d MB one search may read; narrow it with a shorter time range or more search terms, or count with stats right after the search", maxStoreAnswer>>20)}
+		return nil, errAnswersTooLarge
 	}
 	if err != nil {
 		return nil, storeSearchError(err)

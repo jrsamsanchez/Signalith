@@ -29,7 +29,7 @@ import (
 // page's result is written one row at a time (writeSearchResult).
 
 // searchRunRoutes are the routes that run a search the user wrote, or a
-// detection's search on demand. Adding a search to a case takes its turn
+// detection's search on demand, or other searches on a user's request. Adding a search to a case takes its turn
 // in the handler instead (searchTurn), so notes are not held to it.
 var searchRunRoutes = []string{
 	"POST /api/search",
@@ -41,6 +41,15 @@ var searchRunRoutes = []string{
 	"POST /api/detections/backtest",
 	"POST /api/detections/{id}/run",
 	"GET /api/storyline",
+	// Searches the AI model writes, and pages built from fixed searches
+	// that a user can ask for as often as they like.
+	"POST /api/findings/{id}/investigate",
+	"GET /api/risk",
+	"GET /api/risk/object",
+	"GET /api/compliance",
+	"GET /api/compliance/export",
+	"POST /api/compliance/history",
+	"GET /api/posture",
 }
 
 // searchParseRoutes read a query the user wrote without running it. They
