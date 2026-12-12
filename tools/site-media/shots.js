@@ -105,8 +105,10 @@ const SHOTS = {
     await sleep(1000);
     await p.locator('.dx-test-out:visible').last().scrollIntoViewIfNeeded();
   },
+  // Not the credential dumping finding: its host and technique are course
+  // lab answers.
   'finding-detail': async (p) => {
-    await openFinding(p, 'Credential dumping tool on ws-fin-07');
+    await openFinding(p, 'Brute force against db-01 from 203.0.113.45');
     await p.getByRole('button', { name: 'Expand panel' }).first().click();
     await sleep(1200);
   },
