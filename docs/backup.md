@@ -283,7 +283,9 @@ too; run these from any computer that can reach OpenSearch.
     same thing, which may be another folder than on the old server, and gives it to the
     service's account. Files of this install that the backup does not have (such as a
     master key made when it was installed) are moved to a `before-restore-<time>` folder
-    in the state folder, so nothing is lost. Archived days are never moved.
+    in the state folder, so nothing is lost. Archived days are never moved. Where
+    Signalith installed OpenSearch on this computer, it keeps this install's certificates
+    for that OpenSearch: they come from its own certificate authority.
 3. Restore the snapshot. When Signalith installed OpenSearch, on a new computer first
    copy the snapshots into its snapshots folder (`/var/lib/signalith-opensearch/snapshots`
    or `C:\ProgramData\SignalithOpenSearch\snapshots`) as root or an administrator,

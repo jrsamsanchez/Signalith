@@ -23,6 +23,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/cluster"
 	"github.com/jrsamsanchez/signalith/internal/config"
+	"github.com/jrsamsanchez/signalith/internal/oslocal"
 	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"github.com/jrsamsanchez/signalith/internal/snapshots"
 	"golang.org/x/term"
@@ -587,6 +588,8 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 	var files []restoreFile
 	perRole := map[string]int{}
 	var unknown []string
+	keep := keptForLocalOpenSearch(c)
+	kept := map[string]bool{}
 	for _, e := range zr.File {
 		if e.Name == manifestName || strings.HasSuffix(e.Name, "/") {
 			continue
@@ -594,6 +597,10 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 		role, rel, ok := strings.Cut(e.Name, "/")
 		if !ok || !filepath.IsLocal(filepath.FromSlash(rel)) || strings.Contains(rel, "\\") {
 			return fmt.Errorf("%s: %q is not a file a backup holds", name, e.Name)
+		}
+		if keep[role] {
+			kept[role] = true
+			continue
 		}
 		dst, ok := here[role]
 		if _, inBackup := backed[role]; !ok || !inBackup {
@@ -648,6 +655,14 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 	}
 	for _, u := range unknown {
 		fmt.Fprintln(out, "  not restored (this install has no place for it):", u)
+	}
+	if len(kept) > 0 {
+		var k []string
+		for r := range kept {
+			k = append(k, r)
+		}
+		sort.Strings(k)
+		fmt.Fprintf(out, "  kept as they are: %s, the certificates of the OpenSearch Signalith installed on this computer\n", strings.Join(k, ", "))
 	}
 	if len(extra) > 0 {
 		fmt.Fprintf(out, "%d files here that the backup does not have (such as keys and certificates made since) are moved to %s.\n", len(extra), aside)
@@ -849,4 +864,29 @@ func mkdirOwned(dir string) error {
 	}
 	giveToOwnerOf(dir, parent)
 	return nil
+}
+
+// localLayout is where Signalith installs OpenSearch on this computer;
+// tests replace it.
+var localLayout = oslocal.DefaultLayout
+
+// keptForLocalOpenSearch lists the roles a restore leaves as they are:
+// when Signalith installed OpenSearch on this computer, the certificates
+// in its client folder belong to that OpenSearch, made by its own CA, and
+// the backup's, from another OpenSearch, would lock Signalith out of it.
+func keptForLocalOpenSearch(c *config.Config) map[string]bool {
+	l := localLayout()
+	if st, err := oslocal.LoadState(l); err != nil || st == nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, r := range backupRoots(c, false) {
+		if !strings.HasPrefix(r.Role, "opensearch-") {
+			continue
+		}
+		if rel, err := filepath.Rel(l.Client, r.Path); err == nil && filepath.IsLocal(rel) {
+			out[r.Role] = true
+		}
+	}
+	return out
 }
