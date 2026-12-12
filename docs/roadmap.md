@@ -41,7 +41,8 @@ command.
 
 **Trust**
 
-- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)),
+- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
+  and the [December 2026 review](security-review-2026-12.md)),
   every high and critical finding fixed and retested, and the docs saying plainly that
   Signalith has not been independently audited. An independent audit comes after 1.0.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
@@ -122,6 +123,14 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.5.0**
+
+- The fixes from the [December 2026 security review](security-review-2026-12.md): firmer
+  limits on searches, dashboards, notebooks and intake, osquery results checked before they
+  are read, detections that no longer skip older matches, tenant switching only with an
+  admin's grant, and audited command-line actions. Search answers checked against Splunk's
+  documented examples, a [stability promise](stability.md) and an Upgrading page.
 
 **Released in 0.4.9**
 
