@@ -8,11 +8,15 @@ Run them again whenever the look of the app changes.
 |---|---|---|
 | 12 tour screenshots (1440x900 + 720 wide) | `site/assets/shots/` | `shots.js` |
 | 2 "first finding" screenshots | `docs/assets/first-finding/` | `shots.js` |
+| 7 course screenshots (same format as the tour) | `site/assets/shots/` | `shots.js` |
 | 21 feature clips (960x600, 15-20 s) | `site/assets/clips/` | `record.js` + `scenes.js` |
 | Demo tour (1280x720, about 3 min) and its poster | `site/assets/video/` | `tour.js` |
 
-The README's picture is `site/assets/shots/findings.webp`; the course uses
-`findings` and `security` from the same folder.
+The README's picture is `site/assets/shots/findings.webp`. The course
+(`tools/learn`) uses `security`, `findings`, `search`, `detections` and
+`investigation` from the tour set, plus its own seven: `agent-install`,
+`data-sources`, `search-explain`, `detection-backtest`, `finding-detail`,
+`users` and `audit`.
 
 ## 1. A Signalith to film
 
@@ -34,6 +38,11 @@ configuration checks (the same few fail every run):
     TOKEN=$(docker compose -f deploy/docker/docker-compose.yml exec -T signalith signalith tokens create "Sample endpoints" | tail -1)
     TOKEN=$TOKEN node fake-endpoints.js 240 &     # keeps them online for 4 hours
 
+The `data-sources` picture wants some sources sending and some stopped. A
+source counts as stopped two hours after its last event, so at least two
+hours before shooting, stop the script and start it again without two of
+the computers: `SKIP=mac-design-01,ws-it-02 TOKEN=$TOKEN node fake-endpoints.js 240 &`.
+
 ## 2. Sign in
 
     export SIGNALITH_URL=https://localhost:9000
@@ -50,6 +59,13 @@ Both are ignored by git; never commit them. Later runs set
     node shots.js out/shots                 # all of them, dark theme
     node shots.js out/shots findings search # some of them
     ./encode.sh shots out/shots             # writes the .webp files in place
+
+Nothing real may show in a picture: sample data only. `agent-install`
+keeps the page's token placeholder (no token is made) and types
+`https://signalith:7779` as the agent address (`AGENT_ADDRESS` changes it;
+it must be a name Signalith's certificate covers, or the page shows an
+error). `users` adds an analyst and a viewer with made-up names and
+random passwords that are never printed.
 
 The Servers picture shows the one server as three (`mock-cluster.js`
 changes only the browser's copy of the answer; `MOCK_CLUSTER=0` turns it

@@ -13,6 +13,9 @@ const TOKEN = process.env.TOKEN;
 const MINUTES = Number(process.argv[2] || 60);
 if (!TOKEN) { console.error('set TOKEN to an agent token'); process.exit(2); }
 
+// SKIP=name,name leaves those computers out, so they show as Stopped on
+// Data sources two hours after they last sent.
+const SKIP = (process.env.SKIP || '').split(',').filter(Boolean);
 const HOSTS = [
   ['app-01', 'debian', 'Debian GNU/Linux', '12 (bookworm)'],
   ['db-01', 'rhel', 'Red Hat Enterprise Linux', '9.4 (Plow)'],
@@ -23,7 +26,7 @@ const HOSTS = [
   ['web-01', 'ubuntu', 'Ubuntu', '22.04.4 LTS (Jammy Jellyfish)'],
   ['ws-fin-07', 'windows', 'Microsoft Windows 11 Pro', '10.0.22631'],
   ['ws-it-02', 'windows', 'Microsoft Windows 11 Enterprise', '10.0.22631'],
-];
+].filter((h) => !SKIP.includes(h[0]));
 
 function post(path, body) {
   return new Promise((resolve, reject) => {

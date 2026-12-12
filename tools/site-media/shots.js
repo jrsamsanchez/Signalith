@@ -7,7 +7,8 @@
 // Writes <name>.png at 1440x900; encode.sh turns them into the WebP files.
 'use strict';
 const fs = require('fs');
-const { loadPlaywright, BASE, STATE, sleep, ensureSignedIn, themeScript, goPage } = require('./common');
+const crypto = require('crypto');
+const { loadPlaywright, BASE, STATE, sleep, ensureSignedIn, themeScript, goPage, recheck } = require('./common');
 
 const OUT = process.argv[2] || 'out/shots';
 const ONLY = process.argv.slice(3);
@@ -22,6 +23,17 @@ async function openDashboard(p, title) {
   const d = arr.find((x) => (x.title || x.name) === title);
   if (!d) throw new Error('no dashboard ' + title);
   await goPage(p, 'dashboards?id=' + encodeURIComponent(d.id), 2500);
+}
+// addSampleUsers makes an analyst and a viewer with made-up names, so the
+// Users page shows all three roles. Random passwords, never printed; a user
+// that already exists is left alone.
+async function addSampleUsers(p) {
+  await recheck(p);
+  for (const [username, name, role] of [['maria.lopez', 'Maria Lopez', 'analyst'], ['tom.reyes', 'Tom Reyes', 'viewer']]) {
+    const password = crypto.randomBytes(18).toString('base64url') + 'a1!';
+    const r = await p.request.post(BASE + '/api/users', { data: { username, name, email: username + '@corp.example', role, password, must_change_password: true } });
+    if (!r.ok() && r.status() !== 409) throw new Error('add user ' + username + ': ' + r.status() + ' ' + (await r.text()).slice(0, 120));
+  }
 }
 async function openFinding(p, title) {
   await goPage(p, 'findings', 1500);
@@ -62,6 +74,51 @@ const SHOTS = {
   },
   servers: (p) => goPage(p, 'servers', 2500),
   security: (p) => goPage(p, 'security', 3500),
+  // Course figures (site/assets/shots, used by tools/learn).
+  // The install line keeps the page's token placeholder: no token is made.
+  'agent-install': async (p) => {
+    await goPage(p, 'data', 2000);
+    const addr = p.locator('#agent-server');
+    await addr.fill(process.env.AGENT_ADDRESS || 'https://signalith:7779');
+    await addr.press('Tab');
+    await sleep(2500);
+    await addr.evaluate((n) => n.closest('section, .card, div').scrollIntoView({ block: 'start' }));
+    await p.evaluate(() => window.scrollBy(0, -80));
+    await sleep(500);
+  },
+  'data-sources': (p) => goPage(p, 'sources', 2500),
+  'search-explain': async (p) => {
+    await goPage(p, 'search', 1200);
+    await p.locator('#query, textarea:visible').first().fill('datamodel=Authentication action=failure\n| stats count, dc(user) as users by src\n| where count > 10\n| sort -count');
+    await p.locator('#explain').click();
+    await sleep(2500);
+  },
+  'detection-backtest': async (p) => {
+    await goPage(p, 'detections', 2000);
+    await p.locator('table tbody tr', { hasText: 'Brute force against' }).first().click();
+    await sleep(1500);
+    await p.getByRole('button', { name: /^Edit$/ }).locator('visible=true').first().click();
+    await sleep(1500);
+    await p.locator('button:visible', { hasText: /^\s*Backtest\s*$/ }).first().click();
+    await sleep(2000);
+    await p.locator('.dx-test-out').getByText(/Backtesting/).waitFor({ state: 'detached', timeout: 90000 });
+    await sleep(1000);
+    await p.locator('.dx-test-out:visible').last().scrollIntoViewIfNeeded();
+  },
+  'finding-detail': async (p) => {
+    await openFinding(p, 'Credential dumping tool on ws-fin-07');
+    await p.getByRole('button', { name: 'Expand panel' }).first().click();
+    await sleep(1200);
+  },
+  users: async (p) => {
+    await addSampleUsers(p);
+    await goPage(p, 'users', 2500);
+  },
+  audit: async (p) => {
+    await goPage(p, 'audit', 2000);
+    await p.getByText('Last 7 days', { exact: true }).locator('visible=true').first().click().catch(() => {});
+    await sleep(2500);
+  },
   // docs/first-finding.md
   'first-finding-findings': (p) => openFinding(p, 'Credential dumping tool on ws-fin-07'),
   'first-finding-investigation': async (p) => SHOTS.investigation(p),
