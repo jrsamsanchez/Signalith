@@ -451,6 +451,9 @@ other workflow or branch, such as the nightly `:main` image or a test run, does 
 
 ## Supported upgrade paths
 
+How to upgrade each kind of install, and the notes for older versions, are in
+[Upgrading](upgrading.md).
+
 The released versions are 0.1.0, 0.2.0, 0.3.0, 0.3.1, 0.3.2, 0.4.0, 0.4.1, 0.4.2, 0.4.3, 0.4.4, 0.4.5, 0.4.6, 0.4.7, 0.4.8 and 0.4.9.
 
 ### What the project tests

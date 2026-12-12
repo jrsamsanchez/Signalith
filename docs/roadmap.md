@@ -27,8 +27,7 @@ Ideas and requests are welcome as
 
 **Easy to keep running**
 :   A wipe-and-restore backup test in CI for Docker, Linux and Windows, upgrade tests from
-    every release of the past 90 days, and a written promise of what keeps working
-    after 1.0.
+    every release of the past 90 days.
 
 **Proof**
 :   Installs outside the lab running for 30 days, and a published false-positive rate
@@ -62,13 +61,15 @@ command.
 
 - [ ] Backup and restore for Docker, Linux and Windows, with a wipe-and-restore test in CI.
 - [ ] Upgrades from every release of the past 90 days tested in CI.
-- [ ] A written promise of what settings, API and query language keep working after 1.0.
+- [x] A written promise of what settings, API and query language keep working after 1.0:
+  the [stability promise](stability.md).
 
 **Easy to use**
 
 - [ ] Five people other than the maintainer get their first finding from their own
   Windows computer within 30 minutes of opening [Getting started](getting-started.md).
-- [ ] A README that fits on two screens, with upgrade notes in these docs.
+- [x] A README that fits on two screens, with upgrade notes in these docs
+  ([Upgrading](upgrading.md)).
 
 **Releases**
 
