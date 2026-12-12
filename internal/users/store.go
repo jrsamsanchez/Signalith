@@ -1204,6 +1204,9 @@ func (s *Store) RefreshDirectoryUser(ctx context.Context, name string, d Directo
 		}
 		u := r.User
 		u.Name, u.Email, u.Role, u.DN, u.Refused = d.Name, d.Email, d.Role, d.DN, ""
+		if u.Role != r.Role {
+			u.AllTenants = false // as in UpdateIf (AUTH-02)
+		}
 		if u == r.User {
 			return ErrNoChange
 		}

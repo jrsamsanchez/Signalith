@@ -1029,7 +1029,11 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	if err := s.degradedRefusal(&principal{Username: du.Username, Source: users.SourceDirectory}); err != nil {
 		return nil, "OpenSearch cannot be used, and only admins may sign in then", err
 	}
+	before, _ := store.Get(users.NormalizeUsername(du.Username))
 	u, err := store.SeeDirectoryUser(ctx, *du)
+	if err == nil {
+		s.noteGrantTakenBack(before, u, "directory")
+	}
 	if errors.Is(err, users.ErrExists) || errors.Is(err, users.ErrReserved) {
 		return nil, fmt.Sprintf("directory user %s has the name of a local user or the built-in admin", du.Username), errWrongCredentials
 	}
@@ -1042,6 +1046,14 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	}
 	s.directoryChecked(u.Username, d.Revision())
 	return principalFromUser(u), "", nil
+}
+
+// noteGrantTakenBack audits a grant to work in all tenants that a role
+// change from the directory or the identity provider took back (AUTH-02).
+func (s *Server) noteGrantTakenBack(before, after users.User, by string) {
+	if before.AllTenants && !after.AllTenants {
+		s.Log.Info("user tenant access taken back: default tenant only", "audit", true, "user", after.Username, "reason", "role changed", "by", by)
+	}
 }
 
 // ---- checking directory users again ----
@@ -1209,6 +1221,7 @@ func (s *Server) runDirectoryRecheck(name string, rev uint64, settingsChanged bo
 		u, changed, err := s.userStore().RefreshDirectoryUser(ctx, name, *du)
 		if err == nil && changed && u.Role != before.Role {
 			s.Log.Info("directory user's role changed", "audit", true, "user", name, "from", before.Role, "to", u.Role, "by", "directory")
+			s.noteGrantTakenBack(before, u, "directory")
 		}
 	case errors.As(err, &sie) && sie.Revoke != "":
 		s.revokeDirectoryUser(ctx, name, sie.Revoke)
