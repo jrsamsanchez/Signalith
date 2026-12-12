@@ -5,12 +5,15 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jrsamsanchez/signalith/internal/config"
 )
 
 // A command's audit line reaches the server's audit log through the inbox
@@ -102,6 +105,12 @@ func TestPrivilegedCommandsLeaveAuditLines(t *testing.T) {
 	} {
 		os.RemoveAll(dir)
 		finished := auditCLICommand(tc.cmd, tc.args)
+		if len(lines()) != 0 {
+			t.Errorf("%s %v left a line before it read its config", tc.cmd, tc.args)
+		}
+		if _, err := config.LoadUnchecked(cfg); err != nil { // as the command does
+			t.Fatal(err)
+		}
 		started := lines()
 		finished(nil)
 		all := lines()
@@ -122,5 +131,28 @@ func TestPrivilegedCommandsLeaveAuditLines(t *testing.T) {
 	auditCLICommand("secrets", []string{"set", "-c", cfg, "ingest.tokens"})(os.ErrPermission)
 	if got := strings.Join(lines(), ""); !strings.Contains(got, `"result":"failed"`) {
 		t.Errorf("failed run: %s", got)
+	}
+
+	// The lines follow the config the command reads, not the first -c,
+	// and share one run id.
+	os.RemoveAll(dir)
+	finished := auditCLICommand("backup", []string{"-c", filepath.Join(t.TempDir(), "none.yaml"), "-c", cfg, "-o", "a.zip"})
+	if _, err := config.LoadUnchecked(cfg); err != nil {
+		t.Fatal(err)
+	}
+	finished(nil)
+	got := lines()
+	if len(got) != 2 {
+		t.Fatalf("two -c: %v", got)
+	}
+	runOf := func(l string) string {
+		var v struct {
+			Fields map[string]string `json:"fields"`
+		}
+		json.Unmarshal([]byte(l), &v)
+		return v.Fields["run"]
+	}
+	if runOf(got[0]) == "" || runOf(got[0]) != runOf(got[1]) {
+		t.Errorf("the two lines do not share a run id: %v", got)
 	}
 }
