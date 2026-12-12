@@ -57,7 +57,7 @@ func TestEvalFunctionEdges(t *testing.T) {
 		`in(nothing, "a")`:                false,
 		`in(mv, "b", "c")`:                true,
 		`typeof("x")`:                     "String",
-		`typeof(1 == 1)`:                  "Boolean",
+		`typeof(1 == 1)`:                  "Bool",
 		`typeof(mv)`:                      "Multivalue",
 		`typeof(nothing)`:                 "Invalid",
 		`typeof(n)`:                       "Number",

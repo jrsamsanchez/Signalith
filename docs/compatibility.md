@@ -15,11 +15,17 @@ Signalith runs every search from Splunk's open `security_content` detections, ba
 dashboards (2,223 searches) in its tests. **2,089 of them (94.0%) are accepted**: they parse
 and run without an error. That number does not prove they give the same rows as in Splunk.
 
-A second test checks results. It runs 122 searches over a fixed set of events and compares
-the rows with the ones Splunk gives. It covers stats over missing values, multivalue fields,
+A second test checks results. It runs 122 searches over a fixed set of events and checks
+the exact rows each one gives. It covers stats over missing values, multivalue fields,
 `search` and `where`, sorting, time snapping, `dedup`, `top`, `eventstats`, `streamstats`,
-`join` and `transaction`. Every difference it found has been fixed or is listed under
-[Works differently](#works-differently).
+`join` and `transaction`.
+
+A third test takes its answers from Splunk's published search reference, not from Signalith.
+It runs 75 worked examples taken from that documentation's examples and stated rules, for
+the commands and functions detections use most, and compares each result with the answer
+the documentation gives. Each test case names the documentation page it comes from. Every difference these tests found
+has been fixed or is listed under [Works differently](#works-differently). The answers come
+from the documentation only: Signalith is never tested by running Splunk.
 
 ## Commands
 
@@ -52,13 +58,15 @@ lists.
 | A bare name on the right of `where` | Right after the search, only a field a data model names is read as a field; other names are compared as text. Use a single-quoted name, as in `where a > 'b'`, to always compare two fields |
 | `timechart` | Must come before other commands that change the results, such as `eval` or `stats`; it runs in OpenSearch |
 | `stats` over many groups | Up to 50,000 groups are counted exactly; past that OpenSearch ranks them and the result says so |
-| `dc()`, `median()`, `perc95()` | Estimated by OpenSearch on large data; exact when `stats` runs in Signalith |
+| `dc()`, `median()`, `perc95()` | Estimated by OpenSearch on large data; exact when `stats` runs in Signalith. With an even number of values, an estimated median can fall between the two middle values; in Signalith it is the higher of the two, as in Splunk |
+| Equal numbers | `search v=1` also finds `1.0`: two numbers compare by value, so a search gives the same rows in OpenSearch, which stores numbers as numbers, as it does in Signalith |
+| `tonumber()` | Text that is not a number gives no value instead of stopping the search, so one bad value does not stop a detection |
 | `values()` | Up to 100 values when `stats` runs in OpenSearch, 10,000 in Signalith; a result that leaves values out is marked truncated |
 | `stats sum(bytes*)`, `values(*) as *` | Supported in `stats` and `eventstats`, which then run in Signalith over at most `search.max_events` events. `timechart`, `chart`, `streamstats`, `tstats` and `by` refuse `*` field names |
 | `streamstats` | Takes `count`, `dc`, `sum`, `avg`, `min`, `max`, `range`, `first` and `last`; `time_window=`, `reset_on_change=` and `global=` are missing |
 | Commands that need every event (`eval` before `stats`, `dedup`, `transaction` and so on) | Run in Signalith over at most `search.max_events` events. A result that saw fewer events than matched is marked sampled |
 | Time zone | The Search page uses your browser's time zone; detections and dashboards use UTC |
-| `strftime` | `%Q` (milliseconds) is missing |
+| `strftime` | `%x` and `%X` (the server's local date and time formats) are missing |
 
 ### Missing
 
@@ -95,8 +103,12 @@ Missing: `estdc`, `exactperc`, `upperperc`, `earliest_time`, `latest_time`, `rat
   `json_object`, `json_array`
 - **Time:** `now`, `time`, `strftime`, `strptime`, `relative_time`
 
-Missing: `searchmatch`, `sigfig`, `lookup`, `json_set`, `json_append`, `json_extend`,
-`mv_to_json_array` and `tojson`.
+Missing: `searchmatch`, `sigfig`, `sum`, `toarray`, `lookup`, `json_set`, `json_append`,
+`json_extend`, `mv_to_json_array` and `tojson`; `printf`'s `%'` and `*` width; a leading
+`+` on a number, as in `+4`.
+
+`rex offset_field=`, and `spath` paths with an array index (`a{1}`) or an XML attribute
+(`b{@year}`), are missing too.
 
 ## Time modifiers
 

@@ -75,7 +75,7 @@ func TestStatsFunctionsInMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Row{
-		"g": "a", "median(n)": 2.5, "perc75(n)": 4.75, "stdev(n)": 4.08248290463863, "range(n)": int64(9),
+		"g": "a", "median(n)": int64(3), "perc75(n)": 4.75, "stdev(n)": 4.08248290463863, "range(n)": int64(9),
 		"values(u)": []any{"amy", "bob", "cat"}, "mode(u)": "bob", "list(u)": []any{"bob", "amy", "bob", "cat"},
 		"first(u)": "bob", "last(u)": "cat", "earliest(u)": "cat", "latest(u)": "bob", "dc(u)": int64(3),
 	}

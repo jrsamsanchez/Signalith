@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jrsamsanchez/signalith/internal/query"
 )
@@ -171,7 +172,7 @@ func (ev *evaluator) callMore(fn string, args []any) (any, bool) {
 		}
 		s, ok := printf(format, args[1:])
 		if !ok {
-			return ev.fail("printf() formats can use %%s, %%d, %%i, %%f, %%e, %%g, %%x, %%X, %%o, %%c and %%%%, with widths up to %d", maxPrintfWidth), true
+			return ev.fail("printf() formats can use %%s, %%z, %%d, %%i, %%u, %%f, %%e, %%g, %%x, %%X, %%o, %%c and %%%%, with widths up to %d", maxPrintfWidth), true
 		}
 		if !ev.fits(len(s)) {
 			return nil, true
@@ -307,13 +308,29 @@ func printf(format string, args []any) (string, bool) {
 		switch verb {
 		case '%':
 			b.WriteByte('%')
-		case 's':
+		case 's', 'z':
 			s, _ := evStr(arg())
 			b.WriteString(fmtSprintf(spec+"s", s))
-		case 'd', 'i':
+		case 'd', 'i', 'u':
 			f, _ := evNum(arg())
 			b.WriteString(fmtSprintf(spec+"d", int64(f)))
-		case 'x', 'X', 'o', 'c':
+		case 'c':
+			// A number is a character code; text gives its first
+			// character, as printf("%c", "Foo") is F in Splunk.
+			v := arg()
+			if s, isText := v.(string); isText {
+				if _, isNum := asFloat(s); !isNum {
+					r, _ := utf8.DecodeRuneInString(s)
+					if s == "" {
+						r = 0
+					}
+					b.WriteString(fmtSprintf(spec+"c", r))
+					break
+				}
+			}
+			f, _ := evNum(v)
+			b.WriteString(fmtSprintf(spec+"c", int64(f)))
+		case 'x', 'X', 'o':
 			f, _ := evNum(arg())
 			b.WriteString(fmtSprintf(spec+string(verb), int64(f)))
 		case 'f', 'e', 'g', 'E', 'G':
