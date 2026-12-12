@@ -260,10 +260,11 @@ func (s *Server) activeTenant(p *principal, session string) (active, lost string
 	if session == "" || session == tenants.Default {
 		return tenants.Default, ""
 	}
-	if !p.Role.AtLeast(users.Analyst) {
-		// Switching is for analysts and admins: one whose role was
-		// lowered since cannot stay in the tenant.
-		return session, "Your role no longer lets you work in other tenants. You are back in the default tenant."
+	if !p.maySwitch() {
+		// Switching is for admins and the analysts an admin granted it:
+		// one whose role was lowered, or whose grant was taken back,
+		// cannot stay in the tenant.
+		return session, "You may no longer work in other tenants. You are back in the default tenant."
 	}
 	if runs := s.TenantRuntime != nil && s.TenantRuntime.Ready() == nil; runs && !s.tenantUsable(session) {
 		return session, fmt.Sprintf("Tenant %q was turned off or removed. You are back in the default tenant.", session)
@@ -273,7 +274,8 @@ func (s *Server) activeTenant(p *principal, session string) (active, lost string
 
 func (s *Server) routeTenants(api *router) {
 	api.viewer("GET /api/tenants", s.handleListTenants)
-	// Switching reads another customer's data: analysts and admins.
+	// Switching reads another customer's data: admins, and the analysts
+	// an admin granted it (maySwitch, checked by the handler).
 	api.add(route{Pattern: "POST /api/tenants/switch", Role: users.Analyst, SwitchesTenant: true}, http.HandlerFunc(s.handleSwitchTenant))
 	api.sensitive("POST /api/tenants", s.handleAddTenant)
 	api.sensitive("PATCH /api/tenants/{id}", s.handleChangeTenant)
@@ -403,8 +405,10 @@ func (s *Server) tenantsOff() string {
 func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
 	list := []tenantView{{ID: tenants.Default, Name: "Default", Default: true}}
-	// A public demo's anonymous visitor learns of no tenant (AUTHZ-05).
-	if s.Tenants != nil && p.Source != sourceDemo {
+	// A public demo's anonymous visitor learns of no tenant (AUTHZ-05),
+	// and nor does anyone who may not switch: viewers, API tokens, and
+	// analysts no admin granted it (AUTH-02).
+	if s.Tenants != nil && p.Source != sourceDemo && p.maySwitch() && p.Method != "token" {
 		ts, err := s.Tenants.List()
 		if err != nil {
 			s.Log.Error("could not read the tenants", "file", s.Tenants.Path, "err", err)
@@ -444,6 +448,17 @@ func (s *Server) handleSwitchTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(req.Tenant)
+	if !p.maySwitch() {
+		// Written once a minute per user at most, and 60 in all.
+		n, skipped := s.switchRefused.noteUpTo(p.Username, time.Now(), 1, ssoFailsAMinute)
+		s.logSkipped("refused tenant switches", skipped)
+		if n > 0 {
+			s.audit(r, "tenants.switch refused: no access to other tenants", "to", id, "refusals", n)
+		}
+		writeJSON(w, http.StatusForbidden, map[string]any{"code": "no_tenant_access",
+			"error": "You may work only in the default tenant. An admin can let you work in other tenants on the Users page."})
+		return
+	}
 	if p.Method != "session" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"code": "session_only",
 			"error": "Only a signed-in browser session can switch tenants."})

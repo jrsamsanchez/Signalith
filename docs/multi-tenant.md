@@ -6,8 +6,8 @@ events, findings, investigations, detections, dashboards, hunting notebooks, lis
 notifications, retention and agent tokens, and its own users.
 
 An install without tenants works exactly as before. The provider's admins add, rename and
-turn off tenants in **Settings > Tenants**; once there is one, the provider's analysts and
-admins switch between tenants with the tenant picker in the top bar, which is tinted with
+turn off tenants in **Settings > Tenants**; once there is one, the provider's admins, and the
+analysts they let work in all tenants, switch between tenants with the tenant picker in the top bar, which is tinted with
 the tenant's name while they work in a customer's data. Tenant users see neither, nor any
 page about the server itself.
 
@@ -15,7 +15,7 @@ page about the server itself.
 
 | | Belongs to | Can |
 | --- | --- | --- |
-| **Provider users** | No tenant: the built-in admin, every user who existed before, and directory and single sign-on users | Work in the default tenant, switch to any tenant, and use the pages about the server itself (Settings, Servers, Security, Audit, sign-in setup, tenants). Their role applies in whichever tenant they are in. |
+| **Provider users** | No tenant: the built-in admin, every user who existed before, and directory and single sign-on users | Work in the default tenant. Admins can switch to any tenant; analysts only once an admin lets them (see below); viewers never. Admins use the pages about the server itself (Settings, Servers, Security, Audit, sign-in setup, tenants). Their role applies in whichever tenant they are in. |
 | **Tenant users** | One tenant | Work only in their tenant, with their role there. A tenant admin manages the tenant's detections, dashboards, agent tokens and so on, but never the server itself. |
 
 The **default tenant** is the data an install had before it had tenants. It keeps the
@@ -43,9 +43,12 @@ configured index prefix and folders, so nothing moves when you upgrade.
   in the tenant). Their events go to the tenant's indices only. Tokens in `signalith.yaml`
   and the environment are the default tenant's.
 - **Sign-in.** Everyone signs in on the same page. A tenant user's session can only ever
-  work in their tenant. A provider analyst or admin can switch to any tenant (viewers
-  cannot), and every switch is in the audit log. If the tenant a provider user switched
-  to is turned off, or their role is lowered to viewer, their next request is refused
+  work in their tenant. A provider admin can switch to any tenant. A provider analyst can
+  only once a provider admin lets them: on the **Users** page, open the analyst's actions
+  and choose **Let work in all tenants** (or **Default tenant only** to take it back). The
+  grant and every switch are in the audit log. Viewers never switch. If the tenant a
+  provider user switched to is turned off, their role is lowered to viewer, or their grant
+  is taken back, their next request is refused
   (`409`, code `tenant_unavailable`) and the session goes back to the default tenant,
   never to another tenant's data silently. A switch moves the whole session, so other
   tabs open on the old tenant are told at once and ask to be reloaded; until they are,
@@ -123,7 +126,8 @@ Tenant IDs are 2 to 24 lower-case letters and digits, starting with a letter, su
 ## API
 
 `GET /api/tenants` lists the tenants a provider user can switch to, the default tenant
-first, and the tenant the request works in:
+first, and the tenant the request works in. For anyone who may not switch (viewers, API
+tokens, and analysts no admin let work in all tenants) it lists the default tenant only:
 
 ```json
 {"tenants": [{"id": "default", "name": "Default", "default": true},
@@ -132,9 +136,21 @@ first, and the tenant the request works in:
 ```
 
 `POST /api/tenants/switch` with `{"tenant": "acme"}` moves the signed-in session to that
-tenant (`404` for a tenant that does not exist or is turned off). Only a browser session
-can switch, as an analyst or admin: API tokens and HTTP Basic sign-ins work in the default
-tenant. Both routes are for provider users only.
+tenant (`404` for a tenant that does not exist or is turned off, `403` with code
+`no_tenant_access` for an analyst no admin let work in all tenants). Only a browser session
+can switch, as an admin or a granted analyst: API tokens and HTTP Basic sign-ins work in the
+default tenant. Both routes are for provider users only.
+
+A provider admin grants or takes back an analyst's work in all tenants with
+`PUT /api/users/{username}` and `{"all_tenants": true}` (or `false`). Tenant admins cannot.
+
+Up to 0.4.9, every provider analyst could switch to any tenant. After upgrading, analysts
+who need to work in customers' data must be granted it once on the Users page. In a
+cluster, upgrade every server first and grant afterwards: a server still on 0.4.9 does not
+know the grant and lets every analyst switch, and may drop the grant when it saves a user.
+
+The grant is kept only for analysts: making the user a viewer or an admin, or any other
+change of role, takes it back.
 
 From 0.4.3, a request with an `X-Signalith-Tenant` header naming another tenant than the one the
 session works in is refused with `409`, code `tenant_changed`, and `active` naming the

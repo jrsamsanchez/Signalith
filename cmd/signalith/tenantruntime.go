@@ -548,6 +548,8 @@ func (t *tenantRuntime) start(id string) (*tenantInstance, error) {
 		Log:           log,
 		Version:       front.Version,
 	}
+	// One limit on password hashes for the whole process (AUTH-04).
+	front.ShareHashSlots(srv)
 	srv.Handler()
 	// Rules that escalate late findings follow the due times set on the
 	// Settings page.

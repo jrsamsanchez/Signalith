@@ -640,7 +640,11 @@ func (s *Server) signInSSO(w http.ResponseWriter, r *http.Request, u users.SSOUs
 		return
 	}
 	ctx := clusterauth.WithMethod(r.Context(), "sso")
+	before, _ := s.userStore().Get(users.NormalizeUsername(u.Username))
 	rec, err := s.userStore().SeeSSOUser(ctx, u, create)
+	if err == nil {
+		s.noteGrantTakenBack(before, rec, "single sign-on")
+	}
 	switch {
 	case errors.Is(err, users.ErrSSONew):
 		s.ssoFail(w, r, "new", u.Username, "not a Signalith user yet, and new users are not added")

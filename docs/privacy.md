@@ -63,7 +63,9 @@ pixels and no tracked links.
 **Your network.** To stop one place from signing up thousands of addresses, the
 server keeps a keyed hash of your network (your address with its last part cut off)
 for up to a week. It never stores your full IP address, and the web server keeps
-no access log.
+no access log. When one network or one mail domain uses its share of a day's mails, the
+owner gets a mail naming that network (with its last part cut off) and mail
+domain, to tell a class from misuse; the server's own log does not name them.
 
 **In your browser.** After you confirm, your browser keeps a signed course pass so
 the lessons open without asking again. It holds only when it was issued and when

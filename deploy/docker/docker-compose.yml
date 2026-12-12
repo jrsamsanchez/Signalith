@@ -111,6 +111,10 @@ services:
     # start without the list, which would leave it checking nothing.
     entrypoint: ["sh", "-c", "if [ -s config/crl/crl.pem ]; then exec env plugins.security.ssl.http.crl.validate=true plugins.security.ssl.http.crl.file_path=/usr/share/opensearch/config/crl/crl.pem plugins.security.ssl.http.crl.disable_ocsp=true plugins.security.ssl.http.crl.disable_crldp=true plugins.security.ssl.http.crl.prefer_crlfile_over_ocsp=true ./opensearch-docker-entrypoint.sh \"$$@\"; fi; if [ -e config/crl/crl-required ]; then echo \"OpenSearch does not start without its revocation list, config/crl/crl.pem. Signalith writes it again within a minute, and so does: docker compose -f deploy/docker/docker-compose.yml up -d\" >&2; exit 1; fi; exec ./opensearch-docker-entrypoint.sh \"$$@\"", "sh"]
     command: ["opensearch"]
+    # OpenSearch runs as its own user (1000) and needs no capabilities.
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     # Open files for OpenSearch's index files. No memlock limit: OpenSearch
     # does not lock its memory here. A host that cannot raise the limit this
     # far fails to start the container; docs/docker.md, If OpenSearch's

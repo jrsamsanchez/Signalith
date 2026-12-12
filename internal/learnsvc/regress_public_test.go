@@ -29,11 +29,12 @@ func (r *rig) verifyAddr(t *testing.T, addr, net string) {
 }
 
 // fillNewBudget sends budgetNew sign-ups through the real Enrol path, from
-// many networks and domains so no other limit is touched.
+// many networks and domains so no other limit, nor the share of the last
+// sign-up mails kept for networks new that day, is touched.
 func (r *rig) fillNewBudget(t *testing.T) {
 	t.Helper()
 	for i := 0; i < budgetNew; i++ {
-		if err := r.enrol(t, fmt.Sprintf("u%d@d%d.example", i, i/20), fmt.Sprintf("net%d", i/20)); errors.Is(err, ErrBusy) {
+		if err := r.enrol(t, fmt.Sprintf("u%d@d%d.example", i, i/20), fmt.Sprintf("net%d", i/2)); errors.Is(err, ErrBusy) {
 			return // budget reached
 		} else if err != nil {
 			t.Fatalf("filler %d: %v", i, err)
@@ -97,7 +98,8 @@ func TestRegress_P02_BigProviderStaysOpen(t *testing.T) {
 	before := r.drain(t)
 	err := r.enrol(t, "real.learner@googlemail.com", "learner-home")
 	after := r.drain(t)
-	if err != nil || after != 1 || before != perDomainHour {
+	// One network gets only its share of the day's mails (WEB-01).
+	if err != nil || after != 1 || before != min(perDomainHour, sourceMailDay) {
 		t.Errorf("attacker mails %d; real Gmail learner: reply=%v, mails=%d; want served", before, err, after)
 	}
 	// A small domain is capped, honestly.
