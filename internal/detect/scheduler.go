@@ -284,6 +284,9 @@ func ErrorKind(err error) string {
 // partialNote says what a run's search left out, or "".
 func partialNote(res *search.Result) string {
 	var parts []string
+	if res.ReadFewer > 0 {
+		parts = append(parts, fmt.Sprintf("the matching events were too large to read together, so the run read only the newest %d of %d", res.ReadFewer, res.Matched))
+	}
 	if len(res.MixedCompared) > 0 {
 		parts = append(parts, "some days store "+strings.Join(res.MixedCompared, ", ")+" as a number or true/false: text compared with them matched nothing there")
 	}
