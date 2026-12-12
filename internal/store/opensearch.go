@@ -87,8 +87,12 @@ type maxResponseKey struct{}
 // WithMaxResponse returns ctx with a cap on the size of each answer read
 // for requests made with it, below Config.MaxResponseBytes if that is
 // set: a request whose answer a sender's data can make huge (an
-// aggregation over their values) fails instead of filling memory.
+// aggregation over their values) fails instead of filling memory. It
+// only ever lowers a cap ctx already has.
 func WithMaxResponse(ctx context.Context, n int64) context.Context {
+	if old, ok := ctx.Value(maxResponseKey{}).(int64); ok && old > 0 && old <= n {
+		return ctx
+	}
 	return context.WithValue(ctx, maxResponseKey{}, n)
 }
 

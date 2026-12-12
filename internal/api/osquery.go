@@ -270,17 +270,13 @@ func (s *Server) handleOsqueryLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	var req struct {
-		NodeKey string            `json:"node_key"`
-		LogType string            `json:"log_type"`
-		Data    []json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, errors.New("not valid JSON"))
+	n := s.osqueryBodyNode(w, r, body)
+	if n == nil {
 		return
 	}
-	n := s.osqueryNode(w, r, req.NodeKey)
-	if n == nil {
+	req, err := decodeOsqueryLog(body)
+	if err != nil {
+		writeOsqueryDecodeError(w, err)
 		return
 	}
 	switch req.LogType {
@@ -408,18 +404,13 @@ func (s *Server) handleOsqueryWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	var req struct {
-		NodeKey  string                         `json:"node_key"`
-		Queries  map[string][]map[string]string `json:"queries"`
-		Statuses map[string]json.Number         `json:"statuses"`
-		Messages map[string]string              `json:"messages"`
-	}
-	if err := json.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, errors.New("not valid JSON"))
+	n := s.osqueryBodyNode(w, r, body)
+	if n == nil {
 		return
 	}
-	n := s.osqueryNode(w, r, req.NodeKey)
-	if n == nil {
+	req, err := decodeOsqueryWrite(body)
+	if err != nil {
+		writeOsqueryDecodeError(w, err)
 		return
 	}
 	ids := map[string]bool{}
@@ -440,6 +431,28 @@ func (s *Server) handleOsqueryWrite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// osqueryBodyNode authenticates the host whose node key is in body
+// before anything else of body is built (DATA-01), and answers the
+// request itself when it cannot.
+func (s *Server) osqueryBodyNode(w http.ResponseWriter, r *http.Request, body []byte) *endpoint.Node {
+	key, err := osqueryKey(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, errors.New("not valid JSON"))
+		return nil
+	}
+	return s.osqueryNode(w, r, key)
+}
+
+// writeOsqueryDecodeError answers a request of a known host that could
+// not be read.
+func writeOsqueryDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errOsqueryTooBig) {
+		writeError(w, http.StatusRequestEntityTooLarge, err)
+		return
+	}
+	writeError(w, http.StatusBadRequest, errors.New("not valid JSON"))
 }
 
 // osqueryBody reads a request that carries results, from the same

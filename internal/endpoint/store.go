@@ -163,6 +163,10 @@ const (
 	maxLiveTargets = 5000
 )
 
+// MaxResultRows is how many rows of a live query's answer from one host
+// are kept.
+const MaxResultRows = maxResultRows
+
 // Validate checks settings an admin saved and tidies them: paths trimmed,
 // empty lines and duplicates dropped.
 func (s *Settings) Validate() error {

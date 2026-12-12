@@ -199,13 +199,27 @@ func (e *Engine) searchStore(ctx context.Context, index string, body map[string]
 	return e.searchOnce(ctx, without, body)
 }
 
+// MaxStoreAnswer caps one answer OpenSearch sends a search. 10,000
+// events of several KB each fit.
+const MaxStoreAnswer = 128 << 20
+
+// maxStoreAnswer is MaxStoreAnswer, lower in tests.
+var maxStoreAnswer int64 = MaxStoreAnswer
+
 func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	// An empty list, or one that starts with an exclusion, means every
 	// index the login can read.
 	if index == "" || strings.HasPrefix(index, "-") {
 		return nil, fmt.Errorf("search: no index to search in %q", index)
 	}
-	resp, err := e.Store.Search(ctx, index, body)
+	// What OpenSearch answers is read whole and then built into values
+	// several times its size, and the events it returns are as large as
+	// their senders made them: one answer may be only so large, for
+	// every search, background ones included (DATA-05).
+	resp, err := e.Store.Search(store.WithMaxResponse(ctx, maxStoreAnswer), index, body)
+	if errors.Is(err, store.ErrResponseTooLarge) {
+		return nil, &QueryError{Msg: fmt.Sprintf("the events or groups this search reads come to more than the %d MB one search may read; narrow it with a shorter time range or more search terms, or count with stats right after the search", maxStoreAnswer>>20)}
+	}
 	if err != nil {
 		return nil, storeSearchError(err)
 	}

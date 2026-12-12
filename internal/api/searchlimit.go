@@ -40,6 +40,16 @@ var searchRunRoutes = []string{
 	"POST /api/detections/test",
 	"POST /api/detections/backtest",
 	"POST /api/detections/{id}/run",
+	"GET /api/storyline",
+}
+
+// searchParseRoutes read a query the user wrote without running it. They
+// are held to a rate of their own, as many as searches, so the Search
+// page's builder and Explain never use up a user's searches (DATA-07).
+var searchParseRoutes = []string{
+	"POST /api/explain",
+	"POST /api/parse",
+	"POST /api/build",
 }
 
 const (
@@ -186,7 +196,14 @@ func (s *Server) searchLimits() *searchLimits {
 func (s *Server) searchGate(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := principalOf(r)
-		if _, pattern := mux.Handler(r); p == nil || !slices.Contains(searchRunRoutes, pattern) {
+		_, pattern := mux.Handler(r)
+		if p != nil && slices.Contains(searchParseRoutes, pattern) {
+			if s.searchRateOK(w, "parse|"+s.searchUser(r, p)) {
+				mux.ServeHTTP(w, r)
+			}
+			return
+		}
+		if p == nil || !slices.Contains(searchRunRoutes, pattern) {
 			mux.ServeHTTP(w, r)
 			return
 		}
@@ -210,16 +227,10 @@ func (s *Server) searchTurn(w http.ResponseWriter, r *http.Request) (release fun
 		return func() {}, true
 	}
 	key := s.searchUser(r, p)
-	lim := s.searchLimits()
-	if wait := lim.take(key, time.Now()); wait > 0 {
-		secs := int(math.Ceil(wait.Seconds()))
-		w.Header().Set("Retry-After", fmt.Sprint(secs))
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{
-			"error": fmt.Sprintf("You are running searches faster than this server allows; wait %d seconds, then try again.", secs),
-			"code":  "search_rate"})
+	if !s.searchRateOK(w, key) {
 		return nil, false
 	}
-	release, err := lim.turn(r, key, p.Source == sourceDemo)
+	release, err := s.searchLimits().turn(r, key, p.Source == sourceDemo)
 	if err != nil {
 		if r.Context().Err() == nil {
 			writeSearchError(w, err)
@@ -227,6 +238,21 @@ func (s *Server) searchTurn(w http.ResponseWriter, r *http.Request) (release fun
 		return nil, false
 	}
 	return release, true
+}
+
+// searchRateOK counts a request against key's rate, or answers it
+// itself and reports false when key is over the rate.
+func (s *Server) searchRateOK(w http.ResponseWriter, key string) bool {
+	wait := s.searchLimits().take(key, time.Now())
+	if wait <= 0 {
+		return true
+	}
+	secs := int(math.Ceil(wait.Seconds()))
+	w.Header().Set("Retry-After", fmt.Sprint(secs))
+	writeJSON(w, http.StatusTooManyRequests, map[string]any{
+		"error": fmt.Sprintf("You are running searches faster than this server allows; wait %d seconds, then try again.", secs),
+		"code":  "search_rate"})
+	return false
 }
 
 // deadlineWriter sets a write deadline of d from when the response starts.
@@ -256,13 +282,13 @@ func (w *deadlineWriter) Write(b []byte) (int, error) {
 func (w *deadlineWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // maxSearchResponse is the most writeSearchResult writes before it gives
-// up. The engine measures a result's text as it is (search.MaxResultBytes),
-// and JSON can write a byte as up to six (\u00XX for a control
-// character), so the cap is six times that, plus as much again for the
-// quotes, names and separators around each value: a result the engine
-// let through is never cut off part way. It bounds only what a client
-// can make the server send, not memory: rows are written one at a time.
-const maxSearchResponse = 7 * search.MaxResultBytes
+// up. The engine refuses a result whose rows and columns would write out
+// past search.MaxResultBytes (counting escapes, never less than JSON
+// takes), so the cap adds only room for the result's other fields: a
+// result the engine let through is never cut off part way. It bounds what
+// a client can make the server send; memory is bounded too, since rows
+// are written one at a time and one row is at most search.MaxRowBytes.
+const maxSearchResponse = search.MaxResultBytes + 8<<20
 
 // errResponseTooLarge stops writing a search result past maxSearchResponse.
 var errResponseTooLarge = errors.New("search response too large")

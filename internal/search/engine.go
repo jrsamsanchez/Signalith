@@ -1010,10 +1010,11 @@ func (e *Engine) execute(ctx context.Context, q *query.Query) (*Result, error) {
 	}
 	// The result is written out after the search frees its slot, so a
 	// user's search may answer with only so much, however little the
-	// search built: rows can share one value many times (RT-02).
+	// search built: rows can share one value many times (RT-02), and one
+	// row or its field names can be as large as many (DATA-03, DATA-04).
 	if bg, _ := ctx.Value(backgroundKey{}).(bool); !bg {
-		if n := resultBytes(res); n > MaxResultBytes {
-			return nil, &QueryError{Msg: fmt.Sprintf("the search's results come to about %d MB, more than the %d MB a search may return; narrow it, keep fewer fields (fields, table) or fewer rows (head)", n>>20, MaxResultBytes>>20)}
+		if err := checkResultSize(res); err != nil {
+			return nil, err
 		}
 	}
 	evaluatorFor(ctx).sub.mark(res)
@@ -1076,9 +1077,9 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 	return res, nil
 }
 
-// MaxResultBytes caps a user's search result, as resultBytes measures it:
-// what the API writes out after the search has freed its slot. 10,000
-// events of several KB each fit.
+// MaxResultBytes caps a user's search result written out as JSON
+// (ResultJSONSize): what the API writes after the search has freed its
+// slot. 10,000 events of several KB each fit.
 const MaxResultBytes = 128 << 20
 
 // maxResultGrowth caps how much a search's commands may add to the rows

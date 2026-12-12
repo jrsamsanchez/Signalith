@@ -46,10 +46,33 @@ type parser struct {
 	// evals are the eval(...) expressions of the command being read,
 	// each to be computed into its aggregation's AS name first.
 	evals []Assign
+	// nest is how deep in NOT and parentheses the term being read is,
+	// and terms how many terms the search has read (DATA-06).
+	nest, terms int
 }
 
+// Limits on a query's text, so that parsing it, printing it back and
+// building its drilldown stay quick on every route that takes one, the
+// ones that never run it included (DATA-06). The longest built-in
+// detection is under 6 KB.
+const (
+	// MaxQueryBytes caps a query's text.
+	MaxQueryBytes = 64 << 10
+	// maxSearchNesting caps how deep NOT and parentheses nest in a
+	// search, and maxSearchTerms how many terms it has.
+	maxSearchNesting = 100
+	maxSearchTerms   = 10000
+	// maxCommands caps the commands of one query.
+	maxCommands = 1000
+)
+
 // Parse parses a query.
-func Parse(src string) (*Query, error) { return parseAt(src, 0, 0) }
+func Parse(src string) (*Query, error) {
+	if len(src) > MaxQueryBytes {
+		return nil, errorf(0, "the query is too long (%d KB; the limit is %d KB)", len(src)>>10, MaxQueryBytes>>10)
+	}
+	return parseAt(src, 0, 0)
+}
 
 // parseAt parses a query that starts at byte base of the text the user
 // wrote, depth subsearches deep.
@@ -78,6 +101,9 @@ func parseAt(src string, base, depth int) (*Query, error) {
 	for p.peek().kind == tokPipe {
 		p.next()
 		at := p.peek().pos
+		if len(q.Commands) >= maxCommands {
+			return nil, errorf(at, "a query can have at most %d commands", maxCommands)
+		}
 		cmd, err := p.parseCommand()
 		if err != nil {
 			return nil, err
@@ -281,6 +307,12 @@ func (p *parser) parseOrTerm(search bool) (Expr, error) {
 }
 
 func (p *parser) parseUnary(search bool) (Expr, error) {
+	if p.isKeyword("NOT") || p.peek().kind == tokLParen {
+		if p.nest++; p.nest > maxSearchNesting {
+			return nil, errorf(p.peek().pos, "NOT and parentheses nest more than %d deep", maxSearchNesting)
+		}
+		defer func() { p.nest-- }()
+	}
 	if p.isKeyword("NOT") {
 		p.next()
 		at := p.peek().pos
@@ -331,6 +363,9 @@ func (p *parser) parseUnary(search bool) (Expr, error) {
 
 func (p *parser) parseAtom(search bool) (Expr, error) {
 	t := p.peek()
+	if p.terms++; p.terms > maxSearchTerms {
+		return nil, errorf(t.pos, "the search has more than %d terms", maxSearchTerms)
+	}
 	switch t.kind {
 	case tokSubsearch:
 		if !search {

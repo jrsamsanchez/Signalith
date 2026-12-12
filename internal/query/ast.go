@@ -88,9 +88,44 @@ type Subsearch struct{ Query *Query }
 
 func (e *Subsearch) String() string { return "[search " + e.Query.String() + "]" }
 
-func (e *And) String() string { return "(" + joinExprs(e.Children, " AND ") + ")" }
-func (e *Or) String() string  { return "(" + joinExprs(e.Children, " OR ") + ")" }
-func (e *Not) String() string { return "NOT " + e.Child.String() }
+func (e *And) String() string { return exprString(e) }
+func (e *Or) String() string  { return exprString(e) }
+func (e *Not) String() string { return exprString(e) }
+
+// exprString prints e into one buffer, so that printing a deeply nested
+// expression takes time in proportion to its length (DATA-06).
+func exprString(e Expr) string {
+	var b strings.Builder
+	writeExpr(&b, e)
+	return b.String()
+}
+
+func writeExpr(b *strings.Builder, e Expr) {
+	switch e := e.(type) {
+	case *And:
+		b.WriteByte('(')
+		writeExprs(b, e.Children, " AND ")
+		b.WriteByte(')')
+	case *Or:
+		b.WriteByte('(')
+		writeExprs(b, e.Children, " OR ")
+		b.WriteByte(')')
+	case *Not:
+		b.WriteString("NOT ")
+		writeExpr(b, e.Child)
+	default:
+		b.WriteString(e.String())
+	}
+}
+
+func writeExprs(b *strings.Builder, es []Expr, sep string) {
+	for i, e := range es {
+		if i > 0 {
+			b.WriteString(sep)
+		}
+		writeExpr(b, e)
+	}
+}
 func (e *Compare) String() string {
 	v := FormatValue(e.Value)
 	if e.Ref {
@@ -124,11 +159,9 @@ func (e *Text) String() string {
 }
 
 func joinExprs(es []Expr, sep string) string {
-	parts := make([]string, len(es))
-	for i, e := range es {
-		parts[i] = e.String()
-	}
-	return strings.Join(parts, sep)
+	var b strings.Builder
+	writeExprs(&b, es, sep)
+	return b.String()
 }
 
 // FormatValue quotes a value when it would not survive the lexer as a bare word.
@@ -394,14 +427,16 @@ func (q *Query) String() string {
 	if q.Latest != "" {
 		parts = append(parts, "latest="+FormatValue(q.Latest))
 	}
-	s := strings.Join(parts, " ")
-	if s == "" {
-		s = "*"
+	var b strings.Builder
+	b.WriteString(strings.Join(parts, " "))
+	if b.Len() == 0 {
+		b.WriteString("*")
 	}
 	for _, c := range q.Commands {
-		s += "\n| " + CommandString(c)
+		b.WriteString("\n| ")
+		b.WriteString(CommandString(c))
 	}
-	return s
+	return b.String()
 }
 
 // CommandString renders one command.
