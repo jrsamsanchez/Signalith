@@ -92,7 +92,7 @@
 
 <section class="mhead">
   <div class="wrap">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="../">Signalith Fundamentals</a><span aria-hidden="true">/</span><span>Module 6 of 6</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="../" target="_blank" rel="noopener noreferrer">Signalith Fundamentals<span class="vh"> (opens in a new tab)</span></a><span aria-hidden="true">/</span><span>Module 6 of 6</span></nav>
     <h1>Run it safely</h1>
     <p class="mhead__lede">A SIEM holds the record of everything, which makes it a target. Give people only the access they need, know who did what, keep backups you have actually restored, look after the keys, and upgrade without losing anything.</p>
     <div class="chips-row">
@@ -110,7 +110,7 @@
       <h2 id="gate-h">Verify your email to start</h2>
       <p>Signalith Fundamentals is free. Starting it asks for an email address, confirmed with a link we send you. It is what lets you take the final later and is where the badge is sent. No password and no account.</p>
       <p><a class="btn btn--primary" href="https://learn.signalith.io/start/">Verify my email<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a></p>
-      <p class="gate__fine">Verified before? The step is remembered per browser, so do it once in this one. The course is open source: its pages are also in the <a href="https://github.com/jrsamsanchez/Signalith/tree/main/site/learn">public repository</a>. What happens to your address is on the <a href="../../docs/privacy/#signalith-fundamentals">privacy page</a>.</p>
+      <p class="gate__fine">Verified before? The step is remembered per browser, so do it once in this one. The course is open source: its pages are also in the <a href="https://github.com/jrsamsanchez/Signalith/tree/main/site/learn" target="_blank" rel="noopener noreferrer">public repository<span class="vh"> (opens in a new tab)</span></a>. What happens to your address is on the <a href="../../docs/privacy/#signalith-fundamentals" target="_blank" rel="noopener noreferrer">privacy page<span class="vh"> (opens in a new tab)</span></a>.</p>
     </div>
   </div>
 </section>
@@ -201,7 +201,7 @@
           <tr><td><b>Master key</b></td><td>With a stolen backup, every stored secret can be read.</td><td><code>signalith secrets rotate-master</code> makes a new one. Changing a key revokes nothing by itself: also change the secrets it protected.</td></tr>
           </tbody>
         </table></div>
-      <p>Keep the web port, 9000, away from the networks agents send from: agents need only 7779. And watch Signalith itself. The <b>Health</b> page shows OpenSearch, disks, ingest and detection runs; <b>scheduled snapshots</b> (see the <a href="../../docs/backup/#scheduled-snapshots">backup guide</a>) make backups happen without you.</p>
+      <p>Keep the web port, 9000, away from the networks agents send from: agents need only 7779. And watch Signalith itself. The <b>Health</b> page shows OpenSearch, disks, ingest and detection runs; <b>scheduled snapshots</b> (see the <a href="../../docs/backup/#scheduled-snapshots" target="_blank" rel="noopener noreferrer">backup guide<span class="vh"> (opens in a new tab)</span></a>) make backups happen without you.</p>
       <h3>Upgrades and retention</h3>
       <ol class="steps">
         <li><p><b>Read the release notes</b> first; they say what changes and anything to do before upgrading.</p></li>
@@ -232,7 +232,7 @@ docker compose -f deploy/docker/docker-compose.yml cp signalith:/var/lib/signali
 docker compose -f deploy/docker/docker-compose.yml exec signalith rm /var/lib/signalith/signalith-backup.zip /var/lib/signalith/signalith-backup.master-key.zip
 docker compose -f deploy/docker/docker-compose.yml cp opensearch:/usr/share/opensearch/snapshots ./opensearch-snapshots</code></pre><button class="copy" type="button" aria-label="Copy the backup commands"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></div></li>
         <li class="task"><label><input type="checkbox" id="m6-t10"><div><b>You changed something the backup does not have</b><span>Add a note to your module 5 case saying <i>written after the backup</i>, and create a user named <code>restore-test</code>. After the restore, both should be gone.</span></div></label></li>
-        <li class="task"><label><input type="checkbox" id="m6-t11"><div><b>You restored it, and proved what came back and what did not</b><span>This restores over your only install. For a safety net, take a volume copy first (<a href="../../docs/backup/#copy-the-volumes">Copy the volumes</a> in the backup guide), which brings everything back if the drill goes wrong. Check the zip, the key file and the snapshots folder are there and not empty. Then, with <code>&lt;name&gt;</code> from the list command:</span></div></label><div class="task__body"><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml stop signalith
+        <li class="task"><label><input type="checkbox" id="m6-t11"><div><b>You restored it, and proved what came back and what did not</b><span>This restores over your only install. For a safety net, take a volume copy first (<a href="../../docs/backup/#copy-the-volumes" target="_blank" rel="noopener noreferrer">Copy the volumes<span class="vh"> (opens in a new tab)</span></a> in the backup guide), which brings everything back if the drill goes wrong. Check the zip, the key file and the snapshots folder are there and not empty. Then, with <code>&lt;name&gt;</code> from the list command:</span></div></label><div class="task__body"><div class="code"><pre><code>docker compose -f deploy/docker/docker-compose.yml stop signalith
 docker compose -f deploy/docker/docker-compose.yml cp ./opensearch-snapshots/. opensearch:/usr/share/opensearch/snapshots/
 docker compose -f deploy/docker/docker-compose.yml exec -u 0 opensearch chown -R 1000:1000 /usr/share/opensearch/snapshots
 docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh list

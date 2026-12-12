@@ -352,6 +352,32 @@ BADGE_ICONS = '''<symbol id="i-badge-ok" viewBox="0 0 24 24" fill="none" stroke=
 '''
 
 
+_A = re.compile(r'(<a\b[^>]*>)(.*?)(</a>)', re.S)
+_NEW_TAB_HINT = '<span class="vh"> (opens in a new tab)</span>'
+
+
+def new_tabs(body):
+    """Open every link in a page's content that leaves the course in a new
+    tab, so the lesson stays open: other sites, the documentation and the
+    home page. Links within the course, and to the course's own sign-up
+    and final on learn.signalith.io, stay in the same tab."""
+    def fix(m):
+        tag, text, end = m.groups()
+        h = re.search(r'href="([^"]*)"', tag)
+        if not h or 'target=' in tag:
+            return m.group(0)
+        href = h.group(1)
+        if href.startswith(('http://', 'https://')):
+            leaves = not href.startswith('https://learn.signalith.io/')
+        else:
+            leaves = re.match(r'(\.\./)+(docs/|#|$)', href) is not None
+        if not leaves:
+            return m.group(0)
+        rel = '' if 'rel=' in tag else ' rel="noopener noreferrer"'
+        return tag[:-1] + ' target="_blank"' + rel + '>' + text + _NEW_TAB_HINT + end
+    return _A.sub(fix, body)
+
+
 def page(path, title, desc, canonical, body, up, module=None, badge=None):
     """badge: the badge check page's script tags. That page has its own CSP,
     no visit counter and no email step: anyone may check a badge."""
@@ -421,7 +447,7 @@ def page(path, title, desc, canonical, body, up, module=None, badge=None):
 </header>
 
 <main id="main">
-{body}
+{new_tabs(body)}
 </main>
 
 <footer class="foot">
