@@ -29,10 +29,12 @@ Ideas and requests are welcome as
 :   A wipe-and-restore backup test in CI for Docker, Linux and Windows, and upgrade tests from
     every release of the past 90 days.
 
+**A new look**
+:   The Instrument look on every screen, with the docs, website screenshots and videos,
+    and the Signalith Fundamentals course and final updated to match.
+
 **Proof**
-:   The maintainer's own always-on install running for 30 days with real Windows
-    computers, and a published false-positive rate for the starter rule set on a real
-    network.
+:   A published false-positive rate for the starter rule set on a real network.
 
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
@@ -44,6 +46,8 @@ command.
 - [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)),
   every high and critical finding fixed and retested, and the docs saying plainly that
   Signalith has not been independently audited. An independent audit comes after 1.0.
+- [ ] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
+  every fix it calls for in before the release.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
 - [ ] A code-signed Windows installer and agent (see the
@@ -53,11 +57,6 @@ command.
 
 - [x] A seven-day lab run, at small-team size and with three servers, that loses no
   accepted event, raises no late detection, and keeps disk and memory flat.
-- [ ] The maintainer's own always-on install running for 30 days with real Windows
-  computers, outside the lab.
-- [x] An [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
-  list where anyone running it can add themselves. Signalith never reports installs, so
-  this list is the only count, and outside installs are welcome but not required.
 - [ ] A published false-positive rate for the starter rule set on one real network, low
   enough for one analyst to work through.
 
@@ -70,8 +69,9 @@ command.
 
 **Easy to use**
 
-- [ ] Two or three people other than the maintainer get their first finding from their own
-  Windows computer within 30 minutes of opening [Getting started](getting-started.md).
+- [ ] The Instrument look on every screen of the web app.
+- [ ] The docs, website screenshots and videos, and the Signalith Fundamentals course and
+  final updated to match the new look.
 - [x] A README that fits on two screens, with upgrade notes in these docs
   ([Upgrading](upgrading.md)).
 
@@ -94,8 +94,13 @@ land, and community contributions in these areas are welcome.
 ## Later <span class="sg-pill sg-pill--later">Exploring</span> { #later data-toc-label="Later" }
 
 **After 1.0**
-:   An independent security audit by people outside the project, and a second person
-    who reviews and merges changes.
+:   An independent security audit by people outside the project, a second person who
+    reviews and merges changes, the maintainer's own install running for 30 days with
+    real Windows computers, and first-time users timed from opening
+    [Getting started](getting-started.md) to their first finding. Signalith never
+    reports installs, so the
+    [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
+    list, where anyone running it can add themselves, is the only count.
 
 **Features after 1.0**
 :   Mutual TLS for senders, per-tenant quotas and tenant removal, permissions on saved
