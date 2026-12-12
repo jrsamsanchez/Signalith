@@ -177,7 +177,7 @@ opensearch:
   enabled: true
   image:
     repository: opensearchproject/opensearch
-    tag: "3.9.0"
+    tag: "3.10.1"
     digest: "sha256:adfa61f85025d06b4aeb562e7e74fde7e31c437039c93c3862c17e9acebd6c7c"
     pullPolicy: IfNotPresent
   # 1, or 3 or more for a cluster that keeps working when a node stops.
