@@ -53,11 +53,21 @@ const (
 // The note says when matches were left unread, so the run is marked
 // partial and the rule's health and the audit log show it rather than a
 // run that looks complete.
+//
+// All its searches share one budget of answer bytes, as a request's do
+// (search.WithRequestBudget), so the pages a run keeps cannot together
+// hold more than one search may read: past it, a page fails and the run
+// says what it left unread.
 func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query, at time.Time) (*search.Result, string, error) {
+	ctx, done := search.WithRequestBudget(ctx)
+	defer done()
 	res, err := s.Engine.Execute(ctx, q)
 	if err != nil || res.Kind != "events" || len(q.Commands) > 0 || res.Sampled > 0 || res.Matched <= int64(len(res.Rows)) {
 		return res, "", err
 	}
+	// Events too large to read together came a few at a time (ReadFewer):
+	// the pages read on, and the note below says what they left unread.
+	res.ReadFewer = 0
 	size := len(res.Rows)
 	rd := &pageReader{d: d, at: at, groups: map[string]bool{}, rows: map[string]bool{}}
 	// cur holds the events the current search has given, by content.
