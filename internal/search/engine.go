@@ -258,6 +258,10 @@ type Result struct {
 	// so it kept those that rank first (the most events, or the order
 	// of the sort that follows) rather than the first by name.
 	Ranked bool `json:"ranked,omitempty"`
+	// IDs are the stored events' index and ID, one per row, for a plain
+	// event search whose rows are its hits in order; nil otherwise, or
+	// when commands changed the rows (len(IDs) != len(Rows)).
+	IDs []string `json:"-"`
 	// Sampled is set when more events matched than the commands after
 	// the search could take: it is how many, the newest, they ran over.
 	// Their rows (counts, groups, filters) cover only those.
@@ -807,8 +811,16 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	}
 	body["size"] = size
 	body["sort"] = []any{map[string]any{TimeField: map[string]any{"order": "desc", "unmapped_type": "date"}}}
+	if q.From > 0 && len(cmds) == 0 && !summed {
+		// OpenSearch answers at most MaxFromEvents events deep.
+		body["from"] = min(q.From, MaxFromEvents-size)
+	}
 	return p, nil
 }
+
+// MaxFromEvents is how deep into a search's events OpenSearch answers
+// (index.max_result_window).
+const MaxFromEvents = 10000
 
 // needsAllEvents reports whether later commands look at the whole event set
 // (sorting, filtering, aggregating, totalling or reshaping), not just the
@@ -1195,6 +1207,7 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	case "events":
 		res.Kind = "events"
 		res.Rows, res.Columns = eventRows(resp)
+		res.IDs = eventIDs(resp)
 		if fewer {
 			res.ReadFewer = len(res.Rows)
 		}
@@ -1430,6 +1443,23 @@ func normalize(v any) any {
 		return out
 	}
 	return v
+}
+
+// eventIDs are the index and ID of each event hit, in order.
+func eventIDs(resp map[string]any) []string {
+	hits, _ := resp["hits"].(map[string]any)
+	hs, _ := hits["hits"].([]any)
+	ids := make([]string, 0, len(hs))
+	for _, h := range hs {
+		hm, _ := h.(map[string]any)
+		ix, _ := hm[indexMeta].(string)
+		id, _ := hm["_id"].(string)
+		if id == "" {
+			return nil
+		}
+		ids = append(ids, ix+"/"+id)
+	}
+	return ids
 }
 
 func eventRows(resp map[string]any) ([]Row, []string) {

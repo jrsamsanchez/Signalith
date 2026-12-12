@@ -36,6 +36,10 @@ type Query struct {
 	// one search need more than an analyst's search. Set by callers,
 	// not parsed.
 	MaxRows int
+	// From skips that many of the newest events of a plain event
+	// search (one with no commands): a detection reads past its first
+	// page this way. Set by callers, not parsed.
+	From int
 }
 
 // Expr is a boolean filter expression.
@@ -68,6 +72,10 @@ type Compare struct {
 	// rather than wildcards (SRCH-04). The language has no way to write
 	// it, so String writes such a value as a plain one.
 	Exact bool
+	// Cased, with Exact, matches the value in its own letter case only.
+	// Detections set it to leave out exactly the groups they have seen
+	// (DATA-02); the language has no way to write it.
+	Cased bool
 
 	lit bool // written in a where command, so a bare name is put in quotes
 }
