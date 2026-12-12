@@ -119,6 +119,7 @@ nav:
       - Your first finding: first-finding.md
       - Docker quick start: docker.md
       - Install from packages: install-packages.md
+      - Upgrading: upgrading.md
       - Supported platforms: platforms.md
       - Kubernetes (Helm): kubernetes.md
       - How Signalith compares: comparison.md
@@ -197,6 +198,7 @@ nav:
       - Secrets from a cloud store: cloud-secrets.md
       - Code signing policy: code-signing.md
   - Roadmap: roadmap.md
+  - Stability promise: stability.md
   - Project:
       - Built with AI: built-with-ai.md
       - Privacy (website, docs and course): privacy.md
