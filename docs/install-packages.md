@@ -451,6 +451,9 @@ other workflow or branch, such as the nightly `:main` image or a test run, does 
 
 ## Supported upgrade paths
 
+How to upgrade each kind of install, and the notes for older versions, are in
+[Upgrading](upgrading.md).
+
 The released versions are 0.1.0, 0.2.0, 0.3.0, 0.3.1, 0.3.2, 0.4.0, 0.4.1, 0.4.2, 0.4.3, 0.4.4, 0.4.5, 0.4.6, 0.4.7, 0.4.8 and 0.4.9.
 
 ### What the project tests
@@ -532,10 +535,15 @@ what you downloaded is exactly what it built.
 
 ```sh
 gh attestation verify signalith_0.4.9-1_amd64.deb --repo jrsamsanchez/Signalith \
-  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v0.4.9
+  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v0.4.9 \
+  --source-ref refs/tags/v0.4.9
 gh attestation verify oci://ghcr.io/jrsamsanchez/signalith:0.4.9 --repo jrsamsanchez/Signalith \
-  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v0.4.9
+  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v0.4.9 \
+  --source-ref refs/tags/v0.4.9
 ```
+
+To tie a file to the exact commit too, add `--source-digest` with the full commit ID of the
+release, which `git rev-parse v0.4.9^{commit}` prints in a clone of the repository.
 
 **With the checksums**: download `SHA256SUMS` and its signatures from the release, then
 check the signature and the files. For the Sigstore check, use cosign 3 or newer.

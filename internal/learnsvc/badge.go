@@ -254,15 +254,37 @@ const maxMarksPerLetter = 3
 
 // The words a name may not have, as a whole word or a confusable of one,
 // because they claim to speak for the project or a vendor.
+//
+// The words after "www" are refused when a badge is issued only (WEB-03):
+// they read as a claim about the holder ("Certified", "Lead Instructor").
+// The badge page's own check (site/assets/learn-badge.js) keeps the
+// shorter list, so badges issued before stay valid.
 var denyWords = []string{"signalith", "anthropic", "admin", "administrator", "official", "support", "staff", "moderator", "verified", "http", "https", "www"}
 
-var denySkeletons = func() map[string]bool {
+// claimWords are refused when a new badge is issued (CleanBadgeName),
+// not when one is mailed again (WEB-03).
+var claimWords = []string{"certified", "certification", "certificate", "accredited", "endorsed", "instructor", "examiner",
+	"maintainer", "ceo", "cto"}
+
+// nameTitles are the short words a name may end with a dot (as "Jr."), as
+// may a single letter (an initial); any other dot could end one sentence
+// and start a claim after it (WEB-03).
+var nameTitles = map[string]bool{"jr": true, "sr": true, "st": true, "dr": true, "mr": true, "mrs": true, "ms": true, "mx": true,
+	"ma": true, "prof": true, "wm": true, "esq": true, "ph": true, "mme": true, "mlle": true, "sra": true, "srta": true}
+
+// maxNameWords caps the words of a name: long enough for the longest
+// usual full names, too short to carry a sentence after one.
+const maxNameWords = 8
+
+var denySkeletons, claimSkeletons = skeletons(denyWords), skeletons(claimWords)
+
+func skeletons(words []string) map[string]bool {
 	m := map[string]bool{}
-	for _, w := range denyWords {
+	for _, w := range words {
 		m[skeleton(w)] = true
 	}
 	return m
-}()
+}
 
 // scriptGroups are the scripts that are written together in one name and
 // count as one: Japanese and Korean mix Han with their own scripts (as in
@@ -272,7 +294,12 @@ var scriptGroups = [][]string{{"Han", "Hiragana", "Katakana"}, {"Han", "Hangul"}
 // CleanBadgeName checks a name for the badge (build spec, design section
 // 6) and returns it as it will be signed: NFKC, single spaces. Every
 // refusal says why, in plain words.
-func CleanBadgeName(raw string) (string, error) {
+func CleanBadgeName(raw string) (string, error) { return cleanBadgeName(raw, true) }
+
+// cleanBadgeName is CleanBadgeName; with issuing false it applies only
+// the rules badges were issued under before WEB-03, so a badge issued
+// then can still be mailed again under the name it carries.
+func cleanBadgeName(raw string, issuing bool) (string, error) {
 	if len(raw) > 512 {
 		return "", nameError("That name is too long: at most 64 characters.")
 	}
@@ -334,11 +361,54 @@ func CleanBadgeName(raw string) (string, error) {
 	}
 	words := strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == '.' || r == '\'' || r == '-' })
 	for _, w := range append(words, strings.Join(words, "")) {
-		if denySkeletons[skeleton(w)] {
-			return "", nameError("A name cannot claim to speak for the project or a vendor (such as \"Signalith\", \"admin\" or \"official\").")
+		if denySkeletons[skeleton(w)] || issuing && claimSkeletons[skeleton(w)] {
+			return "", nameError("A name cannot claim to speak for the project or a vendor (such as \"Signalith\", \"admin\" or \"official\"), or a title or rank (such as \"Certified\" or \"Instructor\").")
+		}
+	}
+	if issuing {
+		if err := checkNameShape(s); err != nil {
+			return "", err
 		}
 	}
 	return s, nil
+}
+
+// checkNameShape refuses a name that reads as more than a name (WEB-03):
+// a dot only after an initial or a short title, a hyphen only between
+// letters, and at most maxNameWords words.
+func checkNameShape(s string) error {
+	if len(strings.Fields(s)) > maxNameWords {
+		return nameError(fmt.Sprintf("A name has at most %d words.", maxNameWords))
+	}
+	rs := []rune(s)
+	for i, r := range rs {
+		switch r {
+		case '-':
+			if i == 0 || i == len(rs)-1 || !unicode.IsLetter(rs[i-1]) && !unicode.Is(unicode.M, rs[i-1]) || !unicode.IsLetter(rs[i+1]) {
+				return nameError("A hyphen joins two parts of a name, as in Anne-Marie.")
+			}
+		case '.':
+			j := i
+			for j > 0 && (unicode.IsLetter(rs[j-1]) || unicode.Is(unicode.M, rs[j-1])) {
+				j--
+			}
+			word := strings.ToLower(string(rs[j:i]))
+			if word == "" || (!nameTitles[word] && countLetters(word) != 1) {
+				return nameError("A dot may follow only an initial or a short title, as in J. R. Smith or Jr.")
+			}
+		}
+	}
+	return nil
+}
+
+func countLetters(s string) int {
+	n := 0
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			n++
+		}
+	}
+	return n
 }
 
 func utf8First(s string) (rune, bool) {

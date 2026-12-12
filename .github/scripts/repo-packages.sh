@@ -6,7 +6,7 @@
 # the apt and dnf repositories, which deploy/repos/build.sh then signs. So
 # that it signs only what the Release workflow built, each package must
 # carry that release's build provenance: an attestation made by
-# release.yml at the release's own tag. The tag must also point at a
+# release.yml at the release's own tag, from the commit the tag names. The tag must also point at a
 # commit on main, and its Release run must have passed (that run first
 # checks the commit's CI on main passed), so a tag pushed on any other
 # commit is never signed into the repositories. Anything that fails a check stops the run.
@@ -39,9 +39,13 @@ for tag in $tags; do
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern '*.deb' --pattern '*.rpm'
   for f in "$dir"/*; do
     [ -f "$f" ] || continue
+    # The provenance must name the commit checked above and the tag, not
+    # only the workflow: a run of release.yml from another commit under the
+    # same tag name could otherwise have made it (PLAT-01).
     gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
       --cert-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$tag" \
-      --cert-oidc-issuer https://token.actions.githubusercontent.com >/dev/null ||
+      --cert-oidc-issuer https://token.actions.githubusercontent.com \
+      --source-digest "$sha" --source-ref "refs/tags/$tag" >/dev/null ||
       { echo "$(basename "$f") from $tag has no build provenance from its release; not signing it." >&2; exit 1; }
     mv "$f" "$out/"
   done

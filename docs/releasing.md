@@ -134,11 +134,21 @@ so no branch or pull request can read them, even one that changes a workflow:
 To set them up, on GitHub open **Settings** > **Environments**, open (or make with **New
 environment**) each one, and under **Deployment branches and tags** choose **Selected
 branches and tags**: for `release` add a rule of type **Tag** with the pattern `v*`, for
-`signing` a rule of type **Branch** with the pattern `main`. Leave **Required reviewers**
-off. Then add its secrets there with **Add environment secret**, and delete any copy of
-them under **Settings** > **Secrets and variables** > **Actions** > **Repository
-secrets**. The repository's own tests (`internal/repocheck`) fail when a workflow job reads
-one of these secrets outside these environments.
+`signing` a rule of type **Branch** with the pattern `main`. For `release`, also tick
+**Required reviewers**, add the project owner, and untick **Prevent self-review**: a tag
+run then waits until the owner presses **Review deployments** > **Approve and deploy** on
+the run's page, so a tag pushed by anyone else signs nothing. Then add its secrets there
+with **Add environment secret**, and delete any copy of them under **Settings** >
+**Secrets and variables** > **Actions** > **Repository secrets**. The repository's own
+tests (`internal/repocheck`) fail when a workflow job reads one of these secrets outside
+these environments.
+
+Protect the tags too: under **Settings** > **Rules** > **Rulesets**, add a tag ruleset
+for `v*` with **Restrict creations**, **Restrict updates** and **Restrict deletions**, and
+the owner alone in the bypass list. Only the owner can then push, move or delete a release
+tag. Once releases are no longer published first from the web page and then replaced by
+the release run, also turn on **Immutable releases** under **Settings** > **General**, so a
+published release's files cannot be swapped.
 
 ### GPG (Linux packages and checksums)
 
