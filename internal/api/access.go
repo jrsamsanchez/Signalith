@@ -1076,7 +1076,7 @@ func hashSlots() int { return max(2, runtime.GOMAXPROCS(0)) }
 // once. Every password checked or hashed for a request takes one: sign-in,
 // HTTP Basic auth, entering the password again and changing your own.
 func (s *Server) hashSlot(ctx context.Context) (func(), error) {
-	s.hashSlotsOnce.Do(func() { s.hashSlots = make(chan struct{}, hashSlots()) })
+	s.hashSlotsOnce.Do(s.makeHashSlots)
 	wait := hashWait
 	if s.hashWait > 0 {
 		wait = s.hashWait
@@ -1092,6 +1092,43 @@ func (s *Server) hashSlot(ctx context.Context) (func(), error) {
 	case <-t.C:
 		return nil, errors.New("too many passwords being checked")
 	}
+}
+
+// adminHashSlot is hashSlot for an admin setting a password (adding a
+// user, resetting one): it also takes one of half as many admin slots,
+// so user management can never hold every slot sign-ins need (AUTH-04).
+func (s *Server) adminHashSlot(ctx context.Context) (func(), error) {
+	s.hashSlotsOnce.Do(s.makeHashSlots)
+	t := time.NewTimer(hashWait)
+	defer t.Stop()
+	select {
+	case s.adminHashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errors.New("too many passwords being set")
+	}
+	done, err := s.hashSlot(ctx)
+	if err != nil {
+		<-s.adminHashSlots
+		return nil, err
+	}
+	var once sync.Once
+	return func() { once.Do(func() { done(); <-s.adminHashSlots }) }, nil
+}
+
+// makeHashSlots makes this server's password hash slots.
+func (s *Server) makeHashSlots() {
+	s.hashSlots = make(chan struct{}, hashSlots())
+	s.adminHashSlots = make(chan struct{}, max(1, hashSlots()/2))
+}
+
+// ShareHashSlots has t use s's password hash slots, so the servers of
+// every tenant in one process share one limit with the front server
+// (AUTH-04). Call it before t answers any request.
+func (s *Server) ShareHashSlots(t *Server) {
+	s.hashSlotsOnce.Do(s.makeHashSlots)
+	t.hashSlotsOnce.Do(func() { t.hashSlots, t.adminHashSlots = s.hashSlots, s.adminHashSlots })
 }
 
 // directorySlot waits for a free directory connection, for at most 10

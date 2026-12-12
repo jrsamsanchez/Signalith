@@ -145,7 +145,12 @@ A provider admin grants or takes back an analyst's work in all tenants with
 `PUT /api/users/{username}` and `{"all_tenants": true}` (or `false`). Tenant admins cannot.
 
 Up to 0.4.9, every provider analyst could switch to any tenant. After upgrading, analysts
-who need to work in customers' data must be granted it once on the Users page.
+who need to work in customers' data must be granted it once on the Users page. In a
+cluster, upgrade every server first and grant afterwards: a server still on 0.4.9 does not
+know the grant and lets every analyst switch, and may drop the grant when it saves a user.
+
+The grant is kept only for analysts: making the user a viewer or an admin, or any other
+change of role, takes it back.
 
 From 0.4.3, a request with an `X-Signalith-Tenant` header naming another tenant than the one the
 session works in is refused with `409`, code `tenant_changed`, and `active` naming the

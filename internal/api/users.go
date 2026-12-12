@@ -549,7 +549,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	// Hashing the password takes a password hash slot, as a sign-in does,
 	// so admins adding users cannot keep every core busy (AUTH-04).
-	hashDone, err := s.hashSlot(r.Context())
+	hashDone, err := s.adminHashSlot(r.Context())
 	if err != nil {
 		writeSignInError(w, errHashBusy)
 		return
@@ -800,7 +800,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		generated = users.GeneratePasswordFor(name)
 		req.Password = generated
 	}
-	hashDone, err := s.hashSlot(r.Context())
+	hashDone, err := s.adminHashSlot(r.Context())
 	if err != nil {
 		writeSignInError(w, errHashBusy)
 		return

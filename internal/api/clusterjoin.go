@@ -127,7 +127,7 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	var req clusterjoin.Request
 	body := http.MaxBytesReader(w, r.Body, clusterjoin.MaxRequest)
 	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		logRefused("the request is not one: "+err.Error(), false)
+		s.Log.Debug("cluster.join refused", slices.Concat(from.logAttrs(), []any{"reason", "the request is not one: " + err.Error()})...)
 		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
 		return
 	}
@@ -207,7 +207,7 @@ func (s *Server) handleJoinWithdraw(w http.ResponseWriter, r *http.Request) {
 	var req clusterjoin.WithdrawRequest
 	body := http.MaxBytesReader(w, r.Body, maxWithdraw)
 	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		logRefused("the request is not one: "+err.Error(), false)
+		s.Log.Debug("cluster.join refused", slices.Concat(from.logAttrs(), []any{"reason", "the request is not one: " + err.Error()})...)
 		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
 		return
 	}

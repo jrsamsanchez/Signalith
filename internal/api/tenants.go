@@ -449,6 +449,12 @@ func (s *Server) handleSwitchTenant(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(req.Tenant)
 	if !p.maySwitch() {
+		// Written once a minute per user at most, and 60 in all.
+		n, skipped := s.switchRefused.noteUpTo(p.Username, time.Now(), 1, ssoFailsAMinute)
+		s.logSkipped("refused tenant switches", skipped)
+		if n > 0 {
+			s.audit(r, "tenants.switch refused: no access to other tenants", "to", id, "refusals", n)
+		}
 		writeJSON(w, http.StatusForbidden, map[string]any{"code": "no_tenant_access",
 			"error": "You may work only in the default tenant. An admin can let you work in other tenants on the Users page."})
 		return

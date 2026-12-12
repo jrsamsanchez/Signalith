@@ -105,8 +105,9 @@ an API key, and a feed's password and headers are only said to have changed, nev
   server's state folder. So do commands that copy keys, change secrets or settings, or read
   events directly (`signalith backup`, `restore`, `secrets encrypt|set|rotate-master|decrypt`,
   `settings reset`, `report revoke-key`, `content install|remove|import-revocations`,
-  `sample-data load|remove`, `archive decrypt|restore` and `query`): their line,
-  `command run: signalith <command>`, says what was run and whether it worked. The server logs it as one of its own audit lines within a few seconds,
+  `sample-data load|remove`, `archive decrypt|restore` and `query`): each leaves
+  `command started: signalith <command>` before it runs, so a run that is stopped part way
+  is still recorded, and `command run: signalith <command>` with whether it worked. The server logs it as one of its own audit lines within a few seconds,
   or when it next starts, marked `via=command line`, with who ran the command (`by`, the
   computer's user name) and when (`ran_at`).
 - A line written twice (after a restart, or a retry) is stored once.

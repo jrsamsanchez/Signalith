@@ -62,7 +62,7 @@ func TestSwitchingTenantsNeedsAGrant(t *testing.T) {
 	reg.Add("private1", "Tester One", "sam", time.Now())
 	store := users.NewMemory()
 	for _, u := range []users.NewUser{
-		{Username: "owner", Role: users.Admin, Tenant: "private1"},
+		{Username: "owner@private1", Role: users.Admin, Tenant: "private1"},
 		{Username: "vic", Role: users.Viewer},
 		{Username: "pat", Role: users.Analyst},
 	} {
@@ -104,8 +104,17 @@ func TestSwitchingTenantsNeedsAGrant(t *testing.T) {
 	}
 
 	// A tenant's admin cannot grant it.
-	if code, _ := doAs(t, ts, "owner", "role-password-long", "PUT", "/api/users/pat", `{"all_tenants":true}`); code == 200 {
-		t.Error("a tenant's admin granted every tenant")
+	if code, _, oc := login(t, ts, "owner@private1", "role-password-long"); code != 200 {
+		t.Fatalf("tenant admin sign-in: %d", code)
+	} else if code, _, _ := call(t, ts, "PUT", "/api/users/pat", `{"all_tenants":true}`, "", "", oc); code != http.StatusForbidden && code != http.StatusNotFound {
+		t.Errorf("a tenant's admin granting every tenant: %d", code)
+	}
+	if u, _ := store.Get("pat"); u.AllTenants {
+		t.Fatal("a tenant's admin granted every tenant")
+	}
+	// Only analysts get the grant.
+	if code, _ := doAs(t, ts, "admin", "s3cret-pass", "PUT", "/api/users/vic", `{"all_tenants":true}`); code == 200 {
+		t.Error("a viewer was granted every tenant")
 	}
 	// The provider's admin can, and it is audited.
 	code, body := doAs(t, ts, "admin", "s3cret-pass", "PUT", "/api/users/pat", `{"all_tenants":true}`)
@@ -121,6 +130,18 @@ func TestSwitchingTenantsNeedsAGrant(t *testing.T) {
 	if code, body := doAs(t, ts, "pat", "role-password-long", "GET", "/api/tenants", ""); code != 200 || len(body["tenants"].([]any)) != 2 {
 		t.Errorf("an analyst with the grant lists %v", body)
 	}
+	// A role change takes the grant back.
+	admin := users.Admin
+	if _, err := store.Update(context.Background(), "pat", users.Change{Role: &admin}); err != nil {
+		t.Fatal(err)
+	}
+	analyst := users.Analyst
+	if u, err := store.Update(context.Background(), "pat", users.Change{Role: &analyst}); err != nil || u.AllTenants {
+		t.Fatalf("the grant outlived a role change: %v %v", u.AllTenants, err)
+	}
+	if _, err := store.Update(context.Background(), "pat", users.Change{AllTenants: &[]bool{true}[0]}); err != nil {
+		t.Fatal(err)
+	}
 	// Taken back: the session is back in the default tenant.
 	if code, _ := doAs(t, ts, "admin", "s3cret-pass", "PUT", "/api/users/pat", `{"all_tenants":false}`); code != 200 {
 		t.Fatalf("take back: %d", code)
@@ -129,5 +150,36 @@ func TestSwitchingTenantsNeedsAGrant(t *testing.T) {
 		if list, _ := body["cases"].([]any); len(list) > 0 {
 			t.Errorf("the session still reads the tenant's cases: %v", body)
 		}
+	}
+}
+
+// AUTH-04: a tenant's server shares the front server's password hash
+// slots, and admins setting passwords take at most half of them.
+func TestHashSlotsAreOnePoolPerProcess(t *testing.T) {
+	front, tenant := &Server{}, &Server{}
+	front.ShareHashSlots(tenant)
+	for range hashSlots() {
+		if _, err := front.hashSlot(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := tenant.adminHashSlot(ctx); err == nil {
+		t.Fatal("a tenant's server hashed a password while the front server's slots were all taken")
+	}
+	admins, fresh := 0, &Server{}
+	for range hashSlots() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		if _, err := fresh.adminHashSlot(ctx); err == nil {
+			admins++
+		}
+		cancel()
+	}
+	if admins != max(1, hashSlots()/2) {
+		t.Errorf("admins took %d of %d slots", admins, hashSlots())
+	}
+	if _, err := fresh.hashSlot(context.Background()); err != nil {
+		t.Errorf("sign-ins found no slot left: %v", err)
 	}
 }

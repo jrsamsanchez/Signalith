@@ -735,8 +735,8 @@ func (s *Store) Create(ctx context.Context, in NewUser) (User, error) {
 	if err := CheckNewPassword(name, in.Password); err != nil {
 		return User{}, fieldError("password", err)
 	}
-	if in.AllTenants && in.Tenant != "" {
-		return User{}, fieldError("all_tenants", errors.New("a tenant's users work only in their own tenant"))
+	if in.AllTenants && (in.Tenant != "" || in.Role != Analyst) {
+		return User{}, fieldError("all_tenants", errors.New("only a provider's analysts are let work in all tenants"))
 	}
 	hash, err := HashPassword(in.Password)
 	if err != nil {
@@ -835,6 +835,14 @@ func (s *Store) UpdateIf(ctx context.Context, name, etag string, ch Change) (Use
 				return fieldError("all_tenants", errors.New("a tenant's users work only in their own tenant"))
 			}
 			u.AllTenants = *ch.AllTenants
+		}
+		if u.Role != cur.Role {
+			// A grant is for the analyst it was given to: a role change
+			// takes it back, so it never wakes up later (AUTH-02).
+			u.AllTenants = false
+		}
+		if u.AllTenants && u.Role != Analyst {
+			return fieldError("all_tenants", errors.New("only analysts are let work in all tenants; admins always may"))
 		}
 		if cur.Source == SourceDirectory && (u.Name != cur.Name || u.Email != cur.Email || u.Role != cur.Role) {
 			return ErrManaged
@@ -1121,6 +1129,10 @@ func (s *Store) SeeDirectoryUser(ctx context.Context, d DirectoryUser) (User, er
 			}
 			u := r.User
 			changed := u.Name != d.Name || u.Email != d.Email || u.Role != d.Role || u.DN != d.DN || u.Refused != ""
+			if u.Role != d.Role {
+				// A role change takes back work in all tenants (AUTH-02).
+				u.AllTenants = false
+			}
 			u.Name, u.Email, u.Role, u.DN, u.Refused = d.Name, d.Email, d.Role, d.DN, ""
 			if changed {
 				u.Updated = now
