@@ -151,6 +151,9 @@ type principal struct {
 	// tenants.Default (see activeTenant).
 	Tenant string
 	Active string
+	// allTenants is set for a provider user an admin let work in every
+	// tenant (users.User.AllTenants); see maySwitch.
+	allTenants bool
 	// lostTenant says why the session's tenant can no longer be used,
 	// when it cannot.
 	lostTenant string
@@ -165,6 +168,18 @@ type principal struct {
 // own admins, not a tenant's.
 func (p *principal) runsServer() bool {
 	return p != nil && p.Tenant == "" && p.Role.AtLeast(users.Admin)
+}
+
+// maySwitch reports whether p may work in tenants other than the default
+// one: the provider's admins, and provider analysts an admin granted it
+// (users.User.AllTenants). Tenant users, viewers and analysts without the
+// grant may not (AUTH-02): entering a customer's data is a deliberate
+// grant, not something every analyst has.
+func (p *principal) maySwitch() bool {
+	if p == nil || p.Tenant != "" {
+		return false
+	}
+	return p.Role.AtLeast(users.Admin) || (p.allTenants && p.Role.AtLeast(users.Analyst))
 }
 
 // serverPath is path p as a page shows it: whole for the provider's admins,
@@ -534,7 +549,7 @@ func (s *Server) builtinPrincipal() *principal {
 
 func principalFromUser(u users.User) *principal {
 	return &principal{Username: u.Username, Name: u.Name, Email: u.Email, Role: u.Role, Source: u.Source,
-		MustChangePassword: u.MustChangePassword, epoch: u.SessionEpoch, Tenant: u.Tenant,
+		MustChangePassword: u.MustChangePassword, epoch: u.SessionEpoch, Tenant: u.Tenant, allTenants: u.AllTenants,
 		ShortPassword: u.Source == users.SourceLocal && !u.ShortPasswordSeen.IsZero()}
 }
 

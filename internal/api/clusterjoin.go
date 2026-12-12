@@ -121,13 +121,13 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := s.client(r)
-	logRefused := func(reason string) {
-		s.Log.Warn("cluster.join refused", slices.Concat([]any{"audit", true}, from.logAttrs(), []any{"reason", reason})...)
+	logRefused := func(reason string, started bool) {
+		s.auditJoinRefusal("cluster.join refused", from, reason, started)
 	}
 	var req clusterjoin.Request
 	body := http.MaxBytesReader(w, r.Body, clusterjoin.MaxRequest)
 	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		logRefused("the request is not one: " + err.Error())
+		logRefused("the request is not one: "+err.Error(), false)
 		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	attempt, err := s.limiter().Begin(auth.Client{Address: from.key(), Shared: from.Shared}, account)
 	var rf *auth.Refusal
 	if errors.As(err, &rf) {
-		logRefused("too many join attempts")
+		logRefused("too many join attempts", false)
 		w.Header().Set("Retry-After", fmt.Sprint(int(math.Ceil(rf.Wait.Seconds()))))
 		writeError(w, http.StatusTooManyRequests, fmt.Errorf("Too many join attempts. Try again in %s.", waitText(rf.Wait)))
 		return
@@ -163,14 +163,14 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, clusterjoin.Reply{Sealed: sealed})
 	case errors.As(err, &refused):
 		f := attempt.Fail()
-		logRefused(clusterjoin.Reason(err))
+		logRefused(clusterjoin.Reason(err), f.Started())
 		if f.AddressLocked {
 			s.noteFailure(from, f)
 		}
 		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
 	case errors.As(err, &joinErr):
 		attempt.Done()
-		logRefused(joinErr.Msg)
+		logRefused(joinErr.Msg, false)
 		writeError(w, http.StatusForbidden, joinErr)
 	case errors.Is(err, clusterjoin.ErrSpent):
 		// The token is used: the new server needs a new one, and is told
@@ -201,13 +201,13 @@ func (s *Server) handleJoinWithdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := s.client(r)
-	logRefused := func(reason string) {
-		s.Log.Warn("cluster.join withdrawal refused", slices.Concat([]any{"audit", true}, from.logAttrs(), []any{"reason", reason})...)
+	logRefused := func(reason string, started bool) {
+		s.auditJoinRefusal("cluster.join withdrawal refused", from, reason, started)
 	}
 	var req clusterjoin.WithdrawRequest
 	body := http.MaxBytesReader(w, r.Body, maxWithdraw)
 	if err := json.NewDecoder(body).Decode(&req); err != nil {
-		logRefused("the request is not one: " + err.Error())
+		logRefused("the request is not one: "+err.Error(), false)
 		writeError(w, http.StatusForbidden, errors.New(clusterjoin.Refused))
 		return
 	}
@@ -218,7 +218,7 @@ func (s *Server) handleJoinWithdraw(w http.ResponseWriter, r *http.Request) {
 	attempt, err := s.limiter().Begin(auth.Client{Address: from.key(), Shared: from.Shared}, account)
 	var rf *auth.Refusal
 	if errors.As(err, &rf) {
-		logRefused("too many join attempts")
+		logRefused("too many join attempts", false)
 		w.Header().Set("Retry-After", fmt.Sprint(int(math.Ceil(rf.Wait.Seconds()))))
 		writeError(w, http.StatusTooManyRequests, fmt.Errorf("Too many join attempts. Try again in %s.", waitText(rf.Wait)))
 		return
@@ -237,7 +237,7 @@ func (s *Server) handleJoinWithdraw(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"withdrawn": true})
 	case errors.As(err, &refused):
 		f := attempt.Fail()
-		logRefused(clusterjoin.Reason(err))
+		logRefused(clusterjoin.Reason(err), f.Started())
 		if f.AddressLocked {
 			s.noteFailure(from, f)
 		}
@@ -491,4 +491,28 @@ func (s *Server) joinWaiting(page []byte) []byte {
 		return page
 	}
 	return []byte(strings.Replace(string(page), `id="join-wait" hidden></p>`, `id="join-wait">`+html.EscapeString(msg)+`</p>`, 1))
+}
+
+// joinFailsPerClient is the most refused cluster joins and withdrawals
+// written to the audit log in a minute from one client (an IPv4 address
+// or IPv6 /64); ssoFailsAMinute is the most from all clients together.
+const joinFailsPerClient = 10
+
+// auditJoinRefusal writes a refused join or withdrawal to the audit log
+// within joinFailsPerClient and ssoFailsAMinute (AUTH-01): the routes
+// need no sign-in, so anyone can be refused as often as they like. A
+// refusal that started a lock or slow-down is always written, as the
+// audit alerts tell of lockouts; the rest past the caps go to the debug
+// log, and what the total left out is said in one record (logSkipped).
+func (s *Server) auditJoinRefusal(msg string, from clientInfo, reason string, started bool) {
+	n, skipped := s.joinRefused.noteUpTo(from.key(), time.Now(), joinFailsPerClient, ssoFailsAMinute)
+	s.logSkipped("refused cluster joins", skipped)
+	if n == 0 && started {
+		n = 1
+	}
+	if n == 0 {
+		s.Log.Debug(msg, slices.Concat(from.logAttrs(), []any{"reason", reason})...)
+		return
+	}
+	s.Log.Warn(msg, slices.Concat([]any{"audit", true}, from.logAttrs(), []any{"reason", reason, "refusals", n})...)
 }

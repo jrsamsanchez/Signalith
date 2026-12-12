@@ -225,6 +225,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n"+usage, cmd, defaultConfigPath())
 		os.Exit(2)
 	}
+	auditCLICommand(cmd, args, err)
 	if code := reportExitCode(err); code != 0 {
 		os.Exit(code)
 	}

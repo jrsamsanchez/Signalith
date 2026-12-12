@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -319,6 +320,9 @@ type userView struct {
 	// LastSignInServer names the server of the last sign-in, when the
 	// servers of a cluster share the users.
 	LastSignInServer string `json:"last_sign_in_server,omitempty"`
+	// AllTenants is whether an admin let this provider user work in
+	// every tenant (admins always may).
+	AllTenants bool `json:"all_tenants,omitempty"`
 	// MFA is whether two-step sign-in is on for the user.
 	MFA     bool     `json:"mfa"`
 	You     bool     `json:"you"`
@@ -352,6 +356,16 @@ func (s *Server) viewUser(u users.User, me string) userView {
 		v.Actions = []string{}
 	default:
 		v.Actions = []string{toggle, "delete"}
+	}
+	v.AllTenants = u.AllTenants
+	// Work in other tenants is granted to provider analysts, by the
+	// provider's admins, where there are tenants to work in.
+	if !v.You && u.Tenant == "" && s.userTenant() == "" && s.Tenants != nil && u.Role == users.Analyst && !u.Pending() {
+		if u.AllTenants {
+			v.Actions = append(v.Actions, "tenants_off")
+		} else {
+			v.Actions = append(v.Actions, "tenants_on")
+		}
 	}
 	v.MFA = s.userStore().MFAOn(u.Username)
 	if v.MFA && !v.You {
@@ -529,6 +543,18 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, err)
 		return
 	}
+	if t := s.userTenant(); t != "" && s.tenantUserCount(t) >= maxTenantUsers {
+		writeError(w, http.StatusConflict, fmt.Errorf("a tenant can have at most %d users; delete one first", maxTenantUsers))
+		return
+	}
+	// Hashing the password takes a password hash slot, as a sign-in does,
+	// so admins adding users cannot keep every core busy (AUTH-04).
+	hashDone, err := s.hashSlot(r.Context())
+	if err != nil {
+		writeSignInError(w, errHashBusy)
+		return
+	}
+	defer hashDone()
 	u, err := s.userStore().Create(changeContext(r), users.NewUser{Username: req.Username, Name: req.Name, Email: req.Email, Role: req.Role,
 		Password: req.Password, MustChangePassword: mustChange, Tenant: s.userTenant()})
 	if err != nil {
@@ -568,10 +594,11 @@ func targetName(r *http.Request) string { return users.NormalizeUsername(r.PathV
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	name := targetName(r)
 	var req struct {
-		Name     *string     `json:"name"`
-		Email    *string     `json:"email"`
-		Role     *users.Role `json:"role"`
-		Disabled *bool       `json:"disabled"`
+		Name       *string     `json:"name"`
+		Email      *string     `json:"email"`
+		Role       *users.Role `json:"role"`
+		Disabled   *bool       `json:"disabled"`
+		AllTenants *bool       `json:"all_tenants"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -580,7 +607,13 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if s.otherTenantsUser(w, name) {
 		return
 	}
-	if s.isBuiltin(name) && req.Disabled != nil && req.Name == nil && req.Email == nil && (req.Role == nil || *req.Role == users.Admin) {
+	// Only the provider's admins grant work in other tenants: a tenant's
+	// admin has no say over the others.
+	if req.AllTenants != nil && !principalOf(r).runsServer() {
+		writeError(w, http.StatusForbidden, errUser("only the provider's admins can let someone work in other tenants"))
+		return
+	}
+	if s.isBuiltin(name) && req.Disabled != nil && req.Name == nil && req.Email == nil && req.AllTenants == nil && (req.Role == nil || *req.Role == users.Admin) {
 		s.setBuiltinDisabled(w, r, *req.Disabled)
 		return
 	}
@@ -606,7 +639,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	// undone (412); without, the change applies to the user as they are
 	// now.
 	u, err := s.userStore().UpdateIf(changeContext(r), name, r.Header.Get("If-Match"),
-		users.Change{Name: req.Name, Email: req.Email, Role: req.Role, Disabled: req.Disabled})
+		users.Change{Name: req.Name, Email: req.Email, Role: req.Role, Disabled: req.Disabled, AllTenants: req.AllTenants})
 	if err != nil {
 		writeUserError(w, err)
 		return
@@ -624,6 +657,13 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if u.Role != cur.Role {
 		s.audit(r, "user role changed", "user", u.Username, "from", cur.Role, "to", u.Role)
 	}
+	if u.AllTenants != cur.AllTenants {
+		if u.AllTenants {
+			s.audit(r, "user tenant access granted: may work in every tenant", "user", u.Username)
+		} else {
+			s.audit(r, "user tenant access taken back: default tenant only", "user", u.Username)
+		}
+	}
 	out := map[string]any{"user": s.viewUser(u, userOf(r))}
 	if u.Disabled != cur.Disabled {
 		if u.Disabled {
@@ -634,7 +674,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			s.audit(r, "user enabled", "user", u.Username)
 		}
 	}
-	if u.Role != cur.Role || u.Disabled != cur.Disabled {
+	if u.Role != cur.Role || u.Disabled != cur.Disabled || u.AllTenants != cur.AllTenants {
 		s.recheckSecurity(r)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -760,7 +800,13 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		generated = users.GeneratePasswordFor(name)
 		req.Password = generated
 	}
+	hashDone, err := s.hashSlot(r.Context())
+	if err != nil {
+		writeSignInError(w, errHashBusy)
+		return
+	}
 	u, err := s.userStore().SetPasswordIf(changeContext(r), name, r.Header.Get("If-Match"), req.Password, true)
+	hashDone()
 	if err != nil {
 		writeUserError(w, err)
 		return
@@ -1082,4 +1128,20 @@ func (s *Server) handleTestDirectoryUser(w http.ResponseWriter, r *http.Request)
 		users.UserReport
 		Warning string `json:"warning,omitempty"`
 	}{rep, warning})
+}
+
+// maxTenantUsers is the most users one tenant may have: every tenant's
+// users are kept in one shared store, so one tenant's admin must not be
+// able to grow it without end (AUTH-04).
+const maxTenantUsers = 1000
+
+// tenantUserCount returns how many users tenant t has.
+func (s *Server) tenantUserCount(t string) int {
+	n := 0
+	for _, u := range s.userStore().List() {
+		if u.Tenant == t {
+			n++
+		}
+	}
+	return n
 }

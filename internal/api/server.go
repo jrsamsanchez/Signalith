@@ -353,6 +353,7 @@ type Server struct {
 	signInFailed         ssoRefusals  // failed password sign-ins, to limit their audit records (access.go)
 	codeFailed           ssoRefusals  // wrong two-step codes after a right password, likewise
 	ssoReauth            ssoRefusals  // single sign-on sessions the two-step sign-in policy ended, likewise (sso.go)
+	joinRefused          ssoRefusals  // refused cluster joins and withdrawals, likewise (clusterjoin.go)
 	breakGlassStepUsed   atomic.Int64 // the last app code step taken with the break-glass password (mfa.go)
 	creds                credCache    // recently checked Basic credentials
 	passkeyChallenges    challengeSet // passkey challenges answered on this server

@@ -57,6 +57,11 @@ type User struct {
 	// directory and single sign-on users), who work in the default tenant
 	// and may switch to any (see docs/multi-tenant.md).
 	Tenant string `json:"tenant,omitempty"`
+	// AllTenants is set when an admin let this provider analyst work in
+	// every tenant (switch into it and read and change its data).
+	// Provider admins may always; analysts only with this grant, and
+	// tenant users and viewers never (AUTH-02).
+	AllTenants bool `json:"all_tenants,omitempty"`
 	// Disabled users cannot sign in, and their sessions end.
 	Disabled bool `json:"disabled,omitempty"`
 	// MustChangePassword sends the user to choose a new password right
@@ -116,6 +121,9 @@ type NewUser struct {
 	// Tenant makes a tenant user (see User.Tenant); empty for a provider
 	// user.
 	Tenant string
+	// AllTenants lets a provider analyst work in every tenant
+	// (User.AllTenants); not for a tenant user.
+	AllTenants bool
 }
 
 // Change edits a user; nil fields stay as they are.
@@ -124,6 +132,8 @@ type Change struct {
 	Email    *string
 	Role     *Role
 	Disabled *bool
+	// AllTenants grants or takes back work in every tenant (User.AllTenants).
+	AllTenants *bool
 }
 
 var (
@@ -725,6 +735,9 @@ func (s *Store) Create(ctx context.Context, in NewUser) (User, error) {
 	if err := CheckNewPassword(name, in.Password); err != nil {
 		return User{}, fieldError("password", err)
 	}
+	if in.AllTenants && in.Tenant != "" {
+		return User{}, fieldError("all_tenants", errors.New("a tenant's users work only in their own tenant"))
+	}
 	hash, err := HashPassword(in.Password)
 	if err != nil {
 		return User{}, fieldError("password", err)
@@ -735,7 +748,7 @@ func (s *Store) Create(ctx context.Context, in NewUser) (User, error) {
 	}
 	defer release()
 	now := s.now()
-	r, err := s.b.Create(ctx, Actor(ctx), Record{User: User{Username: name, Name: in.Name, Email: in.Email, Role: in.Role, Source: SourceLocal, Tenant: in.Tenant,
+	r, err := s.b.Create(ctx, Actor(ctx), Record{User: User{Username: name, Name: in.Name, Email: in.Email, Role: in.Role, Source: SourceLocal, Tenant: in.Tenant, AllTenants: in.AllTenants,
 		MustChangePassword: in.MustChangePassword, TempSignInSet: tempSignInSet(in.MustChangePassword, now), Created: now, Updated: now}, Hash: hash, Epoch: 1})
 	if errors.Is(err, ErrExists) {
 		return User{}, fieldError("username", ErrExists)
@@ -816,6 +829,12 @@ func (s *Store) UpdateIf(ctx context.Context, name, etag string, ch Change) (Use
 		}
 		if ch.Disabled != nil {
 			u.Disabled = *ch.Disabled
+		}
+		if ch.AllTenants != nil {
+			if *ch.AllTenants && cur.Tenant != "" {
+				return fieldError("all_tenants", errors.New("a tenant's users work only in their own tenant"))
+			}
+			u.AllTenants = *ch.AllTenants
 		}
 		if cur.Source == SourceDirectory && (u.Name != cur.Name || u.Email != cur.Email || u.Role != cur.Role) {
 			return ErrManaged

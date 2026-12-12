@@ -58,3 +58,60 @@ func TestInboxStampRises(t *testing.T) {
 		prev = n
 	}
 }
+
+// AUTH-03: commands that copy keys, change secrets or settings, or read
+// events leave an audit line with who ran them and whether it worked;
+// help and read-only subcommands leave none.
+func TestPrivilegedCommandsLeaveAnAuditLine(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("SIGNALITH_STATE_DIR", state)
+	cfg := filepath.Join(t.TempDir(), "signalith.yaml")
+	if err := os.WriteFile(cfg, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		cmd  string
+		args []string
+		want bool
+	}{
+		{"backup", []string{"-c", cfg, "-include-master-key"}, true},
+		{"restore", []string{"-c=" + cfg, "b.zip"}, true},
+		{"secrets", []string{"decrypt", "-c", cfg}, true},
+		{"secrets", []string{"status", "-c", cfg}, false},
+		{"settings", []string{"reset", "-c", cfg, "auth.mfa_required"}, true},
+		{"settings", []string{"list", "-c", cfg}, false},
+		{"report", []string{"revoke-key", "-c", cfg, "k1"}, true},
+		{"content", []string{"install", "-c", cfg, "x.tar.gz"}, true},
+		{"sample-data", []string{"load", "-c", cfg}, true},
+		{"archive", []string{"decrypt", "-c", cfg, "d"}, true},
+		{"archive", []string{"list", "-c", cfg}, false},
+		{"query", []string{"-c", cfg, "datamodel=Authentication | stats count"}, true},
+		{"query", []string{"-h"}, false},
+		{"version", nil, false},
+	} {
+		dir := filepath.Join(state, auditSpoolDir, auditInboxDir)
+		os.RemoveAll(dir)
+		auditCLICommand(tc.cmd, tc.args, nil)
+		left, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+		if got := len(left) == 1; got != tc.want {
+			t.Errorf("%s %v: audit line left = %v", tc.cmd, tc.args, got)
+			continue
+		}
+		if !tc.want {
+			continue
+		}
+		data, _ := os.ReadFile(left[0])
+		if !strings.Contains(string(data), `"message":"command run: signalith `+tc.cmd) || !strings.Contains(string(data), `"result":"done"`) {
+			t.Errorf("%s: line %s", tc.cmd, data)
+		}
+	}
+	os.RemoveAll(filepath.Join(state, auditSpoolDir, auditInboxDir))
+	auditCLICommand("secrets", []string{"set", "-c", cfg, "ingest.tokens"}, os.ErrPermission)
+	left, _ := filepath.Glob(filepath.Join(state, auditSpoolDir, auditInboxDir, "*.json"))
+	if len(left) != 1 {
+		t.Fatalf("a failed run left %d lines", len(left))
+	}
+	if data, _ := os.ReadFile(left[0]); !strings.Contains(string(data), `"result":"failed"`) {
+		t.Errorf("failed run: %s", data)
+	}
+}
