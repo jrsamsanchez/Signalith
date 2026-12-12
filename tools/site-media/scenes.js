@@ -52,7 +52,7 @@ module.exports = {
     start: 'findings',
     async run({ p, click, wheel, at, sleep }) {
       await click(row(p, FINDING), { after: 1500 });
-      await click(p.getByRole('button', { name: /storyline/i }).or(p.getByRole('link', { name: /storyline/i })).locator('visible=true').first(), { after: 2200 });
+      await click(btn(p, /^Attack storyline$/), { after: 2200 });
       await at(700, 330, 900); await at(1150, 330, 1100);
       await at(800, 600, 200, 20);
       await wheel(520, 16); await sleep(1600);
@@ -84,7 +84,7 @@ module.exports = {
     start: 'findings',
     async run({ p, click, type, at, sleep }) {
       await click(row(p, 'Brute force against'), { after: 1500 });
-      await click(btn(p, /^Respond/), { after: 1200 });
+      await click(btn(p, /^Respond$/), { after: 1200 });
       await click(p.getByText(/Block IP/).locator('visible=true').first(), { after: 900 });
       const reason = p.locator('textarea:visible').last();
       await click(reason, { after: 200 });
@@ -119,7 +119,8 @@ module.exports = {
     start: 'dashboards',
     async run({ p, click, go, wheel, at, sleep }) {
       await go('data');
-      await click(p.getByText(/Network sensor/).locator('visible=true').first(), { after: 1800 });
+      await click(btn(p, /Choose a different source/), { after: 1200 });
+      await click(p.locator('label, button, [role=radio]').filter({ hasText: /^\s*Network sensor\s*Zeek/ }).locator('visible=true').first(), { after: 1800 });
       await at(800, 600, 200, 20);
       await wheel(500, 16); await sleep(2200);
       await at(900, 400, 1500);
@@ -138,7 +139,7 @@ module.exports = {
     start: 'dashboards',
     async run({ p, click, go, at, sleep }) {
       await go('endpoints', 1800);
-      await click(row(p, 'jump-01'), { after: 2000 });
+      await click(p.locator('tr.ep-row', { hasText: 'jump-01' }).first(), { after: 2000 });
       await at(1000, 500, 1200); await at(1000, 700, 1800);
     },
   },
@@ -202,7 +203,7 @@ module.exports = {
     async run({ p, click, go, wheel, at, sleep }) {
       await go('data', 1300);
       await click(btn(p, /Choose a different source/), { after: 1400 });
-      await click(p.getByText(/Windows/).locator('visible=true').first(), { after: 1600 });
+      await click(p.locator('label, button, [role=radio]').filter({ hasText: /^\s*Windows\s*A Fluent Bit/ }).locator('visible=true').first(), { after: 1600 });
       await at(800, 600, 200, 20);
       await wheel(700, 20); await sleep(2000);
       await at(900, 400, 1500);
@@ -237,7 +238,7 @@ module.exports = {
     },
   },
   tenants: {
-    start: 'dashboards',
+    start: 'dashboards', recheck: true,
     async run({ p, click, type, go, at, sleep }) {
       const tn = process.env.TN || 'Northwind Health';
       await go('tenants', 1200);
@@ -250,6 +251,11 @@ module.exports = {
       await click(p.getByRole('menuitemradio', { name: new RegExp('^' + tn) }), { after: 1800 });
       await go('findings', 700);
       await at(830, 330, 2600);
+    },
+    // Off camera: back to the provider's own data, or every later picture is empty.
+    async after({ p }) {
+      const r = await p.request.post(require('./common').BASE + '/api/tenants/switch', { data: { tenant: 'default' } });
+      if (!r.ok()) console.log('switch back to the default tenant:', r.status(), await r.text());
     },
   },
 };

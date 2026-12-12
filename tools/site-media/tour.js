@@ -63,7 +63,7 @@ let step = 0;
   const click = async (loc, opts = {}) => { await move(loc, opts); await p.mouse.down(); await sleep(70); await p.mouse.up(); await sleep(opts.after || 600); };
   const type = async (loc, text, delay = 45) => { await loc.pressSequentially(text, { delay }); };
   const wheel = async (dy, n = 8, at) => { if (at) await move(at, { pause: 100 }); for (let i = 0; i < n; i++) { await p.mouse.wheel(0, dy / n); await sleep(45); } };
-  const go = async (page, after) => { for (const l of navTargets(p, page)) await click(l, { after: 500 }); await sleep(after || 900); };
+  const go = async (page, after) => { const [g, t] = navTargets(p, page); await click(g, { after: 600 }); if (t && await t.isVisible().catch(() => false)) await click(t, { after: 500 }); await sleep(after || 900); };
 
   try {
     // 0. Title card

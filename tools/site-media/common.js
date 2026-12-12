@@ -114,23 +114,32 @@ async function goPage(p, page, settle = 1200) {
 
 // The element a viewer would click to reach a page. LAYOUT=sidebar is the
 // 0.x sidebar; LAYOUT=instrument is the 1.0 menu strip + group tabs.
-const GROUP = {
+const GROUP = { // page route -> menu group (1.0 data-group values)
   dashboards: 'monitor', findings: 'monitor', cases: 'monitor', risk: 'monitor', storyline: 'monitor', vulns: 'monitor', approvals: 'monitor',
   search: 'hunt', intel: 'hunt', notebooks: 'hunt',
   detections: 'detect', coverage: 'detect', compliance: 'detect', playbooks: 'detect', respond: 'detect',
   data: 'data', sources: 'data', endpoints: 'data', assets: 'data',
 };
 function navTargets(p, page) {
-  const layout = process.env.LAYOUT || 'sidebar';
+  const layout = process.env.LAYOUT || 'instrument';
   if (layout === 'sidebar') {
     // Settings pages are tabs on the Settings page, not sidebar entries.
     if (!GROUP[page]) return [p.locator('a.nav__item[data-settings-home]').first(), p.locator(`a.set-tab[data-page="${page}"]`).first()];
     return [p.locator(`nav a.nav__item[data-page="${page}"]`).first()];
   }
-  // 1.0: the group's button on the menu strip, then the page's tab.
-  // Selectors are filled in once the new look is on main (see README).
+  // 1.0: the group's button on the menu strip, then the page's tab across
+  // the top (the landing page of a group needs no tab click).
   const g = GROUP[page] || 'settings';
-  return [p.locator(`[data-group="${g}"]`).first(), p.locator(`[data-page="${page}"]:visible`).first()];
+  // Settings keeps its own row of tabs (a.set-tab); the other groups use #sec-tabs.
+  return [p.locator(`#rail .rail__item[data-group="${g}"]`).first(),
+    p.locator(`#sec-tabs .sec-tab[data-page="${page}"]:not([aria-current]), a.set-tab[data-page="${page}"]:not([aria-current])`).locator('visible=true').first()];
 }
 
-module.exports = { loadPlaywright, BASE, STATE, TOTP_FILE, sleep, totp, ensureSignedIn, themeScript, goPage, navTargets };
+// Enters the password again (POST /api/me/recheck), for the next 15 minutes
+// of sensitive changes such as making a tenant, without the prompt.
+async function recheck(p) {
+  const r = await p.request.post(BASE + '/api/me/recheck', { data: { password: PASS } });
+  if (!r.ok()) throw new Error('password recheck refused: ' + r.status());
+}
+
+module.exports = { recheck, loadPlaywright, BASE, STATE, TOTP_FILE, sleep, totp, ensureSignedIn, themeScript, goPage, navTargets };

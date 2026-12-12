@@ -77,9 +77,12 @@ The tour (`tour.js`) types the sign-in on screen (two-step code included)
 and runs a response action from the sample investigation, so set up a
 script response action first (Settings, Response actions).
 
-Two scenes need setup first: `investigate` needs an AI model set up
-(Settings, AI assistant), and `tenants` makes a tenant, which asks for the
-password again.
+`investigate` needs a model set up and Investigate with AI turned on
+(Settings, Server, AI assistant). The clip stops at the preview of what
+would be sent, so nothing is sent and the model need not answer: any
+private address works, such as provider "Local model or OpenAI-compatible",
+address `http://172.18.0.1:11434/v1`, model `llama3.1`. `tenants` makes a
+tenant, so it enters the password again first (`recheck` in `common.js`).
 
 ## The menu
 

@@ -8,7 +8,7 @@
 'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs');
-const { loadPlaywright, BASE, STATE, sleep, ensureSignedIn, themeScript, navTargets } = require('./common');
+const { loadPlaywright, BASE, STATE, sleep, ensureSignedIn, themeScript, navTargets, recheck } = require('./common');
 const { OVERLAY, overlayStyle } = require('./overlay');
 
 const NAME = process.argv[2], OUT = process.argv[3] || 'out/clips';
@@ -47,9 +47,16 @@ fs.mkdirSync(OUT, { recursive: true });
   const wheel = async (dy, n = 14) => { for (let i = 0; i < n; i++) { await p.mouse.wheel(0, dy / n); await sleep(40); } };
   const vis = (t, exact = true) => p.getByText(t, { exact }).locator('visible=true').first();
   // Opens a page the way a person would: through the menu.
-  const go = async (page, after = 1400) => { const t = navTargets(p, page); for (const l of t) await click(l, { after: 500 }); await sleep(after); };
+  const go = async (page, after = 1400) => {
+    const [group, tab] = navTargets(p, page);
+    await click(group, { after: 600 });
+    // A group opens on its landing page; click the tab only when it is another page.
+    if (tab && await tab.isVisible().catch(() => false)) await click(tab, { after: 500 });
+    await sleep(after);
+  };
   const h = { p, move, click, at, clickAt, type, wheel, vis, go, sleep };
 
+  if (S.recheck) await recheck(p);
   await p.goto(BASE + '/#' + (S.start || 'dashboards'));
   await p.waitForLoadState('networkidle').catch(() => {});
   await sleep(1500);
@@ -69,6 +76,7 @@ fs.mkdirSync(OUT, { recursive: true });
   console.log(NAME, 'seconds', (Date.now() - t0) / 1000);
   if (!RECORD) await p.screenshot({ path: `${OUT}/${NAME}-end.png` });
   if (ff) { ff.stdin.write('q'); await new Promise((r) => ff.on('close', r)); }
+  if (S.after) await S.after(h).catch((e) => console.log('after:', e.message));
   await b.close();
   process.exit(failed ? 1 : 0);
 })();
