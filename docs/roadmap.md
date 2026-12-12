@@ -114,6 +114,13 @@ These are outside what Signalith is for:
 
 Everything below is in Signalith now.
 
+**Released in 0.4.9**
+
+- Go 1.26.12. The Docker quick start's OpenVAS add-on installs again: it follows
+  Greenbone's image tags, and the scanners trust only Greenbone's Community Feed signing
+  key, picked by its fingerprint. Course learners who lost their badge mail can have the
+  same badge mailed again from the final page.
+
 **Released in 0.4.8**
 
 - Course sign-up server updates that finish instead of hanging, and **Check for updates
