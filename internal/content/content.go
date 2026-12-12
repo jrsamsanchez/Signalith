@@ -35,6 +35,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -332,7 +333,15 @@ func Installed(dir string, keys []ed25519.PublicKey) (*Bundle, error) {
 }
 
 // Save keeps a bundle in dir as the installed one, replacing the old.
+// Both files are written through securefile, which replaces a link at
+// their place rather than writing through it, and a dir that is itself a
+// link is refused when running as root: the service account owns the
+// folder, and must not be able to point a root-run install at another
+// file (PLAT-02).
 func Save(dir string, b *Bundle) error {
+	if fi, err := os.Lstat(dir); err == nil && fi.Mode()&os.ModeSymlink != 0 && os.Geteuid() == 0 {
+		return fmt.Errorf("%s is a link; refusing to write the bundle through it as root", dir)
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
@@ -343,21 +352,20 @@ func Save(dir string, b *Bundle) error {
 	// Both are written in full before either replaces the old one. Should
 	// Signalith stop between the two renames, the pair fails its check
 	// and the rules built into Signalith are used until the next install.
-	for _, f := range []struct {
-		name string
-		data []byte
-	}{{sigFile + ".new", b.Signature}, {bundleFile + ".new", b.Data}} {
-		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, 0o640); err != nil {
-			return err
-		}
-		if err := giveToFolderOwner(filepath.Join(dir, f.name), parent); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(filepath.Join(dir, bundleFile+".new"), filepath.Join(dir, bundleFile)); err != nil {
+	bundle, err := securefile.PrepareReplace(filepath.Join(dir, bundleFile), b.Data)
+	if err != nil {
 		return err
 	}
-	return os.Rename(filepath.Join(dir, sigFile+".new"), filepath.Join(dir, sigFile))
+	sig, err := securefile.PrepareReplace(filepath.Join(dir, sigFile), b.Signature)
+	if err != nil {
+		bundle.Discard()
+		return err
+	}
+	if err := bundle.Commit(); err != nil {
+		sig.Discard()
+		return err
+	}
+	return sig.Commit()
 }
 
 // Remove deletes the installed bundle, so the rules built into Signalith

@@ -361,3 +361,36 @@ func TestUnreadableRevocationListRefusesUpdates(t *testing.T) {
 		t.Fatal("an update is in use")
 	}
 }
+
+// PLAT-02: a link planted where the bundle or its signature is kept is
+// replaced, not written through.
+func TestSaveReplacesPlantedLinks(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "content")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{bundleFile, sigFile} {
+		if err := os.Symlink(victim, filepath.Join(dir, name)); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	}
+	if err := Save(dir, &Bundle{Data: []byte("bundle"), Signature: []byte("sig")}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Errorf("the link's target was written: %q", b)
+	}
+	for name, want := range map[string]string{bundleFile: "bundle", sigFile: "sig"} {
+		fi, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s is still a link: %v", name, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); string(b) != want {
+			t.Errorf("%s = %q", name, b)
+		}
+	}
+}
