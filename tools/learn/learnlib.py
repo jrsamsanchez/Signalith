@@ -408,7 +408,7 @@ def page(path, title, desc, canonical, body, up, module=None, badge=None):
 <meta name="twitter:card" content="summary_large_image">
 <meta name="author" content="Samuel Sanchez Jr.">
 <link rel="icon" href="{a}favicon.svg" type="image/svg+xml">
-<link rel="preload" href="{a}fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{a}fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{a}site.css">
 <link rel="stylesheet" href="{a}learn.css">
 <script src="{a}theme.js"></script>{gate}
@@ -466,7 +466,7 @@ def page(path, title, desc, canonical, body, up, module=None, badge=None):
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). {(FOOT_BADGE if badge else FOOT_COURSE).format(up=up)}</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Space Grotesk and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). {(FOOT_BADGE if badge else FOOT_COURSE).format(up=up)}</p>
   </div>
 </footer>
 
