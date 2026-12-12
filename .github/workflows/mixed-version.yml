@@ -14,12 +14,19 @@ on:
         description: The release (tag or ref) to run next to this commit; empty for the one before it
         required: false
         default: ''
+  # The weekly Upgrades workflow runs it once for each recent release.
+  workflow_call:
+    inputs:
+      previous:
+        description: The release (tag) to run next to this commit
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: mixed-version-${{ github.event.pull_request.number || github.ref }}
+  group: mixed-version-${{ github.event.pull_request.number || github.ref }}-${{ inputs.previous }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

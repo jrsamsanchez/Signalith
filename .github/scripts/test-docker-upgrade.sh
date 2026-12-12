@@ -67,7 +67,7 @@ docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_
 
 echo "== Upgrade to $want"
 # As in the docs: put aside anything the old version changed, then update.
-git -C "$repo" stash -q 2>/dev/null || true
+git -C "$repo" -c user.name=upgrade-test -c user.email=upgrade-test@localhost stash -q
 git -C "$repo" checkout -q "$new"
 use_image "$image" never
 compose up -d --remove-orphans
