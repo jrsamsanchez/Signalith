@@ -5,12 +5,15 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jrsamsanchez/signalith/internal/config"
 )
 
 // A command's audit line reaches the server's audit log through the inbox
@@ -56,5 +59,100 @@ func TestInboxStampRises(t *testing.T) {
 			t.Fatalf("stamp %d after %d", n, prev)
 		}
 		prev = n
+	}
+}
+
+// AUTH-03: commands that copy keys, change secrets or settings, or read
+// events leave an audit line before they run and one with the result
+// after; read-only subcommands leave none, and a word "help" among the
+// arguments does not turn the audit off.
+func TestPrivilegedCommandsLeaveAuditLines(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("SIGNALITH_STATE_DIR", state)
+	cfg := filepath.Join(t.TempDir(), "signalith.yaml")
+	if err := os.WriteFile(cfg, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(state, auditSpoolDir, auditInboxDir)
+	lines := func() []string {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+		var out []string
+		for _, f := range files {
+			b, _ := os.ReadFile(f)
+			out = append(out, string(b))
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		cmd  string
+		args []string
+		want bool
+	}{
+		{"backup", []string{"-c", cfg, "-include-master-key"}, true},
+		{"backup", []string{"-c", cfg, "-o", "help"}, true},
+		{"restore", []string{"-c=" + cfg, "b.zip"}, true},
+		{"secrets", []string{"decrypt", "-c", cfg}, true},
+		{"secrets", []string{"status", "-c", cfg}, false},
+		{"settings", []string{"reset", "-c", cfg, "auth.mfa_required"}, true},
+		{"settings", []string{"list", "-c", cfg}, false},
+		{"report", []string{"revoke-key", "-c", cfg, "k1"}, true},
+		{"content", []string{"install", "-c", cfg, "x.tar.gz"}, true},
+		{"sample-data", []string{"load", "-c", cfg}, true},
+		{"archive", []string{"decrypt", "-c", cfg, "d"}, true},
+		{"archive", []string{"list", "-c", cfg}, false},
+		{"query", []string{"-c", cfg, "event.action=x", "help"}, true},
+		{"version", nil, false},
+	} {
+		os.RemoveAll(dir)
+		finished := auditCLICommand(tc.cmd, tc.args)
+		if len(lines()) != 0 {
+			t.Errorf("%s %v left a line before it read its config", tc.cmd, tc.args)
+		}
+		if _, err := config.LoadUnchecked(cfg); err != nil { // as the command does
+			t.Fatal(err)
+		}
+		started := lines()
+		finished(nil)
+		all := lines()
+		if !tc.want {
+			if len(all) != 0 {
+				t.Errorf("%s %v left %d lines", tc.cmd, tc.args, len(all))
+			}
+			continue
+		}
+		if len(started) != 1 || !strings.Contains(started[0], `"message":"command started: signalith `+tc.cmd) {
+			t.Errorf("%s %v: before it ran: %v", tc.cmd, tc.args, started)
+		}
+		if len(all) != 2 || !strings.Contains(strings.Join(all, ""), `"result":"done"`) {
+			t.Errorf("%s %v: after it ran: %v", tc.cmd, tc.args, all)
+		}
+	}
+	os.RemoveAll(dir)
+	auditCLICommand("secrets", []string{"set", "-c", cfg, "ingest.tokens"})(os.ErrPermission)
+	if got := strings.Join(lines(), ""); !strings.Contains(got, `"result":"failed"`) {
+		t.Errorf("failed run: %s", got)
+	}
+
+	// The lines follow the config the command reads, not the first -c,
+	// and share one run id.
+	os.RemoveAll(dir)
+	finished := auditCLICommand("backup", []string{"-c", filepath.Join(t.TempDir(), "none.yaml"), "-c", cfg, "-o", "a.zip"})
+	if _, err := config.LoadUnchecked(cfg); err != nil {
+		t.Fatal(err)
+	}
+	finished(nil)
+	got := lines()
+	if len(got) != 2 {
+		t.Fatalf("two -c: %v", got)
+	}
+	runOf := func(l string) string {
+		var v struct {
+			Fields map[string]string `json:"fields"`
+		}
+		json.Unmarshal([]byte(l), &v)
+		return v.Fields["run"]
+	}
+	if runOf(got[0]) == "" || runOf(got[0]) != runOf(got[1]) {
+		t.Errorf("the two lines do not share a run id: %v", got)
 	}
 }

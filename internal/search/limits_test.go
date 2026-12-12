@@ -342,13 +342,13 @@ func TestWildcardHeavyWhereIsBounded(t *testing.T) {
 
 	// The re-audit's query is refused before it reaches OpenSearch.
 	var vals []string
-	for i := range 300 {
+	for i := range 60 {
 		vals = append(vals, fmt.Sprintf("%q", pat(i)))
 	}
 	_, err := e.Run(context.Background(), `* | table user | where user IN (`+strings.Join(vals, ", ")+`)`)
 	var qe *QueryError
 	if !errors.As(err, &qe) || !strings.Contains(err.Error(), "4096 characters") {
-		t.Fatalf("300 long patterns: %v", err)
+		t.Fatalf("60 long patterns: %v", err)
 	}
 	// So is an IN list over maxInValues, wildcards or not.
 	vals = vals[:0]

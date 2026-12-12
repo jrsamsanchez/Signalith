@@ -35,6 +35,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/securefile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -332,9 +333,25 @@ func Installed(dir string, keys []ed25519.PublicKey) (*Bundle, error) {
 }
 
 // Save keeps a bundle in dir as the installed one, replacing the old.
+// Both files are written through securefile, which replaces a link at
+// their place rather than writing through it, and a dir that is itself a
+// link is refused when running as root: the service account owns the
+// folder, and must not be able to point a root-run install at another
+// file (PLAT-02).
 func Save(dir string, b *Bundle) error {
+	asRoot := os.Geteuid() == 0
+	if asRoot {
+		if err := noLinkedFolders(dir); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
+	}
+	if asRoot {
+		if err := noLinkedFolders(dir); err != nil {
+			return err
+		}
 	}
 	parent := filepath.Dir(dir)
 	if err := giveToFolderOwner(dir, parent); err != nil {
@@ -343,21 +360,45 @@ func Save(dir string, b *Bundle) error {
 	// Both are written in full before either replaces the old one. Should
 	// Signalith stop between the two renames, the pair fails its check
 	// and the rules built into Signalith are used until the next install.
-	for _, f := range []struct {
-		name string
-		data []byte
-	}{{sigFile + ".new", b.Signature}, {bundleFile + ".new", b.Data}} {
-		if err := os.WriteFile(filepath.Join(dir, f.name), f.data, 0o640); err != nil {
-			return err
-		}
-		if err := giveToFolderOwner(filepath.Join(dir, f.name), parent); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(filepath.Join(dir, bundleFile+".new"), filepath.Join(dir, bundleFile)); err != nil {
+	bundle, err := securefile.PrepareReplace(filepath.Join(dir, bundleFile), b.Data)
+	if err != nil {
 		return err
 	}
-	return os.Rename(filepath.Join(dir, sigFile+".new"), filepath.Join(dir, sigFile))
+	sig, err := securefile.PrepareReplace(filepath.Join(dir, sigFile), b.Signature)
+	if err != nil {
+		bundle.Discard()
+		return err
+	}
+	if err := bundle.Commit(); err != nil {
+		sig.Discard()
+		return err
+	}
+	return sig.Commit()
+}
+
+// noLinkedFolders refuses, as root, a content folder or its parent that
+// is a link: both belong to the service account, which could otherwise
+// point root's write at any folder (PLAT-02). Links higher up, such as a
+// data folder moved to another disk, are the system's own and allowed.
+func noLinkedFolders(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	parent := filepath.Dir(abs)
+	for _, p := range []string{abs, parent} {
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a link; refusing to write the bundle through it as root", p)
+		}
+	}
+	top, err := filepath.EvalSymlinks(filepath.Dir(parent))
+	if err != nil {
+		return nil // not made yet: MkdirAll creates real folders
+	}
+	if got, err := filepath.EvalSymlinks(abs); err == nil && got != filepath.Join(top, filepath.Base(parent), filepath.Base(abs)) {
+		return fmt.Errorf("%s resolves to %s; refusing to write the bundle through a link as root", dir, got)
+	}
+	return nil
 }
 
 // Remove deletes the installed bundle, so the rules built into Signalith

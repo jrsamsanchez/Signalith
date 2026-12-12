@@ -27,6 +27,7 @@ import (
 
 	"github.com/jrsamsanchez/signalith/internal/detect"
 	"github.com/jrsamsanchez/signalith/internal/query"
+	"github.com/jrsamsanchez/signalith/internal/search"
 	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
@@ -366,20 +367,27 @@ func (n *Notebook) KeepResults(old *Notebook) {
 
 // Snapshot makes the result kept with a search cell: at most MaxRows
 // rows, values cut to MaxValueLen, and rows dropped past MaxResultBytes.
+// The columns count toward MaxResultBytes too, and a result whose columns
+// alone are past it is kept as an error (DATA-04). Sizes are measured
+// without writing the rows out.
 func Snapshot(kind string, columns []string, rows []map[string]any, matched int64, truncated bool) *Result {
 	r := &Result{Kind: kind, Columns: columns, Matched: matched, Truncated: truncated || len(rows) > MaxRows, Rows: []map[string]any{}}
-	size := 0
+	size := search.JSONSize(columns)
+	if size > MaxResultBytes {
+		return &Result{Kind: kind, Matched: matched, Rows: []map[string]any{},
+			Error: "the search makes more columns, or longer column names, than a notebook keeps; keep fewer fields (fields, table)"}
+	}
 	for _, row := range rows[:min(len(rows), MaxRows)] {
 		out := make(map[string]any, len(row))
 		for k, v := range row {
 			out[k] = cutValue(v)
 		}
-		b, _ := json.Marshal(out)
-		if size+len(b) > MaxResultBytes {
+		n := search.JSONSize(out) + 1
+		if size+n > MaxResultBytes {
 			r.Truncated = true
 			break
 		}
-		size += len(b)
+		size += n
 		r.Rows = append(r.Rows, out)
 	}
 	return r

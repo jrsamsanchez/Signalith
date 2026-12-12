@@ -353,6 +353,8 @@ type Server struct {
 	signInFailed         ssoRefusals  // failed password sign-ins, to limit their audit records (access.go)
 	codeFailed           ssoRefusals  // wrong two-step codes after a right password, likewise
 	ssoReauth            ssoRefusals  // single sign-on sessions the two-step sign-in policy ended, likewise (sso.go)
+	joinRefused          ssoRefusals  // refused cluster joins and withdrawals, likewise (clusterjoin.go)
+	switchRefused        ssoRefusals  // tenant switches refused for want of the grant, likewise (tenants.go)
 	breakGlassStepUsed   atomic.Int64 // the last app code step taken with the break-glass password (mfa.go)
 	creds                credCache    // recently checked Basic credentials
 	passkeyChallenges    challengeSet // passkey challenges answered on this server
@@ -364,6 +366,7 @@ type Server struct {
 	dirSlotsOnce         sync.Once
 	hashSlotsOnce        sync.Once
 	hashSlots            chan struct{}  // limits password hashes at once (hashSlot)
+	adminHashSlots       chan struct{}  // the share of them admins setting passwords may take (adminHashSlot)
 	hashWait             time.Duration  // for tests: in place of the const hashWait
 	dirSlots             chan struct{}  // limits directory connections at once
 	background           sync.WaitGroup // directory checks and API token use records still running

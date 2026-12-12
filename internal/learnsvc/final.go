@@ -948,7 +948,7 @@ func (f *Final) ReissueBadge(ctx context.Context, sess, id, rawName string, netw
 	if paused, _ := f.Gate.Paused(ctx); paused {
 		return ErrPaused
 	}
-	name, err := CleanBadgeName(rawName)
+	name, err := cleanBadgeName(rawName, false)
 	if err != nil {
 		return err
 	}

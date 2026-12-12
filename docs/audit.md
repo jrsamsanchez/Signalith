@@ -102,7 +102,14 @@ an API key, and a feed's password and headers are only said to have changed, nev
   and are written every few seconds; while OpenSearch is away they wait there.
 - Commands run on a server that change what it does (`signalith cluster`, `signalith tokens`,
   `signalith passwd`) print their audit line and also leave it in `audit-spool/inbox` of the
-  server's state folder. The server logs it as one of its own audit lines within a few seconds,
+  server's state folder. So do commands that copy keys, change secrets or settings, or read
+  events directly (`signalith backup`, `restore`, `secrets encrypt|set|rotate-master|decrypt`,
+  `settings reset`, `report revoke-key`, `content install|remove|import-revocations`,
+  `sample-data load|remove`, `archive decrypt|restore` and `query`): each leaves
+  `command started: signalith <command>` when it reads its config, before it does anything
+  with it, in the state folder of that config, and `command run: signalith <command>` with
+  whether it worked. Both carry the same `run` id: a start with no result means the command
+  was stopped or killed part way. The server logs each as one of its own audit lines within a few seconds,
   or when it next starts, marked `via=command line`, with who ran the command (`by`, the
   computer's user name) and when (`ran_at`).
 - A line written twice (after a restart, or a retry) is stored once.

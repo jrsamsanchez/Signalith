@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -2379,7 +2380,24 @@ func readFileEnv(path string, state bool) (*Config, error) {
 	}
 	c.layers.pageFileEnv = strings.TrimSpace(os.Getenv("SIGNALITH_SETTINGS_FILE")) != ""
 	c.layers.pageFile = c.SettingsFile()
+	if f := fileRead.Load(); f != nil {
+		(*f)(c)
+	}
 	return c, nil
+}
+
+var fileRead atomic.Pointer[func(*Config)]
+
+// OnFileRead sets the function told of every config file read, after the
+// environment is applied; nil stops it. The command line uses it to leave
+// a command's audit line in the state folder of the config the command
+// really uses.
+func OnFileRead(f func(*Config)) {
+	if f == nil {
+		fileRead.Store(nil)
+		return
+	}
+	fileRead.Store(&f)
 }
 
 // decodeFile decodes signalith.yaml over the defaults.

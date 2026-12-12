@@ -129,6 +129,10 @@ func (s *Store) SeeSSOUser(ctx context.Context, d SSOUser, create bool) (User, e
 				}
 			}
 			changed := u.Name != full || u.Email != email || u.Role != d.Role || u.Subject != d.Subject
+			if u.Role != d.Role {
+				// A role change takes back work in all tenants (AUTH-02).
+				u.AllTenants = false
+			}
 			u.Name, u.Email, u.Role, u.Subject = full, email, d.Role, d.Subject
 			if changed {
 				u.Updated = now

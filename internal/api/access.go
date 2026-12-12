@@ -151,6 +151,9 @@ type principal struct {
 	// tenants.Default (see activeTenant).
 	Tenant string
 	Active string
+	// allTenants is set for a provider user an admin let work in every
+	// tenant (users.User.AllTenants); see maySwitch.
+	allTenants bool
 	// lostTenant says why the session's tenant can no longer be used,
 	// when it cannot.
 	lostTenant string
@@ -165,6 +168,18 @@ type principal struct {
 // own admins, not a tenant's.
 func (p *principal) runsServer() bool {
 	return p != nil && p.Tenant == "" && p.Role.AtLeast(users.Admin)
+}
+
+// maySwitch reports whether p may work in tenants other than the default
+// one: the provider's admins, and provider analysts an admin granted it
+// (users.User.AllTenants). Tenant users, viewers and analysts without the
+// grant may not (AUTH-02): entering a customer's data is a deliberate
+// grant, not something every analyst has.
+func (p *principal) maySwitch() bool {
+	if p == nil || p.Tenant != "" {
+		return false
+	}
+	return p.Role.AtLeast(users.Admin) || (p.allTenants && p.Role.AtLeast(users.Analyst))
 }
 
 // serverPath is path p as a page shows it: whole for the provider's admins,
@@ -534,7 +549,7 @@ func (s *Server) builtinPrincipal() *principal {
 
 func principalFromUser(u users.User) *principal {
 	return &principal{Username: u.Username, Name: u.Name, Email: u.Email, Role: u.Role, Source: u.Source,
-		MustChangePassword: u.MustChangePassword, epoch: u.SessionEpoch, Tenant: u.Tenant,
+		MustChangePassword: u.MustChangePassword, epoch: u.SessionEpoch, Tenant: u.Tenant, allTenants: u.AllTenants,
 		ShortPassword: u.Source == users.SourceLocal && !u.ShortPasswordSeen.IsZero()}
 }
 
@@ -1014,7 +1029,11 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	if err := s.degradedRefusal(&principal{Username: du.Username, Source: users.SourceDirectory}); err != nil {
 		return nil, "OpenSearch cannot be used, and only admins may sign in then", err
 	}
+	before, _ := store.Get(users.NormalizeUsername(du.Username))
 	u, err := store.SeeDirectoryUser(ctx, *du)
+	if err == nil {
+		s.noteGrantTakenBack(before, u, "directory")
+	}
 	if errors.Is(err, users.ErrExists) || errors.Is(err, users.ErrReserved) {
 		return nil, fmt.Sprintf("directory user %s has the name of a local user or the built-in admin", du.Username), errWrongCredentials
 	}
@@ -1027,6 +1046,14 @@ func (s *Server) checkCredentials(ctx context.Context, name, password string) (*
 	}
 	s.directoryChecked(u.Username, d.Revision())
 	return principalFromUser(u), "", nil
+}
+
+// noteGrantTakenBack audits a grant to work in all tenants that a role
+// change from the directory or the identity provider took back (AUTH-02).
+func (s *Server) noteGrantTakenBack(before, after users.User, by string) {
+	if before.AllTenants && !after.AllTenants {
+		s.Log.Info("user tenant access taken back: default tenant only", "audit", true, "user", after.Username, "reason", "role changed", "by", by)
+	}
 }
 
 // ---- checking directory users again ----
@@ -1061,7 +1088,7 @@ func hashSlots() int { return max(2, runtime.GOMAXPROCS(0)) }
 // once. Every password checked or hashed for a request takes one: sign-in,
 // HTTP Basic auth, entering the password again and changing your own.
 func (s *Server) hashSlot(ctx context.Context) (func(), error) {
-	s.hashSlotsOnce.Do(func() { s.hashSlots = make(chan struct{}, hashSlots()) })
+	s.hashSlotsOnce.Do(s.makeHashSlots)
 	wait := hashWait
 	if s.hashWait > 0 {
 		wait = s.hashWait
@@ -1077,6 +1104,43 @@ func (s *Server) hashSlot(ctx context.Context) (func(), error) {
 	case <-t.C:
 		return nil, errors.New("too many passwords being checked")
 	}
+}
+
+// adminHashSlot is hashSlot for an admin setting a password (adding a
+// user, resetting one): it also takes one of half as many admin slots,
+// so user management can never hold every slot sign-ins need (AUTH-04).
+func (s *Server) adminHashSlot(ctx context.Context) (func(), error) {
+	s.hashSlotsOnce.Do(s.makeHashSlots)
+	t := time.NewTimer(hashWait)
+	defer t.Stop()
+	select {
+	case s.adminHashSlots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, errors.New("too many passwords being set")
+	}
+	done, err := s.hashSlot(ctx)
+	if err != nil {
+		<-s.adminHashSlots
+		return nil, err
+	}
+	var once sync.Once
+	return func() { once.Do(func() { done(); <-s.adminHashSlots }) }, nil
+}
+
+// makeHashSlots makes this server's password hash slots.
+func (s *Server) makeHashSlots() {
+	s.hashSlots = make(chan struct{}, hashSlots())
+	s.adminHashSlots = make(chan struct{}, max(1, hashSlots()/2))
+}
+
+// ShareHashSlots has t use s's password hash slots, so the servers of
+// every tenant in one process share one limit with the front server
+// (AUTH-04). Call it before t answers any request.
+func (s *Server) ShareHashSlots(t *Server) {
+	s.hashSlotsOnce.Do(s.makeHashSlots)
+	t.hashSlotsOnce.Do(func() { t.hashSlots, t.adminHashSlots = s.hashSlots, s.adminHashSlots })
 }
 
 // directorySlot waits for a free directory connection, for at most 10
@@ -1157,6 +1221,7 @@ func (s *Server) runDirectoryRecheck(name string, rev uint64, settingsChanged bo
 		u, changed, err := s.userStore().RefreshDirectoryUser(ctx, name, *du)
 		if err == nil && changed && u.Role != before.Role {
 			s.Log.Info("directory user's role changed", "audit", true, "user", name, "from", before.Role, "to", u.Role, "by", "directory")
+			s.noteGrantTakenBack(before, u, "directory")
 		}
 	case errors.As(err, &sie) && sie.Revoke != "":
 		s.revokeDirectoryUser(ctx, name, sie.Revoke)

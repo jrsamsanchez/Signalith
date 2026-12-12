@@ -47,9 +47,11 @@ the setup with the `watch_setup` output. It ends with "Test lab ready".
 
 1. Sign in as the built-in admin (`sudo cat /etc/signalith/initial-admin-password`),
    and make your own admin account with two-step sign-in.
-2. On **Settings**: **Require two-step sign-in** for everyone, the AI
-   assistant left off, no response actions, no playbooks that act outside
-   Signalith, no ticketing. The setup sets retention to 30 days.
+2. On **Settings**: **Require two-step sign-in** for everyone, no response
+   actions, no playbooks that act outside Signalith, no ticketing. The AI
+   assistant is the owner's choice; the public lab has it on, so what testers
+   ask it goes to the owner's AI provider (the about page says so). The setup
+   sets retention to 30 days.
 3. Restore one snapshot under a new name to test it, then delete the copy.
 4. Turn the built-in admin off (**Settings > Users**, **Actions** on its row).
 5. Once the security live check signs off, open it:
@@ -88,4 +90,4 @@ issues as [SECURITY.md](../../SECURITY.md) says.
 Testers who want AI connect their own AI tool with `signalith mcp` (see
 [AI tools](../../docs/ai-tools.md)) and a Viewer API token made for them,
 sent privately and set to expire in 30 days or less. Revoke it with the
-account. The lab's own AI assistant stays off.
+account. The lab's own AI assistant is on by the owner's choice.
