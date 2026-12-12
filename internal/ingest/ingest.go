@@ -258,6 +258,8 @@ type Stats struct {
 	// ValuesNotIndexed counts field values kept in the event but not
 	// indexed, because the field holds another type in that index.
 	ValuesNotIndexed atomic.Int64
+	// ValuesCut counts events with a text value cut to MaxStoredValue.
+	ValuesCut atomic.Int64
 }
 
 // Snapshot is a JSON-friendly copy of Stats.
@@ -269,9 +271,11 @@ type Snapshot struct {
 	Retimed       int64 `json:"retimed"`
 	FieldsDropped int64 `json:"fields_dropped"`
 	// ValuesNotIndexed is as in Stats.
-	ValuesNotIndexed int64     `json:"values_not_indexed"`
-	LastSeen         time.Time `json:"last_seen,omitzero"`
-	LastIndexed      time.Time `json:"last_indexed,omitzero"`
+	ValuesNotIndexed int64 `json:"values_not_indexed"`
+	// ValuesCut is as in Stats.
+	ValuesCut   int64     `json:"values_cut"`
+	LastSeen    time.Time `json:"last_seen,omitzero"`
+	LastIndexed time.Time `json:"last_indexed,omitzero"`
 }
 
 // Stats returns current counters.
@@ -284,6 +288,7 @@ func (p *Pipeline) Stats() Snapshot {
 		Retimed:          p.stats.Retimed.Load(),
 		FieldsDropped:    p.stats.FieldsDropped.Load(),
 		ValuesNotIndexed: p.stats.ValuesNotIndexed.Load(),
+		ValuesCut:        p.stats.ValuesCut.Load(),
 	}
 	if ls := p.stats.LastSeen.Load(); ls > 0 {
 		s.LastSeen = time.Unix(ls, 0).UTC()
@@ -369,6 +374,9 @@ type Result struct {
 	// ValuesCut counts the events with a text value cut to
 	// MaxStoredValue.
 	ValuesCut int `json:"values_cut,omitempty"`
+	// CutSenders are the first few senders (token:ID or addr:address) of
+	// those events, for the warning.
+	CutSenders []string `json:"-"`
 	// Hosts are the first few host names in the events, to tell agents
 	// apart in Health page warnings (see NotePlaintext).
 	Hosts []string `json:"-"`
@@ -435,6 +443,12 @@ func (r *Result) add(o *Result) {
 	r.Temporary += o.Temporary
 	r.Retimed += o.Retimed
 	r.FieldsDropped += o.FieldsDropped
+	r.ValuesCut += o.ValuesCut
+	for _, c := range o.CutSenders {
+		if len(r.CutSenders) < 5 && !slices.Contains(r.CutSenders, c) {
+			r.CutSenders = append(r.CutSenders, c)
+		}
+	}
 	for _, e := range o.Errors {
 		if len(r.Errors) < maxErrors {
 			r.Errors = append(r.Errors, e)
@@ -614,6 +628,12 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		keepDropped(ev.Fields, lost)
 		if cutLongValues(ev.Fields) {
 			res.ValuesCut++
+			if sender == "" {
+				sender = "unknown sender"
+			}
+			if len(res.CutSenders) < 5 && !slices.Contains(res.CutSenders, sender) {
+				res.CutSenders = append(res.CutSenders, sender)
+			}
 		}
 		res.FieldsDropped += n
 		if total := ev.DroppedFields + int64(n); total > 0 {
@@ -708,6 +728,11 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	if tooOld > 0 {
 		p.warn("retimed", "some events had a time too old or too far ahead; they were filed under the time they arrived, with their own time in device_time",
 			"events", tooOld, "max_event_age", p.maxAge().String(), "max_ahead", MaxEventAhead.String())
+	}
+	if res.ValuesCut > 0 {
+		p.stats.ValuesCut.Add(int64(res.ValuesCut))
+		p.warn("valuescut", fmt.Sprintf("some events had a text value longer than %d KB; it was stored with its start and end and a note \"Signalith cut\" between them that gives its size and SHA-256", MaxStoredValue>>10),
+			"audit", true, "action", "ingest.values_cut", "events", res.ValuesCut, "senders", strings.Join(res.CutSenders, ", "))
 	}
 	if res.FieldsDropped > 0 {
 		p.warn("fields", "some event fields were not indexed (invalid names, too many fields, or too many new field names for one day); their values stay in the raw event",

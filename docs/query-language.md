@@ -378,11 +378,18 @@ The AI assistant can also be set on the **Settings** page (see
 - What OpenSearch sends back to one search (events, or groups for `stats`) may come to at
   most 128 MB in all, its subsearches and `append`s included, and to 128 MB for one
   dashboard run or notebook run; all running searches together, detections included, hold
-  at most 512 MB of it, and a search past that waits its turn. A search for events whose
+  at most 512 MB of it (an eighth of the server's memory when that is less, but never under
+  64 MB), and a search past that waits its turn, in the order searches asked; a quarter is
+  kept for detections. A search for events whose
   answer would be larger reads fewer of them, the newest, and its result is marked
   truncated; other searches fail with an error saying so. Narrow them with a shorter time
   range or more search terms, or count with `stats` right after the search.
-- A text value of a stored event is cut to 64 KB when the event arrives.
+- A text value of a stored event longer than 64 KB is cut when the event arrives: its first
+  48 KB and its end are kept, with a note between them (search for `"Signalith cut"`) that
+  gives the whole value's size and SHA-256. If an event's values still come to more than
+  256 KB together, each value longer than 8 KB is cut the same way to 8 KB. The
+  `signalith_ingest_values_cut_total` metric counts cut events, and the server's log names
+  their senders.
 - A query is at most 128 KB as Signalith writes it back (Explain shows that form), with at
   most 1,000 commands, 10,000 search terms, and `NOT`, `AND` and `OR` nested at most 100
   deep.

@@ -103,8 +103,8 @@ func TestOsqueryDecodeLimits(t *testing.T) {
 	for _, rows := range many.Queries {
 		total += len(rows)
 	}
-	if total != osqueryMaxRows {
-		t.Errorf("kept %d rows in all, want %d", total, osqueryMaxRows)
+	if total != osqueryMaxRows || len(many.Cut) == 0 {
+		t.Errorf("kept %d rows in all, want %d; cut answers %v", total, osqueryMaxRows, many.Cut)
 	}
 	if _, ok := req.Statuses["other"]; ok || req.Statuses["q1"] != "0" || req.Messages["q1"] != "m" {
 		t.Errorf("statuses %v messages %v", req.Statuses, req.Messages)
@@ -127,6 +127,9 @@ func TestOsqueryDecodeLimits(t *testing.T) {
 	b.WriteString(`]}}`)
 	if req, err = decodeOsqueryWrite([]byte(b.String())); err != nil {
 		t.Fatal(err)
+	}
+	if !req.Cut["a"] {
+		t.Error("the cut answer is not marked")
 	}
 	if rows := req.Queries["a"]; len(rows) != endpoint.MaxResultRows || len(rows[0]) != osqueryMaxColumns {
 		t.Errorf("kept %d rows, first with %d columns; want %d and %d", len(rows), len(rows[0]), endpoint.MaxResultRows, osqueryMaxColumns)

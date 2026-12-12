@@ -81,5 +81,7 @@ func limitEdgeQueries() map[string]string {
 		"implicit and in or": strings.Repeat("NOT ", 97) + "(x=1 OR a=1 b=2)",
 		"long where":         "* | where " + strings.Repeat("a=1 AND ", 2000) + "a=1",
 		"long search":        strings.Repeat("a b ", MaxQueryBytes/8/4) + "(x OR y z)",
+		"negative number":    "* | eval x=" + strings.Repeat("- ", maxEvalDepth) + "1",
+		"negative number 2":  "* | eval x=" + strings.Repeat("- ", maxEvalDepth-1) + "1",
 	}
 }

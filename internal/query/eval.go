@@ -170,8 +170,15 @@ func writeEval(b *strings.Builder, e EvalExpr) {
 			writeWrapped(b, e.X, precOf(e.X) < precNot)
 			return
 		}
-		_, num := e.X.(*Num)
+		n, num := e.X.(*Num)
 		b.WriteByte('-')
+		if num && strings.HasPrefix(n.Text, "-") {
+			// - -1 reads back as it is, without the parentheses that
+			// would nest it a level deeper.
+			b.WriteByte(' ')
+			b.WriteString(n.Text)
+			return
+		}
 		writeWrapped(b, e.X, num || precOf(e.X) < precUnary)
 	case *Binary:
 		p := binaryPrec[e.Op]

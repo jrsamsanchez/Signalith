@@ -262,6 +262,10 @@ type Result struct {
 	// the search could take: it is how many, the newest, they ran over.
 	// Their rows (counts, groups, filters) cover only those.
 	Sampled int `json:"sampled,omitempty"`
+	// ReadFewer is set when the matching events were too large to read
+	// as many as the search asks for (fetchFewer): it is how many, the
+	// newest, it read. A detection's run says so (DATA-05).
+	ReadFewer int `json:"read_fewer,omitempty"`
 	// Approximate is set when OpenSearch could not be sure the series
 	// a timechart split by a field shows are those with the most events.
 	Approximate bool `json:"approximate,omitempty"`
@@ -1191,6 +1195,9 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	case "events":
 		res.Kind = "events"
 		res.Rows, res.Columns = eventRows(resp)
+		if fewer {
+			res.ReadFewer = len(res.Rows)
+		}
 		return res, nil
 	case "stats":
 		st := p.transform.(*query.Stats)

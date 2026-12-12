@@ -85,7 +85,9 @@ func decodeOsqueryLog(body []byte) (*osqueryLogRequest, error) {
 
 // osqueryWriteRequest is the body of a distributed write request.
 type osqueryWriteRequest struct {
-	Queries  map[string][]map[string]string
+	Queries map[string][]map[string]string
+	// Cut marks the answers some of whose rows or columns were left out.
+	Cut      map[string]bool
 	Statuses map[string]json.Number
 	Messages map[string]string
 }
@@ -95,7 +97,7 @@ type osqueryWriteRequest struct {
 // each the endpoint store keeps, osqueryMaxRows rows in all, and
 // osqueryMaxColumns columns of a row.
 func decodeOsqueryWrite(body []byte) (*osqueryWriteRequest, error) {
-	req := &osqueryWriteRequest{Queries: map[string][]map[string]string{}, Statuses: map[string]json.Number{}, Messages: map[string]string{}}
+	req := &osqueryWriteRequest{Queries: map[string][]map[string]string{}, Cut: map[string]bool{}, Statuses: map[string]json.Number{}, Messages: map[string]string{}}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	// ids counts the answers kept across the three members, and total
 	// the rows kept of all of them.
@@ -121,12 +123,16 @@ func decodeOsqueryWrite(body []byte) (*osqueryWriteRequest, error) {
 				rows := req.Queries[id]
 				err := walkArray(dec, func() error {
 					if len(rows) >= endpoint.MaxResultRows || total >= osqueryMaxRows {
+						req.Cut[id] = true
 						return skipValue(dec)
 					}
-					row, err := decodeOsqueryRow(dec)
+					row, cut, err := decodeOsqueryRow(dec)
 					if err == nil {
 						rows = append(rows, row)
 						total++
+					}
+					if cut {
+						req.Cut[id] = true
 					}
 					return err
 				})
@@ -161,10 +167,12 @@ func decodeOsqueryWrite(body []byte) (*osqueryWriteRequest, error) {
 
 // decodeOsqueryRow builds one row of a live query's answer, keeping
 // osqueryMaxColumns of its columns.
-func decodeOsqueryRow(dec *json.Decoder) (map[string]string, error) {
+func decodeOsqueryRow(dec *json.Decoder) (map[string]string, bool, error) {
 	row := map[string]string{}
+	cut := false
 	err := walkObject(dec, func(col string) error {
 		if len(row) >= osqueryMaxColumns {
+			cut = true
 			return skipValue(dec)
 		}
 		var v string
@@ -172,7 +180,7 @@ func decodeOsqueryRow(dec *json.Decoder) (map[string]string, error) {
 		row[col] = v
 		return err
 	})
-	return row, err
+	return row, cut, err
 }
 
 // walkObject reads the JSON object dec is at, calling member with each

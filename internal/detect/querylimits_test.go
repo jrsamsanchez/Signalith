@@ -25,7 +25,8 @@ func TestShippedRulesFitTheQueryLimits(t *testing.T) {
 	for _, d := range append(builtin, packs...) {
 		q, err := query.Parse(d.Query)
 		if err != nil {
-			continue // rules that do not parse are other tests' business
+			t.Errorf("%s: %v", d.ID, err)
+			continue
 		}
 		printed := q.String()
 		if len(d.Query) > room || len(printed) > room {

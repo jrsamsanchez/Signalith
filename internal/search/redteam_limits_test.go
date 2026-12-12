@@ -179,21 +179,165 @@ func TestSubsearchesShareTheRequestBudget(t *testing.T) {
 	}
 }
 
-// The server's budget makes a search wait its turn, then fail busy.
+// The server's budget makes a search wait its turn, then fail busy, and
+// keeps a quarter for background searches.
 func TestAnswerPoolWaits(t *testing.T) {
-	p := &answerPool{size: 10}
+	p := &answerPool{size: 100}
 	ctx := context.Background()
-	if err := p.reserve(ctx, 8, 0); err != nil {
+	if err := p.reserve(ctx, 70, 0, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.reserve(ctx, 5, 50*time.Millisecond); !errors.Is(err, ErrBusy) {
-		t.Errorf("over the pool: %v, want ErrBusy", err)
+	if err := p.reserve(ctx, 10, 50*time.Millisecond, false); !errors.Is(err, ErrBusy) {
+		t.Errorf("a user past three quarters: %v, want ErrBusy", err)
+	}
+	if err := p.reserve(ctx, 25, 0, true); err != nil {
+		t.Errorf("a background search in the kept quarter: %v", err)
 	}
 	go func() {
 		time.Sleep(30 * time.Millisecond)
-		p.release(8)
+		p.release(70)
 	}()
-	if err := p.reserve(ctx, 5, time.Second); err != nil {
+	if err := p.reserve(ctx, 10, time.Second, false); err != nil {
 		t.Errorf("after a release: %v", err)
+	}
+}
+
+// A search holds room in the server's budget only for what it has read,
+// not for what it might read.
+func TestPoolHoldsWhatIsRead(t *testing.T) {
+	smallBudgets(t)
+	n := 3 // 300 KB
+	e := &Engine{Store: fakeEvents(t, &n)}
+	ctx, done := WithRequestBudget(context.Background())
+	if _, err := e.Run(ctx, "* | head 3"); err != nil {
+		t.Fatal(err)
+	}
+	if used := answersInFlight.inUse(); used < 300_000 || used > 400_000 {
+		t.Errorf("pool holds %d bytes for a 300 KB answer", used)
+	}
+	done()
+	if used := answersInFlight.inUse(); used != 0 {
+		t.Errorf("%d bytes held after the request", used)
+	}
+}
+
+// Searches waiting for the server's budget are served in the order they
+// asked, and a small one does not overtake a large one ahead of it.
+func TestAnswerPoolServesInOrder(t *testing.T) {
+	p := &answerPool{size: 100}
+	ctx := context.Background()
+	if err := p.reserve(ctx, 75, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	order := make(chan int, 2)
+	go func() {
+		if p.reserve(ctx, 50, time.Second, false) == nil {
+			order <- 1
+		}
+	}()
+	waitFor(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.waiting) == 1 })
+	go func() {
+		if p.reserve(ctx, 10, time.Second, false) == nil {
+			order <- 2
+		}
+	}()
+	waitFor(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.waiting) == 2 })
+	p.release(30) // 45 used: 10 would fit, 50 not yet
+	time.Sleep(20 * time.Millisecond)
+	if len(order) != 0 {
+		t.Fatal("a later, smaller search overtook the first in line")
+	}
+	p.release(25) // 20 used: 50 fits, then 10 does not
+	if first := <-order; first != 1 {
+		t.Fatalf("served %d first", first)
+	}
+	p.release(20)
+	if second := <-order; second != 2 {
+		t.Errorf("served %d second", second)
+	}
+}
+
+// Users' searches slowly reading large answers cannot hold up a detection.
+func TestUsersCannotStarveDetections(t *testing.T) {
+	p := &answerPool{size: 100}
+	ctx := context.Background()
+	for range 4 {
+		// Four slow user searches, each wanting more than is left.
+		go func() { _ = p.reserve(ctx, 30, 2*time.Second, false) }()
+	}
+	waitFor(t, func() bool { return p.inUse() >= 60 })
+	start := time.Now()
+	if err := p.reserve(ctx, 20, time.Second, true); err != nil {
+		t.Fatalf("a detection behind four user searches: %v", err)
+	}
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Errorf("the detection waited %v", took)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for range 200 {
+		if ok() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("timed out")
+}
+
+// Searches running at once on one request (a dashboard's panels) take
+// from its budget as they read, so together they cannot read past it.
+func TestConcurrentSearchesShareTheBudget(t *testing.T) {
+	smallBudgets(t)
+	n := 9 // 900 KB each, three request budgets' worth in all
+	e := &Engine{Store: fakeEvents(t, &n)}
+	ctx, done := WithRequestBudget(context.Background())
+	defer done()
+	errs := make(chan error, 6)
+	for range 6 {
+		go func() {
+			_, err := e.Run(ctx, "* | head 9")
+			errs <- err
+		}()
+	}
+	for range 6 {
+		<-errs
+	}
+	b := requestBudgetFrom(ctx)
+	if held := b.held.Load(); held > maxRequestAnswers {
+		t.Errorf("six searches together read %d bytes, past the request's %d", held, maxRequestAnswers)
+	}
+	if b.left.Load() < 0 {
+		t.Errorf("budget left %d", b.left.Load())
+	}
+}
+
+// The server's budget shrinks to an eighth of a small server's memory.
+func TestPoolSizeFollowsMemory(t *testing.T) {
+	for _, c := range []struct{ limit, want int64 }{
+		{0, MaxAnswersInFlight},
+		{64 << 30, MaxAnswersInFlight},
+		{2 << 30, 256 << 20},
+		{256 << 20, MinAnswersInFlight},
+	} {
+		if got := poolSize(c.limit); got != c.want {
+			t.Errorf("poolSize(%d) = %d, want %d", c.limit, got, c.want)
+		}
+	}
+}
+
+// Answers too large to read are a data error, which a detection retries,
+// and are not taken for a field stored as two types.
+func TestAnswersTooLargeIsADataError(t *testing.T) {
+	var qe *QueryError
+	if !errors.As(errAnswersTooLarge, &qe) || !qe.OnData() {
+		t.Error("errAnswersTooLarge is not a data error")
+	}
+	smallBudgets(t)
+	n := 40
+	e := &Engine{Store: fakeEvents(t, &n)}
+	if _, err := e.searchStore(context.Background(), "signalith-other-*", map[string]any{"size": 40}); !errors.Is(err, errAnswersTooLarge) {
+		t.Errorf("got %v", err)
 	}
 }

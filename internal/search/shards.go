@@ -154,7 +154,7 @@ func shardError(fs []shardFailure, failed, total int) error {
 func (e *Engine) searchStore(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	resp, err := e.searchOnce(ctx, index, body)
 	var qe *QueryError
-	if !errors.As(err, &qe) || !qe.data {
+	if errors.Is(err, errAnswersTooLarge) || !errors.As(err, &qe) || !qe.data {
 		return resp, err
 	}
 	guarded, rewrote, cerr := e.guardTypes(ctx, index, body)
@@ -209,8 +209,9 @@ var maxStoreAnswer int64 = MaxStoreAnswer
 
 // errAnswersTooLarge is a search whose answers from OpenSearch come to
 // more than its budgets allow. An event search meeting it reads fewer
-// events instead (fetchFewer).
-var errAnswersTooLarge = &QueryError{Msg: fmt.Sprintf("the events or groups this search reads come to more than the %d MB one search may read; narrow it with a shorter time range or more search terms, or count with stats right after the search", MaxRequestAnswers>>20)}
+// events instead (fetchFewer). What the indices hold caused it, not the
+// query, so it is a data error: a detection retries the slot.
+var errAnswersTooLarge = &QueryError{Msg: fmt.Sprintf("the events or groups this search reads come to more than the %d MB one search may read; narrow it with a shorter time range or more search terms, or count with stats right after the search", MaxRequestAnswers>>20), data: true}
 
 func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]any) (map[string]any, error) {
 	// An empty list, or one that starts with an exclusion, means every
@@ -233,16 +234,24 @@ func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]a
 	if want <= 0 {
 		return nil, errAnswersTooLarge
 	}
-	if err := answersInFlight.reserve(ctx, want, e.opts().QueueWait); err != nil {
-		return nil, err
-	}
+	bg, _ := ctx.Value(backgroundKey{}).(bool)
+	gate := &fetchGate{ctx: ctx, wait: e.opts().QueueWait, background: bg, budget: b}
 	var read atomic.Int64
-	resp, err := e.Store.Search(store.WithReadMeter(store.WithMaxResponse(ctx, want), &read), index, body)
-	n := read.Load()
-	answersInFlight.release(want - n)
-	b.held.Add(n)
-	b.left.Add(-n)
-	if errors.Is(err, store.ErrResponseTooLarge) {
+	var resp map[string]any
+	var err error
+	func() {
+		// What was taken and not kept goes back, to the request and to
+		// the server, even if the store panics (execute recovers).
+		defer func() {
+			kept := min(read.Load(), gate.taken)
+			answersInFlight.release(gate.taken - kept)
+			b.left.Add(gate.taken - kept)
+			b.held.Add(kept)
+		}()
+		sctx := store.WithReadGate(store.WithReadMeter(store.WithMaxResponse(ctx, want), &read), gate)
+		resp, err = e.Store.Search(sctx, index, body)
+	}()
+	if errors.Is(err, store.ErrResponseTooLarge) || errors.Is(err, errRequestFull) {
 		return nil, errAnswersTooLarge
 	}
 	if err != nil {

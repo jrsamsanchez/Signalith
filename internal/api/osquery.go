@@ -425,7 +425,7 @@ func (s *Server) handleOsqueryWrite(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		status, _ := req.Statuses[id].Int64()
-		err := s.Endpoints.SaveResult(r.Context(), n, id, req.Queries[id], int(status), req.Messages[id])
+		err := s.Endpoints.SaveCutResult(r.Context(), n, id, req.Queries[id], req.Cut[id], int(status), req.Messages[id])
 		if err != nil && !errors.Is(err, endpoint.ErrNotFound) {
 			s.Log.Warn("could not save a live query answer", "host", n.Hostname, "err", err)
 		}

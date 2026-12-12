@@ -1032,6 +1032,12 @@ func (s *Store) Pending(ctx context.Context, n *Node) (map[string]string, error)
 
 // SaveResult records a host's answer to a live query it was sent.
 func (s *Store) SaveResult(ctx context.Context, n *Node, queryID string, rows []map[string]string, status int, msg string) error {
+	return s.SaveCutResult(ctx, n, queryID, rows, false, status, msg)
+}
+
+// SaveCutResult is SaveResult for an answer whose rows or columns were
+// already cut on arrival (cut), which it marks truncated.
+func (s *Store) SaveCutResult(ctx context.Context, n *Node, queryID string, rows []map[string]string, cut bool, status int, msg string) error {
 	src, v, found, err := s.Docs.Get(ctx, s.Index, resultDocID(queryID, n.ID))
 	if err != nil {
 		return err
@@ -1056,6 +1062,7 @@ func (s *Store) SaveResult(ctx context.Context, n *Node, queryID string, rows []
 		}
 	}
 	r.Rows, r.Truncated = capRows(rows)
+	r.Truncated = r.Truncated || cut
 	_, err = s.Docs.PutIf(ctx, s.Index, resultDocID(queryID, n.ID), struct {
 		Kind string `json:"kind"`
 		Result
