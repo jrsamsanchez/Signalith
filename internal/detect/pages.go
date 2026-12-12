@@ -18,9 +18,14 @@ import (
 // makes to look past the groups it has already seen (DATA-02).
 const maxMorePages = 20
 
-// maxLeftOut bounds the groups one further search leaves out, so the
-// search stays well inside OpenSearch's clause limit.
-const maxLeftOut = 200
+// maxLeftOut bounds the groups one further search leaves out, and
+// maxClauses the clauses of that search as OpenSearch counts them (the
+// rule's own and the groups'), so it stays inside OpenSearch's limit
+// (1,024 on 2.17).
+const (
+	maxLeftOut = 200
+	maxClauses = 900
+)
 
 // executeAll runs a detection's search. An event detection (a search
 // with no commands after it) reads only the newest page of its matches,
@@ -90,6 +95,9 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 			return nil, "", err
 		}
 		q.Search = andExpr(own, &query.Not{Child: &query.Or{Children: leave}})
+		if n, err := search.Clauses(q.Search); err == nil && n > maxClauses {
+			return res, unread(fmt.Sprintf("leaving out the %d groups it saw would take %d search clauses, more than one search may have", len(leave), n)), nil
+		}
 		more, err := s.Engine.Execute(ctx, q)
 		if err != nil {
 			return res, unread(fmt.Sprintf("a further search failed: %v", err)), nil
@@ -108,7 +116,9 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 
 // groupExpr matches the events of a row's group: every throttle field
 // equal to the row's value, taken as it is (no wildcards), or absent
-// when the row has none. ok is false for a value that is a list or an
+// when the row has none. Text matches in its own letter case only, so
+// the events left out are never more than the group GroupKey names: one
+// group must not hide another that differs only in case. ok is false for a value that is a list or an
 // object.
 func groupExpr(fields []string, row search.Row) (query.Expr, bool) {
 	var and []query.Expr
@@ -121,7 +131,7 @@ func groupExpr(fields []string, row search.Row) (query.Expr, bool) {
 			and = append(and, &query.Not{Child: &query.Compare{Field: f, Op: "=", Value: "*"}})
 			continue
 		}
-		and = append(and, &query.Compare{Field: f, Op: "=", Value: v, Exact: true})
+		and = append(and, &query.Compare{Field: f, Op: "=", Value: v, Exact: true, Cased: true})
 	}
 	if len(and) == 1 {
 		return and[0], true

@@ -157,7 +157,9 @@ Rules of thumb:
   stops after 20 more searches or 200 groups; if matches were still left unread, the
   run is **Partial** as above and its note says how many it read. A rule with no
   `throttle` fields cannot leave groups out, so it is **Partial** whenever more than
-  100 events matched: give it throttle fields.
+  100 events matched: give it throttle fields. A group is left out only once one of
+  its events was not suppressed, so a run cannot read past a flood of suppressed
+  events; it says so in the same way.
 - **New, turned on again, or rescheduled.** A new detection, one turned back on, and
   one whose `schedule` changed start at their next scheduled time; they do not make up
   the time before it. Changing only the query or `lookback` keeps the place in the

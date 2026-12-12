@@ -249,3 +249,39 @@ func TestLeftOutGroupsAreExact(t *testing.T) {
 		t.Errorf("a group named * hid fileserver01 (findings %d, note %q)", len(res.Findings), res.Partial)
 	}
 }
+
+// P-01: a group left out is never more than the group: a flood from
+// "KIOSK-07" must not hide an event of "kiosk-07", which raises its own
+// finding.
+func TestLeftOutGroupsKeepLetterCase(t *testing.T) {
+	d := ransomware(t)
+	at := time.Now().UTC().Truncate(time.Minute)
+	st := &pageStore{}
+	st.docs = append(st.docs, ransomwareEvent(at.Add(-4*time.Minute), "kiosk-07", "Ransom:Test/Eicar"))
+	for i := range 1000 {
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "KIOSK-07", "Ransom:Test/Eicar"))
+	}
+	res := runPages(t, d, st, at)
+	if res.Partial == "" && (!raisedFor(res, "kiosk-07") || !raisedFor(res, "KIOSK-07")) {
+		t.Errorf("a group differing in case was left out silently (findings %d)", len(res.Findings))
+	}
+	if !raisedFor(res, "kiosk-07") {
+		t.Errorf("no finding for kiosk-07 under a flood from KIOSK-07 (note %q)", res.Partial)
+	}
+}
+
+// P-02: a further search that would take more clauses than OpenSearch
+// allows is not sent; the run says why.
+func TestLeftOutGroupsStayInsideTheClauseLimit(t *testing.T) {
+	d := *ransomware(t)
+	d.Throttle.Fields = []string{"dest", "signature", "host", "action", "type", "category"}
+	at := time.Now().UTC().Truncate(time.Minute)
+	st := &pageStore{}
+	for h := range 250 {
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-8*time.Minute+time.Duration(h)*time.Millisecond), fmt.Sprintf("kiosk-%03d", h), "Ransom:Test/Eicar"))
+	}
+	res := runPages(t, &d, st, at)
+	if !strings.Contains(res.Partial, "clauses") {
+		t.Errorf("note %q", res.Partial)
+	}
+}

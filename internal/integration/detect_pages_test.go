@@ -36,13 +36,16 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		Severity: "high", Enabled: true, Throttle: detect.Throttle{Fields: []string{"host", "signature"}, Window: "4h"}}
 	at := time.Now().UTC().Truncate(time.Minute)
 	evs := []ingest.Event{{Time: at.Add(-6 * time.Minute), Model: "Other",
-		Fields: map[string]any{"marker": "bury", "host": "fileserver01", "signature": "LockBit"}}}
-	for i := range 250 {
-		evs = append(evs, ingest.Event{Time: at.Add(-5*time.Minute + time.Duration(i)*time.Second), Model: "Other",
+		Fields: map[string]any{"marker": "bury", "host": "fileserver01", "signature": "LockBit"}},
+		// The same name as the flood's host in other letter case is
+		// another group, and the flood must not hide it.
+		{Time: at.Add(-6 * time.Minute), Model: "Other",
+			Fields: map[string]any{"marker": "bury", "host": "kiosk-07", "signature": "Eicar"}}}
+	for i := range 1000 {
+		evs = append(evs, ingest.Event{Time: at.Add(-5*time.Minute + time.Duration(i)*200*time.Millisecond), Model: "Other",
 			Fields: map[string]any{"marker": "bury", "host": "KIOSK-07", "signature": "Eicar"}})
 	}
-	// The same host in other letter case and a host named "*": neither
-	// may leave out more than its own events.
+	// A host named "*" may leave out only its own events.
 	for i := range 120 {
 		evs = append(evs, ingest.Event{Time: at.Add(-90*time.Second + time.Duration(i)*time.Millisecond*100), Model: "Other",
 			Fields: map[string]any{"marker": "bury", "host": "*", "signature": "*"}})
@@ -64,7 +67,7 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		titles = append(titles, f.Title)
 	}
 	got := strings.Join(titles, " | ")
-	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on *"} {
+	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on kiosk-07", "Threat on *"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no finding %q; findings: %s", want, got)
 		}
