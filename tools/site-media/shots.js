@@ -35,6 +35,33 @@ async function addSampleUsers(p) {
     if (!r.ok() && r.status() !== 409) throw new Error('add user ' + username + ': ' + r.status() + ' ' + (await r.text()).slice(0, 120));
   }
 }
+// The course pictures may not show any graded lab answer, so they use the
+// brute force finding on db-01 and a case made from it here.
+const COURSE_FINDING = 'Brute force against db-01 from 203.0.113.45';
+const COURSE_CASE = 'Brute force on db-01';
+async function apiJSON(p, method, url, data) {
+  const r = await p.request.fetch(BASE + url, { method, data });
+  if (!r.ok()) throw new Error(method + ' ' + url + ': ' + r.status() + ' ' + (await r.text()).slice(0, 120));
+  return r.json();
+}
+async function courseCase(p) {
+  const list = await apiJSON(p, 'GET', '/api/cases?' + new URLSearchParams({ q: COURSE_CASE }));
+  const arr = Array.isArray(list) ? list : (list.cases || list.items || []);
+  const have = arr.find((c) => c.title === COURSE_CASE);
+  if (have) return have.id;
+  const fl = await apiJSON(p, 'GET', '/api/findings?' + new URLSearchParams({ q: COURSE_FINDING, earliest: '-30d' }));
+  const finding = (Array.isArray(fl) ? fl : (fl.findings || fl.items || [])).find((x) => x.title === COURSE_FINDING);
+  if (!finding) throw new Error('no finding ' + COURSE_FINDING);
+  const made = await apiJSON(p, 'POST', '/api/cases', { title: COURSE_CASE, severity: 'medium' });
+  const id = (made.case || made).id;
+  const path = '/api/cases/' + encodeURIComponent(id);
+  await apiJSON(p, 'POST', path + '/findings', { ids: [finding.id] });
+  const ev = await apiJSON(p, 'POST', '/api/search', { query: 'datamodel=Authentication action=failure src=203.0.113.45 dest=db-01 | head 1', earliest: '-30d' });
+  if ((ev.rows || []).length) await apiJSON(p, 'POST', path + '/entries', { kind: 'event', event: ev.rows[0] });
+  await apiJSON(p, 'POST', path + '/entries', { kind: 'note', text: 'Many failed sign-ins on db-01 from one outside address in a few minutes. No success from it afterwards. Blocking the address at the firewall.' });
+  await apiJSON(p, 'POST', path + '/tasks', { titles: ['Check for a successful sign-in from 203.0.113.45', 'Block 203.0.113.45 at the firewall'] });
+  return id;
+}
 async function openFinding(p, title) {
   await goPage(p, 'findings', 1500);
   await p.locator('table tbody tr', { hasText: title }).first().click();
@@ -111,6 +138,21 @@ const SHOTS = {
     await openFinding(p, 'Brute force against db-01 from 203.0.113.45');
     await p.getByRole('button', { name: 'Expand panel' }).first().click();
     await sleep(1200);
+  },
+  'findings-course': async (p) => {
+    await goPage(p, 'findings', 1500);
+    await p.getByRole('button', { name: '30d', exact: true }).first().click().catch(() => {});
+    await p.getByPlaceholder(/Search title, host, user/).fill('Brute force');
+    await sleep(1500);
+    await p.locator('table tbody tr', { hasText: COURSE_FINDING }).first().click();
+    await sleep(1500);
+  },
+  'investigation-course': async (p) => {
+    await courseCase(p);
+    await goPage(p, 'cases', 1500);
+    await p.locator('tr.case-row', { hasText: COURSE_CASE }).first().click();
+    await sleep(2000);
+    await p.evaluate(() => document.activeElement && document.activeElement.blur());
   },
   users: async (p) => {
     await addSampleUsers(p);

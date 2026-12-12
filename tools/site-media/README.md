@@ -8,15 +8,18 @@ Run them again whenever the look of the app changes.
 |---|---|---|
 | 12 tour screenshots (1440x900 + 720 wide) | `site/assets/shots/` | `shots.js` |
 | 2 "first finding" screenshots | `docs/assets/first-finding/` | `shots.js` |
-| 7 course screenshots (same format as the tour) | `site/assets/shots/` | `shots.js` |
+| 9 course screenshots (same format as the tour) | `site/assets/shots/` | `shots.js` |
 | 21 feature clips (960x600, 15-20 s) | `site/assets/clips/` | `record.js` + `scenes.js` |
 | Demo tour (1280x720, about 3 min) and its poster | `site/assets/video/` | `tour.js` |
 
 The README's picture is `site/assets/shots/findings.webp`. The course
-(`tools/learn`) uses `security`, `findings`, `search`, `detections` and
-`investigation` from the tour set, plus its own seven: `agent-install`,
-`data-sources`, `search-explain`, `detection-backtest`, `finding-detail`,
-`users` and `audit`.
+(`tools/learn`) uses `security`, `search` and `detections` from the tour
+set, plus its own nine: `findings-course`, `investigation-course`,
+`agent-install`, `data-sources`, `search-explain`, `detection-backtest`,
+`finding-detail`, `users` and `audit`. No course picture may show a graded
+lab answer (`tools/learn/answers.json`): the course ones use the brute
+force finding on db-01 and a case the script makes from it, and the three
+shared ones need a look after each shoot.
 
 ## 1. A Signalith to film
 
