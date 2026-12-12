@@ -386,7 +386,7 @@ The AI assistant can also be set on the **Settings** page (see
   range or more search terms, or count with `stats` right after the search.
 - A text value of a stored event longer than 64 KB is cut when the event arrives: its first
   48 KB and its end are kept, with a note between them (search for `"Signalith cut"`) that
-  gives the whole value's size and SHA-256. If an event's values still come to more than
+  gives the whole value's size. If an event's values still come to more than
   256 KB together, each value longer than 8 KB is cut the same way to 8 KB. The
   `signalith_ingest_values_cut_total` metric counts cut events, and the server's log names
   their senders.

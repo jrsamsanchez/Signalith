@@ -4,8 +4,6 @@
 package ingest
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 )
 
@@ -17,7 +15,7 @@ import (
 //
 // A cut value keeps its start and its end, so padding cannot push what
 // matters out of it, with a marker between them that says how much was
-// cut and the whole value's SHA-256, which a search can find:
+// cut and the whole value's size, which a search can find:
 // "Signalith cut". The pipeline counts cut events and warns with their
 // senders.
 const MaxStoredValue = 64 << 10
@@ -43,8 +41,9 @@ func cutTextTo(s string, limit int) string {
 	for tailStart < len(s) && !utf8RuneStart(s[tailStart]) {
 		tailStart++
 	}
-	sum := sha256.Sum256([]byte(s))
-	return head + fmt.Sprintf("\n…[Signalith cut %d bytes from this value; it was %d bytes, SHA-256 %s]…\n", tailStart-len(head), len(s), hex.EncodeToString(sum[:])) + s[tailStart:]
+	// No hash of the value: it may hold a secret, and a fast hash of it
+	// would help guess it.
+	return head + fmt.Sprintf("\n…[Signalith cut %d bytes from this value; it was %d bytes]…\n", tailStart-len(head), len(s)) + s[tailStart:]
 }
 
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }

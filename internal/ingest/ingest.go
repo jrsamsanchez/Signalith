@@ -731,7 +731,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	}
 	if res.ValuesCut > 0 {
 		p.stats.ValuesCut.Add(int64(res.ValuesCut))
-		p.warn("valuescut", fmt.Sprintf("some events had a text value longer than %d KB; it was stored with its start and end and a note \"Signalith cut\" between them that gives its size and SHA-256", MaxStoredValue>>10),
+		p.warn("valuescut", fmt.Sprintf("some events had a text value longer than %d KB; it was stored with its start and end and a note \"Signalith cut\" between them that gives its size", MaxStoredValue>>10),
 			"audit", true, "action", "ingest.values_cut", "events", res.ValuesCut, "senders", strings.Join(res.CutSenders, ", "))
 	}
 	if res.FieldsDropped > 0 {

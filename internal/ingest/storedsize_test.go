@@ -31,7 +31,7 @@ func TestCutLongValues(t *testing.T) {
 		if len(s) > MaxStoredValue || !utf8.ValidString(s) {
 			t.Errorf("value of %d bytes, valid UTF-8 %v", len(s), utf8.ValidString(s))
 		}
-		if !strings.HasSuffix(s, "PAYLOAD") || !strings.Contains(s, "Signalith cut") || !strings.Contains(s, fmt.Sprintf("it was %d bytes, SHA-256 ", len(long))) {
+		if !strings.HasSuffix(s, "PAYLOAD") || !strings.Contains(s, "Signalith cut") || !strings.Contains(s, fmt.Sprintf("it was %d bytes]", len(long))) {
 			t.Errorf("cut value keeps no end or marker: …%q", s[len(s)-200:])
 		}
 	}
