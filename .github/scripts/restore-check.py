@@ -75,6 +75,17 @@ class Client:
             urllib.request.HTTPCookieProcessor(self.jar))
 
     def call(self, method, path, body=None, base=None, headers=None):
+        # A server that just started answers 503 for a moment while it
+        # moves its users to the cluster's store: tried again, for up to
+        # two minutes.
+        for _ in range(40):
+            st, out = self.call_once(method, path, body, base, headers)
+            if st != 503 or path == "/readyz":
+                break
+            time.sleep(3)
+        return st, out
+
+    def call_once(self, method, path, body, base, headers):
         url = (base or self.web) + path
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(url, data=data, method=method)
