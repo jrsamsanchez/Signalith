@@ -513,7 +513,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		c := *q
 		c.Search = andExpr(scoped, inTime(spec.slot))
 		c.Earliest, c.Latest = earliest.UTC().Format(time.RFC3339), latest.UTC().Format(time.RFC3339)
-		res, err := s.Engine.Execute(ctx, &c)
+		res, unread, err := s.executeAll(ctx, d, &c, spec.at)
 		if err != nil {
 			lo.err = fmt.Sprintf("running the slot ending %s again for late events: %v", e.Format(time.RFC3339), err)
 			s.log().Warn("detection could not run an earlier slot again for late events; the next run tries again", "detection", d.ID, "slot", e.Format(time.RFC3339), "err", err)
@@ -526,7 +526,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 		}
 		q.Earliest = c.Earliest
 		// Each slot is capped on its own, as its first run was.
-		sub := &RunResult{Findings: []*findings.Finding{}, Partial: partialNote(res)}
+		sub := &RunResult{Findings: []*findings.Finding{}, Partial: joinNotes(partialNote(res), unread)}
 		if err := s.raise(ctx, d, spec, q, res.Rows, e, earliest, latest, sub); err != nil {
 			// Stopped (the lease was lost) or a write failed: this slot
 			// and the rest wait for the next run.
@@ -543,7 +543,7 @@ func (s *Scheduler) runLate(ctx context.Context, d *Detection, spec runSpec, q *
 			out.Sampled, out.SampledOf = out.Sampled+res.Sampled, out.SampledOf+res.Matched
 		}
 		if out.Partial == "" {
-			out.Partial = partialNote(res)
+			out.Partial = sub.Partial
 		}
 		out.Findings = append(out.Findings, sub.Findings...)
 		out.Risk += sub.Risk

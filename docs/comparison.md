@@ -30,8 +30,9 @@ configuration checks. The server is one Go program with the web UI built in.
 - **One maintainer.** It is a personal project, built in the open by one person with heavy
   help from an AI coding assistant, Claude Code ([Built with AI](built-with-ai.md)). Every change goes through automated
   tests in CI, but there is no company behind it and no paid support.
-- **No outside security review yet.** One is planned before 1.0 (see the
-  [roadmap](roadmap.md)). Signalith holds no certifications; its
+- **Not independently audited.** Its security reviews are done with AI
+  ([Built with AI](built-with-ai.md)); an audit by people outside the project is planned
+  after 1.0 (see the [roadmap](roadmap.md#later)). Signalith holds no certifications; its
   [compliance reports](compliance.md) help you gather evidence for your own audit.
 - **No hosted service.** You run it yourself.
 - **Several servers is a preview.** One server is the recommended setup for now

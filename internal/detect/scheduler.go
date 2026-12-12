@@ -1194,7 +1194,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		// Events written after the slot ended are a later run's (late.go).
 		q.Search = andExpr(scoped, inTime(spec.slot))
 	}
-	res, err := s.Engine.Execute(ctx, q)
+	res, unread, err := s.executeAll(ctx, d, q, spec.at)
 	q.Search = own
 	if err != nil {
 		return nil, &searchError{Err: err}
@@ -1205,7 +1205,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		// events, so its counts may be low. Say so on the rule.
 		out.Sampled, out.SampledOf = res.Sampled, res.Matched
 	}
-	out.Partial = partialNote(res)
+	out.Partial = joinNotes(partialNote(res), unread)
 	if err := s.raise(ctx, d, spec, q, res.Rows, spec.slot, earliest, latest, out); err != nil {
 		return nil, err
 	}
@@ -1236,7 +1236,7 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 	window := throttleWindow(d)
 	slotted := !slot.IsZero()
 	seen := map[string]bool{}
-	for _, row := range rows {
+	for i, row := range rows {
 		if d.Suppressing(row, spec.at) != nil {
 			out.Suppressed++
 			continue
@@ -1256,6 +1256,10 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 		// where the first one did.
 		if len(out.Findings)+out.Duplicates >= maxF || out.Risk >= maxF*4 {
 			out.Capped = true
+			// Say which groups the cap left unchecked, so the run is
+			// partial and they can be looked at (DATA-02).
+			delete(seen, key)
+			out.Partial = joinNotes(out.Partial, cappedNote(d, spec.at, rows[i:], seen, maxF, s.SampleMark))
 			break
 		}
 		if !s.allowed(ctx) {
