@@ -218,6 +218,38 @@ func (d *safeDialer) DialContext(ctx context.Context, network, addr string) (net
 	return checked.DialContext(ctx, network, addr)
 }
 
+// metadataNames are host names of cloud metadata services, refused when
+// a proxy is used and this server cannot resolve them itself.
+var metadataNames = []string{"metadata", "metadata.google.internal", "metadata.goog", "instance-data", "instance-data.ec2.internal"}
+
+// CheckProxiedHost checks the host of a request sent through a proxy,
+// which resolves the name itself, so the dialer never sees where the
+// request goes: host, as written or as lookup resolves it here, must be
+// an address the client may reach (CheckAddr). A name only the proxy can
+// resolve passes, unless it names a cloud metadata service (WEB-04).
+func CheckProxiedHost(ctx context.Context, host string, allowLoopback bool,
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)) error {
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if a, err := netip.ParseAddr(host); err == nil {
+		return CheckAddr(a.Unmap(), allowLoopback)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	addrs, err := lookup(ctx, "ip", host)
+	if err != nil {
+		if slices.Contains(metadataNames, host) {
+			return &BlockedError{Addr: host, Why: "a cloud metadata service"}
+		}
+		return nil
+	}
+	for _, a := range addrs {
+		if err := CheckAddr(a.Unmap(), allowLoopback); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // newFeedClient returns the HTTP client feeds download with. It uses the
 // proxy from HTTPS_PROXY, HTTP_PROXY and NO_PROXY, refuses blocked and
 // protected addresses at connect time, and follows at most MaxRedirects
@@ -246,6 +278,13 @@ func newFeedClientWith(allowLoopback bool, protected []string, proxy func(*http.
 					p = hostPort(u)
 				}
 				t.set(p)
+			}
+			if err == nil && u != nil {
+				// Through a proxy the dialer sees only the proxy: check the
+				// feed's own host as this server resolves it (WEB-04).
+				if err := CheckProxiedHost(req.Context(), req.URL.Hostname(), allowLoopback, net.DefaultResolver.LookupNetIP); err != nil {
+					return nil, err
+				}
 			}
 			return u, err
 		},
