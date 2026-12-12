@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/datamodel"
+	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/query"
 	"github.com/jrsamsanchez/signalith/internal/search"
 )
@@ -85,7 +88,7 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 	for page := 0; ; page++ {
 		switch {
 		case !ok:
-			return res, unread("some of its throttle fields hold lists or objects, which a further search cannot leave out"), nil
+			return res, unread("some of its throttle fields hold lists or objects, or are stored in one letter case, so a further search cannot leave out exactly the groups it saw"), nil
 		case len(leave) > maxLeftOut:
 			return res, unread(fmt.Sprintf("it saw %d groups, more than one further search can leave out", len(leave))), nil
 		case page >= maxMorePages:
@@ -119,10 +122,13 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 // when the row has none. Text matches in its own letter case only, so
 // the events left out are never more than the group GroupKey names: one
 // group must not hide another that differs only in case. ok is false for a value that is a list or an
-// object.
+// object, or for a field stored lowercased (folded).
 func groupExpr(fields []string, row search.Row) (query.Expr, bool) {
 	var and []query.Expr
 	for _, f := range fields {
+		if folded(f) {
+			return nil, false
+		}
 		v, ok := scalar(row[f])
 		if !ok {
 			return nil, false
@@ -137,6 +143,17 @@ func groupExpr(fields []string, row search.Row) (query.Expr, bool) {
 		return and[0], true
 	}
 	return &query.And{Children: and}, true
+}
+
+// folded reports whether OpenSearch stores field lowercased, so even a
+// term in the value's own case matches every case of it: a wildcard field
+// (the index template gives them the lowercase normalizer) or a lowercased
+// copy of a field. Such a field cannot leave out exactly one group.
+func folded(field string) bool {
+	if t, ok := ingest.FieldType(field); ok && t == "wildcard" {
+		return true
+	}
+	return strings.HasSuffix(field, "."+datamodel.FoldedSub)
 }
 
 func scalar(v any) (string, bool) {

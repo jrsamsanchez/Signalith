@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/ingest"
 	"github.com/jrsamsanchez/signalith/internal/search"
 )
 
@@ -283,5 +284,34 @@ func TestLeftOutGroupsStayInsideTheClauseLimit(t *testing.T) {
 	res := runPages(t, &d, st, at)
 	if !strings.Contains(res.Partial, "clauses") {
 		t.Errorf("note %q", res.Partial)
+	}
+}
+
+// P-03: a throttle field OpenSearch stores lowercased (a wildcard field)
+// cannot leave out one letter case of a value, so the run says it could
+// not read past the group rather than ending complete.
+func TestFoldedThrottleFieldsAreNotLeftOut(t *testing.T) {
+	d := *ransomware(t)
+	d.Throttle.Fields = []string{"dest", "script_block_text"}
+	if typ, _ := ingest.FieldType("script_block_text"); typ != "wildcard" {
+		t.Fatalf("script_block_text is %q, the test needs a wildcard field", typ)
+	}
+	at := time.Now().UTC().Truncate(time.Minute)
+	st := &pageStore{}
+	ev := func(ts time.Time, cmd string) map[string]any {
+		e := ransomwareEvent(ts, "ws01", "Ransom:Test/Eicar")
+		e["script_block_text"] = cmd
+		return e
+	}
+	st.docs = append(st.docs, ev(at.Add(-4*time.Minute), "cmd.exe /c x"))
+	for i := range 100 {
+		st.docs = append(st.docs, ev(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "CMD.EXE /C X"))
+	}
+	res := runPages(t, &d, st, at)
+	if !strings.Contains(res.Partial, "letter case") || st.searches != 1 {
+		t.Errorf("%d searches, note %q", st.searches, res.Partial)
+	}
+	if !folded("dest.lc") || folded("dest") {
+		t.Error("folded copies")
 	}
 }

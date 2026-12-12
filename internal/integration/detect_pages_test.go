@@ -76,3 +76,49 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		t.Errorf("every match was read, but the run says %q", res.Partial)
 	}
 }
+
+// A throttle field OpenSearch stores lowercased (a wildcard field) folds
+// letter case even in a term, so a run must never end complete with a
+// group that differs only in case missing.
+func TestEventDetectionNeverMissesAFoldedGroupSilently(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	ctx := context.Background()
+	fs := findings.NewOpenSearch(cl, prefix)
+	if err := fs.EnsureIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	lib, _, err := detect.NewLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &detect.Detection{ID: "fold", Title: "Script on $host$: $script_block_text$", Query: "marker=fold", Schedule: "5m", Lookback: "10m",
+		Severity: "high", Enabled: true, Throttle: detect.Throttle{Fields: []string{"host", "script_block_text"}, Window: "4h"}}
+	at := time.Now().UTC().Truncate(time.Minute)
+	evs := []ingest.Event{{Time: at.Add(-6 * time.Minute), Model: "Other",
+		Fields: map[string]any{"marker": "fold", "host": "ws01", "script_block_text": "invoke-thing -x"}}}
+	for i := range 150 {
+		evs = append(evs, ingest.Event{Time: at.Add(-5*time.Minute + time.Duration(i)*time.Second), Model: "Other",
+			Fields: map[string]any{"marker": "fold", "host": "ws01", "script_block_text": "Invoke-Thing -X"}})
+	}
+	p := &ingest.Pipeline{Store: cl, Prefix: prefix}
+	if res, err := p.IngestEvents(ctx, evs); err != nil || len(res.Errors) > 0 {
+		t.Fatalf("ingest: %v %+v", err, res)
+	}
+	if err := cl.Do(ctx, http.MethodPost, "/"+prefix+"-*/_refresh", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sched := &detect.Scheduler{Library: lib, Engine: eng, Findings: fs, Now: func() time.Time { return at }}
+	res, err := sched.RunAt(ctx, d, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := 0
+	for _, f := range res.Findings {
+		if strings.Contains(f.Title, "invoke-thing -x") || strings.Contains(f.Title, "Invoke-Thing -X") {
+			both++
+		}
+	}
+	if both < 2 && res.Partial == "" {
+		t.Errorf("a group differing only in case was missed and the run looks complete (%d findings)", len(res.Findings))
+	}
+}
