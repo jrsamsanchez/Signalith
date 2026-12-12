@@ -1077,7 +1077,7 @@ func (ev *evaluator) call(c *query.Call, r Row) any {
 		case string:
 			return "String"
 		case bool:
-			return "Boolean"
+			return "Bool"
 		case []any:
 			return "Multivalue"
 		}
@@ -1122,6 +1122,13 @@ func (ev *evaluator) call(c *query.Call, r Row) any {
 		if args[0] == nil {
 			return nil
 		}
+		if b, ok := args[0].(bool); ok {
+			// Splunk writes a condition as True or False.
+			if b {
+				return "True"
+			}
+			return "False"
+		}
 		if len(args) < 2 {
 			s, _ := evStr(args[0])
 			return s
@@ -1135,6 +1142,11 @@ func (ev *evaluator) call(c *query.Call, r Row) any {
 		switch strings.ToLower(format) {
 		case "hex":
 			return fmt.Sprintf("0x%X", int64(f))
+		case "binary":
+			if f < 0 || f != math.Trunc(f) {
+				return nil
+			}
+			return strconv.FormatInt(int64(f), 2)
 		case "commas":
 			return withCommas(f)
 		case "duration":
@@ -1362,13 +1374,45 @@ func strftime(t time.Time, format string) string {
 		}
 		i++
 		c := format[i]
-		if c >= '1' && c <= '9' && i+1 < len(format) && format[i+1] == 'N' {
+		if c >= '1' && c <= '9' && i+1 < len(format) && (format[i+1] == 'N' || format[i+1] == 'Q') {
 			ns := fmt.Sprintf("%09d", t.Nanosecond())
 			b.WriteString(ns[:c-'0'])
 			i++
 			continue
 		}
 		switch c {
+		case 'Q':
+			// Milliseconds, as %3Q.
+			b.WriteString(fmt.Sprintf("%03d", t.Nanosecond()/1e6))
+		case 'f':
+			b.WriteString(fmt.Sprintf("%06d", t.Nanosecond()/1e3))
+		case 'k':
+			b.WriteString(fmt.Sprintf("%2d", t.Hour()))
+		case 'C':
+			b.WriteString(fmt.Sprintf("%02d", t.Year()/100))
+		case 'V':
+			_, w := t.ISOWeek()
+			b.WriteString(fmt.Sprintf("%02d", w))
+		case 'G':
+			y, _ := t.ISOWeek()
+			b.WriteString(fmt.Sprintf("%04d", y))
+		case 'g':
+			y, _ := t.ISOWeek()
+			b.WriteString(fmt.Sprintf("%02d", y%100))
+		case 'U':
+			// Weeks start on Sunday; days before the first Sunday are week 0.
+			b.WriteString(fmt.Sprintf("%02d", (t.YearDay()+6-int(t.Weekday()))/7))
+		case 'c':
+			b.WriteString(t.Format("Mon Jan _2 15:04:05 2006"))
+		case '+':
+			b.WriteString(t.Format("Mon Jan _2 15:04:05 MST 2006"))
+		case ':':
+			if i+1 < len(format) && format[i+1] == 'z' {
+				b.WriteString(t.Format("-07:00"))
+				i++
+			} else {
+				b.WriteString("%:")
+			}
 		case 'Y':
 			b.WriteString(fmt.Sprintf("%04d", t.Year()))
 		case 'y':
@@ -1448,6 +1492,7 @@ func strptimeIn(s, format string, loc *time.Location) (time.Time, bool) {
 		return toTime(f)
 	}
 	var layout strings.Builder
+	names := false
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' || i+1 >= len(format) {
 			layout.WriteByte(format[i])
@@ -1455,28 +1500,90 @@ func strptimeIn(s, format string, loc *time.Location) (time.Time, bool) {
 		}
 		i++
 		c := format[i]
-		if c >= '1' && c <= '9' && i+1 < len(format) && format[i+1] == 'N' {
-			layout.WriteString(strings.Repeat("0", int(c-'0')))
+		digits := 0
+		if c >= '1' && c <= '9' && i+1 < len(format) && (format[i+1] == 'N' || format[i+1] == 'Q') {
+			digits = int(c - '0')
 			i++
+			c = format[i]
+		}
+		if c == 'N' || c == 'Q' || c == 'f' {
+			// Subseconds right after the seconds and a point or comma
+			// take any number of digits, as Splunk reads them:
+			// "17:19:01.89" with %S.%N. Go reads a fraction after the
+			// seconds by itself.
+			if l := layout.String(); strings.HasSuffix(l, "5.") || strings.HasSuffix(l, "5,") {
+				layout.Reset()
+				layout.WriteString(l[:len(l)-1])
+				continue
+			}
+			if digits == 0 {
+				digits = map[byte]int{'N': 9, 'Q': 3, 'f': 6}[c]
+			}
+			layout.WriteString(strings.Repeat("0", digits))
 			continue
 		}
 		parts := map[byte]string{
-			'Y': "2006", 'y': "06", 'm': "01", 'd': "02", 'e': "_2", 'H': "15", 'I': "03", 'M': "04",
-			'S': "05", 'p': "PM", 'b': "Jan", 'h': "Jan", 'B': "January", 'a': "Mon", 'A': "Monday",
-			'j': "002", 'z': "-0700", 'Z': "MST", 'T': "15:04:05", 'F': "2006-01-02", 'D': "01/02/06",
-			'N': "000000000", '%': "%",
+			// Months, days, hours, minutes and seconds take one digit
+			// or two, as C's strptime reads them: 7/23/2022.
+			'Y': "2006", 'y': "06", 'm': "1", 'd': "2", 'e': "_2", 'H': "15", 'k': "15", 'I': "3", 'M': "4",
+			'S': "5", 'p': "PM", 'b': "Jan", 'h': "Jan", 'B': "Jan", 'a': "Mon", 'A': "Mon",
+			'j': "002", 'z': "-0700", 'Z': "MST", 'T': "15:4:5", 'F': "2006-1-2", 'D': "1/2/06",
+			'%': "%",
 		}
 		p, ok := parts[c]
 		if !ok {
 			return time.Time{}, false
 		}
+		names = names || strings.IndexByte("bhBaA", c) >= 0
 		layout.WriteString(p)
+	}
+	if names {
+		// %b and %B each read a month written short or in full, and %a
+		// and %A a weekday, as C's strptime does: "Aug" and "August".
+		s = shortNames(s)
 	}
 	t, err := time.ParseInLocation(layout.String(), strings.TrimSpace(s), loc)
 	if err != nil {
 		return time.Time{}, false
 	}
 	return t.UTC(), true
+}
+
+// longNames maps full month and weekday names, lower case, to the three
+// letters time.Parse reads for "Jan" and "Mon".
+var longNames = func() map[string]string {
+	m := map[string]string{}
+	for i := time.January; i <= time.December; i++ {
+		m[strings.ToLower(i.String())] = i.String()[:3]
+	}
+	for i := time.Sunday; i <= time.Saturday; i++ {
+		m[strings.ToLower(i.String())] = i.String()[:3]
+	}
+	return m
+}()
+
+// shortNames writes each full month or weekday name in s in its three
+// letter form.
+func shortNames(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		j := i
+		for j < len(s) && (s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z') {
+			j++
+		}
+		if j == i {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		w := s[i:j]
+		if short, ok := longNames[strings.ToLower(w)]; ok {
+			w = short
+		}
+		b.WriteString(w)
+		i = j
+	}
+	return b.String()
 }
 
 // ---- commands ----
