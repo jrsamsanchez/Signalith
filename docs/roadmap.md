@@ -10,9 +10,9 @@ Signalith aims to be a complete, general-purpose open-source SIEM: collect event
 the systems you run, find the attacks in them, and help you respond. It is a personal
 project built in the open, so this page has no dates.
 
-**Where we are.** Signalith already does a lot (see [Done](#done)), but it is young: no
-install outside the maintainer's lab has run it for long, and one person reviews every
-change. Until 1.0, the work goes into making what exists correct, easy to keep running
+**Where we are.** Signalith already does a lot (see [Done](#done)), but it is young: it
+has not been independently audited, no install outside the maintainer's lab has run it
+for long, and one person reviews every change. Until 1.0, the work goes into making what exists correct, easy to keep running
 and proven, not into adding more. Version 1.0 comes when every line of the
 [1.0 checklist](#next) is ticked.
 
@@ -31,8 +31,9 @@ Ideas and requests are welcome as
     after 1.0.
 
 **Proof**
-:   Installs outside the lab running for 30 days, and a published false-positive rate
-    for the starter rule set on a real network.
+:   The maintainer's own always-on install running for 30 days with real Windows
+    computers, and a published false-positive rate for the starter rule set on a real
+    network.
 
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
@@ -41,20 +42,23 @@ command.
 
 **Trust**
 
-- [ ] An outside security review of the main attack surface, its report published, and
-  every high and critical finding fixed and retested.
+- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)),
+  every high and critical finding fixed and retested, and the docs saying plainly that
+  Signalith has not been independently audited. An independent audit comes after 1.0.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
 - [ ] A code-signed Windows installer and agent (see the
   [code signing policy](code-signing.md)).
-- [ ] A second person who reviews and merges changes, at least to detection content.
 
 **Proof**
 
 - [x] A seven-day lab run, at small-team size and with three servers, that loses no
   accepted event, raises no late detection, and keeps disk and memory flat.
-- [ ] Five installs outside the lab running for 30 days, two of them with real Windows
-  computers, listed by name with their permission.
+- [ ] The maintainer's own always-on install running for 30 days with real Windows
+  computers, outside the lab.
+- [x] An [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
+  list where anyone running it can add themselves. Signalith never reports installs, so
+  this list is the only count, and outside installs are welcome but not required.
 - [ ] A published false-positive rate for the starter rule set on one real network, low
   enough for one analyst to work through.
 
@@ -66,7 +70,7 @@ command.
 
 **Easy to use**
 
-- [ ] Five people other than the maintainer get their first finding from their own
+- [ ] Two or three people other than the maintainer get their first finding from their own
   Windows computer within 30 minutes of opening [Getting started](getting-started.md).
 - [ ] A README that fits on two screens, with upgrade notes in these docs.
 
@@ -89,6 +93,10 @@ land, and community contributions in these areas are welcome.
 ## Later <span class="sg-pill sg-pill--later">Exploring</span> { #later data-toc-label="Later" }
 
 **After 1.0**
+:   An independent security audit by people outside the project, and a second person
+    who reviews and merges changes.
+
+**Features after 1.0**
 :   Mutual TLS for senders, per-tenant quotas and tenant removal, permissions on saved
     objects, an allow-list for outbound connections, OCSF export, and filtering events
     before they are stored.

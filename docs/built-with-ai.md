@@ -71,8 +71,9 @@ it too.
 
 - **The security reviews and audits are done with AI too.** They find real problems, but
   they are not independent of the tool that wrote the code.
-- **No outside security review yet.** One by people outside the project is planned
-  before 1.0 ([roadmap](roadmap.md#next)).
+- **No independent audit yet.** An audit by people outside the project is planned
+  after 1.0 ([roadmap](roadmap.md#later)). Until then, Signalith is not independently
+  audited.
 - **No second person approves changes.** The project is looking for a second maintainer.
 - **Little use outside the lab.** No install outside the maintainer's lab has run it for
   long.
