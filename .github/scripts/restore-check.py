@@ -71,6 +71,8 @@ class Client:
         self.ctx = ssl.create_default_context(cafile=ca)
         # The server's certificate names the computer, and localhost.
         self.jar = http.cookiejar.CookieJar()
+        # login returns the body that signs in again, when set.
+        self.login = None
         self.opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=self.ctx),
             urllib.request.HTTPCookieProcessor(self.jar))
@@ -79,6 +81,17 @@ class Client:
         # A server that just started answers 503 for a moment while it
         # moves its users to the cluster's store: tried again, for up to
         # two minutes.
+        st, out = self.call_retry(method, path, body, base, headers)
+        # A new server can drop its sessions once, as it moves its users
+        # into the cluster's store: sign in again and try once more.
+        if st == 401 and self.login and path != "/api/login" and base is None:
+            lst, lout = self.call_retry("POST", "/api/login", self.login(), None, None)
+            if lst == 200:
+                print("signed in again for %s %s" % (method, path))
+                st, out = self.call_retry(method, path, body, base, headers)
+        return st, out
+
+    def call_retry(self, method, path, body, base, headers):
         # A new server also restarts once as it founds the cluster, which
         # can cut a request off: that is tried again too.
         for i in range(40):
@@ -176,6 +189,7 @@ def seed(c, state):
     st, out = c.call("POST", "/api/me/password", {"current_password": first, "new_password": password})
     if st != 200:
         fail("choosing a new password: %s %s" % (st, out))
+    c.login = lambda: {"username": ADMIN, "password": password}
     # Admins must use two-step sign-in, and are asked to set it up next.
     st, out = c.sensitive("POST", "/api/me/mfa/setup", {}, password)
     if st != 200:
@@ -184,6 +198,7 @@ def seed(c, state):
     st, out = c.call("POST", "/api/me/mfa/confirm", {"code": fresh_code(key)})
     if st != 200:
         fail("two-step confirm: %s %s" % (st, out))
+    c.login = lambda: {"username": ADMIN, "password": password, "code": fresh_code(key)}
     st, out = c.sensitive("POST", "/api/agent-tokens", {"name": "restore-check", "purpose": "linux"}, password)
     if st != 201:
         fail("creating an agent token: %s %s" % (st, out))
