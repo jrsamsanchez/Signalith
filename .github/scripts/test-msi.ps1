@@ -3,10 +3,14 @@
 # Installs, upgrades and uninstalls Signalith's .msi on this machine (a CI
 # runner, as Administrator), checking the service and signing in each time.
 #   test-msi.ps1 -Previous prev.msi -New new.msi -Version 0.1.1-ci.42
+# With -UpgradeOnly (the weekly test of upgrades from older releases) it
+# checks the install the upgrade leaves, rather than what the older release
+# set up itself, and stops after the upgrade.
 param(
   [Parameter(Mandatory)][string]$Previous,
   [Parameter(Mandatory)][string]$New,
-  [Parameter(Mandatory)][string]$Version
+  [Parameter(Mandatory)][string]$Version,
+  [switch]$UpgradeOnly
 )
 $ErrorActionPreference = "Stop"
 $exe = "$env:ProgramFiles\Signalith\signalith.exe"
@@ -63,16 +67,19 @@ Wait-Up
 $password = (& $exe initial-password).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $password) { throw "signalith initial-password failed" }
 Test-SignIn $password
-if (-not (Get-NetFirewallRule -DisplayName "Signalith" -ErrorAction SilentlyContinue)) { throw "no firewall rule for the web UI" }
-$machinePath = [Environment]::GetEnvironmentVariable("PATH", "Machine")
-if ($machinePath -notlike "*$env:ProgramFiles\Signalith*") { throw "signalith is not on the PATH" }
-# Only SYSTEM, Administrators and the service may read the config folder.
-$sids = (Get-Acl $env:ProgramData\Signalith).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
-foreach ($sid in $sids) {
-  if ($sid -notin @("S-1-5-18", "S-1-5-32-544") -and $sid -notlike "S-1-5-80-*") { throw "$sid may use $env:ProgramData\Signalith" }
+function Test-Installed {
+  if (-not (Get-NetFirewallRule -DisplayName "Signalith" -ErrorAction SilentlyContinue)) { throw "no firewall rule for the web UI" }
+  $machinePath = [Environment]::GetEnvironmentVariable("PATH", "Machine")
+  if ($machinePath -notlike "*$env:ProgramFiles\Signalith*") { throw "signalith is not on the PATH" }
+  # Only SYSTEM, Administrators and the service may read the config folder.
+  $sids = (Get-Acl $env:ProgramData\Signalith).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+  foreach ($sid in $sids) {
+    if ($sid -notin @("S-1-5-18", "S-1-5-32-544") -and $sid -notlike "S-1-5-80-*") { throw "$sid may use $env:ProgramData\Signalith" }
+  }
+  $account = (Get-CimInstance Win32_Service -Filter "Name='Signalith'").StartName
+  if ($account -ne "NT SERVICE\Signalith") { throw "the service runs as $account" }
 }
-$account = (Get-CimInstance Win32_Service -Filter "Name='Signalith'").StartName
-if ($account -ne "NT SERVICE\Signalith") { throw "the service runs as $account" }
+if (-not $UpgradeOnly) { Test-Installed }
 
 Write-Host "== A failed upgrade puts $Previous back"
 # A config the new version cannot start with makes its setup fail.
@@ -105,6 +112,12 @@ if ($installed.Count -ne 1) { throw "$($installed.Count) Signalith products are 
 # The server hands Windows computers the agent program the .msi carries.
 if (-not (Test-Path "$env:ProgramFiles\Signalith\agents\signalith-agent-windows-amd64.exe")) { throw "the .msi did not install the Windows agent program" }
 if (-not (Test-Path "$env:ProgramFiles\Signalith\agents\signalith-agent-windows-arm64.exe")) { throw "the .msi did not install the Windows ARM64 agent program" }
+Test-Installed
+if ($UpgradeOnly) {
+  Invoke-Msi "/x" $New "$env:RUNNER_TEMP\msi-uninstall.log"
+  Write-Host "The upgrade from $(Split-Path -Leaf $Previous) works and keeps the password and config."
+  exit 0
+}
 
 Write-Host "== Windows PowerShell 5.1 downloads the agent install script as the install line does"
 $want = Join-Path $env:RUNNER_TEMP "agent-install-7.ps1"

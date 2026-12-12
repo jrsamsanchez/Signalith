@@ -70,6 +70,45 @@ func upgradeEnv(t *testing.T) upgradeBins {
 	return b
 }
 
+// mfaOff is the line of each test server's config that lets the tests
+// sign in as the built-in admin over HTTP Basic.
+const mfaOff = "  mfa_required: \"off\"\n"
+
+// mfaKnown records, for each binary, whether its config knows
+// auth.mfa_required: releases before 0.3.0 had no two-step sign-in and
+// refuse a config that names it.
+var mfaKnown sync.Map
+
+// fitConfig makes s's config one bin starts with, as an admin running an
+// older release next to a newer one would: auth.mfa_required only for a
+// version that knows it.
+func fitConfig(s *testServer, bin string) {
+	t := s.h.t
+	t.Helper()
+	known, ok := mfaKnown.Load(bin)
+	if !ok {
+		probe := filepath.Join(t.TempDir(), "probe.yaml")
+		if err := os.WriteFile(probe, []byte("auth:\n"+mfaOff), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := exec.Command(bin, "validate", "-c", probe).CombinedOutput()
+		known = !strings.Contains(string(out), "field mfa_required not found")
+		mfaKnown.Store(bin, known)
+	}
+	path := filepath.Join(s.dir, "signalith.yaml")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.Replace(string(b), mfaOff, "", 1)
+	if known.(bool) {
+		cfg = strings.Replace(cfg, "auth:\n", "auth:\n"+mfaOff, 1)
+	}
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // startBin runs the server on bin, as start does with this commit's
 // binary, and waits until it answers /readyz with 200.
 func startBin(s *testServer, bin string) {
@@ -80,6 +119,7 @@ func startBin(s *testServer, bin string) {
 		t.Fatal(err)
 	}
 	fmt.Fprintf(logf, "--- %s serve\n", bin)
+	fitConfig(s, bin)
 	cmd := exec.Command(bin, "serve", "-c", filepath.Join(s.dir, "signalith.yaml"))
 	cmd.Env = s.env()
 	cmd.Stdout, cmd.Stderr = logf, logf
@@ -151,6 +191,7 @@ func upgradeCheck(t *testing.T, s *testServer, bin string) (int, upgradeOutput, 
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	fitConfig(s, bin)
 	cmd := exec.CommandContext(ctx, bin, "cluster", "upgrade-check", "-c", filepath.Join(s.dir, "signalith.yaml"), "-json")
 	cmd.Env = s.env()
 	var stderr strings.Builder
@@ -382,20 +423,40 @@ func TestUpgradeRollingPair(t *testing.T) {
 
 	safeNext(a, "Upgrade siem-a next")
 	stopGraceful(a)
-	waitUntil(t, 90*time.Second, "siem-b takes over the jobs", func() bool { return h.leaseHolder() == "siem-b" })
-	startBin(a, b.next)
-	waitStandby(t, sb, a)
-	holders, worst := w.end()
+	if caps.level == 0 {
+		// A release from before the shared settings keeps the files the
+		// jobs use on each server, and this version's built-in detections
+		// differ from its own: the fingerprint guard keeps siem-b from
+		// taking the jobs over from it, so they pause until siem-a runs
+		// this version too.
+		t.Logf("prev %s: no shared settings, so siem-b does not take over from it; the jobs wait for siem-a", b.prevVersion)
+		startBin(a, b.next)
+		var l cluster.LeaseDoc
+		waitUntil(t, 3*time.Minute, "a server on the new version runs the jobs", func() bool {
+			var ok bool
+			l, ok = h.lease()
+			return ok && l.HolderVersion == b.nextVersion
+		})
+		_, worst := w.end()
+		if worst >= 3 {
+			t.Errorf("a page showed two servers running the jobs for %d seconds", worst)
+		}
+	} else {
+		waitUntil(t, 90*time.Second, "siem-b takes over the jobs", func() bool { return h.leaseHolder() == "siem-b" })
+		startBin(a, b.next)
+		waitStandby(t, sb, a)
+		holders, worst := w.end()
 
-	if len(holders) > 2 || (len(holders) == 2 && holders[1] != "siem-b") {
-		t.Errorf("the jobs moved more than once: %v", holders)
-	}
-	if worst >= 3 {
-		t.Errorf("a page showed two servers running the jobs for %d seconds", worst)
-	}
-	l, ok := h.lease()
-	if !ok || l.HolderVersion != b.nextVersion || l.HolderName != "siem-b" {
-		t.Errorf("lease after the upgrade: %+v, want siem-b on %s", l, b.nextVersion)
+		if len(holders) > 2 || (len(holders) == 2 && holders[1] != "siem-b") {
+			t.Errorf("the jobs moved more than once: %v", holders)
+		}
+		if worst >= 3 {
+			t.Errorf("a page showed two servers running the jobs for %d seconds", worst)
+		}
+		l, ok := h.lease()
+		if !ok || l.HolderVersion != b.nextVersion || l.HolderName != "siem-b" {
+			t.Errorf("lease after the upgrade: %+v, want siem-b on %s", l, b.nextVersion)
+		}
 	}
 	if v, ok := a.view(); !ok || len(v.runners()) != 1 {
 		t.Errorf("runners after the upgrade: %v", v.runners())
@@ -431,6 +492,7 @@ func TestUpgradeRollingPair(t *testing.T) {
 // clusterLevel is the cluster's level as bin's cluster status reads it.
 func clusterLevel(t *testing.T, s *testServer, bin string) int {
 	t.Helper()
+	fitConfig(s, bin)
 	cmd := exec.Command(bin, "cluster", "status", "-c", filepath.Join(s.dir, "signalith.yaml"), "-json")
 	cmd.Env = s.env()
 	out, err := cmd.Output()

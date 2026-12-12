@@ -29,10 +29,9 @@ Ideas and requests are welcome as
 :   A wipe-and-restore backup test in CI for Docker, Linux and Windows, and upgrade tests from
     every release of the past 90 days.
 
-**Proof**
-:   The maintainer's own always-on install running for 30 days with real Windows
-    computers, and a published false-positive rate for the starter rule set on a real
-    network.
+**A new look**
+:   The Instrument look on every screen, with the docs, website screenshots and videos,
+    and the Signalith Fundamentals course and final updated to match.
 
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
@@ -41,25 +40,19 @@ command.
 
 **Trust**
 
-- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)),
+- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
+  and the [December 2026 review](security-review-2026-12.md)),
   every high and critical finding fixed and retested, and the docs saying plainly that
   Signalith has not been independently audited. An independent audit comes after 1.0.
+- [ ] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
+  every fix it calls for in before the release.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
-- [ ] A code-signed Windows installer and agent (see the
-  [code signing policy](code-signing.md)).
 
 **Proof**
 
 - [x] A seven-day lab run, at small-team size and with three servers, that loses no
   accepted event, raises no late detection, and keeps disk and memory flat.
-- [ ] The maintainer's own always-on install running for 30 days with real Windows
-  computers, outside the lab.
-- [x] An [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
-  list where anyone running it can add themselves. Signalith never reports installs, so
-  this list is the only count, and outside installs are welcome but not required.
-- [ ] A published false-positive rate for the starter rule set on one real network, low
-  enough for one analyst to work through.
 
 **Easy to keep running**
 
@@ -70,14 +63,11 @@ command.
 
 **Easy to use**
 
-- [ ] Two or three people other than the maintainer get their first finding from their own
-  Windows computer within 30 minutes of opening [Getting started](getting-started.md).
+- [ ] The Instrument look on every screen of the web app.
+- [ ] The docs, website screenshots and videos, and the Signalith Fundamentals course and
+  final updated to match the new look.
 - [x] A README that fits on two screens, with upgrade notes in these docs
   ([Upgrading](upgrading.md)).
-
-**Releases**
-
-- [ ] Two releases in a row on a fixed two-week schedule, with no emergency patch.
 
 ## Not being added before 1.0 { #freeze }
 
@@ -94,8 +84,16 @@ land, and community contributions in these areas are welcome.
 ## Later <span class="sg-pill sg-pill--later">Exploring</span> { #later data-toc-label="Later" }
 
 **After 1.0**
-:   An independent security audit by people outside the project, and a second person
-    who reviews and merges changes.
+:   An independent security audit by people outside the project, a second person who
+    reviews and merges changes, the maintainer's own install running for 30 days with
+    real Windows computers, and first-time users timed from opening
+    [Getting started](getting-started.md) to their first finding. Signalith never
+    reports installs, so the
+    [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
+    list, where anyone running it can add themselves, is the only count. Also a
+    code-signed Windows installer and agent (see the [code signing policy](code-signing.md)),
+    a published false-positive rate for the starter rule set on a real network, and
+    releases on a fixed two-week schedule.
 
 **Features after 1.0**
 :   Mutual TLS for senders, per-tenant quotas and tenant removal, permissions on saved
@@ -122,6 +120,14 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.5.0**
+
+- The fixes from the [December 2026 security review](security-review-2026-12.md): firmer
+  limits on searches, dashboards, notebooks and intake, osquery results checked before they
+  are read, detections that no longer skip older matches, tenant switching only with an
+  admin's grant, and audited command-line actions. Search answers checked against Splunk's
+  documented examples, a [stability promise](stability.md) and an Upgrading page.
 
 **Released in 0.4.9**
 
