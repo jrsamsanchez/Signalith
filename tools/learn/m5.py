@@ -12,7 +12,7 @@ L1 = '\n'.join([
         'Close with a <b>disposition</b> (true positive, benign true positive, false positive or undetermined, from module 4). Signalith treats <b>Resolved</b> and <b>Closed</b> the same: both end the work, both count as done on dashboards and in retention, and either can be reopened. Many teams use Resolved for &ldquo;fixed&rdquo; and Closed for &ldquo;nothing to fix&rdquo;; pick one convention and write it down.',
     ]),
     p('Each finding has <b>due times</b> set by its urgency, for a first response and for resolving it, so the queue shows what is late. Triage is about order: the critical finding on a domain controller before the medium one on a test box, whatever arrived first.'),
-    shot('finding-detail', 'One finding opened: its title, severity and status, the host and account involved, the ATT&amp;CK technique, and the events that caused it.', 'One finding: what fired, on what, and the evidence.'),
+    shot('finding-detail', 'One finding opened on its Overview tab: the title, severity and status, the ATT&amp;CK technique, the triage fields, and the hosts and accounts involved. Tabs beside it hold the evidence and the activity.', 'One finding: what fired, on what, and where you triage it.'),
     p('Dispositions are not paperwork. They are how you, and the next analyst, learn which rules to trust and which to tune: a rule with fifty false positives a month needs work; a rule with fifty benign true positives needs an exception.'),
 ])
 

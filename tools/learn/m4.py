@@ -63,7 +63,7 @@ L5 = '\n'.join([
         ['<b>Run now</b>', 'One real run, now.', 'Yes, but never from sample data'],
     ]),
     p('So on the sample, <b>Backtest over 30 days</b> is how you prove a rule. Test will look at the last few minutes and find nothing; Run now and the schedule deliberately leave sample events out, so a rule you turn on today never raises a real finding from the sample. A good rule fires on the attack in a backtest, and stays quiet on the look-alikes: test that too.'),
-    shot('detection-backtest', 'A detection after a backtest over 30 days: a chart of when it would have fired and the number of findings.', 'A backtest shows what a detection would have raised.'),
+    shot('detection-backtest', 'The detection editor after a backtest over 30 days: a line saying how many findings it would have raised, a bar for each search, and below it the title, query and schedule of the rule.', 'A backtest shows what a detection would have raised.'),
     '      <h3>When one event is not enough</h3>',
     p('Some behaviour is two events together: an account created, then added to an admin group minutes later. Either alone is routine; together they are a classic way to keep access. <code>transaction</code> groups events that share field values within a time span:'),
     code(CORRELATE, 'Copy the correlation query'),
