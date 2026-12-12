@@ -21,7 +21,7 @@ the exact rows each one gives. It covers stats over missing values, multivalue f
 `join` and `transaction`.
 
 A third test takes its answers from Splunk's published search reference, not from Signalith.
-It runs 73 worked examples taken from that documentation's examples and stated rules, for
+It runs 75 worked examples taken from that documentation's examples and stated rules, for
 the commands and functions detections use most, and compares each result with the answer
 the documentation gives. Each test case names the documentation page it comes from. Every difference these tests found
 has been fixed or is listed under [Works differently](#works-differently). The answers come

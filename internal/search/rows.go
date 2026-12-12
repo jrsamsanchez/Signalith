@@ -600,8 +600,17 @@ func compareAs(as string, a, b any) int {
 		case okb:
 			return 1
 		}
-		if ia, ib, ok := bothAddrs(a, b); ok {
+		// IP addresses rank as a class between numbers and other
+		// text, so the order stays the same whatever the mix.
+		ia, oka := addrOf(a)
+		ib, okb := addrOf(b)
+		switch {
+		case oka && okb:
 			return ia.Compare(ib)
+		case oka:
+			return -1
+		case okb:
+			return 1
 		}
 	case "num":
 		fa, oka := asFloat(a)
@@ -629,20 +638,17 @@ func compareAs(as string, a, b any) int {
 	return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
 }
 
-// bothAddrs reads a and b as IP addresses, for sort; ok is false unless
-// both are one.
-func bothAddrs(a, b any) (netip.Addr, netip.Addr, bool) {
-	sa, oka := a.(string)
-	sb, okb := b.(string)
-	if !oka || !okb || !strings.ContainsAny(sa, ".:") || !strings.ContainsAny(sb, ".:") {
-		return netip.Addr{}, netip.Addr{}, false
+// addrOf reads v as an IP address, for sort.
+func addrOf(v any) (netip.Addr, bool) {
+	s, ok := v.(string)
+	if !ok || !strings.ContainsAny(s, ".:") {
+		return netip.Addr{}, false
 	}
-	ia, erra := netip.ParseAddr(strings.TrimSpace(sa))
-	ib, errb := netip.ParseAddr(strings.TrimSpace(sb))
-	if erra != nil || errb != nil {
-		return netip.Addr{}, netip.Addr{}, false
+	a, err := netip.ParseAddr(strings.TrimSpace(s))
+	if err != nil {
+		return netip.Addr{}, false
 	}
-	return ia.Unmap(), ib.Unmap(), true
+	return a.Unmap(), true
 }
 
 // regex reports whether a where clause's regular expression is found in
@@ -895,9 +901,12 @@ func (m *matcher) equals(v any, want string) bool {
 	if strings.Contains(want, "/") {
 		// An address range matches the addresses in it, as the search
 		// sent to OpenSearch does (cidrQuery): ip=10.0.0.0/8.
+		// A value that is not an address, such as a rule that holds the
+		// range itself, still matches it as text.
 		if p, err := netip.ParsePrefix(want); err == nil {
-			a, err := netip.ParseAddr(strings.TrimSpace(fmt.Sprint(v)))
-			return err == nil && p.Masked().Contains(a.Unmap())
+			if a, err := netip.ParseAddr(strings.TrimSpace(fmt.Sprint(v))); err == nil {
+				return p.Masked().Contains(a.Unmap())
+			}
 		}
 	}
 	if strings.ContainsAny(want, "*?") {
