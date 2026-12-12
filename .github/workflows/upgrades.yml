@@ -4,7 +4,8 @@ name: Upgrades
 # to this code on one OpenSearch (Mixed versions). Each upgrade must keep
 # the data, the config and the admin password, and end in the same secured
 # state as a new install. It runs once a week rather than on every change,
-# to spare the runners; pull requests that change these tests run it too.
+# to spare the runners, one test of each kind at a time; pull requests that
+# change these tests run it from the newest and the oldest release only.
 on:
   schedule:
     - cron: '23 7 * * 0'
@@ -50,6 +51,12 @@ jobs:
                  | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))]')
           echo "Releases since $since: $tags"
           [ "$tags" != "[]" ] || { echo "::error::No release in the past $DAYS days to upgrade from"; exit 1; }
+          # A pull request runs a smoke test only, from the newest and the
+          # oldest of them; the weekly run and a run by hand take them all.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            tags=$(echo "$tags" | jq -c '[first, last] | unique')
+            echo "Pull request: upgrades from $tags only"
+          fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
   # This code's packages, built and tested as on every change; the jobs
@@ -83,7 +90,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 1
       matrix:
         from: ${{ fromJSON(needs.releases.outputs.tags) }}
     name: docker (from ${{ matrix.from }})
@@ -116,7 +123,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 1
       matrix:
         from: ${{ fromJSON(needs.releases.outputs.tags) }}
     name: linux (from ${{ matrix.from }})
@@ -151,7 +158,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         from: ${{ fromJSON(needs.releases.outputs.tags) }}
     name: windows (from ${{ matrix.from }})
@@ -186,7 +193,7 @@ jobs:
     needs: releases
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         from: ${{ fromJSON(needs.releases.outputs.tags) }}
     uses: ./.github/workflows/mixed-version.yml
