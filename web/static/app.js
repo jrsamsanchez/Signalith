@@ -437,11 +437,11 @@ function setScope(m) {
   // Settings at the foot of the sidebar opens the first Settings page a
   // tenant user may open, as Server is the provider's.
   const first = [...document.querySelectorAll('#set-tabs .set-tab[data-page]')].find((t) => pageAllowed(t.dataset.page));
-  const home = document.querySelector('.nav__item[data-settings-home]');
-  if (first && home) {
+  document.querySelectorAll('[data-settings-home]').forEach((home) => {
+    if (!first) return;
     home.dataset.page = first.dataset.page;
     home.href = '#' + first.dataset.page;
-  }
+  });
 }
 // meReady resolves once api/me has answered (to null if it failed).
 // A server that could not check the session yet is asked again a few
@@ -539,11 +539,76 @@ function selectPage(name) {
     else a.removeAttribute('aria-current');
   });
   syncSettingsTabs(inSettings);
+  syncSections(name, group);
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name));
   $('crumb-group').textContent = group;
   $('crumb-page').textContent = title;
   document.title = title + ' · Signalith';
 }
+
+// syncSections marks the open section on the menu strip and the phone
+// tab bar, and shows the pages of that section as tabs above the page.
+// The tabs are copies of the section's items in the full list (#nav), so
+// role and scope rules hide the same ones.
+function syncSections(name, group) {
+  document.querySelectorAll('#rail .rail__item[data-section]').forEach((a) => {
+    if (a.dataset.section === group) a.setAttribute('aria-current', 'true');
+    else a.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('#tabbar .tabbar__item[data-page]').forEach((a) => {
+    if (a.dataset.page === name) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  const bar = $('sec-tabs');
+  const list = $('sec-tabs-list');
+  const g = [...document.querySelectorAll('#nav .nav__group:not(.nav__group--jump)')].find((x) => x.dataset.group === group);
+  const items = g ? [...g.querySelectorAll('.nav__item[data-page]')].filter((a) => pageAllowed(a.dataset.page)) : [];
+  if (list.dataset.group !== group) {
+    list.dataset.group = group;
+    list.replaceChildren(...items.map((a) => {
+      const tab = el('a', { class: 'sec-tab', href: '#' + a.dataset.page, 'data-page': a.dataset.page });
+      for (const k of ['minRole', 'providerOnly']) if (k in a.dataset) tab.dataset[k] = a.dataset[k];
+      const ic = a.querySelector('svg');
+      if (ic) tab.append(ic.cloneNode(true));
+      tab.append(el('span', {}, a.querySelector('span').textContent));
+      const count = a.querySelector('.nav__count');
+      if (count) tab.append(mirrorCount(count));
+      return tab;
+    }));
+  }
+  list.querySelectorAll('.sec-tab').forEach((t) => {
+    if (t.dataset.page === name) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
+  });
+  bar.classList.toggle('hidden', items.length < 2);
+  const cur = list.querySelector('.sec-tab[aria-current]');
+  if (cur && list.scrollWidth > list.clientWidth) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+// mirrorCount returns a count badge that follows another one (the full
+// list keeps the real counts, which other code updates by id).
+function mirrorCount(src) {
+  const copy = el('span', { class: 'nav__count', 'aria-hidden': 'true' });
+  const sync = () => {
+    copy.textContent = src.textContent;
+    copy.classList.toggle('hidden', src.classList.contains('hidden'));
+    if ('critical' in src.dataset) copy.dataset.critical = ''; else delete copy.dataset.critical;
+  };
+  sync();
+  new MutationObserver(sync).observe(src, { attributes: true, childList: true, characterData: true, subtree: true });
+  return copy;
+}
+// The strip's dots: criticals in the findings queue (Monitor) and things
+// to fix in Settings, following the counts in the full list.
+function watchRailDot(srcId, dotId, needCritical) {
+  const src = $(srcId);
+  const dot = $(dotId);
+  if (!src || !dot) return;
+  const sync = () => dot.classList.toggle('hidden', src.classList.contains('hidden') || !src.textContent.trim() || (needCritical && !('critical' in src.dataset)));
+  sync();
+  new MutationObserver(sync).observe(src, { attributes: true, childList: true, characterData: true, subtree: true });
+}
+watchRailDot('open-count', 'rail-dot-monitor', true);
+watchRailDot('settings-count', 'rail-dot-settings', false);
 
 // syncSettingsTabs shows the Settings tabs above a Settings page, when the
 // role may open more than one of them, and keeps the open one in view
@@ -655,7 +720,7 @@ function showPage(name, opts = {}) {
   selectPage(name);
   // Picking a page in the phone drawer: focus goes to the new page's title,
   // not to the drawer that just closed.
-  const fromDrawer = narrow.matches && appEl.hasAttribute('data-nav-open');
+  const fromDrawer = appEl.hasAttribute('data-nav-open');
   setNavOpen(false);
   if (fromDrawer) $('crumb-page').focus({ preventScroll: true });
   // Pages that keep what is open in the address (#cases?id=…) keep it.
@@ -727,7 +792,7 @@ document.addEventListener('click', (ev) => {
 // ---------- app shell: phone drawer ----------
 function setNavOpen(open) {
   appEl.toggleAttribute('data-nav-open', open);
-  $('nav-toggle').setAttribute('aria-expanded', String(open));
+  for (const id of ['nav-toggle', 'rail-all', 'tabbar-more']) $(id).setAttribute('aria-expanded', String(open));
   syncDrawer();
 }
 // Off screen, the closed drawer must not take keyboard focus; while it is
@@ -736,17 +801,24 @@ const mainEl = document.querySelector('.main');
 function syncDrawer() {
   const open = appEl.hasAttribute('data-nav-open');
   // an open slide-over inspector keeps the sidebar inert too (see below)
-  $('sidebar').inert = (narrow.matches && !open) || $('sidebar').hasAttribute('data-inspect-inert');
-  mainEl.inert = narrow.matches && open;
+  // The full list is a panel over the page at every width.
+  $('sidebar').inert = !open || $('sidebar').hasAttribute('data-inspect-inert');
+  mainEl.inert = open;
+  $('rail').inert = open;
 }
 $('crumb-page').tabIndex = -1;
-narrow.addEventListener('change', () => { if (!narrow.matches) setNavOpen(false); syncDrawer(); });
+narrow.addEventListener('change', syncDrawer);
 syncDrawer();
-$('nav-toggle').addEventListener('click', () => {
-  setNavOpen(true);
-  const here = document.querySelector('.nav__item[aria-current="page"]');
-  (here || $('jump')).focus();
-});
+// The menu button (phone top bar), All pages (menu strip) and More (phone
+// tab bar) open the full list with the jump box.
+let navOpener = 'nav-toggle';
+for (const id of ['nav-toggle', 'rail-all', 'tabbar-more']) {
+  $(id).addEventListener('click', () => {
+    navOpener = id;
+    setNavOpen(true);
+    $('jump').focus();
+  });
+}
 // The skip link moves focus to the page without changing the address,
 // which names the page.
 $('skip-link').addEventListener('click', (ev) => {
@@ -754,9 +826,15 @@ $('skip-link').addEventListener('click', (ev) => {
   $('content').focus();
 });
 
+// focusOpener puts focus back on whichever button opened the full list,
+// or on one that is shown at this width.
+function focusOpener() {
+  const b = [$(navOpener), $('rail-all'), $('nav-toggle'), $('tabbar-more')].find((x) => x && x.offsetParent);
+  if (b) b.focus();
+}
 document.querySelectorAll('[data-nav-close]').forEach((b) => b.addEventListener('click', () => {
   setNavOpen(false);
-  $('nav-toggle').focus();
+  focusOpener();
 }));
 // The scrim sits behind the drawer and behind slide-over inspectors
 // (.app[data-inspect]); clicking it closes both.
@@ -1008,7 +1086,10 @@ jump.addEventListener('keydown', (ev) => {
     if (first) { ev.preventDefault(); first.focus(); }
   } else if (ev.key === 'Escape') {
     ev.stopPropagation();
-    if (jump.value) clearJump(); else jump.blur();
+    // An empty box closes the All pages panel it opened with.
+    if (jump.value) clearJump();
+    else if (appEl.hasAttribute('data-nav-open')) { setNavOpen(false); focusOpener(); }
+    else jump.blur();
   }
 });
 // Up and Down move through the pages shown while something is typed; Up
@@ -1026,7 +1107,7 @@ $('nav').addEventListener('keydown', (ev) => {
 jump.addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== jump && !$('sidebar').contains(document.activeElement)) clearJump(); }, 150); });
 
 function focusJump() {
-  if (narrow.matches) setNavOpen(true);
+  setNavOpen(true);
   jump.focus();
   jump.select();
 }
@@ -1119,7 +1200,7 @@ document.addEventListener('keydown', (ev) => {
     menu.querySelector('summary').focus();
   } else if (appEl.hasAttribute('data-nav-open')) {
     setNavOpen(false);
-    $('nav-toggle').focus();
+    focusOpener();
   } else if (appEl.hasAttribute('data-inspect')) {
     appEl.removeAttribute('data-inspect');
   }
@@ -1263,6 +1344,7 @@ function renderHealthCard(h) {
     // A tenant's users get no word on the provider's server (api/health
     // gives them the version only), so there is no card to show.
     $('health-card').classList.add('hidden');
+    $('rail-health').classList.add('hidden');
     showVersion(h.version);
     return;
   }
@@ -1291,6 +1373,11 @@ function renderHealthCard(h) {
   }
   const pulse = $('health-pulse');
   if (state) pulse.dataset.state = state; else delete pulse.dataset.state;
+  const railPulse = $('rail-pulse');
+  if (state) railPulse.dataset.state = state; else delete railPulse.dataset.state;
+  $('rail-health').title = 'Health: ' + title;
+  $('rail-health').setAttribute('aria-label', 'Health: ' + title);
+  $('rail-health').classList.remove('hidden');
   $('health-title').textContent = title;
   // The counts are of events this server received since it started:
   // loaded sample data and events stored before a restart aren't in them.
@@ -5795,3 +5882,18 @@ function healthPageError(e) {
   loadFields();
   loadAskInfo();
 })();
+
+// ---------- app shell: the search line in the top bar ----------
+// Enter runs the query on the Search page, as typed there. An empty line
+// just opens Search with its query box focused.
+$('cmdline').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const box = $('cmdline-q');
+  const q = box.value.trim();
+  showPage('search');
+  if (!q) { queryBox.focus(); return; }
+  setQuery(q);
+  runSearch();
+  box.value = '';
+  box.blur();
+});

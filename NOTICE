@@ -6,12 +6,15 @@ This product includes data from MITRE ATT&CK® (https://attack.mitre.org),
 Corporation. Reproduced and distributed under the ATT&CK terms of use:
 https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
 
-The web UI bundles the Inter and JetBrains Mono typefaces, licensed under the
+The web UI bundles the Space Grotesk and JetBrains Mono typefaces, and the
+website bundles the Inter and JetBrains Mono typefaces, all licensed under the
 SIL Open Font License 1.1 (https://openfontlicense.org).
+Space Grotesk: Copyright 2020 The Space Grotesk Project Authors
+(https://github.com/floriankarsten/space-grotesk).
 Inter: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
 JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors
 (https://github.com/JetBrains/JetBrainsMono).
-Full license texts are in web/static/assets/licenses/.
+Full license texts are in web/static/assets/licenses/ and site/assets/fonts/.
 
 The web UI includes icons from Lucide (https://lucide.dev), Copyright (c) 2026
 Lucide Icons and Contributors, licensed under the ISC License. Some Lucide icons
