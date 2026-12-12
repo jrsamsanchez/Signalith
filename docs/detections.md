@@ -155,7 +155,10 @@ Rules of thumb:
   to 20 more searches: first leaving out the hosts or other groups (its `throttle`
   fields) it has already seen, so a flood from one source cannot hide another source's
   event, then paging through the rest. If matches are still unread after that, the run
-  is **Partial** as above and its note says how many it read.
+  is **Partial** as above and its note says how many it read. Paging orders events by
+  time only, so among many events with the same time one at the edge of a page can
+  be read twice or not at all; leaving out the groups already seen comes first so
+  that this matters only when that cannot help.
 - **Finding cap.** One run raises at most `detections.max_findings_per_run` findings
   (100 by default). They are taken host by host
   (the first `throttle` field): each host's first finding comes before any host's

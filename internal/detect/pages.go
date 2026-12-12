@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jrsamsanchez/signalith/internal/datamodel"
 	"github.com/jrsamsanchez/signalith/internal/ingest"
@@ -258,10 +259,18 @@ const (
 	maxNoteValue = 64
 )
 
+// clip cuts s to n characters and turns control characters, such as
+// line breaks, into spaces: the note reaches the audit log and alerts,
+// and a value a sender chose must not look like more lines there.
 func clip(s string, n int) string {
-	r := []rune(s)
+	r := []rune(strings.Map(func(c rune) rune {
+		if unicode.IsControl(c) || c == '\u2028' || c == '\u2029' {
+			return ' '
+		}
+		return c
+	}, s))
 	if len(r) <= n {
-		return s
+		return string(r)
 	}
 	return string(r[:n]) + "…"
 }

@@ -403,3 +403,14 @@ func TestListValuedGroupDoesNotEndTheRead(t *testing.T) {
 		t.Errorf("findings %d, note %q", len(res.Findings), res.Partial)
 	}
 }
+
+// A name in a capped run's note cannot add lines to the audit log or an
+// alert.
+func TestCappedNoteNamesAreOneLine(t *testing.T) {
+	if got := clip("a\nb\r\x1b[31mc\u2028d", 64); strings.ContainsAny(got, "\n\r\x1b\u2028") {
+		t.Errorf("%q", got)
+	}
+	if got := clip(strings.Repeat("x", 100), 64); len([]rune(got)) != 65 {
+		t.Errorf("%d runes", len([]rune(got)))
+	}
+}
