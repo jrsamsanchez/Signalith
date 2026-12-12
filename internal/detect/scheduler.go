@@ -1236,7 +1236,7 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 	window := throttleWindow(d)
 	slotted := !slot.IsZero()
 	seen := map[string]bool{}
-	for _, row := range rows {
+	for i, row := range rows {
 		if d.Suppressing(row, spec.at) != nil {
 			out.Suppressed++
 			continue
@@ -1256,6 +1256,10 @@ func (s *Scheduler) raise(ctx context.Context, d *Detection, spec runSpec, q *qu
 		// where the first one did.
 		if len(out.Findings)+out.Duplicates >= maxF || out.Risk >= maxF*4 {
 			out.Capped = true
+			// Say which groups the cap left unchecked, so the run is
+			// partial and they can be looked at (DATA-02).
+			delete(seen, key)
+			out.Partial = joinNotes(out.Partial, cappedNote(d, spec.at, rows[i:], seen, maxF, s.SampleMark))
 			break
 		}
 		if !s.allowed(ctx) {

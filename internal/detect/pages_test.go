@@ -43,9 +43,19 @@ func (s *pageStore) Search(_ context.Context, _ string, body map[string]any) (ma
 		}
 	}
 	sort.SliceStable(docs, func(i, j int) bool { return docs[i]["@timestamp"].(string) > docs[j]["@timestamp"].(string) })
+	from := 0
+	switch n := body["from"].(type) {
+	case int:
+		from = n
+	case float64:
+		from = int(n)
+	}
 	hits := []any{}
 	for i, d := range docs {
-		if i >= size {
+		if i < from {
+			continue
+		}
+		if i >= from+size {
 			break
 		}
 		hits = append(hits, map[string]any{"_index": "signalith-malware-x", "_source": d})
@@ -98,6 +108,11 @@ func dslMatch(q any, doc map[string]any) bool {
 					return false
 				}
 				a, b := fmt.Sprint(got), fmt.Sprint(want)
+				if len(a) > 8191 {
+					// The index template keeps no keyword over
+					// ignore_above: a term never matches it.
+					return false
+				}
 				if ci {
 					a, b = strings.ToLower(a), strings.ToLower(b)
 				}
@@ -225,14 +240,19 @@ func TestEventDetectionSaysWhenMatchesWereLeftUnread(t *testing.T) {
 		t.Errorf("%d searches, want %d", st.searches, 1+maxMorePages)
 	}
 
-	// A rule with no throttle fields cannot leave a group out: it says
-	// at once that it read only the newest page.
+	// A rule with no throttle fields pages through its events, and
+	// says so when they are more than its searches reach.
 	plain := *d
 	plain.Throttle.Fields = nil
 	st.searches = 0
 	res = runPages(t, &plain, st, at)
-	if !strings.Contains(res.Partial, "throttle fields") || st.searches != 1 {
+	if !strings.Contains(res.Partial, "20 more times") || st.searches != 1+maxMorePages {
 		t.Errorf("rule without throttle fields: %d searches, note %q", st.searches, res.Partial)
+	}
+	small := &pageStore{docs: st.docs[:301]}
+	res = runPages(t, &plain, small, at)
+	if res.Partial != "" || !raisedFor(res, "fileserver01") || small.searches != 4 {
+		t.Errorf("rule without throttle fields over 301 events: %d searches, note %q", small.searches, res.Partial)
 	}
 }
 
@@ -272,24 +292,30 @@ func TestLeftOutGroupsKeepLetterCase(t *testing.T) {
 }
 
 // P-02: a further search that would take more clauses than OpenSearch
-// allows is not sent; the run says why.
+// allows is not sent; the run pages on instead.
 func TestLeftOutGroupsStayInsideTheClauseLimit(t *testing.T) {
 	d := *ransomware(t)
 	d.Throttle.Fields = []string{"dest", "signature", "host", "action", "type", "category"}
 	at := time.Now().UTC().Truncate(time.Minute)
 	st := &pageStore{}
+	st.docs = append(st.docs, ransomwareEvent(at.Add(-9*time.Minute), "fileserver01", "Ransom:Win32/LockBit"))
 	for h := range 250 {
 		st.docs = append(st.docs, ransomwareEvent(at.Add(-8*time.Minute+time.Duration(h)*time.Millisecond), fmt.Sprintf("kiosk-%03d", h), "Ransom:Test/Eicar"))
 	}
 	res := runPages(t, &d, st, at)
-	if !strings.Contains(res.Partial, "clauses") {
+	// 251 hosts, one group each: every one is read, and the finding cap
+	// leaves 151 unchecked, which the run says.
+	if res.Results != len(st.docs) {
+		t.Errorf("read %d of %d events", res.Results, len(st.docs))
+	}
+	if !strings.Contains(res.Partial, "151 more groups were not checked") {
 		t.Errorf("note %q", res.Partial)
 	}
 }
 
 // P-03: a throttle field OpenSearch stores lowercased (a wildcard field)
-// cannot leave out one letter case of a value, so the run says it could
-// not read past the group rather than ending complete.
+// cannot leave out one letter case of a value exactly, so the run pages
+// past the group instead, and raises both.
 func TestFoldedThrottleFieldsAreNotLeftOut(t *testing.T) {
 	d := *ransomware(t)
 	d.Throttle.Fields = []string{"dest", "script_block_text"}
@@ -308,10 +334,72 @@ func TestFoldedThrottleFieldsAreNotLeftOut(t *testing.T) {
 		st.docs = append(st.docs, ev(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "CMD.EXE /C X"))
 	}
 	res := runPages(t, &d, st, at)
-	if !strings.Contains(res.Partial, "letter case") || st.searches != 1 {
-		t.Errorf("%d searches, note %q", st.searches, res.Partial)
+	if !raisedFor(res, "ws01") || len(res.Findings) != 2 || res.Partial != "" || st.searches != 2 {
+		t.Errorf("%d searches, %d findings, note %q", st.searches, len(res.Findings), res.Partial)
 	}
 	if !folded("dest.lc") || folded("dest") {
 		t.Error("folded copies")
+	}
+}
+
+// DATA-02 fix check F1: groups of one host cannot use up the run's
+// finding cap before another host's first group, and a run the cap cut
+// says which groups it left unchecked.
+func TestFindingCapIsFairAcrossHosts(t *testing.T) {
+	d := ransomware(t)
+	at := time.Now().UTC().Truncate(time.Minute)
+	for _, sigs := range []int{100, 201} {
+		st := &pageStore{}
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-4*time.Minute), "fileserver01", "Ransom:Win32/LockBit"))
+		for i := range sigs {
+			st.docs = append(st.docs, ransomwareEvent(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "kiosk-07", fmt.Sprintf("Ransom:Test/%03d", i)))
+		}
+		res := runPages(t, d, st, at)
+		if !raisedFor(res, "fileserver01") {
+			t.Errorf("%d signatures from one host: no finding for fileserver01 (findings %d, note %q)", sigs, len(res.Findings), res.Partial)
+		}
+		if !res.Capped || !strings.Contains(res.Partial, fmt.Sprintf("%d more groups were not checked, with dest kiosk-07", sigs+1-100)) {
+			t.Errorf("%d signatures: capped %v, note %q", sigs, res.Capped, res.Partial)
+		}
+	}
+}
+
+// F2: a group whose value the index cannot match (a keyword longer than
+// ignore_above) cannot be left out; the run pages past it.
+func TestUnmatchableGroupIsPagedPast(t *testing.T) {
+	d := ransomware(t)
+	at := time.Now().UTC().Truncate(time.Minute)
+	st := &pageStore{}
+	st.docs = append(st.docs, ransomwareEvent(at.Add(-4*time.Minute), "fileserver01", "Ransom:Win32/LockBit"))
+	long := strings.Repeat("x", 8192)
+	for i := range 250 {
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "kiosk-07", long))
+	}
+	res := runPages(t, d, st, at)
+	if !raisedFor(res, "fileserver01") || res.Partial != "" {
+		t.Errorf("findings %d, note %q", len(res.Findings), res.Partial)
+	}
+	// F5: an overlapping page adds no row twice.
+	if res.Results != len(st.docs) {
+		t.Errorf("read %d rows of %d events", res.Results, len(st.docs))
+	}
+}
+
+// F4: a row whose throttle field holds a list cannot be left out; the
+// run goes on past it.
+func TestListValuedGroupDoesNotEndTheRead(t *testing.T) {
+	d := ransomware(t)
+	at := time.Now().UTC().Truncate(time.Minute)
+	st := &pageStore{}
+	st.docs = append(st.docs, ransomwareEvent(at.Add(-4*time.Minute), "fileserver01", "Ransom:Win32/LockBit"))
+	for i := range 100 {
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "kiosk-07", "Ransom:Test/Eicar"))
+	}
+	listed := ransomwareEvent(at.Add(-time.Minute), "x", "Ransom:Test/Eicar")
+	listed["dest"] = []any{"a", "b"}
+	st.docs = append(st.docs, listed)
+	res := runPages(t, d, st, at)
+	if !raisedFor(res, "fileserver01") || res.Partial != "" {
+		t.Errorf("findings %d, note %q", len(res.Findings), res.Partial)
 	}
 }

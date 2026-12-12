@@ -5,6 +5,7 @@ package detect
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -21,7 +22,7 @@ import (
 // makes to look past the groups it has already seen (DATA-02).
 const maxMorePages = 20
 
-// maxLeftOut bounds the groups one further search leaves out, and
+// maxLeftOut bounds the groups a further search leaves out, and
 // maxClauses the clauses of that search as OpenSearch counts them (the
 // rule's own and the groups'), so it stays inside OpenSearch's limit
 // (1,024 on 2.17).
@@ -32,15 +33,21 @@ const (
 
 // executeAll runs a detection's search. An event detection (a search
 // with no commands after it) reads only the newest page of its matches,
-// so many events of one group, such as one host that sends the same
-// event again and again, could push another group's events off that
-// page and hide them (DATA-02). When more events matched than the page
-// holds, it searches again leaving out the groups (the detection's
-// throttle fields) it has already seen, until every group is seen, or
-// maxLeftOut groups or maxMorePages more searches are reached. It does not
-// stop at the run's finding cap: groups an earlier run raised are held by
-// their throttle and raise nothing, so they must not use up the cap.
-// The rows of every search are returned together, newest page first.
+// so many newer events could push another group's events off that page
+// and hide them (DATA-02). When more events matched than the page holds,
+// it reads on, up to maxMorePages more searches:
+//
+//   - First it searches again leaving out the groups (the detection's
+//     throttle fields, matched exactly) it has already seen, so a flood
+//     of one group, or of a few, costs one search each.
+//   - When that stops helping (no group it can leave out is new, a value
+//     cannot be matched exactly, too many groups or clauses), it pages
+//     on through the same search's events, newest first.
+//
+// Rows of every search are returned once each, ordered so that every
+// value of the first throttle field (the host, as a rule) comes before
+// any value's second group (fairOrder): the run's finding cap cannot be
+// used up by one host's groups before another host is reached.
 //
 // The note says when matches were left unread, so the run is marked
 // partial and the rule's health and the audit log show it rather than a
@@ -50,71 +57,213 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 	if err != nil || res.Kind != "events" || len(q.Commands) > 0 || res.Sampled > 0 || res.Matched <= int64(len(res.Rows)) {
 		return res, "", err
 	}
+	size := len(res.Rows)
+	rd := &pageReader{d: d, at: at, groups: map[string]bool{}, rows: map[string]bool{}}
+	res.Rows = rd.add(res.Rows)
 	unread := func(why string) string {
 		return fmt.Sprintf("the search matched %d events and the run read %d of them, newest first; %s", res.Matched, len(res.Rows), why)
 	}
-	if len(d.Throttle.Fields) == 0 {
-		return res, unread("give the rule throttle fields so a run can read past events of one group"), nil
+	own, ownFrom := q.Search, q.From
+	defer func() { q.Search, q.From = own, ownFrom }()
+	// last is how many events the current search has given so far; once
+	// paging, from is where the next page starts.
+	last, from, paging := size, 0, len(d.Throttle.Fields) == 0
+	if paging {
+		from = last
 	}
-	seen := map[string]bool{}
-	var leave []query.Expr
-	// note records the groups of rows; a group is left out of later
-	// searches only once a row of it was not suppressed, so suppressed
-	// events cannot hide others of their group.
-	note := func(rows []search.Row) (fresh int, ok bool) {
-		ok = true
-		for _, row := range rows {
-			if d.Suppressing(row, at) != nil {
-				continue
+	left := 0 // groups the current search leaves out
+	for n := 0; n < maxMorePages; n++ {
+		if !paging {
+			next, ok := s.leaveOut(rd, own, left)
+			if ok {
+				q.Search, left = next, len(rd.leave)
+			} else {
+				paging, from = true, last
 			}
-			key := GroupKey(d, row)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			fresh++
-			e, fine := groupExpr(d.Throttle.Fields, row)
-			if !fine {
-				ok = false
-				continue
-			}
-			leave = append(leave, e)
 		}
-		return fresh, ok
-	}
-	_, ok := note(res.Rows)
-	own := q.Search
-	defer func() { q.Search = own }()
-	for page := 0; ; page++ {
-		switch {
-		case !ok:
-			return res, unread("some of its throttle fields hold lists or objects, or are stored in one letter case, so a further search cannot leave out exactly the groups it saw"), nil
-		case len(leave) > maxLeftOut:
-			return res, unread(fmt.Sprintf("it saw %d groups, more than one further search can leave out", len(leave))), nil
-		case page >= maxMorePages:
-			return res, unread(fmt.Sprintf("it searched %d more times, leaving out the groups it had seen, and stopped there", maxMorePages)), nil
+		q.From = 0
+		if paging {
+			if from+size > search.MaxFromEvents {
+				return fairOrder(d, res), unread(fmt.Sprintf("it read %d events deep, as deep as one search goes", from)), nil
+			}
+			q.From = from
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, "", err
 		}
-		q.Search = andExpr(own, &query.Not{Child: &query.Or{Children: leave}})
-		if n, err := search.Clauses(q.Search); err == nil && n > maxClauses {
-			return res, unread(fmt.Sprintf("leaving out the %d groups it saw would take %d search clauses, more than one search may have", len(leave), n)), nil
-		}
 		more, err := s.Engine.Execute(ctx, q)
 		if err != nil {
-			return res, unread(fmt.Sprintf("a further search failed: %v", err)), nil
+			return fairOrder(d, res), unread(fmt.Sprintf("a further search failed: %v", err)), nil
 		}
-		res.Rows = append(res.Rows, more.Rows...)
-		if more.Matched <= int64(len(more.Rows)) {
-			return res, "", nil
+		kept := rd.add(more.Rows)
+		res.Rows = append(res.Rows, kept...)
+		if more.Matched <= int64(q.From+len(more.Rows)) {
+			return fairOrder(d, res), "", nil
 		}
-		fresh, fine := note(more.Rows)
-		ok = fine
-		if fresh == 0 {
-			return res, unread("a further search found no group it had not seen"), nil
+		if len(more.Rows) == 0 {
+			return fairOrder(d, res), unread("a further search returned no events"), nil
+		}
+		if paging {
+			if len(kept) == 0 {
+				// The page held only events read before: the
+				// search's order moved under it.
+				return fairOrder(d, res), unread("a further page held only events it had read"), nil
+			}
+			from += len(more.Rows)
+		} else {
+			last = len(more.Rows)
 		}
 	}
+	return fairOrder(d, res), unread(fmt.Sprintf("it searched %d more times and stopped there", maxMorePages)), nil
+}
+
+// leaveOut is the search that leaves out every group seen so far, and
+// whether it is worth running: it must leave out more groups than the
+// current search (left), and stay within maxLeftOut and maxClauses.
+func (s *Scheduler) leaveOut(rd *pageReader, own query.Expr, left int) (query.Expr, bool) {
+	if len(rd.leave) <= left || len(rd.leave) > maxLeftOut {
+		return nil, false
+	}
+	next := andExpr(own, &query.Not{Child: &query.Or{Children: rd.leave}})
+	if n, err := search.Clauses(next); err != nil || n > maxClauses {
+		return nil, false
+	}
+	return next, true
+}
+
+// pageReader keeps what a run has read across its searches.
+type pageReader struct {
+	d  *Detection
+	at time.Time
+	// groups are the group keys seen; leave, the groups a search can
+	// leave out exactly; rows, the events read (by content), so a page
+	// that overlaps another adds nothing twice.
+	groups map[string]bool
+	leave  []query.Expr
+	rows   map[string]bool
+}
+
+// add keeps the rows not read before, and notes their groups. A group is
+// left out of later searches only once a row of it was not suppressed,
+// so suppressed events cannot hide others of their group; one whose
+// values cannot be matched exactly (a list, a field stored lowercased)
+// is never left out, and paging reads past it.
+func (r *pageReader) add(rows []search.Row) (kept []search.Row) {
+	for _, row := range rows {
+		b, _ := json.Marshal(row)
+		sum := sha256.Sum256(b)
+		id := string(sum[:])
+		if r.rows[id] {
+			continue
+		}
+		r.rows[id] = true
+		kept = append(kept, row)
+		if r.d.Suppressing(row, r.at) != nil {
+			continue
+		}
+		key := GroupKey(r.d, row)
+		if r.groups[key] {
+			continue
+		}
+		r.groups[key] = true
+		if e, ok := groupExpr(r.d.Throttle.Fields, row); ok {
+			r.leave = append(r.leave, e)
+		}
+	}
+	return kept
+}
+
+// fairOrder orders res's rows so that the first group of every value of
+// the detection's first throttle field comes before the second group of
+// any, and so on; rows of one group stay together, newest first. The
+// order depends only on the rows, so a run of the same slot again goes
+// the same way.
+func fairOrder(d *Detection, res *search.Result) *search.Result {
+	if len(d.Throttle.Fields) == 0 {
+		return res
+	}
+	first := d.Throttle.Fields[0]
+	type group struct{ rows []search.Row }
+	byKey := map[string]*group{}
+	byHost := map[string][]*group{}
+	var hosts []string
+	for _, row := range res.Rows {
+		key := GroupKey(d, row)
+		g := byKey[key]
+		if g == nil {
+			g = &group{}
+			byKey[key] = g
+			h := fmt.Sprint(row[first])
+			if _, ok := byHost[h]; !ok {
+				hosts = append(hosts, h)
+			}
+			byHost[h] = append(byHost[h], g)
+		}
+		g.rows = append(g.rows, row)
+	}
+	out := make([]search.Row, 0, len(res.Rows))
+	for round := 0; len(out) < len(res.Rows); round++ {
+		for _, h := range hosts {
+			if gs := byHost[h]; round < len(gs) {
+				out = append(out, gs[round].rows...)
+			}
+		}
+	}
+	res.Rows = out
+	return res
+}
+
+// cappedNote says how many groups the run's finding cap left unchecked,
+// and names the first few by their first throttle field (or dest).
+func cappedNote(d *Detection, at time.Time, rest []search.Row, seen map[string]bool, maxF int, mark string) string {
+	field := "dest"
+	if len(d.Throttle.Fields) > 0 {
+		field = d.Throttle.Fields[0]
+	}
+	left := map[string]bool{}
+	var names []string
+	named := map[string]bool{}
+	for _, row := range rest {
+		if d.Suppressing(row, at) != nil {
+			continue
+		}
+		key := GroupKey(d, row)
+		if mark != "" {
+			key = sampleGroupKey(key, mark)
+		}
+		if seen[key] || left[key] {
+			continue
+		}
+		left[key] = true
+		v := fmt.Sprint(row[field])
+		if row[field] == nil {
+			v = "(none)"
+		}
+		v = clip(v, maxNoteValue)
+		if !named[v] && len(names) < maxNoteNames {
+			named[v] = true
+			names = append(names, v)
+		}
+	}
+	if len(left) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the run raised the most findings one run may (%d), and %d more groups were not checked, with %s %s",
+		maxF, len(left), field, strings.Join(names, ", "))
+}
+
+// maxNoteNames and maxNoteValue bound what a capped run's note names.
+const (
+	maxNoteNames = 10
+	maxNoteValue = 64
+)
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // groupExpr matches the events of a row's group: every throttle field

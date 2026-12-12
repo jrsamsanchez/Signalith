@@ -45,6 +45,13 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		evs = append(evs, ingest.Event{Time: at.Add(-5*time.Minute + time.Duration(i)*200*time.Millisecond), Model: "Other",
 			Fields: map[string]any{"marker": "bury", "host": "KIOSK-07", "signature": "Eicar"}})
 	}
+	// A signature longer than the index keeps as a keyword: its group
+	// cannot be left out, so the run pages past it.
+	long := strings.Repeat("x", 9000)
+	for i := range 150 {
+		evs = append(evs, ingest.Event{Time: at.Add(-4*time.Minute + time.Duration(i)*100*time.Millisecond), Model: "Other",
+			Fields: map[string]any{"marker": "bury", "host": "kiosk-long", "signature": long}})
+	}
 	// A host named "*" may leave out only its own events.
 	for i := range 120 {
 		evs = append(evs, ingest.Event{Time: at.Add(-90*time.Second + time.Duration(i)*time.Millisecond*100), Model: "Other",
@@ -67,7 +74,7 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		titles = append(titles, f.Title)
 	}
 	got := strings.Join(titles, " | ")
-	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on kiosk-07", "Threat on *"} {
+	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on kiosk-07", "Threat on kiosk-long", "Threat on *"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no finding %q; findings: %s", want, got)
 		}
@@ -78,8 +85,8 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 }
 
 // A throttle field OpenSearch stores lowercased (a wildcard field) folds
-// letter case even in a term, so a run must never end complete with a
-// group that differs only in case missing.
+// letter case even in a term, so its groups are not left out: the run
+// pages past them and raises a group that differs only in case.
 func TestEventDetectionNeverMissesAFoldedGroupSilently(t *testing.T) {
 	cl, eng, prefix := setup(t)
 	ctx := context.Background()
@@ -118,7 +125,7 @@ func TestEventDetectionNeverMissesAFoldedGroupSilently(t *testing.T) {
 			both++
 		}
 	}
-	if both < 2 && res.Partial == "" {
-		t.Errorf("a group differing only in case was missed and the run looks complete (%d findings)", len(res.Findings))
+	if both != 2 || res.Partial != "" {
+		t.Errorf("groups differing only in case: %d of 2 raised, note %q", both, res.Partial)
 	}
 }

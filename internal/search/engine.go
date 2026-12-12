@@ -802,8 +802,16 @@ func (e *Engine) compilePlan(q *query.Query, whole bool) (*Plan, error) {
 	}
 	body["size"] = size
 	body["sort"] = []any{map[string]any{TimeField: map[string]any{"order": "desc", "unmapped_type": "date"}}}
+	if q.From > 0 && len(cmds) == 0 && !summed {
+		// OpenSearch answers at most MaxFromEvents events deep.
+		body["from"] = min(q.From, MaxFromEvents-size)
+	}
 	return p, nil
 }
+
+// MaxFromEvents is how deep into a search's events OpenSearch answers
+// (index.max_result_window).
+const MaxFromEvents = 10000
 
 // needsAllEvents reports whether later commands look at the whole event set
 // (sorting, filtering, aggregating, totalling or reshaping), not just the

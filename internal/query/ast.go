@@ -36,6 +36,10 @@ type Query struct {
 	// one search need more than an analyst's search. Set by callers,
 	// not parsed.
 	MaxRows int
+	// From skips that many of the newest events of a plain event
+	// search (one with no commands): a detection reads past its first
+	// page this way. Set by callers, not parsed.
+	From int
 }
 
 // Expr is a boolean filter expression.
