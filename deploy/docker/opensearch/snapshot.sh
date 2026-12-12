@@ -55,7 +55,7 @@ api() {
 # repository registers the snapshots folder with OpenSearch, which it
 # needs once (after a restore of a new install too).
 repository() {
-	[ -w "$location" ] || fail "OpenSearch cannot write to $location. Give it the folder: docker compose -f deploy/docker/docker-compose.yml exec -u 0 opensearch chown -R 1000:1000 $location"
+	[ -w "$location" ] || fail "OpenSearch cannot write to $location. Give it the folder: docker run --rm -v docker_opensearch-snapshots:/volume busybox chown -R 1000:1000 /volume (docs/backup.md)"
 	api PUT "/_snapshot/$repo" "{\"type\":\"fs\",\"settings\":{\"location\":\"$location\"}}" >/dev/null
 }
 

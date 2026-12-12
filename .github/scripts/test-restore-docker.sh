@@ -80,8 +80,7 @@ running)
   $COMPOSE up -d
   ready
   $COMPOSE stop signalith
-  $COMPOSE cp ./opensearch-snapshots/. opensearch:/usr/share/opensearch/snapshots/
-  $COMPOSE exec -T -u 0 opensearch chown -R 1000:1000 /usr/share/opensearch/snapshots
+  docker run --rm -v docker_opensearch-snapshots:/volume -v "${PWD}/opensearch-snapshots:/backup:ro" busybox sh -c "cp -r /backup/. /volume/ && chown -R 1000:1000 /volume"
   $COMPOSE exec -T opensearch sh snapshot.sh list | tee "$work/list.txt"
   name=$(awk 'NR > 1 && $2 == "SUCCESS" { n = $1 } END { print n }' "$work/list.txt")
   [ -n "$name" ] || { echo "no snapshot listed"; exit 1; }

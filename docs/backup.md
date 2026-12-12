@@ -132,8 +132,7 @@ of these work in PowerShell too):
 
 ```sh
 docker compose -f deploy/docker/docker-compose.yml stop signalith
-docker compose -f deploy/docker/docker-compose.yml cp ./opensearch-snapshots/. opensearch:/usr/share/opensearch/snapshots/
-docker compose -f deploy/docker/docker-compose.yml exec -u 0 opensearch chown -R 1000:1000 /usr/share/opensearch/snapshots
+docker run --rm -v docker_opensearch-snapshots:/volume -v "${PWD}/opensearch-snapshots:/backup:ro" busybox sh -c "cp -r /backup/. /volume/ && chown -R 1000:1000 /volume"
 docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh list
 docker compose -f deploy/docker/docker-compose.yml exec opensearch sh snapshot.sh restore <name>
 docker compose -f deploy/docker/docker-compose.yml run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER -v "${PWD}:/backup" signalith restore -yes -master-key /backup/signalith-backup.master-key.zip /backup/signalith-backup.zip
@@ -144,6 +143,9 @@ docker compose -f deploy/docker/docker-compose.yml exec signalith signalith clus
 Run the `-f` paths from your Signalith folder, or give the full path to
 `docker-compose.yml`. What to expect:
 
+- The `docker run` line copies the snapshots into the `opensearch-snapshots` volume and
+  gives them to OpenSearch's user (1000). As in [Copy the volumes](#copy-the-volumes), use
+  the volume name `docker volume ls` shows if it does not start with `docker_`.
 - `snapshot.sh restore` replaces the days and indices the snapshot holds and keeps
   newer ones, so events that arrived after the snapshot stay.
 - `signalith restore` puts back the master key, the cluster key, the HTTPS certificate
