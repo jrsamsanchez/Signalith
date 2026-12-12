@@ -52,6 +52,13 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		evs = append(evs, ingest.Event{Time: at.Add(-4*time.Minute + time.Duration(i)*100*time.Millisecond), Model: "Other",
 			Fields: map[string]any{"marker": "bury", "host": "kiosk-long", "signature": long}})
 	}
+	// Events of the same time as the real one, of a group that cannot be
+	// left out: paging orders them by time alone.
+	tie := at.Add(-6 * time.Minute)
+	for range 300 {
+		evs = append(evs, ingest.Event{Time: tie, Model: "Other",
+			Fields: map[string]any{"marker": "bury", "host": "kiosk-tie", "signature": long}})
+	}
 	// A host named "*" may leave out only its own events.
 	for i := range 120 {
 		evs = append(evs, ingest.Event{Time: at.Add(-90*time.Second + time.Duration(i)*time.Millisecond*100), Model: "Other",
@@ -74,7 +81,7 @@ func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
 		titles = append(titles, f.Title)
 	}
 	got := strings.Join(titles, " | ")
-	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on kiosk-07", "Threat on kiosk-long", "Threat on *"} {
+	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on kiosk-07", "Threat on kiosk-long", "Threat on kiosk-tie", "Threat on *"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no finding %q; findings: %s", want, got)
 		}

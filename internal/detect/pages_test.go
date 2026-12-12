@@ -6,6 +6,7 @@ package detect
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"sort"
 	"strings"
 	"testing"
@@ -22,6 +23,9 @@ import (
 type pageStore struct {
 	docs     []map[string]any
 	searches int
+	// shuffle orders events of the same time differently in each
+	// search, as shard copies and segment merges may.
+	shuffle bool
 }
 
 func (s *pageStore) Search(_ context.Context, _ string, body map[string]any) (map[string]any, error) {
@@ -43,6 +47,17 @@ func (s *pageStore) Search(_ context.Context, _ string, body map[string]any) (ma
 		}
 	}
 	sort.SliceStable(docs, func(i, j int) bool { return docs[i]["@timestamp"].(string) > docs[j]["@timestamp"].(string) })
+	if s.shuffle {
+		r := rand.New(rand.NewPCG(uint64(s.searches), 7))
+		for i := 0; i < len(docs); {
+			j := i
+			for j < len(docs) && docs[j]["@timestamp"] == docs[i]["@timestamp"] {
+				j++
+			}
+			r.Shuffle(j-i, func(a, b int) { docs[i+a], docs[i+b] = docs[i+b], docs[i+a] })
+			i = j
+		}
+	}
 	from := 0
 	switch n := body["from"].(type) {
 	case int:
@@ -58,7 +73,7 @@ func (s *pageStore) Search(_ context.Context, _ string, body map[string]any) (ma
 		if i >= from+size {
 			break
 		}
-		hits = append(hits, map[string]any{"_index": "signalith-malware-x", "_source": d})
+		hits = append(hits, map[string]any{"_index": "signalith-malware-x", "_id": fmt.Sprintf("%p", d), "_source": d})
 	}
 	return map[string]any{"hits": map[string]any{"total": map[string]any{"value": float64(len(docs)), "relation": "eq"}, "hits": hits}}, nil
 }
@@ -412,5 +427,67 @@ func TestCappedNoteNamesAreOneLine(t *testing.T) {
 	}
 	if got := clip(strings.Repeat("x", 100), 64); len([]rune(got)) != 65 {
 		t.Errorf("%d runes", len([]rune(got)))
+	}
+}
+
+// Fix check round 2, F1: when events of the same time come back in a
+// different order from page to page, paging can read some twice and miss
+// others. The run must never then say it read everything.
+func TestPagingNeverEndsCompleteWithEventsUnread(t *testing.T) {
+	d := ransomware(t)
+	at := time.Now().UTC().Truncate(time.Minute)
+	ts := at.Add(-4 * time.Minute)
+	long := strings.Repeat("x", 8192)
+	for _, n := range []int{150, 600} {
+		for seed := range 20 {
+			st := &pageStore{shuffle: true, searches: seed * 1000}
+			st.docs = append(st.docs, ransomwareEvent(ts, "fileserver01", "Ransom:Win32/LockBit"))
+			for range n {
+				// Identical events: only their IDs tell them apart.
+				st.docs = append(st.docs, ransomwareEvent(ts, "kiosk-07", long))
+			}
+			res := runPages(t, d, st, at)
+			if !raisedFor(res, "fileserver01") && res.Partial == "" {
+				t.Errorf("%d events, seed %d: fileserver01 missed and the run looks complete (read %d)", n, seed, res.Results)
+			}
+		}
+	}
+}
+
+// F2: a group that cannot be left out filling every page must not use up
+// the search budget one new group at a time.
+func TestUnmatchableFloodSwitchesToPaging(t *testing.T) {
+	d := ransomware(t)
+	at := time.Now().UTC().Truncate(time.Minute)
+	st := &pageStore{}
+	st.docs = append(st.docs, ransomwareEvent(at.Add(-9*time.Minute), "fileserver01", "Ransom:Win32/LockBit"))
+	for i := range 21 {
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-8*time.Minute+time.Duration(i)*time.Millisecond), fmt.Sprintf("small-%02d", i), "Ransom:Test/Eicar"))
+	}
+	long := strings.Repeat("x", 8192)
+	for i := range 99 {
+		st.docs = append(st.docs, ransomwareEvent(at.Add(-3*time.Minute+time.Duration(i)*time.Millisecond), "kiosk-07", long))
+	}
+	res := runPages(t, d, st, at)
+	if !raisedFor(res, "fileserver01") || res.Partial != "" || st.searches > 4 {
+		t.Errorf("%d searches, findings %d, note %q", st.searches, len(res.Findings), res.Partial)
+	}
+}
+
+// The cap is shared by host even when the rule's first throttle field is
+// another one.
+func TestFairFieldPrefersTheHost(t *testing.T) {
+	for _, c := range []struct {
+		fields []string
+		want   string
+	}{
+		{[]string{"object", "dest"}, "dest"},
+		{[]string{"src_user", "host", "process"}, "host"},
+		{[]string{"cve"}, "cve"},
+		{nil, "dest"},
+	} {
+		if got := fairField(&Detection{Throttle: Throttle{Fields: c.fields}}); got != c.want {
+			t.Errorf("%v: %q", c.fields, got)
+		}
 	}
 }

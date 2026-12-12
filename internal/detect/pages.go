@@ -46,7 +46,7 @@ const (
 //     on through the same search's events, newest first.
 //
 // Rows of every search are returned once each, ordered so that every
-// value of the first throttle field (the host, as a rule) comes before
+// host (fairField) comes before
 // any value's second group (fairOrder): the run's finding cap cannot be
 // used up by one host's groups before another host is reached.
 //
@@ -60,7 +60,9 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 	}
 	size := len(res.Rows)
 	rd := &pageReader{d: d, at: at, groups: map[string]bool{}, rows: map[string]bool{}}
-	res.Rows = rd.add(res.Rows)
+	// cur holds the events the current search has given, by content.
+	cur := map[string]bool{}
+	res.Rows = rd.add(res, cur)
 	unread := func(why string) string {
 		return fmt.Sprintf("the search matched %d events and the run read %d of them, newest first; %s", res.Matched, len(res.Rows), why)
 	}
@@ -78,6 +80,7 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 			next, ok := s.leaveOut(rd, own, left)
 			if ok {
 				q.Search, left = next, len(rd.leave)
+				cur = map[string]bool{}
 			} else {
 				paging, from = true, last
 			}
@@ -96,9 +99,15 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 		if err != nil {
 			return fairOrder(d, res), unread(fmt.Sprintf("a further search failed: %v", err)), nil
 		}
-		kept := rd.add(more.Rows)
+		kept := rd.add(more, cur)
 		res.Rows = append(res.Rows, kept...)
 		if more.Matched <= int64(q.From+len(more.Rows)) {
+			if paging && int64(len(cur)) < more.Matched {
+				// Pages are in time order only: among events of the
+				// same time, some may have moved between pages and
+				// been read twice while others were not read.
+				return fairOrder(d, res), unread(fmt.Sprintf("paging read %d different events of the %d its search matched; events of the same time can move between pages", len(cur), more.Matched)), nil
+			}
 			return fairOrder(d, res), "", nil
 		}
 		if len(more.Rows) == 0 {
@@ -113,6 +122,12 @@ func (s *Scheduler) executeAll(ctx context.Context, d *Detection, q *query.Query
 			from += len(more.Rows)
 		} else {
 			last = len(more.Rows)
+			if len(kept) < len(more.Rows) {
+				// The search gave events read before: a group it
+				// cannot leave out fills its pages, so leaving out
+				// more groups no longer pays. Page on instead.
+				paging, from = true, last
+			}
 		}
 	}
 	return fairOrder(d, res), unread(fmt.Sprintf("it searched %d more times and stopped there", maxMorePages)), nil
@@ -137,7 +152,7 @@ type pageReader struct {
 	d  *Detection
 	at time.Time
 	// groups are the group keys seen; leave, the groups a search can
-	// leave out exactly; rows, the events read (by content), so a page
+	// leave out exactly; rows, the events read (by index and ID), so a page
 	// that overlaps another adds nothing twice.
 	groups map[string]bool
 	leave  []query.Expr
@@ -149,11 +164,23 @@ type pageReader struct {
 // so suppressed events cannot hide others of their group; one whose
 // values cannot be matched exactly (a list, a field stored lowercased)
 // is never left out, and paging reads past it.
-func (r *pageReader) add(rows []search.Row) (kept []search.Row) {
-	for _, row := range rows {
-		b, _ := json.Marshal(row)
-		sum := sha256.Sum256(b)
-		id := string(sum[:])
+func (r *pageReader) add(res *search.Result, cur map[string]bool) (kept []search.Row) {
+	rows := res.Rows
+	ids := res.IDs
+	if len(ids) != len(rows) {
+		ids = nil
+	}
+	for i, row := range rows {
+		var id string
+		if ids != nil {
+			id = "id\x00" + ids[i]
+		} else {
+			// No IDs: by content, so identical events count once.
+			b, _ := json.Marshal(row)
+			sum := sha256.Sum256(b)
+			id = string(sum[:])
+		}
+		cur[id] = true
 		if r.rows[id] {
 			continue
 		}
@@ -174,8 +201,24 @@ func (r *pageReader) add(rows []search.Row) (kept []search.Row) {
 	return kept
 }
 
+// fairField is the throttle field the finding cap is shared by: dest or
+// host when the rule throttles on one, else its first throttle field.
+func fairField(d *Detection) string {
+	for _, want := range []string{"dest", "host"} {
+		for _, f := range d.Throttle.Fields {
+			if f == want {
+				return f
+			}
+		}
+	}
+	if len(d.Throttle.Fields) > 0 {
+		return d.Throttle.Fields[0]
+	}
+	return "dest"
+}
+
 // fairOrder orders res's rows so that the first group of every value of
-// the detection's first throttle field comes before the second group of
+// the detection's fairField comes before the second group of
 // any, and so on; rows of one group stay together, newest first. The
 // order depends only on the rows, so a run of the same slot again goes
 // the same way.
@@ -183,7 +226,7 @@ func fairOrder(d *Detection, res *search.Result) *search.Result {
 	if len(d.Throttle.Fields) == 0 {
 		return res
 	}
-	first := d.Throttle.Fields[0]
+	first := fairField(d)
 	type group struct{ rows []search.Row }
 	byKey := map[string]*group{}
 	byHost := map[string][]*group{}
@@ -215,12 +258,9 @@ func fairOrder(d *Detection, res *search.Result) *search.Result {
 }
 
 // cappedNote says how many groups the run's finding cap left unchecked,
-// and names the first few by their first throttle field (or dest).
+// and names the first few by their host (fairField).
 func cappedNote(d *Detection, at time.Time, rest []search.Row, seen map[string]bool, maxF int, mark string) string {
-	field := "dest"
-	if len(d.Throttle.Fields) > 0 {
-		field = d.Throttle.Fields[0]
-	}
+	field := fairField(d)
 	left := map[string]bool{}
 	var names []string
 	named := map[string]bool{}
