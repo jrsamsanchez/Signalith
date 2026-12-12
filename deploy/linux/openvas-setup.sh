@@ -19,8 +19,12 @@
 #   - gives gvmd's socket and that file to Signalith with a systemd
 #     drop-in (signalith.service.d/openvas.conf), and restarts Signalith.
 #
-# Run it again to move to Greenbone's newest images. To take OpenVAS
-# away again:
+# It records the exact image (digest) of each Greenbone tag it runs in
+# /var/lib/signalith-openvas/images.lock. Run it again with -update to
+# move to Greenbone's newest images: without -update, a run that finds
+# different images lists them and stops before starting any, so new
+# images never replace the ones you checked without you asking. To take
+# OpenVAS away again:
 #
 #   sudo sh /usr/share/signalith/openvas/setup.sh -remove
 #
@@ -72,7 +76,12 @@ if [ "${1:-}" = "-remove" ]; then
   echo "and then: rm -r $state"
   exit 0
 fi
-[ $# -eq 0 ] || die "usage: $0 [-remove]"
+update=false
+if [ "${1:-}" = "-update" ]; then
+  update=true
+  shift
+fi
+[ $# -eq 0 ] || die "usage: $0 [-update | -remove]"
 
 # Only root and Signalith's group may look inside; gvmd (uid 1001 in its
 # container) writes its socket and lock files in gvmd/.
@@ -82,6 +91,23 @@ install -d -m 0750 -o root -g "$(id -g "$user")" "$state/login"
 
 echo "Downloading Greenbone's images (several GB; if it stops on one image for more than about 10 minutes, press Ctrl+C and run this again: it continues)."
 compose pull --quiet
+
+# The exact image of each tag, as pulled now, against the ones recorded
+# when Greenbone was last started here (PLAT-03).
+lock=$state/images.lock
+now=$(compose config --images | sort -u | while read -r img; do
+  printf '%s %s\n' "$img" "$(docker image inspect --format '{{index .RepoDigests 0}}' "$img" 2>/dev/null || echo unknown)"
+done)
+if [ -s "$lock" ] && [ "$now" != "$(cat "$lock")" ]; then
+  echo "Greenbone's images changed since they were last started here (< before, > now):"
+  printf '%s\n' "$now" | diff "$lock" - | grep '^[<>]' || true
+  if [ "$update" != true ]; then
+    die "nothing was changed. To move to these images, run: sudo sh $0 -update"
+  fi
+fi
+printf '%s\n' "$now" >"$lock.new"
+chmod 0644 "$lock.new"
+mv -f "$lock.new" "$lock"
 echo "Starting Greenbone and making Signalith's login."
 compose up -d
 
