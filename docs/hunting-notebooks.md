@@ -2,7 +2,7 @@
 
 A hunting notebook is a saved hunt: notes and searches in order, each search
 with what it found the last time it ran, tagged with the ATT&CK techniques the
-hunt looks for. Open **Hunting notebooks** under **Hunt** in the sidebar.
+hunt looks for. Choose **Hunt** on the menu strip, then the **Hunting notebooks** tab.
 
 Use one to write down a hypothesis, test it with a few searches, keep what you
 found, and hand the whole thing to a teammate or an investigation.
