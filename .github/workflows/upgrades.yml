@@ -1,0 +1,201 @@
+name: Upgrades
+# Upgrades to this code from every release of the past 90 days: the Docker
+# quick start, the .deb, the .rpm and the .msi, and each release running next
+# to this code on one OpenSearch (Mixed versions). Each upgrade must keep
+# the data, the config and the admin password, and end in the same secured
+# state as a new install. It runs once a week rather than on every change,
+# to spare the runners, one test of each kind at a time; pull requests that
+# change these tests run it from the newest and the oldest release only.
+on:
+  schedule:
+    - cron: '23 7 * * 0'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Upgrade from every release published in this many days
+        required: false
+        default: '90'
+  pull_request:
+    paths:
+      - .github/workflows/upgrades.yml
+      - .github/scripts/test-deb.sh
+      - .github/scripts/test-rpm.sh
+      - .github/scripts/test-msi.ps1
+      - .github/scripts/test-docker-upgrade.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrades-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tags: ${{ steps.list.outputs.tags }}
+    steps:
+      - id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Passed through the environment and checked: a whole number.
+          DAYS: ${{ inputs.days || '90' }}
+        run: |
+          printf '%s' "$DAYS" | grep -Eqx '[0-9]{1,4}' || { echo "::error::days must be a whole number"; exit 1; }
+          since=$(date -u -d "$DAYS days ago" +%Y-%m-%dT%H:%M:%SZ)
+          # Published releases only (not drafts or pre-releases), newest first.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -c --arg since "$since" '
+            [.[] | select(.draft == false and .prerelease == false and .published_at >= $since)
+                 | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))]')
+          echo "Releases since $since: $tags"
+          [ "$tags" != "[]" ] || { echo "::error::No release in the past $DAYS days to upgrade from"; exit 1; }
+          # A pull request runs a smoke test only, from the newest and the
+          # oldest of them; the weekly run and a run by hand take them all.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            tags=$(echo "$tags" | jq -c '[first, last] | unique')
+            echo "Pull request: upgrades from $tags only"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+  # This code's packages, built and tested as on every change; the jobs
+  # below upgrade to them.
+  packages:
+    uses: ./.github/workflows/packages.yml
+
+  image:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build this code's image
+        env:
+          VERSION: ${{ needs.packages.outputs.version }}
+        run: |
+          docker build --build-arg VERSION="$VERSION" -t signalith:upgrade-test -f deploy/docker/Dockerfile .
+          docker save signalith:upgrade-test | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-image
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 3
+
+  docker:
+    needs: [releases, packages, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        from: ${{ fromJSON(needs.releases.outputs.tags) }}
+    name: docker (from ${{ matrix.from }})
+    steps:
+      # OpenSearch refuses to create indices on a disk past 90% full.
+      - name: Free disk space for OpenSearch
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upgrade-image
+          path: ${{ runner.temp }}
+      - name: Upgrade the Docker quick start from ${{ matrix.from }}
+        env:
+          FROM: ${{ matrix.from }}
+          VERSION: ${{ needs.packages.outputs.version }}
+        run: |
+          gunzip -c "$RUNNER_TEMP/image.tar.gz" | docker load
+          # The script checks out the old release in this folder, so it runs
+          # from a copy.
+          cp .github/scripts/test-docker-upgrade.sh "$RUNNER_TEMP/"
+          sh "$RUNNER_TEMP/test-docker-upgrade.sh" "$GITHUB_WORKSPACE" "$FROM" signalith:upgrade-test "$VERSION"
+
+  linux:
+    needs: [releases, packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        from: ${{ fromJSON(needs.releases.outputs.tags) }}
+    name: linux (from ${{ matrix.from }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: packages
+      - name: Get ${{ matrix.from }}'s packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ matrix.from }}
+        run: gh release download "$FROM" --repo "$GITHUB_REPOSITORY" --dir previous --pattern '*_amd64.deb' --pattern '*.x86_64.rpm'
+      - name: Upgrade the .deb from ${{ matrix.from }}
+        env:
+          VERSION: ${{ needs.packages.outputs.version }}
+          SIGNALITH_TEST_UPGRADE_ONLY: '1'
+        run: .github/scripts/test-deb.sh previous/*_amd64.deb packages/*_amd64.deb "$VERSION"
+      - name: Upgrade the .rpm from ${{ matrix.from }}
+        env:
+          VERSION: ${{ needs.packages.outputs.version }}
+        run: |
+          mkdir rpms && cp previous/*.x86_64.rpm rpms/previous.rpm && cp packages/*.x86_64.rpm rpms/new.rpm
+          .github/scripts/test-rpm.sh rpms/previous.rpm rpms/new.rpm "$VERSION"
+
+  windows:
+    needs: [releases, packages]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        from: ${{ fromJSON(needs.releases.outputs.tags) }}
+    name: windows (from ${{ matrix.from }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-packages
+          path: packages
+      - name: Get ${{ matrix.from }}'s .msi
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ matrix.from }}
+        run: gh release download $env:FROM --repo $env:GITHUB_REPOSITORY --dir previous --pattern '*.msi'
+      - name: Upgrade the .msi from ${{ matrix.from }}
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.packages.outputs.version }}
+        run: .github/scripts/test-msi.ps1 -Previous (Get-Item previous\*.msi).FullName -New (Get-Item packages\*.msi).FullName -Version $env:VERSION -UpgradeOnly
+      - name: Installer logs
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content "$env:windir\Temp\signalith-install.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramData\Signalith\signalith.log" -Tail 100 -ErrorAction SilentlyContinue
+          Get-ChildItem $env:RUNNER_TEMP -Filter 'msi-*.log' | ForEach-Object { Write-Host "== $($_.Name)"; Select-String -Path $_.FullName -Pattern 'Return value 3' -Context 30,2 | Select-Object -First 1 }
+
+  mixed-version:
+    needs: releases
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        from: ${{ fromJSON(needs.releases.outputs.tags) }}
+    uses: ./.github/workflows/mixed-version.yml
+    with:
+      previous: ${{ matrix.from }}

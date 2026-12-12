@@ -16,6 +16,7 @@ on:
       - Cluster smoke
       - Helm chart
       - Mixed versions
+      - Upgrades
       - Image (main)
       - Image scan
       - Content

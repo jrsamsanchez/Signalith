@@ -4,7 +4,11 @@
 # Installs, upgrades and removes Signalith's .deb on this machine (a CI
 # runner with systemd), checking the service and signing in each time.
 #   test-deb.sh PREVIOUS.deb NEW.deb NEW_VERSION
+# With SIGNALITH_TEST_UPGRADE_ONLY=1 (the weekly test of upgrades from older
+# releases) it checks the install the upgrade leaves, rather than what the
+# older release set up itself, and stops after the upgrade.
 set -eu
+upgrade_only=${SIGNALITH_TEST_UPGRADE_ONLY:-}
 prev=$(realpath "$1"); new=$(realpath "$2"); want=$3
 tmp=$(mktemp -d)
 
@@ -44,10 +48,14 @@ grep -q "sudo signalith initial-password" "$tmp/install.txt"
 up
 password=$(sudo signalith initial-password)
 signin "$password"
-sudo test -f /var/lib/signalith/keys/master.key
-test "$(sudo stat -c %U /var/lib/signalith/keys/master.key)" = signalith
-test "$(sudo stat -c %U:%a /etc/signalith/initial-admin-password)" = root:600
-test "$(sudo stat -c %U:%G:%a /etc/signalith/signalith.yaml)" = root:signalith:640
+# The keys and secrets belong to the accounts that need them, and no others.
+installed() {
+  sudo test -f /var/lib/signalith/keys/master.key
+  test "$(sudo stat -c %U /var/lib/signalith/keys/master.key)" = signalith
+  test "$(sudo stat -c %U:%a /etc/signalith/initial-admin-password)" = root:600
+  test "$(sudo stat -c %U:%G:%a /etc/signalith/signalith.yaml)" = root:signalith:640
+}
+[ -n "$upgrade_only" ] || installed
 # The password is not in the installer's output.
 if grep -qF "$password" "$tmp/install.txt"; then echo "the password was printed"; exit 1; fi
 
@@ -65,6 +73,12 @@ test -f /usr/share/signalith/openvas/check-feed-key.sh
 if sh /usr/share/signalith/openvas/setup.sh 2>/dev/null; then echo "setup.sh ran without root"; exit 1; fi
 test "$(sudo signalith initial-password)" = "$password"
 signin "$password"
+installed
+if [ -n "$upgrade_only" ]; then
+  sudo apt-get purge -y signalith
+  echo "The upgrade from $(basename "$prev") works and keeps the password, keys and config."
+  exit 0
+fi
 
 echo "== Remove"
 sudo apt-get remove -y signalith

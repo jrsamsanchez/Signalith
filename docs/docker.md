@@ -292,7 +292,7 @@ same):
    ```
    The old one no longer works. People you added on the **Users** page keep theirs.
 4. Open **https**://localhost:9000 (old `http://` bookmarks are redirected) and sign in as
-   before: `admin` on an install made before 0.3.1, `signalithadmin` on a newer one. You are asked to choose your own password before anything else (an install
+   before: `admin` on an install made with 0.2.0 to 0.3.0, `signalithadmin` on a newer one. An install made with 0.1.0 kept no shared settings to hold the name `admin`, so after the upgrade it signs in as `signalithadmin`, with the same password. You are asked to choose your own password before anything else (an install
    that still uses the first password Signalith made is asked once, after any upgrade,
    however often it was used before). Trust the certificate as described in [HTTPS](https.md).
 5. Update the agents. Agents you set up before keep sending for now: on its first start
