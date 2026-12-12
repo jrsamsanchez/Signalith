@@ -76,7 +76,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/pass-key", s.passKey)
 	mux.HandleFunc("GET /v1/up", s.up)
 	mux.HandleFunc("GET /v1/challenge", s.api(func(r *http.Request, _ map[string]any) (any, error) {
-		return map[string]any{"challenge": s.Gate.Challenge(), "bits": ChallengeBits}, nil
+		ch, bits := s.Gate.ChallengeFor(r.Context(), network(r))
+		return map[string]any{"challenge": ch, "bits": bits}, nil
 	}))
 	mux.HandleFunc("POST /v1/enrol", s.api(func(r *http.Request, in map[string]any) (any, error) {
 		upd, _ := in["updates"].(bool)

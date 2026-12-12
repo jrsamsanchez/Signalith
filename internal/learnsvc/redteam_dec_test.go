@@ -5,7 +5,9 @@ package learnsvc
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,15 +49,15 @@ func TestOneNetworkGetsAShareOfTheDaysMails(t *testing.T) {
 // of the day's mails, from however many networks.
 func TestOneDomainGetsAShareOfTheDaysMails(t *testing.T) {
 	r := newRig(t)
-	for i := 0; i < 2*sourceMailDay; i++ {
+	for i := 0; i < domainMailDay+20; i++ {
 		if i > 0 && i%25 == 0 {
 			r.now = r.now.Add(61 * time.Minute)
 		}
-		if err := r.enrol(t, fmt.Sprintf("a%d@attacker.example", i), fmt.Sprintf("10.%d.0.0/24", i)); err != nil {
+		if err := r.enrol(t, fmt.Sprintf("a%d@attacker.example", i), fmt.Sprintf("10.%d.%d.0/24", i/250, i%250)); err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
-	if n := mailCount(t, r, 0); n > sourceMailDay {
+	if n := mailCount(t, r, 0); n > domainMailDay {
 		t.Fatalf("one domain was sent %d mails in a day", n)
 	}
 }
@@ -115,7 +117,7 @@ func TestFinalLinksKeepTheirReserve(t *testing.T) {
 func TestBadgeNamesCarryNoClaims(t *testing.T) {
 	for _, n := range []string{
 		"Jane Doe. Certified Security Expert", "Jane Doe - Lead Instructor", "Sam Sanchez. Course Owner",
-		"Jane Doe. Endorsed by the course team", "Jane Doe. Top scorer of all learners", "Jane Doe CISO",
+		"Jane Doe. Endorsed by the course team", "Jane Doe. Top scorer of all learners", "Jane Doe CEO",
 		"Jane Doe.", "Jane -Doe", "Jane Ann Doe Smith Jones Brown Green Black Gray",
 	} {
 		if _, err := CleanBadgeName(n); err == nil {
@@ -124,12 +126,13 @@ func TestBadgeNamesCarryNoClaims(t *testing.T) {
 	}
 	for _, n := range []string{"J. R. Smith", "J.R.R. Tolkien", "Martin Luther King Jr.", "Dr. Ada Lovelace", "Anne-Marie Dupont",
 		"María José García de la Fuente", "St. John Smith", "María José de la Cruz y García", "Mark Lead",
-		"Jane Doe Team", "Sam Owner", "Ann Teacher", "Bob Trainer"} {
+		"Jane Doe Team", "Sam Owner", "Ann Teacher", "Bob Trainer", "José Ma. Cruz", "Prof. Dr. Hans Müller", "Wm. Smith",
+		"Jane Doe Ph.D.", "Jane Doe Esq.", "Ann Founder", "Ann Expert", "Approved Smith"} {
 		if _, err := CleanBadgeName(n); err != nil {
 			t.Errorf("CleanBadgeName(%q): %v", n, err)
 		}
 	}
-	if _, err := cleanBadgeName("Jane Doe CISO", false); err != nil {
+	if _, err := cleanBadgeName("Jane Doe CEO", false); err != nil {
 		t.Errorf("a name issued before could not be mailed again: %v", err)
 	}
 }
@@ -185,7 +188,7 @@ func TestAClassBehindOneAddressIsServed(t *testing.T) {
 	}
 	var alerts int
 	alertCount := func() int {
-		r.st.db.QueryRow(`SELECT count(*) FROM state WHERE key LIKE 'share_alert_%'`).Scan(&alerts)
+		r.st.db.QueryRow(`SELECT count(*) FROM limit_log WHERE kind LIKE 'sharealert-%'`).Scan(&alerts)
 		return alerts
 	}
 	if alertCount() != 0 {
@@ -199,5 +202,118 @@ func TestAClassBehindOneAddressIsServed(t *testing.T) {
 	}
 	if alertCount() == 0 {
 		t.Error("the owner was not told that a source used its share")
+	}
+}
+
+// WEB-01: a few sources cannot spend the day's sign-up mails: the last
+// newReserve go only to networks with few sign-up mails that day.
+func TestFewSourcesCannotSpendTheSignUpBudget(t *testing.T) {
+	r := newRig(t)
+	for h := 0; h < 3; h++ {
+		for i := 0; i < 30; i++ {
+			for s := 0; s < 5; s++ {
+				r.enrol(t, fmt.Sprintf("x%d.%d.%d@gmail.com", s, h, i), fmt.Sprintf("203.0.%d.0/24", 113+s))
+			}
+		}
+		r.now = r.now.Add(61 * time.Minute)
+	}
+	if n := mailCount(t, r, 0); n > budgetNew-newReserve {
+		t.Fatalf("five networks were sent %d sign-up mails", n)
+	}
+	before := mailCount(t, r, 0)
+	if err := r.enrol(t, "real.learner@example.org", "198.51.100.0/24"); err != nil || mailCount(t, r, 0) != before+1 {
+		t.Errorf("a learner on another network got no mail: %v", err)
+	}
+}
+
+// WEB-01: one network cannot close a mail domain for everyone else; the
+// owner's mail names the source.
+func TestOneNetworkCannotCloseAMailDomain(t *testing.T) {
+	r := newRig(t)
+	for i := 0; i < 2*sourceMailDay; i++ {
+		if i > 0 && i%25 == 0 {
+			r.now = r.now.Add(61 * time.Minute)
+		}
+		r.enrol(t, fmt.Sprintf("made.up%d@school.example", i), "203.0.113.0/24")
+	}
+	if n := mailCount(t, r, 0); n > sourceMailDay {
+		t.Fatalf("one network was sent %d mails for one domain", n)
+	}
+	r.now = r.now.Add(time.Hour)
+	before := mailCount(t, r, 0)
+	if err := r.enrol(t, "student@school.example", "198.51.100.0/24"); err != nil || mailCount(t, r, 0) != before+1 {
+		t.Errorf("a student of the domain on another network got no mail: %v", err)
+	}
+	var owner int
+	r.st.db.QueryRow(`SELECT count(*) FROM limit_log WHERE kind = 'sharealert-domnetmail-new'`).Scan(&owner)
+	if owner != 1 {
+		t.Errorf("owner alerts for the domain from one network: %d", owner)
+	}
+	var plain, shared int
+	if err := r.st.db.QueryRow(`SELECT count(CASE WHEN detail LIKE '%school.example%' OR detail LIKE '%203.0.113%' THEN 1 END), count(CASE WHEN kind = 'budget.share' THEN 1 END) FROM events`).Scan(&plain, &shared); err != nil {
+		t.Fatal(err)
+	}
+	if shared == 0 || plain != 0 {
+		t.Error("the event log names the source")
+	}
+}
+
+// WEB-01: one network gets at most reserveFirst final links from the
+// reserve a day.
+func TestOneNetworkTakesFewFinalLinksFromTheReserve(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	f := &Final{Store: r.st, Keys: r.keys, Gate: r.gate, Badge: &BadgeKey{}, Now: r.gate.Now}
+	if err := r.st.SetState(ctx, finalSwitch, []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < reserveFirst+1; i++ {
+		r.verifyAddr(t, fmt.Sprintf("learner%d@example.org", i), fmt.Sprintf("192.0.2.%d", i))
+		r.now = r.now.Add(time.Hour)
+	}
+	r.now = r.now.Add(48 * time.Hour)
+	for i := 0; i < budgetVerified-finalReserve; i++ {
+		if _, err := r.st.db.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(0, ?, 1)`, r.now.Unix()-60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := mailCount(t, r, 1)
+	for i := 0; i < reserveFirst+1; i++ {
+		ch := r.gate.Challenge()
+		if err := f.Request(ctx, fmt.Sprintf("learner%d@example.org", i), ch, solve(t, ch), []byte("203.0.113.0/24")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := mailCount(t, r, 1) - before; got != reserveFirst {
+		t.Errorf("one network took %d final links from the reserve", got)
+	}
+}
+
+// WEB-01: the proof of work grows as the day's sign-up mails fill, and
+// the bits in a challenge cannot be lowered.
+func TestChallengeGrowsWithUse(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if _, bits := r.gate.ChallengeFor(ctx, []byte("198.51.100.0/24")); bits != ChallengeBits {
+		t.Fatalf("a quiet day asks %d bits", bits)
+	}
+	for i := 0; i < budgetNew/2+2*powStep; i++ {
+		if _, err := r.st.db.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(0, ?, 0)`, r.now.Unix()-60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ch, bits := r.gate.ChallengeFor(ctx, []byte("198.51.100.0/24"))
+	if bits != ChallengeBits+2 {
+		t.Fatalf("a busy day asks %d bits", bits)
+	}
+	parts := strings.Split(ch, ".")
+	lowered := parts[0] + "." + parts[1] + "." + parts[3]
+	err := r.st.Tx(ctx, func(tx *sql.Tx) error { return r.gate.checkChallenge(tx, lowered, solve(t, lowered)) })
+	if err == nil {
+		t.Error("a challenge with its bits taken out was accepted")
+	}
+	err = r.st.Tx(ctx, func(tx *sql.Tx) error { return r.gate.checkChallenge(tx, ch, solve(t, ch)) })
+	if err != nil {
+		t.Errorf("the harder challenge, solved: %v", err)
 	}
 }

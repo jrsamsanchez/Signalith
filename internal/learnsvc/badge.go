@@ -263,13 +263,14 @@ var denyWords = []string{"signalith", "anthropic", "admin", "administrator", "of
 
 // claimWords are refused when a new badge is issued (CleanBadgeName),
 // not when one is mailed again (WEB-03).
-var claimWords = []string{"certified", "certification", "certificate", "accredited", "endorsed", "approved", "instructor", "examiner",
-	"founder", "maintainer", "expert", "ceo", "cto", "ciso"}
+var claimWords = []string{"certified", "certification", "certificate", "accredited", "endorsed", "instructor", "examiner",
+	"maintainer", "ceo", "cto"}
 
 // nameTitles are the short words a name may end with a dot (as "Jr."), as
 // may a single letter (an initial); any other dot could end one sentence
 // and start a claim after it (WEB-03).
-var nameTitles = map[string]bool{"jr": true, "sr": true, "st": true, "dr": true, "mr": true, "mrs": true, "ms": true, "mx": true}
+var nameTitles = map[string]bool{"jr": true, "sr": true, "st": true, "dr": true, "mr": true, "mrs": true, "ms": true, "mx": true,
+	"ma": true, "prof": true, "wm": true, "esq": true, "ph": true, "mme": true, "mlle": true, "sra": true, "srta": true}
 
 // maxNameWords caps the words of a name: long enough for the longest
 // usual full names, too short to carry a sentence after one.

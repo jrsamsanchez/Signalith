@@ -29,11 +29,12 @@ func (r *rig) verifyAddr(t *testing.T, addr, net string) {
 }
 
 // fillNewBudget sends budgetNew sign-ups through the real Enrol path, from
-// many networks and domains so no other limit is touched.
+// many networks and domains so no other limit, nor the share of the last
+// sign-up mails kept for networks new that day, is touched.
 func (r *rig) fillNewBudget(t *testing.T) {
 	t.Helper()
 	for i := 0; i < budgetNew; i++ {
-		if err := r.enrol(t, fmt.Sprintf("u%d@d%d.example", i, i/20), fmt.Sprintf("net%d", i/20)); errors.Is(err, ErrBusy) {
+		if err := r.enrol(t, fmt.Sprintf("u%d@d%d.example", i, i/20), fmt.Sprintf("net%d", i/2)); errors.Is(err, ErrBusy) {
 			return // budget reached
 		} else if err != nil {
 			t.Fatalf("filler %d: %v", i, err)
