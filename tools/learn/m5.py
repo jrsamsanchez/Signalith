@@ -30,7 +30,7 @@ L2 = '\n'.join([
 L3 = '\n'.join([
     p('A <b>case</b> gathers the findings of one incident with the work done on it. Cases live on the <b>Investigations</b> tab. A finding belongs to one case at a time: adding it to another moves it. From a storyline, <b>Open an investigation</b> opens a case holding every finding in the story; findings already in another case stay there.'),
     p('<b>New case</b> can start from a template, such as <b>Ransomware</b>, which adds the tasks such an incident needs as a checklist. The case&rsquo;s <b>timeline</b> holds three kinds of evidence:'),
-    shot('investigation', 'A case on the Investigations tab: its findings, tasks, notes and a timeline of pinned events.', 'A case gathers findings, notes and a timeline.'),
+    shot('investigation-course', 'A case on the Investigations tab: its findings, tasks, notes and a timeline of pinned events.', 'A case gathers findings, notes and a timeline.'),
     table(['Evidence', 'How', 'Keeps'], [
         ['<b>Notes</b>', 'Write on the case.', 'What you saw, where, and what you concluded, for a reader who was not there.'],
         ['<b>Search snapshots</b>', '<b>Add to case</b> on the Search page.', 'The query and its first 50 rows, even after the events age out.'],
