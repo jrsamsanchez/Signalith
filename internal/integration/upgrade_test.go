@@ -423,20 +423,40 @@ func TestUpgradeRollingPair(t *testing.T) {
 
 	safeNext(a, "Upgrade siem-a next")
 	stopGraceful(a)
-	waitUntil(t, 90*time.Second, "siem-b takes over the jobs", func() bool { return h.leaseHolder() == "siem-b" })
-	startBin(a, b.next)
-	waitStandby(t, sb, a)
-	holders, worst := w.end()
+	if caps.level == 0 {
+		// A release from before the shared settings keeps the files the
+		// jobs use on each server, and this version's built-in detections
+		// differ from its own: the fingerprint guard keeps siem-b from
+		// taking the jobs over from it, so they pause until siem-a runs
+		// this version too.
+		t.Logf("prev %s: no shared settings, so siem-b does not take over from it; the jobs wait for siem-a", b.prevVersion)
+		startBin(a, b.next)
+		var l cluster.LeaseDoc
+		waitUntil(t, 3*time.Minute, "a server on the new version runs the jobs", func() bool {
+			var ok bool
+			l, ok = h.lease()
+			return ok && l.HolderVersion == b.nextVersion
+		})
+		_, worst := w.end()
+		if worst >= 3 {
+			t.Errorf("a page showed two servers running the jobs for %d seconds", worst)
+		}
+	} else {
+		waitUntil(t, 90*time.Second, "siem-b takes over the jobs", func() bool { return h.leaseHolder() == "siem-b" })
+		startBin(a, b.next)
+		waitStandby(t, sb, a)
+		holders, worst := w.end()
 
-	if len(holders) > 2 || (len(holders) == 2 && holders[1] != "siem-b") {
-		t.Errorf("the jobs moved more than once: %v", holders)
-	}
-	if worst >= 3 {
-		t.Errorf("a page showed two servers running the jobs for %d seconds", worst)
-	}
-	l, ok := h.lease()
-	if !ok || l.HolderVersion != b.nextVersion || l.HolderName != "siem-b" {
-		t.Errorf("lease after the upgrade: %+v, want siem-b on %s", l, b.nextVersion)
+		if len(holders) > 2 || (len(holders) == 2 && holders[1] != "siem-b") {
+			t.Errorf("the jobs moved more than once: %v", holders)
+		}
+		if worst >= 3 {
+			t.Errorf("a page showed two servers running the jobs for %d seconds", worst)
+		}
+		l, ok := h.lease()
+		if !ok || l.HolderVersion != b.nextVersion || l.HolderName != "siem-b" {
+			t.Errorf("lease after the upgrade: %+v, want siem-b on %s", l, b.nextVersion)
+		}
 	}
 	if v, ok := a.view(); !ok || len(v.runners()) != 1 {
 		t.Errorf("runners after the upgrade: %v", v.runners())
