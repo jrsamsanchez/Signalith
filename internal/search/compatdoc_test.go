@@ -40,6 +40,7 @@ func TestCompatibilityPage(t *testing.T) {
 	for _, want := range []string{
 		fmt.Sprintf("%s of them", commas(splunkCorpusPass)),
 		fmt.Sprintf("It runs %d searches", semantic),
+		fmt.Sprintf("It runs %d worked examples", len(docExamples)+len(docDifferences)),
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("docs/compatibility.md should say %q", want)

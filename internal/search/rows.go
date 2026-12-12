@@ -144,10 +144,11 @@ func applyCommand(ctx context.Context, res *Result, c query.Command) error {
 	case *query.Rex:
 		return applyRex(ctx, res, c)
 	case *query.Dedup:
-		if err := applyDedup(ctx, res, c); err != nil {
-			return err
-		}
+		// sortby decides which of the duplicates stays: the results are
+		// sorted first and the top-most of each kept, as Splunk
+		// documents.
 		sortRows(res.Rows, c.SortBy)
+		return applyDedup(ctx, res, c)
 	case *query.Fillnull:
 		return applyFillnull(evaluatorFor(ctx), res, c)
 	case *query.EventStats:
@@ -585,8 +586,10 @@ func compareAs(as string, a, b any) int {
 	}
 	switch as {
 	case "":
-		// As Splunk's sort does: numbers in order before text, and text
-		// in byte order, so upper case comes before lower case (SL-16).
+		// As Splunk's sort does: numbers in order before text, two IP
+		// addresses by their value (9.1.1.1 before 10.0.0.9), and other
+		// text in byte order, so upper case comes before lower case
+		// (SL-16).
 		fa, oka := asFloat(a)
 		fb, okb := asFloat(b)
 		switch {
@@ -596,6 +599,9 @@ func compareAs(as string, a, b any) int {
 			return -1
 		case okb:
 			return 1
+		}
+		if ia, ib, ok := bothAddrs(a, b); ok {
+			return ia.Compare(ib)
 		}
 	case "num":
 		fa, oka := asFloat(a)
@@ -621,6 +627,22 @@ func compareAs(as string, a, b any) int {
 		}
 	}
 	return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+}
+
+// bothAddrs reads a and b as IP addresses, for sort; ok is false unless
+// both are one.
+func bothAddrs(a, b any) (netip.Addr, netip.Addr, bool) {
+	sa, oka := a.(string)
+	sb, okb := b.(string)
+	if !oka || !okb || !strings.ContainsAny(sa, ".:") || !strings.ContainsAny(sb, ".:") {
+		return netip.Addr{}, netip.Addr{}, false
+	}
+	ia, erra := netip.ParseAddr(strings.TrimSpace(sa))
+	ib, errb := netip.ParseAddr(strings.TrimSpace(sb))
+	if erra != nil || errb != nil {
+		return netip.Addr{}, netip.Addr{}, false
+	}
+	return ia.Unmap(), ib.Unmap(), true
 }
 
 // regex reports whether a where clause's regular expression is found in
@@ -869,6 +891,14 @@ func (m *matcher) equals(v any, want string) bool {
 	}
 	if want == "*" {
 		return true
+	}
+	if strings.Contains(want, "/") {
+		// An address range matches the addresses in it, as the search
+		// sent to OpenSearch does (cidrQuery): ip=10.0.0.0/8.
+		if p, err := netip.ParsePrefix(want); err == nil {
+			a, err := netip.ParseAddr(strings.TrimSpace(fmt.Sprint(v)))
+			return err == nil && p.Masked().Contains(a.Unmap())
+		}
 	}
 	if strings.ContainsAny(want, "*?") {
 		if m.globs == nil {
