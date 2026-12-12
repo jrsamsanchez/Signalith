@@ -284,6 +284,7 @@ caddy_setup() {
 <li>Everything you write or upload here can be seen and changed by the other testers.</li>
 <li>You add no real customer, production or employer data, and no secrets.</li>
 <li>Other testers may connect their own AI tools, so anything you write here can be sent to their AI provider.</li>
+<li>The lab's AI assistant may be on: what you ask it, and the events it reads to answer, go to the lab owner's AI provider.</li>
 <li>Data may be reset at any time, and accounts end on the date you were given.</li>
 <li>You report security issues privately, as <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">SECURITY.md</a> describes.</li>
 </ul>
@@ -575,6 +576,11 @@ table inet testlab {
 		meta l4proto { icmp, ipv6-icmp } accept
 		udp dport 68 accept
 		udp dport 546 accept
+		# At most 6 new SSH connections a minute from one IPv4 address or
+		# one IPv6 /64. SSH stays open to all: the cloud firewall picks who
+		# reaches it, and keys alone sign in.
+		tcp dport 22 ct state new meter ssh4 { ip saddr limit rate over 6/minute } drop
+		tcp dport 22 ct state new meter ssh6 { ip6 saddr and ffff:ffff:ffff:ffff:: limit rate over 6/minute } drop
 		tcp dport { 22, 80, 443 } accept
 	}
 	chain output {

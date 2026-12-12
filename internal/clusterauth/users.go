@@ -30,6 +30,7 @@ type UserBody struct {
 	Role               users.Role `json:"role"`
 	Source             string     `json:"source"`
 	Tenant             string     `json:"tenant,omitempty"`
+	AllTenants         bool       `json:"all_tenants,omitempty"`
 	Disabled           bool       `json:"disabled"`
 	MustChangePassword bool       `json:"must_change_password"`
 	DN                 string     `json:"dn,omitempty"`
@@ -102,7 +103,7 @@ func bodyOf(r users.Record, old *UserBody, keys users.MFAKeys) (*UserBody, error
 	if err != nil {
 		return nil, err
 	}
-	b := &UserBody{Username: r.Username, Name: r.Name, Email: r.Email, Role: r.Role, Source: r.Source, Tenant: r.Tenant, Disabled: r.Disabled,
+	b := &UserBody{Username: r.Username, Name: r.Name, Email: r.Email, Role: r.Role, Source: r.Source, Tenant: r.Tenant, AllTenants: r.AllTenants, Disabled: r.Disabled,
 		MustChangePassword: r.MustChangePassword, DN: r.DN, Subject: r.Subject, ExternalID: r.ExternalID, InactiveAtIdP: r.InactiveAtIdP,
 		Refused: r.Refused, SessionEpoch: r.Epoch, MFA: m,
 		Created: r.Created.UTC(), Updated: r.Updated.UTC()}
@@ -127,7 +128,7 @@ func bodyOf(r users.Record, old *UserBody, keys users.MFAKeys) (*UserBody, error
 // record returns the user record of a body, the authenticator key opened
 // with keys.
 func record(b *UserBody, etag string, keys users.MFAKeys) users.Record {
-	r := users.Record{User: users.User{Username: b.Username, Name: b.Name, Email: b.Email, Role: b.Role, Source: b.Source, Tenant: b.Tenant,
+	r := users.Record{User: users.User{Username: b.Username, Name: b.Name, Email: b.Email, Role: b.Role, Source: b.Source, Tenant: b.Tenant, AllTenants: b.AllTenants,
 		Disabled: b.Disabled, MustChangePassword: b.MustChangePassword, DN: b.DN, Subject: b.Subject, ExternalID: b.ExternalID,
 		InactiveAtIdP: b.InactiveAtIdP, Refused: b.Refused,
 		Created: b.Created, Updated: b.Updated, SessionEpoch: b.SessionEpoch}, Epoch: b.SessionEpoch, ETag: etag,

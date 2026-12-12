@@ -29,8 +29,13 @@ Console.
 - **Abuse limits.** Each sign-up needs a small proof-of-work from the browser. One
   address gets at most one mail an hour and three a day, and nothing after three
   unconfirmed mails; limits per mail domain and per network, and a daily total,
-  stop floods. Limits that say something about an address are silent, so the
-  form never tells anyone whether an address is signed up.
+  stop floods. Each network, and each mail domain from one network, gets a share
+  of 60 mails a day (enough for a class behind one address), a mail domain as a
+  whole 150, and the last part of the daily total is kept for networks new that day
+  and for final-exam links. The proof-of-work grows as the day's mails fill. The
+  owner gets a mail naming the source when one uses its share. Limits that say
+  something about an address are silent, so the form never tells anyone whether an
+  address is signed up.
 - **The owner.** The owner page opens only with a passkey. Two are required, one of
   them a hardware security key; the hardware key is also needed to add or remove a
   passkey, change the mail password, make a new backup key or install an update.

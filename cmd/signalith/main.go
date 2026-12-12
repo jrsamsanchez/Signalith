@@ -157,6 +157,8 @@ func main() {
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	// Audited commands leave a line before they run and one after (AUTH-03).
+	finished := auditCLICommand(cmd, args)
 	var err error
 	switch cmd {
 	case "init":
@@ -225,6 +227,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n"+usage, cmd, defaultConfigPath())
 		os.Exit(2)
 	}
+	finished(err)
 	if code := reportExitCode(err); code != 0 {
 		os.Exit(code)
 	}

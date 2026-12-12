@@ -55,7 +55,11 @@ func (e *BlockedError) Error() string {
 
 // CheckAddr reports whether a channel may connect to ip.
 func CheckAddr(ip netip.Addr, allowLoopback bool) error {
-	err := intel.CheckAddr(ip, allowLoopback)
+	return fromIntel(intel.CheckAddr(ip, allowLoopback))
+}
+
+// fromIntel turns an intel.BlockedError into this package's.
+func fromIntel(err error) error {
 	var be *intel.BlockedError
 	if errors.As(err, &be) {
 		return &BlockedError{Addr: be.Addr, Why: be.Why, Loopback: be.Loopback}
@@ -104,6 +108,33 @@ type dialer struct {
 
 func newDialer(allowLoopback bool, protected Protected) *dialer {
 	return &dialer{allowLoopback: allowLoopback, protected: protected, plain: &net.Dialer{Timeout: SendTimeout, KeepAlive: 30 * time.Second}}
+}
+
+// proxyFor returns the transport's Proxy function: the proxy from proxy,
+// once the request's host, as written or as this server resolves it, is
+// an address the client may reach. Through a proxy the dialer sees only
+// the proxy, so without this a name that resolves to a link-local,
+// metadata or loopback address would be reached (WEB-04).
+func (d *dialer) proxyFor(proxy func(*http.Request) (*url.URL, error),
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		u, err := proxy(req)
+		p := ""
+		if err == nil && u != nil {
+			p = hostPort(u)
+		}
+		d.setProxy(p)
+		if err != nil || u == nil {
+			return u, err
+		}
+		if err := d.protected.check(req.URL, d.allowLoopback); err != nil {
+			return nil, err
+		}
+		if err := fromIntel(intel.CheckProxiedHost(req.Context(), req.URL.Hostname(), d.allowLoopback, lookup)); err != nil {
+			return nil, err
+		}
+		return u, nil
+	}
 }
 
 func (d *dialer) setProxy(p string) {
@@ -186,15 +217,7 @@ func httpClient(c Channel, protected Protected) (*http.Client, error) {
 	}
 	d := newDialer(c.AllowLoopback, protected)
 	tr := &http.Transport{
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			u, err := http.ProxyFromEnvironment(req)
-			p := ""
-			if err == nil && u != nil {
-				p = hostPort(u)
-			}
-			d.setProxy(p)
-			return u, err
-		},
+		Proxy:                 d.proxyFor(http.ProxyFromEnvironment, net.DefaultResolver.LookupNetIP),
 		DialContext:           d.DialContext,
 		TLSClientConfig:       conf,
 		ForceAttemptHTTP2:     true,
@@ -250,15 +273,7 @@ func NewClient(o ClientOptions) (*http.Client, error) {
 	}
 	d := newDialer(o.AllowLoopback, o.Protected)
 	tr := &http.Transport{
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			u, err := http.ProxyFromEnvironment(req)
-			p := ""
-			if err == nil && u != nil {
-				p = hostPort(u)
-			}
-			d.setProxy(p)
-			return u, err
-		},
+		Proxy:                 d.proxyFor(http.ProxyFromEnvironment, net.DefaultResolver.LookupNetIP),
 		DialContext:           d.DialContext,
 		TLSClientConfig:       conf,
 		ForceAttemptHTTP2:     true,
