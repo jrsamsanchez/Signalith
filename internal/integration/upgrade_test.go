@@ -70,6 +70,45 @@ func upgradeEnv(t *testing.T) upgradeBins {
 	return b
 }
 
+// mfaOff is the line of each test server's config that lets the tests
+// sign in as the built-in admin over HTTP Basic.
+const mfaOff = "  mfa_required: \"off\"\n"
+
+// mfaKnown records, for each binary, whether its config knows
+// auth.mfa_required: releases before 0.3.0 had no two-step sign-in and
+// refuse a config that names it.
+var mfaKnown sync.Map
+
+// fitConfig makes s's config one bin starts with, as an admin running an
+// older release next to a newer one would: auth.mfa_required only for a
+// version that knows it.
+func fitConfig(s *testServer, bin string) {
+	t := s.h.t
+	t.Helper()
+	known, ok := mfaKnown.Load(bin)
+	if !ok {
+		probe := filepath.Join(t.TempDir(), "probe.yaml")
+		if err := os.WriteFile(probe, []byte("auth:\n"+mfaOff), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := exec.Command(bin, "validate", "-c", probe).CombinedOutput()
+		known = !strings.Contains(string(out), "field mfa_required not found")
+		mfaKnown.Store(bin, known)
+	}
+	path := filepath.Join(s.dir, "signalith.yaml")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := strings.Replace(string(b), mfaOff, "", 1)
+	if known.(bool) {
+		cfg = strings.Replace(cfg, "auth:\n", "auth:\n"+mfaOff, 1)
+	}
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // startBin runs the server on bin, as start does with this commit's
 // binary, and waits until it answers /readyz with 200.
 func startBin(s *testServer, bin string) {
@@ -80,6 +119,7 @@ func startBin(s *testServer, bin string) {
 		t.Fatal(err)
 	}
 	fmt.Fprintf(logf, "--- %s serve\n", bin)
+	fitConfig(s, bin)
 	cmd := exec.Command(bin, "serve", "-c", filepath.Join(s.dir, "signalith.yaml"))
 	cmd.Env = s.env()
 	cmd.Stdout, cmd.Stderr = logf, logf
@@ -151,6 +191,7 @@ func upgradeCheck(t *testing.T, s *testServer, bin string) (int, upgradeOutput, 
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	fitConfig(s, bin)
 	cmd := exec.CommandContext(ctx, bin, "cluster", "upgrade-check", "-c", filepath.Join(s.dir, "signalith.yaml"), "-json")
 	cmd.Env = s.env()
 	var stderr strings.Builder
@@ -431,6 +472,7 @@ func TestUpgradeRollingPair(t *testing.T) {
 // clusterLevel is the cluster's level as bin's cluster status reads it.
 func clusterLevel(t *testing.T, s *testServer, bin string) int {
 	t.Helper()
+	fitConfig(s, bin)
 	cmd := exec.Command(bin, "cluster", "status", "-c", filepath.Join(s.dir, "signalith.yaml"), "-json")
 	cmd.Env = s.env()
 	out, err := cmd.Output()
