@@ -26,6 +26,7 @@ jobs:
       packages: ${{ steps.c.outputs.packages }}
       lab: ${{ steps.c.outputs.lab }}
       sensor: ${{ steps.c.outputs.sensor }}
+      restore: ${{ steps.c.outputs.restore }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -787,6 +788,73 @@ jobs:
           sudo tail -n 20 /var/log/suricata/signalith/eve.json | cut -c1-300 || true
           sudo dmesg | tail -n 20 || true
           $COMPOSE logs --no-color signalith | tail -n 200
+
+  # Wipe-and-restore tests (docs/backup.md): put data in, back it up,
+  # delete everything, restore on a new install and check that users,
+  # two-step sign-in, events, cases and agent tokens came back. The Docker
+  # quick start both ways the docs give, then the .deb and the .msi with
+  # the OpenSearch they set up. Not required checks.
+  restore-docker:
+    needs: changes
+    if: needs.changes.outputs.restore == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [volumes, running]
+    env:
+      COMPOSE: docker compose -f deploy/docker/docker-compose.yml -f deploy/docker/docker-compose.build.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: $COMPOSE build
+      - name: Back up, wipe and restore the Docker quick start
+        run: sh .github/scripts/test-restore-docker.sh ${{ matrix.method }}
+      - name: Logs
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200 signalith opensearch
+
+  restore-linux:
+    needs: [changes, packages]
+    if: needs.changes.outputs.restore == 'true' && needs.packages.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: packages
+      - name: Back up, wipe and restore a Linux install
+        run: sh .github/scripts/test-restore-linux.sh packages/*_amd64.deb
+
+  restore-windows:
+    needs: [changes, packages]
+    if: needs.changes.outputs.restore == 'true' && needs.packages.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-packages
+          path: packages
+      - name: Back up, wipe and restore a Windows install
+        shell: pwsh
+        run: .github/scripts/test-restore.ps1 -Msi (Get-Item packages\*.msi).FullName
+      - name: Logs
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content "$env:windir\Temp\signalith-install.log" -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramData\Signalith\signalith.log" -Tail 100 -ErrorAction SilentlyContinue
 
   # One check for branch protection to require in place of jobs that a
   # pull request may skip: packages runs only when packaging files change,

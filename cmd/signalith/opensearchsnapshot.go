@@ -29,7 +29,8 @@ it uses OpenSearch's admin certificate, which only they may read.
 create can run while Signalith runs. restore replaces the indices the
 snapshot holds and keeps newer ones: stop Signalith first, then start it
 and run signalith cluster accept-restore -yes. To restore on another
-computer, copy the snapshots folder there first (docs/backup.md).`
+computer, copy the snapshots into the snapshots folder there first: each
+run gives that folder to OpenSearch's account (docs/backup.md).`
 
 // snapshotName is what a snapshot may be called: OpenSearch's own rules,
 // lower case, and nothing a path or query could take another meaning from.
@@ -51,6 +52,10 @@ func cmdOpenSearchSnapshot(out io.Writer, l oslocal.Layout, args []string, prefi
 	}
 	if st == nil {
 		return errors.New("Signalith has not installed OpenSearch on this computer; on another OpenSearch, take snapshots with its admin login (docs/backup.md)")
+	}
+	// Snapshots copied in from another computer become OpenSearch's.
+	if err := giveSnapshots(l); err != nil {
+		return fmt.Errorf("could not give %s to OpenSearch: %w", l.Snapshots(), err)
 	}
 	admin := localAdmin(l, st.Port)
 	defer admin.CloseIdleConnections()

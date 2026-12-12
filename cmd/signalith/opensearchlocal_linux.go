@@ -601,3 +601,16 @@ func connectSignalith(out io.Writer, l oslocal.Layout) error {
 
 // homeInUse is for Windows: elsewhere an open file can be removed.
 func homeInUse(error) bool { return false }
+
+// giveSnapshots gives the snapshots folder, and what was copied into it
+// (a restore on another computer), to OpenSearch's account.
+func giveSnapshots(l oslocal.Layout) error {
+	uid, gid, err := openSearchAccount(l)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(l.Snapshots(), 0o700); err != nil {
+		return err
+	}
+	return giveTree(l.Snapshots(), uid, gid, chownFD)
+}

@@ -15,12 +15,13 @@ temporary folder). seed reads the first admin password from the
 environment variable FIRST_PASSWORD, never from the command line.
 
 seed signs in as the built-in admin, chooses a new password, sets up
-two-step sign-in, creates an agent token, sends an event with it, opens
-a case and waits until a search finds the event. verify checks, against
+two-step sign-in, adds an analyst, creates an agent token, sends an
+event with it, opens a case and waits until a search finds the event. verify checks, against
 the restored server, with the CA saved before the wipe:
-  - the admin signs in with the new password and a code from the
-    authenticator key set up before (users, and secrets sealed with the
-    master key, came back);
+  - the analyst signs in (users came back);
+  - the built-in admin signs in with the new password and a code from
+    the authenticator key set up before (secrets sealed with the master
+    key came back), unless BUILTIN_PASSWORD_KEPT=0;
   - a search finds the event (the events came back);
   - the case is listed (cases came back);
   - the agent token still sends (agent tokens came back).
@@ -170,22 +171,55 @@ def seed(c, state):
     st, out = send_event(c, token, host, 1)
     if st // 100 != 2:
         fail("sending an event: %s %s" % (st, out))
+    analyst = "restore-analyst"
+    analyst_password = "rc-" + secrets.token_urlsafe(18)
+    st, out = c.sensitive("POST", "/api/users", {"username": analyst, "name": "Restore check", "role": "analyst",
+                                                 "password": analyst_password, "must_change_password": False}, password)
+    if st // 100 != 2:
+        fail("adding a user: %s %s" % (st, out))
     title = "Restore check " + host
     st, out = c.call("POST", "/api/cases", {"title": title, "severity": "low", "description": "Made before the backup."})
     if st // 100 != 2:
         fail("opening a case: %s %s" % (st, out))
     until(180, "a search finds the event", found(c, host, 1))
     with open(state, "w") as f:
-        json.dump({"password": password, "mfa": key, "token": token, "host": host, "case": title}, f)
+        json.dump({"password": password, "mfa": key, "token": token, "host": host, "case": title,
+                   "analyst": analyst, "analyst_password": analyst_password}, f)
     print("seeded: host %s, case %r" % (host, title))
 
 
 def verify(c, s):
-    def signin():
-        st, out = c.call("POST", "/api/login", {"username": ADMIN, "password": s["password"], "code": fresh_code(s["mfa"])})
+    def analyst():
+        st, out = c.call("POST", "/api/login", {"username": s["analyst"], "password": s["analyst_password"]})
         return st == 200, (st, out)
-    # A code is good once: a refused try is tried again with a later one.
-    until(300, "the admin signs in with the password and two-step key from before the wipe", signin)
+    until(120, "the user added before the wipe signs in", analyst)
+    if os.environ.get("BUILTIN_PASSWORD_KEPT", "1") == "1":
+        builtin(c, s)
+    else:
+        # The Docker quick start restored on a new install, without its
+        # secrets volume: the built-in admin has the new install's first
+        # password (docs/backup.md).
+        print("skipped: the built-in admin's password is the new install's")
+    verify_data(c, s)
+
+
+def builtin(c, s):
+    c.jar.clear()
+    # A few tries at most, each with the next code: a code is good once,
+    # and more failed tries would lock the account.
+    for i in range(4):
+        if i:
+            time.sleep(31)
+        st, out = c.call("POST", "/api/login", {"username": ADMIN, "password": s["password"], "code": fresh_code(s["mfa"])})
+        print("sign-in try %d: %s %s" % (i + 1, st, out.get("code", "")))
+        if st == 200:
+            break
+    else:
+        fail("the admin does not sign in with the password and two-step key from before the wipe: %s %s" % (st, out))
+    print("ok: the admin signs in with the password and two-step key from before the wipe")
+
+
+def verify_data(c, s):
     until(180, "a search finds the event from before the wipe", found(c, s["host"], 1))
 
     def case():

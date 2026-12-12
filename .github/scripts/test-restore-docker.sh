@@ -31,6 +31,8 @@ ready() {
 }
 
 echo "== A new quick start, with data in it"
+# Nothing left from an earlier run.
+$COMPOSE down -v >/dev/null 2>&1 || true
 $COMPOSE up -d
 ready
 $COMPOSE cp signalith:/var/lib/signalith/tls/ca.pem "$work/ca.pem"
@@ -96,7 +98,10 @@ ready
 echo "== Everything is back"
 $COMPOSE exec -T signalith sha256sum /var/lib/signalith/keys/master.key | diff "$work/master-key.sum" - ||
   { echo "the master key is not the one backed up"; exit 1; }
-python3 "$here/restore-check.py" verify "$WEB" "$AGENTS" "$work/ca.pem" "$work/state.json"
+# Restored onto a new quick start, the built-in admin takes the new
+# install's first password (docs/backup.md); copied volumes keep it.
+kept=1; [ "$method" = running ] && kept=0
+BUILTIN_PASSWORD_KEPT=$kept python3 "$here/restore-check.py" verify "$WEB" "$AGENTS" "$work/ca.pem" "$work/state.json"
 $COMPOSE exec -T signalith signalith audit verify
 $COMPOSE down -v
 echo "The Docker quick start comes back from a backup ($method)."
