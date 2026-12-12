@@ -31,6 +31,7 @@ Needs Python 3 alone.
 import base64
 import hashlib
 import hmac
+import http.client
 import http.cookiejar
 import json
 import os
@@ -78,8 +79,17 @@ class Client:
         # A server that just started answers 503 for a moment while it
         # moves its users to the cluster's store: tried again, for up to
         # two minutes.
-        for _ in range(40):
-            st, out = self.call_once(method, path, body, base, headers)
+        # A new server also restarts once as it founds the cluster, which
+        # can cut a request off: that is tried again too.
+        for i in range(40):
+            try:
+                st, out = self.call_once(method, path, body, base, headers)
+            except (http.client.HTTPException, urllib.error.URLError, ConnectionError) as e:
+                if i == 39:
+                    raise
+                print("try again: %s %s: %r" % (method, path, e))
+                time.sleep(3)
+                continue
             if st != 503 or path == "/readyz":
                 break
             time.sleep(3)

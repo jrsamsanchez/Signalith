@@ -589,6 +589,9 @@ func connectSignalith(out io.Writer, l oslocal.Layout) error {
 		}
 	}
 	p.Remove("opensearch.password")
+	if err := serviceFolderFor(signalithConfigFile); err != nil {
+		return err
+	}
 	if err := pf.Write(p); err != nil {
 		return err
 	}
@@ -617,3 +620,30 @@ func giveSnapshots(l oslocal.Layout) error {
 	}
 	return giveTree(l.Snapshots(), uid, gid, chownFD)
 }
+
+// serviceFolderFor makes the folder of the Settings page's file for
+// config, when it is missing, as the service's account's: on a new install
+// the service may not have made it yet, and a folder root made would keep
+// the service from reading its own settings. The file written there then
+// takes the folder's owner (securefile.Replace).
+func serviceFolderFor(config string) error {
+	file, err := settingsFileFor(config)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(file)
+	if _, err := os.Lstat(dir); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	uid, gid, ok := serviceOwner()
+	if !ok {
+		return nil
+	}
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		return err
+	}
+	return os.Lchown(dir, uid, gid)
+}
+
+// settingsFileFor is config.SettingsFileFor, which tests replace.
+var settingsFileFor = config.SettingsFileFor

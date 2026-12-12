@@ -243,3 +243,24 @@ func TestConnectSignalith(t *testing.T) {
 		t.Errorf("opensearch settings %+v", c.OpenSearch)
 	}
 }
+
+// The Settings page's folder is made as the service's account's when it is
+// missing, and left alone when it is there.
+func TestServiceFolderFor(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "lookups")
+	old := settingsFileFor
+	settingsFileFor = func(string) (string, error) { return filepath.Join(dir, "settings.yaml"), nil }
+	t.Cleanup(func() { settingsFileFor = old })
+	_, _, ok := serviceOwner()
+	err := serviceFolderFor("signalith.yaml")
+	switch _, statErr := os.Stat(dir); {
+	case !ok && (err != nil || statErr == nil):
+		t.Fatalf("without the signalith account: err %v, folder made: %v", err, statErr == nil)
+	case ok && os.Geteuid() == 0 && (err != nil || statErr != nil):
+		t.Fatalf("err %v, stat %v", err, statErr)
+	}
+	os.MkdirAll(dir, 0o700)
+	if err := serviceFolderFor("signalith.yaml"); err != nil {
+		t.Fatalf("an existing folder: %v", err)
+	}
+}
