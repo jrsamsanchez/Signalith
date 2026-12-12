@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -20,7 +21,7 @@ func memoryLimit() int64 {
 	if n := debug.SetMemoryLimit(-1); n > 0 {
 		limit = n
 	}
-	for _, f := range []string{"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"} {
+	for _, f := range append(ownCgroupFiles(), "/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes") {
 		if n := readLimit(f); n > 0 && n < limit {
 			limit = n
 		}
@@ -32,6 +33,27 @@ func memoryLimit() int64 {
 		return 0
 	}
 	return limit
+}
+
+// ownCgroupFiles are the memory.max files of the cgroup v2 the process
+// runs in and of those above it (a systemd service's MemoryMax on a host
+// without a cgroup namespace is not at the root).
+func ownCgroupFiles() []string {
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, line := range strings.Split(string(b), "\n") {
+		path, ok := strings.CutPrefix(line, "0::")
+		if !ok || !strings.HasPrefix(path, "/") || strings.Contains(path, "..") {
+			continue
+		}
+		for dir := path; dir != "/" && dir != "."; dir = filepath.Dir(dir) {
+			files = append(files, filepath.Join("/sys/fs/cgroup", dir, "memory.max"))
+		}
+	}
+	return files
 }
 
 // readLimit reads a cgroup memory limit; 0 for none ("max", or v1's

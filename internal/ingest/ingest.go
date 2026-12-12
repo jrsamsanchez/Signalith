@@ -733,7 +733,7 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 		p.stats.ValuesCut.Add(int64(res.ValuesCut))
 		// Throttled by sender, so a second sender's cuts are recorded too.
 		p.warn("valuescut|"+strings.Join(res.CutSenders, ","), fmt.Sprintf("some events had a text value longer than %d KB, or values that came to more than %d KB together; long values were stored with their start and end and a note \"Signalith cut\" between them that gives their size", MaxStoredValue>>10, MaxStoredEvent>>10),
-			"audit", true, "action", "ingest.values_cut", "events", res.ValuesCut, "senders", strings.Join(res.CutSenders, ", "))
+			"audit", true, "action", "ingest.values_cut", "events", res.ValuesCut, "senders", strings.Join(res.CutSenders, ", "), "hosts", strings.Join(res.Hosts, ", "))
 	}
 	if res.FieldsDropped > 0 {
 		p.warn("fields", "some event fields were not indexed (invalid names, too many fields, or too many new field names for one day); their values stay in the raw event",

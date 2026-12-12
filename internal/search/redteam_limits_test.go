@@ -474,3 +474,33 @@ func TestSearchesWaitingOnEachOtherFinish(t *testing.T) {
 		t.Errorf("took %v", took)
 	}
 }
+
+// On a server whose budget of answers is smaller than a request's, a lone
+// search reads fewer events rather than wait on its own bytes and fail.
+func TestSmallPoolReadsFewer(t *testing.T) {
+	oldAnswer, oldRequest, oldPool := maxStoreAnswer, maxRequestAnswers, answersInFlight
+	maxStoreAnswer, maxRequestAnswers, answersInFlight = 128<<20, 128<<20, &answerPool{size: 4 << 20}
+	t.Cleanup(func() { maxStoreAnswer, maxRequestAnswers, answersInFlight = oldAnswer, oldRequest, oldPool })
+	n := 40 // 4 MB
+	e := &Engine{Store: fakeEvents(t, &n), Opt: Options{QueueWait: 2 * time.Second}}
+	q, err := query.Parse("* | sort host | head 40")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ctx := range []context.Context{ForUser(context.Background(), "alice"), Background(context.Background())} {
+		start := time.Now()
+		res, err := e.Execute(ctx, q)
+		if err != nil {
+			t.Fatalf("a lone search on a small server: %v", err)
+		}
+		if !res.Truncated || res.ReadFewer == 0 {
+			t.Errorf("truncated %v, read fewer %d", res.Truncated, res.ReadFewer)
+		}
+		if took := time.Since(start); took > time.Second {
+			t.Errorf("took %v", took)
+		}
+	}
+	if used := answersInFlight.inUse(); used != 0 {
+		t.Errorf("%d bytes held after", used)
+	}
+}

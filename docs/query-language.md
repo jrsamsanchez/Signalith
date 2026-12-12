@@ -388,9 +388,10 @@ The AI assistant can also be set on the **Settings** page (see
   48 KB and its end are kept, with a note between them (search for `"Signalith cut"`) that
   gives the whole value's size. If an event's values still come to more than
   256 KB together, each value longer than 8 KB is cut the same way to 8 KB, or to 2 KB if
-  that is still not enough. The
-  `signalith_ingest_values_cut_total` metric counts cut events, and the server's log names
-  their senders.
+  that is still not enough. The note can be found by a search only in `message` and other
+  text fields: a cut value in a keyword field is still too long to be indexed. The reliable
+  signal is the `signalith_ingest_values_cut_total` metric, which counts cut events, and the
+  `ingest.values_cut` audit record, which names their senders and hosts.
 - A query is at most 128 KB as Signalith writes it back (Explain shows that form), with at
   most 1,000 commands, 10,000 search terms, and `NOT`, `AND` and `OR` nested at most 100
   deep.
