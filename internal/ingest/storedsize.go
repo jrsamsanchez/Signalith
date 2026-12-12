@@ -20,14 +20,20 @@ import (
 // senders.
 const MaxStoredValue = 64 << 10
 
-// MaxStoredEvent caps the text of one stored event's values together:
-// past it, every value longer than cutEventValue is cut to that size, so
-// many values each just under MaxStoredValue cannot make one large event.
+// MaxStoredEvent is what one stored event's values may come to together:
+// past it, every value longer than cutEventValue is cut to that size, and
+// past it still, to cutLastValue, so many values each under the cap
+// cannot make one large event.
 const MaxStoredEvent = 256 << 10
 
 // cutEventValue is what each long value of an event past MaxStoredEvent
-// is cut to.
-const cutEventValue = 8 << 10
+// is cut to, and cutLastValue what they are cut to if that is not enough
+// (an event of many values each under cutEventValue): with at most
+// maxFieldsPerEvent fields, an event then stays under about 400 KB.
+const (
+	cutEventValue = 8 << 10
+	cutLastValue  = 2 << 10
+)
 
 // cutText keeps the start and end of s with a marker between them, to
 // MaxStoredValue bytes and a marker.
@@ -49,17 +55,18 @@ func cutTextTo(s string, limit int) string {
 func utf8RuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // cutLongValues cuts the text values of fields, at any depth, to
-// MaxStoredValue bytes, and then, if together they still come to more
-// than MaxStoredEvent, those longer than cutEventValue to that; it reports
+// MaxStoredValue bytes, or, if together they would still come to more
+// than MaxStoredEvent, to cutEventValue or cutLastValue; it reports
 // whether it cut any.
 func cutLongValues(fields map[string]any) bool {
-	limit := MaxStoredValue
-	if textSize(fields, MaxStoredValue) > MaxStoredEvent {
-		// From the values as received, so each marker gives the
-		// whole value's size and hash.
-		limit = cutEventValue
+	// From the values as received, so each marker gives the whole
+	// value's size.
+	for _, limit := range []int{MaxStoredValue, cutEventValue} {
+		if textSize(fields, limit) <= MaxStoredEvent {
+			return cutFields(fields, limit)
+		}
 	}
-	return cutFields(fields, limit)
+	return cutFields(fields, cutLastValue)
 }
 
 func cutFields(fields map[string]any, limit int) bool {

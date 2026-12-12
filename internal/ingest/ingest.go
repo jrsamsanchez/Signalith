@@ -731,7 +731,8 @@ func (p *Pipeline) write(ctx context.Context, events []Event, ids []string) (*Re
 	}
 	if res.ValuesCut > 0 {
 		p.stats.ValuesCut.Add(int64(res.ValuesCut))
-		p.warn("valuescut", fmt.Sprintf("some events had a text value longer than %d KB; it was stored with its start and end and a note \"Signalith cut\" between them that gives its size", MaxStoredValue>>10),
+		// Throttled by sender, so a second sender's cuts are recorded too.
+		p.warn("valuescut|"+strings.Join(res.CutSenders, ","), fmt.Sprintf("some events had a text value longer than %d KB, or values that came to more than %d KB together; long values were stored with their start and end and a note \"Signalith cut\" between them that gives their size", MaxStoredValue>>10, MaxStoredEvent>>10),
 			"audit", true, "action", "ingest.values_cut", "events", res.ValuesCut, "senders", strings.Join(res.CutSenders, ", "))
 	}
 	if res.FieldsDropped > 0 {
@@ -1138,6 +1139,10 @@ func containsInt(xs []int, x int) bool {
 }
 
 // warn logs at most once a minute per kind.
+// maxWarnKinds is how many kinds of warning warn keeps the time of
+// before it forgets old ones.
+const maxWarnKinds = 1000
+
 func (p *Pipeline) warn(kind, msg string, args ...any) {
 	if p.Log == nil {
 		return
@@ -1151,6 +1156,14 @@ func (p *Pipeline) warn(kind, msg string, args ...any) {
 	if seen && now.Sub(last) < time.Minute {
 		p.warnMu.Unlock()
 		return
+	}
+	if len(p.warned) >= maxWarnKinds {
+		// Kinds keyed by sender: forget those not seen this minute.
+		for k, t := range p.warned {
+			if now.Sub(t) >= time.Minute {
+				delete(p.warned, k)
+			}
+		}
 	}
 	p.warned[kind] = now
 	p.warnMu.Unlock()

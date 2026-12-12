@@ -78,6 +78,17 @@ func TestCutLargeEvents(t *testing.T) {
 	if f["short"] != "ok" {
 		t.Error("short value changed")
 	}
+	// Many values each under 8 KB.
+	many := map[string]any{}
+	for i := range 190 {
+		many[fmt.Sprintf("f%d", i)] = strings.Repeat("y", 5200)
+	}
+	if !cutLongValues(many) {
+		t.Fatal("an event of 190 values of 5,200 bytes was not cut")
+	}
+	if n := textSize(many, MaxStoredValue); n > 400<<10 {
+		t.Errorf("event of %d bytes stored", n)
+	}
 	small := map[string]any{"a": v, "b": v}
 	if cutLongValues(small) || small["a"] != v {
 		t.Error("an event under the cap was cut")

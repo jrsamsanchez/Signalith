@@ -184,20 +184,20 @@ func TestSubsearchesShareTheRequestBudget(t *testing.T) {
 func TestAnswerPoolWaits(t *testing.T) {
 	p := &answerPool{size: 100}
 	ctx := context.Background()
-	if err := p.reserve(ctx, 70, 0, false); err != nil {
+	if err := p.reserve(ctx, 70, 0, "", false, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.reserve(ctx, 10, 50*time.Millisecond, false); !errors.Is(err, ErrBusy) {
+	if err := p.reserve(ctx, 10, 50*time.Millisecond, "", false, false); !errors.Is(err, ErrBusy) {
 		t.Errorf("a user past three quarters: %v, want ErrBusy", err)
 	}
-	if err := p.reserve(ctx, 25, 0, true); err != nil {
+	if err := p.reserve(ctx, 25, 0, "", true, false); err != nil {
 		t.Errorf("a background search in the kept quarter: %v", err)
 	}
 	go func() {
 		time.Sleep(30 * time.Millisecond)
-		p.release(70)
+		p.release(70, "", false)
 	}()
-	if err := p.reserve(ctx, 10, time.Second, false); err != nil {
+	if err := p.reserve(ctx, 10, time.Second, "", false, false); err != nil {
 		t.Errorf("after a release: %v", err)
 	}
 }
@@ -226,32 +226,32 @@ func TestPoolHoldsWhatIsRead(t *testing.T) {
 func TestAnswerPoolServesInOrder(t *testing.T) {
 	p := &answerPool{size: 100}
 	ctx := context.Background()
-	if err := p.reserve(ctx, 75, 0, false); err != nil {
+	if err := p.reserve(ctx, 75, 0, "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	order := make(chan int, 2)
 	go func() {
-		if p.reserve(ctx, 50, time.Second, false) == nil {
+		if p.reserve(ctx, 50, time.Second, "", false, false) == nil {
 			order <- 1
 		}
 	}()
 	waitFor(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.waiting) == 1 })
 	go func() {
-		if p.reserve(ctx, 10, time.Second, false) == nil {
+		if p.reserve(ctx, 10, time.Second, "", false, false) == nil {
 			order <- 2
 		}
 	}()
 	waitFor(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.waiting) == 2 })
-	p.release(30) // 45 used: 10 would fit, 50 not yet
+	p.release(30, "", false) // 45 used: 10 would fit, 50 not yet
 	time.Sleep(20 * time.Millisecond)
 	if len(order) != 0 {
 		t.Fatal("a later, smaller search overtook the first in line")
 	}
-	p.release(25) // 20 used: 50 fits, then 10 does not
+	p.release(25, "", false) // 20 used: 50 fits, then 10 does not
 	if first := <-order; first != 1 {
 		t.Fatalf("served %d first", first)
 	}
-	p.release(20)
+	p.release(20, "", false)
 	if second := <-order; second != 2 {
 		t.Errorf("served %d second", second)
 	}
@@ -263,11 +263,11 @@ func TestUsersCannotStarveDetections(t *testing.T) {
 	ctx := context.Background()
 	for range 4 {
 		// Four slow user searches, each wanting more than is left.
-		go func() { _ = p.reserve(ctx, 30, 2*time.Second, false) }()
+		go func() { _ = p.reserve(ctx, 30, 2*time.Second, "", false, false) }()
 	}
 	waitFor(t, func() bool { return p.inUse() >= 60 })
 	start := time.Now()
-	if err := p.reserve(ctx, 20, time.Second, true); err != nil {
+	if err := p.reserve(ctx, 20, time.Second, "", true, false); err != nil {
 		t.Fatalf("a detection behind four user searches: %v", err)
 	}
 	if took := time.Since(start); took > 100*time.Millisecond {
@@ -339,5 +339,138 @@ func TestAnswersTooLargeIsADataError(t *testing.T) {
 	e := &Engine{Store: fakeEvents(t, &n)}
 	if _, err := e.searchStore(context.Background(), "signalith-other-*", map[string]any{"size": 40}); !errors.Is(err, errAnswersTooLarge) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// blockingStore answers a search naming "big" with 15 events of 100 KB, a
+// search naming "slowmark" only once release is closed, and any other
+// with one small event.
+func blockingStore(t *testing.T, release chan struct{}) *store.Client {
+	blob := strings.Repeat("A", 100_000)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body := string(b)
+		n := 1
+		switch {
+		case strings.Contains(body, "slowmark"):
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		case strings.Contains(body, "big"):
+			n = 15
+		}
+		if i := strings.Index(body, `"size":`); i >= 0 {
+			var size int
+			fmt.Sscanf(body[i+7:], "%d", &size)
+			n = min(n, max(size, 1))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"hits":{"total":{"value":%d,"relation":"eq"},"hits":[`, n)
+		for i := range n {
+			if i > 0 {
+				io.WriteString(w, ",")
+			}
+			msg := "small"
+			if n > 1 {
+				msg = blob
+			}
+			fmt.Fprintf(w, `{"_index":"signalith-other-2026.12.12","_id":"%d","_source":{"@timestamp":"2026-12-12T10:00:00Z","host":"h%d","message":"%s"}}`, i, i, msg)
+		}
+		io.WriteString(w, `]}}`)
+	}))
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	return store.New(store.Config{URL: ts.URL})
+}
+
+// One user's searches that hold what they read while they wait on a slow
+// step cannot keep another user's search from running: one user holds at
+// most half the users' share of the server's budget.
+func TestOneUserCannotHoldTheBudget(t *testing.T) {
+	oldAnswer, oldRequest, oldPool := maxStoreAnswer, maxRequestAnswers, answersInFlight
+	maxStoreAnswer, maxRequestAnswers, answersInFlight = 2<<20, 2<<20, &answerPool{size: 8 << 20}
+	t.Cleanup(func() { maxStoreAnswer, maxRequestAnswers, answersInFlight = oldAnswer, oldRequest, oldPool })
+	release := make(chan struct{})
+	e := &Engine{Store: blockingStore(t, release), Opt: Options{QueueWait: 3 * time.Second}}
+	run := func(user, src string) error {
+		q, err := query.Parse(src)
+		if err != nil {
+			return err
+		}
+		_, err = e.Execute(ForUser(context.Background(), user), q)
+		return err
+	}
+	errs := make(chan error, 4)
+	for range 4 {
+		go func() {
+			errs <- run("mallory", `message="big" | sort host | head 1 | append [search message="slowmark"]`)
+		}()
+	}
+	waitFor(t, func() bool { return answersInFlight.inUse() >= 2<<20 })
+	time.Sleep(100 * time.Millisecond)
+	if held := answersInFlight.inUse(); held > answersInFlight.perUser()+(1<<20) {
+		t.Errorf("one user holds %d bytes, past their share of %d", held, answersInFlight.perUser())
+	}
+	start := time.Now()
+	if err := run("alice", "host=small"); err != nil {
+		t.Errorf("another user's search: %v", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("another user's search waited %v", took)
+	}
+	close(release)
+	ok := 0
+	for range 4 {
+		// Those that found their user's share full wait on their own
+		// searches, and may fail busy.
+		if err := <-errs; err == nil {
+			ok++
+		} else if !errors.Is(err, ErrBusy) {
+			t.Errorf("mallory's search: %v", err)
+		}
+	}
+	if ok < 2 {
+		t.Errorf("%d of mallory's searches ran", ok)
+	}
+	if used := answersInFlight.inUse(); used != 0 {
+		t.Errorf("%d bytes held after", used)
+	}
+}
+
+// Searches that each want more than is left while holding what they have
+// read do not all wait on each other and fail: the last to wait gives up
+// its answer and reads fewer events.
+func TestSearchesWaitingOnEachOtherFinish(t *testing.T) {
+	oldAnswer, oldRequest, oldPool := maxStoreAnswer, maxRequestAnswers, answersInFlight
+	maxStoreAnswer, maxRequestAnswers, answersInFlight = 2<<20, 2<<20, &answerPool{size: 8 << 20}
+	t.Cleanup(func() { maxStoreAnswer, maxRequestAnswers, answersInFlight = oldAnswer, oldRequest, oldPool })
+	e := &Engine{Store: blockingStore(t, make(chan struct{})), Opt: Options{QueueWait: 15 * time.Second}}
+	q, err := query.Parse(`message="big" | sort host | head 15`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	errs := make(chan error, 4)
+	for range 4 {
+		go func() {
+			_, err := e.Execute(ForUser(context.Background(), "bob"), q)
+			errs <- err
+		}()
+	}
+	for range 4 {
+		if err := <-errs; err != nil {
+			t.Errorf("search: %v", err)
+		}
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("took %v", took)
 	}
 }

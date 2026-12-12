@@ -234,20 +234,14 @@ func (e *Engine) searchOnce(ctx context.Context, index string, body map[string]a
 	if want <= 0 {
 		return nil, errAnswersTooLarge
 	}
-	bg, _ := ctx.Value(backgroundKey{}).(bool)
-	gate := &fetchGate{ctx: ctx, wait: e.opts().QueueWait, background: bg, budget: b}
+	gate := &fetchGate{ctx: ctx, wait: e.opts().QueueWait, budget: b}
 	var read atomic.Int64
 	var resp map[string]any
 	var err error
 	func() {
 		// What was taken and not kept goes back, to the request and to
 		// the server, even if the store panics (execute recovers).
-		defer func() {
-			kept := min(read.Load(), gate.taken)
-			answersInFlight.release(gate.taken - kept)
-			b.left.Add(gate.taken - kept)
-			b.held.Add(kept)
-		}()
+		defer func() { gate.done(read.Load()) }()
 		sctx := store.WithReadGate(store.WithReadMeter(store.WithMaxResponse(ctx, want), &read), gate)
 		resp, err = e.Store.Search(sctx, index, body)
 	}()

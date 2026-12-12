@@ -1097,7 +1097,8 @@ func (e *Engine) run(ctx context.Context, q *query.Query, p *Plan) (*Result, err
 }
 
 // fetchFewer fetches an event search's events again, a quarter as many
-// each time, when their answer is larger than the search may read: large
+// each time, when their answer is larger than the search may read, or was
+// given up for searches waiting on each other (errStuck): large
 // events must not make a search, or a detection, fail (the newest of
 // them are read, and the result is marked truncated).
 func (e *Engine) fetchFewer(ctx context.Context, p *Plan) (map[string]any, error) {
@@ -1107,7 +1108,7 @@ func (e *Engine) fetchFewer(ctx context.Context, p *Plan) (map[string]any, error
 		body := maps.Clone(p.Body)
 		body["size"] = size
 		resp, err := e.searchStore(ctx, p.Index, body)
-		if !errors.Is(err, errAnswersTooLarge) {
+		if !errors.Is(err, errAnswersTooLarge) && !errors.Is(err, errStuck) {
 			return resp, err
 		}
 	}
@@ -1190,7 +1191,7 @@ func (e *Engine) fetch(ctx context.Context, p *Plan) (*Result, error) {
 	o := e.opts()
 	resp, err := e.searchStore(ctx, p.Index, p.Body)
 	fewer := false
-	if p.Mode == "events" && errors.Is(err, errAnswersTooLarge) {
+	if p.Mode == "events" && (errors.Is(err, errAnswersTooLarge) || errors.Is(err, errStuck)) {
 		resp, err = e.fetchFewer(ctx, p)
 		fewer = true
 	}
