@@ -189,14 +189,14 @@
      (#sec-tabs, app.js syncSectionTabs). -->
 <nav class="rail" id="rail" aria-label="Sections">
   <a class="rail__brand" href="#dashboards" data-page="dashboards" aria-label="Signalith: go to Dashboards"><svg viewBox="6 2 20 28" width="20" height="28" aria-hidden="true"><use href="#logo-mark"/></svg></a>
-  <a class="rail__item" href="#dashboards" data-page="dashboards" data-section="Monitor" title="Monitor"><svg class="icon" aria-hidden="true"><use href="#i-sec-monitor"/></svg><span>Monitor</span><i class="rail__dot hidden" id="rail-dot-monitor" aria-hidden="true"></i></a>
-  <a class="rail__item" href="#search" data-page="search" data-section="Hunt" title="Hunt"><svg class="icon" aria-hidden="true"><use href="#i-sec-hunt"/></svg><span>Hunt</span></a>
-  <a class="rail__item" href="#detections" data-page="detections" data-section="Detect &amp; respond" title="Detect &amp; respond" aria-label="Detect &amp; respond"><svg class="icon" aria-hidden="true"><use href="#i-sec-detect"/></svg><span>Detect</span></a>
-  <a class="rail__item" href="#sources" data-page="sources" data-section="Data" title="Data"><svg class="icon" aria-hidden="true"><use href="#i-sec-data"/></svg><span>Data</span></a>
+  <a class="rail__item" href="#dashboards" data-page="dashboards" data-section="Monitor" data-group="monitor" title="Monitor"><svg class="icon" aria-hidden="true"><use href="#i-sec-monitor"/></svg><span>Monitor</span><i class="rail__dot hidden" id="rail-dot-monitor" aria-hidden="true"></i></a>
+  <a class="rail__item" href="#search" data-page="search" data-section="Hunt" data-group="hunt" title="Hunt"><svg class="icon" aria-hidden="true"><use href="#i-sec-hunt"/></svg><span>Hunt</span></a>
+  <a class="rail__item" href="#detections" data-page="detections" data-section="Detect &amp; respond" data-group="detect" title="Detect &amp; respond" aria-label="Detect &amp; respond"><svg class="icon" aria-hidden="true"><use href="#i-sec-detect"/></svg><span>Detect</span></a>
+  <a class="rail__item" href="#sources" data-page="sources" data-section="Data" data-group="data" title="Data"><svg class="icon" aria-hidden="true"><use href="#i-sec-data"/></svg><span>Data</span></a>
   <span class="rail__fill"></span>
   <a class="rail__item rail__item--health hidden" id="rail-health" href="#health" data-page="health" data-provider-only title="Health"><span class="pulse" id="rail-pulse"></span><span>Health</span></a>
-  <a class="rail__item" href="#help" data-page="help" data-section="Help" title="Query guide" aria-label="Query guide"><svg class="icon" aria-hidden="true"><use href="#i-book-open"/></svg><span>Guide</span></a>
-  <a class="rail__item" href="#settings" data-page="settings" data-min-role="admin" data-section="Settings" data-settings-home title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span><i class="rail__dot rail__dot--warn hidden" id="rail-dot-settings" aria-hidden="true"></i></a>
+  <a class="rail__item" href="#help" data-page="help" data-section="Help" data-group="help" title="Query guide" aria-label="Query guide"><svg class="icon" aria-hidden="true"><use href="#i-book-open"/></svg><span>Guide</span></a>
+  <a class="rail__item" href="#settings" data-page="settings" data-min-role="admin" data-section="Settings" data-group="settings" data-settings-home title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span><i class="rail__dot rail__dot--warn hidden" id="rail-dot-settings" aria-hidden="true"></i></a>
   <button class="rail__item" type="button" id="rail-all" aria-controls="sidebar" aria-expanded="false" title="All pages (Ctrl K)"><svg class="icon" aria-hidden="true"><use href="#i-sec-all"/></svg><span>All pages</span></button>
 </nav>
 <aside class="sidebar" id="sidebar" aria-label="Primary">
