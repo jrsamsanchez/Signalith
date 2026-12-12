@@ -482,7 +482,7 @@ UMask=0027
 NoNewPrivileges=true
 CapabilityBoundingSet=
 ProtectSystem=strict
-ReadWritePaths=` + strings.Join(serviceFolders(l), " ") + `
+ReadWritePaths=` + strings.Join(serviceFolders(l)[:3], " ") + ` -` + l.Snapshots() + `
 InaccessiblePaths=-` + l.CA() + ` -` + l.Download() + `
 ProtectHome=true
 PrivateTmp=true
@@ -605,6 +605,9 @@ func homeInUse(error) bool { return false }
 // giveSnapshots gives the snapshots folder, and what was copied into it
 // (a restore on another computer), to OpenSearch's account.
 func giveSnapshots(l oslocal.Layout) error {
+	if os.Geteuid() != 0 {
+		return errors.New("run it as root (sudo): it uses OpenSearch's admin certificate, which only root may read")
+	}
 	uid, gid, err := openSearchAccount(l)
 	if err != nil {
 		return err

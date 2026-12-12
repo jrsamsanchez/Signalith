@@ -28,7 +28,7 @@ func TestOpenSearchUnit(t *testing.T) {
 		"Environment=OPENSEARCH_PATH_CONF=/var/lib/signalith-opensearch/config\n",
 		"Environment=OPENSEARCH_JAVA_HOME=/opt/signalith-opensearch/" + oslocal.Version + "/jdk\n",
 		// Not its config: root's, which it may only read.
-		"ReadWritePaths=/var/lib/signalith-opensearch/data /var/lib/signalith-opensearch/logs /var/lib/signalith-opensearch/tmp /var/lib/signalith-opensearch/snapshots\n",
+		"ReadWritePaths=/var/lib/signalith-opensearch/data /var/lib/signalith-opensearch/logs /var/lib/signalith-opensearch/tmp -/var/lib/signalith-opensearch/snapshots\n",
 		"KillMode=mixed\n",
 		"IPAddressDeny=any\n",
 		"IPAddressAllow=localhost\n",

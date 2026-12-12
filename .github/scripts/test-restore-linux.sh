@@ -64,7 +64,8 @@ if systemctl is-active --quiet signalith || systemctl is-active --quiet signalit
 echo "== A new install, then restore"
 install "$zip"
 sudo systemctl stop signalith
-sudo cp -a "$work/snapshots/." /var/lib/signalith-opensearch/snapshots/
+# As docs/backup.md says: as root, without the old owners.
+sudo cp -r "$work/snapshots/." /var/lib/signalith-opensearch/snapshots/
 sudo signalith opensearch snapshot list | tee "$work/list.txt"
 name=$(awk '$2 == "SUCCESS" { n = $1 } END { print n }' "$work/list.txt")
 [ -n "$name" ] || { echo "no snapshot listed"; exit 1; }

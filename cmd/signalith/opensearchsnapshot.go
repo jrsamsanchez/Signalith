@@ -55,7 +55,7 @@ func cmdOpenSearchSnapshot(out io.Writer, l oslocal.Layout, args []string, prefi
 	}
 	// Snapshots copied in from another computer become OpenSearch's.
 	if err := giveSnapshots(l); err != nil {
-		return fmt.Errorf("could not give %s to OpenSearch: %w", l.Snapshots(), err)
+		return fmt.Errorf("%s: %w", l.Snapshots(), err)
 	}
 	admin := localAdmin(l, st.Port)
 	defer admin.CloseIdleConnections()

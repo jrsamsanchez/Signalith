@@ -284,7 +284,8 @@ too; run these from any computer that can reach OpenSearch.
     in the state folder, so nothing is lost. Archived days are never moved.
 3. Restore the snapshot. When Signalith installed OpenSearch, on a new computer first
    copy the snapshots into its snapshots folder (`/var/lib/signalith-opensearch/snapshots`
-   or `C:\ProgramData\SignalithOpenSearch\snapshots`), then:
+   or `C:\ProgramData\SignalithOpenSearch\snapshots`) as root or an administrator,
+   without keeping the old computer's owners (`sudo cp -r`, not `cp -a`), then:
 
     ```sh
     sudo signalith opensearch snapshot list
