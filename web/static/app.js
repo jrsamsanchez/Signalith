@@ -410,6 +410,7 @@ const can = (role) => !!me && (ROLE_RANK[me.role] || 0) >= (ROLE_RANK[role] || 3
 function setRole(role) {
   if (me) me.role = role;
   document.body.dataset.role = role;
+  refreshSecTabs();
 }
 // roleChanged reloads the app for a new role, and says why once it has.
 const ROLE_NOTE_KEY = 'signalith.roleChanged';
@@ -433,6 +434,7 @@ const inTenant = () => !!me && !!me.tenant;
 const providerOnly = (name) => !!document.querySelector(`.nav__item[data-page="${name}"][data-provider-only]`);
 function setScope(m) {
   document.body.dataset.scope = m.tenant ? 'tenant' : 'provider';
+  refreshSecTabs();
   if (!m.tenant) return;
   // Settings at the foot of the sidebar opens the first Settings page a
   // tenant user may open, as Server is the provider's.
@@ -562,7 +564,10 @@ function syncSections(name, group) {
   const bar = $('sec-tabs');
   const list = $('sec-tabs-list');
   const g = [...document.querySelectorAll('#nav .nav__group:not(.nav__group--jump)')].find((x) => x.dataset.group === group);
-  const items = g ? [...g.querySelectorAll('.nav__item[data-page]')].filter((a) => pageAllowed(a.dataset.page)) : [];
+  // Every page of the section gets a tab; the role and scope rules in the
+  // stylesheet hide the ones this user cannot open (role and scope can be
+  // learnt after the first page shows, so no filtering here).
+  const items = g ? [...g.querySelectorAll('.nav__item[data-page]')] : [];
   if (list.dataset.group !== group) {
     list.dataset.group = group;
     list.replaceChildren(...items.map((a) => {
@@ -580,9 +585,15 @@ function syncSections(name, group) {
     if (t.dataset.page === name) t.setAttribute('aria-current', 'page');
     else t.removeAttribute('aria-current');
   });
-  bar.classList.toggle('hidden', items.length < 2);
+  refreshSecTabs();
   const cur = list.querySelector('.sec-tab[aria-current]');
   if (cur && list.scrollWidth > list.clientWidth) cur.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+// refreshSecTabs hides the tab row when this user can open fewer than two
+// pages of the section; it runs again once the role and scope are known.
+function refreshSecTabs() {
+  const tabs = [...document.querySelectorAll('#sec-tabs-list .sec-tab[data-page]')];
+  $('sec-tabs').classList.toggle('hidden', tabs.filter((t) => pageAllowed(t.dataset.page)).length < 2);
 }
 // mirrorCount returns a count badge that follows another one (the full
 // list keeps the real counts, which other code updates by id).
