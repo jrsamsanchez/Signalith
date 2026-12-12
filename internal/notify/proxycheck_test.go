@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"net/url"
 	"testing"
+
+	"github.com/jrsamsanchez/signalith/internal/intel"
 )
 
 // WEB-04: through a proxy, a channel's host is still checked after this
@@ -38,6 +40,22 @@ func TestProxiedRequestsAreCheckedAfterLookup(t *testing.T) {
 		u, err := check(req)
 		if got := err == nil && u != nil; got != ok {
 			t.Errorf("%s: allowed = %v (%v)", host, got, err)
+		}
+	}
+}
+
+// WEB-04: number-only host forms, which proxies read as addresses, are
+// refused even when the server cannot resolve them itself.
+func TestProxiedNumberHostsAreRefused(t *testing.T) {
+	none := func(context.Context, string, string) ([]netip.Addr, error) { return nil, errors.New("no DNS") }
+	for _, h := range []string{"2852039166", "0xa9fea9fe", "0251.0376.0251.0376", "169.254.43518", "127.1", "0", "0x"} {
+		if err := intel.CheckProxiedHost(context.Background(), h, false, none); err == nil {
+			t.Errorf("%s was let through", h)
+		}
+	}
+	for _, h := range []string{"hooks.example.com", "cafe.bad", "x1.example", "10gen.com"} {
+		if err := intel.CheckProxiedHost(context.Background(), h, false, none); err != nil {
+			t.Errorf("%s was refused: %v", h, err)
 		}
 	}
 }

@@ -233,6 +233,12 @@ func CheckProxiedHost(ctx context.Context, host string, allowLoopback bool,
 	if a, err := netip.ParseAddr(host); err == nil {
 		return CheckAddr(a.Unmap(), allowLoopback)
 	}
+	// A host whose last part is a number (2852039166, 0xa9fea9fe, 127.1)
+	// is an address to many proxies, though not a plain one here: no real
+	// name ends in a number, so refuse it.
+	if endsInNumber(host) {
+		return &BlockedError{Addr: host, Why: "an address written as a number"}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	addrs, err := lookup(ctx, "ip", host)
@@ -248,6 +254,23 @@ func CheckProxiedHost(ctx context.Context, host string, allowLoopback bool,
 		}
 	}
 	return nil
+}
+
+// endsInNumber says whether host's last label is a decimal, octal or hex
+// number, as the URL standard's IPv4 parser reads it.
+func endsInNumber(host string) bool {
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	if last == "" {
+		return false
+	}
+	digits := "0123456789"
+	if strings.HasPrefix(last, "0x") {
+		last, digits = last[2:], "0123456789abcdef"
+		if last == "" {
+			return true
+		}
+	}
+	return strings.Trim(last, digits) == ""
 }
 
 // newFeedClient returns the HTTP client feeds download with. It uses the
