@@ -20,7 +20,7 @@ exclude_docs: |
 theme:
   name: material
   custom_dir: docs/overrides
-  # Inter and JetBrains Mono are served from docs/assets/fonts (see
+  # Space Grotesk and JetBrains Mono are served from docs/assets/fonts (see
   # stylesheets/extra.css), so pages load nothing from Google.
   font: false
   logo: assets/logo-mark.svg
