@@ -376,7 +376,7 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 	if !s.limits.allow("action", network(r), 20, time.Minute) {
 		return nil, ErrBusy
 	}
-	hw, err := s.Owner.FinishAssert(ctx, "action:"+action, str(in, "token"), raw(in, "credential"))
+	hw, err := s.Owner.FinishAssert(ctx, actionPurpose(action, in), str(in, "token"), raw(in, "credential"))
 	if err != nil {
 		return nil, err
 	}
@@ -459,6 +459,28 @@ func (s *Server) ownerAction(r *http.Request, in map[string]any) (any, error) {
 		})
 	}
 	return nil, ownerError("unknown action")
+}
+
+// actionParams are the fields of an owner action that say what it acts
+// on, in the order actionPurpose hashes them.
+var actionParams = []string{"earlier_badges", "hash", "id", "password", "recipient"}
+
+// actionPurpose is the purpose an owner action's passkey check is bound
+// to: the action, and a hash of what it acts on (which badge, which
+// recipient), so the touch approves that change and no other (WEB-05).
+// The owner page computes the same (gate.js actionPurpose).
+func actionPurpose(action string, in map[string]any) string {
+	var b strings.Builder
+	for _, k := range actionParams {
+		if v, ok := in[k]; ok && v != nil {
+			fmt.Fprintf(&b, "%s=%v\n", k, v)
+		}
+	}
+	if b.Len() == 0 {
+		return "action:" + action
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return "action:" + action + ":" + hex.EncodeToString(sum[:16])
 }
 
 func (s *Server) ownerAlert(ctx context.Context, kind, text string) error {

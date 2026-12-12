@@ -38,8 +38,16 @@ const (
 	perDomainHour      = 30
 	budgetNew          = 300
 	budgetVerified     = 100
-	PassLifetime       = 365 * 24 * time.Hour
-	ConsentVersion     = "2026-12-07"
+	// One network (a /24 or /56) and one mail domain other than the big
+	// providers may use only a share of the day's mails, so no single
+	// source can spend the budgets above and shut everyone else out
+	// (WEB-01). finalReserve of the verified budget is kept for final
+	// links, so other mails to confirmed addresses cannot use it up.
+	perNetworkMailDay = 20
+	perDomainMailDay  = 30
+	finalReserve      = 30
+	PassLifetime      = 365 * 24 * time.Hour
+	ConsentVersion    = "2026-12-07"
 )
 
 // Gate is the learner side: challenge, enrol, verify and leave.
@@ -336,11 +344,29 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		isVerified := 0
 		if err == nil && verified > 0 {
 			isVerified = 1
-			if verifiedToday >= budgetVerified {
+			limit := budgetVerified
+			if kind != "final" {
+				limit -= finalReserve
+			}
+			if verifiedToday >= limit {
 				return errSilent
 			}
 		} else if newToday >= budgetNew {
 			return errSilent
+		}
+		// A source's share of the day's mails. Mails depend on the
+		// address, so this refuses silently too (R3-01).
+		if over, err := overLimit(tx, limitCheck{"netmail", netKey, n - 86400, perNetworkMailDay}); err != nil {
+			return err
+		} else if over {
+			return errSilent
+		}
+		if !bigProvider[domainOf(addr)] {
+			if over, err := overLimit(tx, limitCheck{"dommail", domainKey, n - 86400, perDomainMailDay}); err != nil {
+				return err
+			} else if over {
+				return errSilent
+			}
 		}
 		switch {
 		case errors.Is(err, sql.ErrNoRows) && (kind == "leave" || kind == "final"):
@@ -383,6 +409,9 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 			return err
 		}
 		if _, err := tx.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(?, ?, ?)`, id, n, isVerified); err != nil {
+			return err
+		}
+		if err := logLimit(tx, n, []string{"netmail", "dommail"}, netKey, domainKey); err != nil {
 			return err
 		}
 		used, budget, class := newToday+1, budgetNew, "new"
