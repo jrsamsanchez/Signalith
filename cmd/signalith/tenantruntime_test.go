@@ -245,6 +245,7 @@ func TestTenantsDataStaysApart(t *testing.T) {
 	// A provider user's notebooks in a tenant are released with their
 	// account, so a later account of the same name does not get them.
 	must("POST", "/api/users", `{"username":"pat","role":"analyst","password":"Quiet-river-stone-77","must_change_password":false}`, http.StatusCreated)
+	must("PUT", "/api/users/pat", `{"all_tenants":true}`, 200)
 	pat := signIn("pat", "Quiet-river-stone-77")
 	if code, out, err := pat.call("", "POST", "/api/tenants/switch", `{"tenant":"acme"}`); err != nil || code != 200 {
 		t.Fatalf("pat's switch: %d %v %v", code, out, err)
@@ -254,6 +255,7 @@ func TestTenantsDataStaysApart(t *testing.T) {
 	}
 	must("DELETE", "/api/users/pat", "", 200)
 	must("POST", "/api/users", `{"username":"pat","role":"analyst","password":"Quiet-river-stone-88","must_change_password":false}`, http.StatusCreated)
+	must("PUT", "/api/users/pat", `{"all_tenants":true}`, 200)
 	pat = signIn("pat", "Quiet-river-stone-88")
 	if code, out, err := pat.call("", "POST", "/api/tenants/switch", `{"tenant":"acme"}`); err != nil || code != 200 {
 		t.Fatalf("new pat's switch: %d %v %v", code, out, err)

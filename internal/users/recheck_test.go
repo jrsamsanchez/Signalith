@@ -148,3 +148,27 @@ func TestStoreRefusedDirectoryUsers(t *testing.T) {
 		t.Errorf("sign-in after refusal = %+v", u)
 	}
 }
+
+// AUTH-02: a role change from a new look at the directory takes the grant
+// to work in all tenants back, as every other role change does.
+func TestDirectoryRefreshTakesTheTenantGrantBack(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "users.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := s.SeeDirectoryUser(ctx, DirectoryUser{Username: "dana", Role: Analyst}); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := s.Update(ctx, "dana", Change{AllTenants: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.RefreshDirectoryUser(ctx, "dana", DirectoryUser{Username: "dana", Role: Viewer}); err != nil {
+		t.Fatal(err)
+	}
+	u, _, err := s.RefreshDirectoryUser(ctx, "dana", DirectoryUser{Username: "dana", Role: Analyst})
+	if err != nil || u.AllTenants {
+		t.Errorf("the grant outlived a directory role change: %+v %v", u.AllTenants, err)
+	}
+}

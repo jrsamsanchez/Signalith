@@ -186,7 +186,7 @@ func (p *pocRig) signIn(k *pocKey) {
 }
 
 func (p *pocRig) action(k *pocKey, action string, extra map[string]any) (int, map[string]any) {
-	b := p.must("/v1/owner/assert", map[string]any{"purpose": "action:" + action})
+	b := p.must("/v1/owner/assert", map[string]any{"purpose": actionPurpose(action, extra)})
 	body := map[string]any{"action": action, "token": b["token"], "credential": k.get(challengeOf(b), false)}
 	for kk, v := range extra {
 		body[kk] = v

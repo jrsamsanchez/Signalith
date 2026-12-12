@@ -452,8 +452,18 @@
       }));
     },
     async owner() {
+      // actionPurpose binds the passkey check to what the action acts on
+      // (which badge, which recipient), as the server checks it.
+      const actionPurpose = async (action, extra) => {
+        const text = ['earlier_badges', 'hash', 'id', 'password', 'recipient']
+          .filter((k) => extra && extra[k] !== undefined && extra[k] !== null)
+          .map((k) => `${k}=${String(extra[k])}\n`).join('');
+        if (!text) return 'action:' + action;
+        const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+        return 'action:' + action + ':' + Array.from(sum.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+      };
       const act = async (action, extra) => {
-        const a = await assertion('action:' + action);
+        const a = await assertion(await actionPurpose(action, extra));
         return call('/v1/owner/action', Object.assign({ action }, a, extra || {}));
       };
       let status = null;

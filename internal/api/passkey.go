@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -704,6 +705,18 @@ func (s *Server) passkeySignIn(r *http.Request, a *passkeyAnswer) (*principal, e
 			s.Log.Warn("sign-in failed", slices.Concat([]any{"audit", true, "user", name}, from.logAttrs(),
 				[]any{"method", "passkey", "reason", "account disabled"})...)
 			return nil, errDisabled
+		case s.tempPasswordExpired(u):
+			// The same checks after the credential as a password sign-in
+			// (AUTH-05).
+			attempt.Done()
+			s.Log.Warn("sign-in failed", slices.Concat([]any{"audit", true, "user", name}, from.logAttrs(),
+				[]any{"method", "passkey", "reason", "temporary password expired"})...)
+			return nil, errTempPasswordExpired
+		case u.Tenant != "" && !s.tenantUsable(u.Tenant):
+			attempt.Done()
+			s.Log.Warn("sign-in failed", slices.Concat([]any{"audit", true, "user", name}, from.logAttrs(),
+				[]any{"method", "passkey", "reason", fmt.Sprintf("tenant %q is turned off or unknown", u.Tenant)})...)
+			return nil, errTenantOff
 		}
 		p = principalFromUser(u)
 		if err := s.degradedRefusal(p); err != nil {
