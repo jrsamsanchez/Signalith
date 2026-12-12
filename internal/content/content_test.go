@@ -394,3 +394,28 @@ func TestSaveReplacesPlantedLinks(t *testing.T) {
 		}
 	}
 }
+
+// PLAT-02: as root, neither the content folder nor its parent may be a
+// link; a link higher up is the system's own.
+func TestNoLinkedFolders(t *testing.T) {
+	base := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(base, "detections")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	if err := noLinkedFolders(filepath.Join(base, "detections", "content")); err == nil {
+		t.Error("a linked parent was accepted")
+	}
+	if err := os.MkdirAll(filepath.Join(elsewhere, "state", "detections"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, "state"), filepath.Join(base, "state")); err != nil {
+		t.Fatal(err)
+	}
+	if err := noLinkedFolders(filepath.Join(base, "state", "detections", "content")); err != nil {
+		t.Errorf("a link two folders up was refused: %v", err)
+	}
+	if err := noLinkedFolders(filepath.Join(base, "real", "content")); err != nil {
+		t.Errorf("a plain path was refused: %v", err)
+	}
+}

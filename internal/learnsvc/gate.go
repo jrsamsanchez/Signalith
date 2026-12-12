@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math/bits"
 	"net/mail"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -38,16 +39,18 @@ const (
 	perDomainHour      = 30
 	budgetNew          = 300
 	budgetVerified     = 100
-	// One network (a /24 or /56) and one mail domain other than the big
-	// providers may use only a share of the day's mails, so no single
-	// source can spend the budgets above and shut everyone else out
-	// (WEB-01). finalReserve of the verified budget is kept for final
-	// links, so other mails to confirmed addresses cannot use it up.
-	perNetworkMailDay = 20
-	perDomainMailDay  = 30
-	finalReserve      = 30
-	PassLifetime      = 365 * 24 * time.Hour
-	ConsentVersion    = "2026-12-07"
+	// One network (a /24 or /56, and an IPv6 /48 as a whole) and one
+	// mail domain other than the big providers may use only a share of
+	// each class's mails a day, so no single source can spend the budgets
+	// above and shut everyone else out (WEB-01). A share fits a class or
+	// an office behind one address: each learner needs one sign-up mail
+	// and one final link, counted apart. finalReserve of the verified
+	// budget is kept for final links to addresses not yet mailed that
+	// day, so neither other mails nor repeated final links use it up.
+	sourceMailDay  = 60
+	finalReserve   = 30
+	PassLifetime   = 365 * 24 * time.Hour
+	ConsentVersion = "2026-12-07"
 )
 
 // Gate is the learner side: challenge, enrol, verify and leave.
@@ -251,12 +254,16 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 	canonKey := mac(g.Keys.Lookup[:], "canonical", local+"@"+domain)
 	domainKey := mac(g.Keys.Lookup[:], "domain", domain)
 	netKey := mac(g.Keys.Token[:], "net", string(network))
+	var wideKey []byte
+	if w := widerNetwork(network); w != "" {
+		wideKey = mac(g.Keys.Token[:], "net48", w)
+	}
 	// A silent refusal still commits: the challenge stays spent and the
 	// network count stays counted, so one solved challenge cannot be
 	// replayed against an address limit for free.
 	silent, busy := false, false
 	err = g.Store.Tx(ctx, func(tx *sql.Tx) error {
-		err := g.sendTx(tx, kind, addr, updates, ch, solution, now, lookup, canonKey, domainKey, netKey, closed)
+		err := g.sendTx(tx, kind, addr, updates, ch, solution, now, lookup, canonKey, domainKey, netKey, wideKey, closed)
 		switch err {
 		case errSilent:
 			silent = true
@@ -281,7 +288,7 @@ func (g *Gate) send(ctx context.Context, kind, rawAddr string, updates bool, ch,
 	return err
 }
 
-func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution string, now time.Time, lookup, canonKey, domainKey, netKey []byte, closed bool) error {
+func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution string, now time.Time, lookup, canonKey, domainKey, netKey, wideKey []byte, closed bool) error {
 	n := now.Unix()
 	{
 		if err := g.checkChallenge(tx, ch, solution); err != nil {
@@ -344,25 +351,28 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		isVerified := 0
 		if err == nil && verified > 0 {
 			isVerified = 1
-			limit := budgetVerified
-			if kind != "final" {
-				limit -= finalReserve
-			}
-			if verifiedToday >= limit {
+			if verifiedToday >= budgetVerified {
 				return errSilent
+			}
+			if verifiedToday >= budgetVerified-finalReserve {
+				// The reserve: final links only, to an address not mailed
+				// yet today.
+				var mailed int
+				if err := tx.QueryRow(`SELECT count(*) FROM mail_log WHERE address_id = ? AND verified = 1 AND at > ?`, id, n-86400).Scan(&mailed); err != nil {
+					return err
+				}
+				if kind != "final" || mailed > 0 {
+					return errSilent
+				}
 			}
 		} else if newToday >= budgetNew {
 			return errSilent
 		}
-		// A source's share of the day's mails. Mails depend on the
-		// address, so this refuses silently too (R3-01).
-		if over, err := overLimit(tx, limitCheck{"netmail", netKey, n - 86400, perNetworkMailDay}); err != nil {
-			return err
-		} else if over {
-			return errSilent
-		}
-		if !bigProvider[domainOf(addr)] {
-			if over, err := overLimit(tx, limitCheck{"dommail", domainKey, n - 86400, perDomainMailDay}); err != nil {
+		// A source's share of the day's mails of this class. Mails depend
+		// on the address, so this refuses silently too (R3-01).
+		shares := g.sourceShares(isVerified, netKey, domainKey, wideKey, bigProvider[domainOf(addr)])
+		for _, c := range shares {
+			if over, err := overLimit(tx, limitCheck{c.kind, c.key, n - 86400, sourceMailDay}); err != nil {
 				return err
 			} else if over {
 				return errSilent
@@ -411,8 +421,13 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		if _, err := tx.Exec(`INSERT INTO mail_log(address_id, at, verified) VALUES(?, ?, ?)`, id, n, isVerified); err != nil {
 			return err
 		}
-		if err := logLimit(tx, n, []string{"netmail", "dommail"}, netKey, domainKey); err != nil {
-			return err
+		for _, c := range shares {
+			if err := logLimit(tx, n, []string{c.kind}, c.key); err != nil {
+				return err
+			}
+			if err := shareAlert(tx, g.Keys, now, c, n); err != nil {
+				return err
+			}
 		}
 		used, budget, class := newToday+1, budgetNew, "new"
 		if isVerified == 1 {
@@ -440,6 +455,67 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 		}
 		return queueLearnerMail(tx, g.Keys, kind, id, tok, n)
 	}
+}
+
+// share is one source's count of a class's mails a day.
+type share struct {
+	kind string
+	key  []byte
+	what string // the source, as the owner's alert names it
+}
+
+// sourceShares lists the shares a mail of class verified (0 or 1) counts
+// against: its network, its IPv6 /48 when it has one, and its mail
+// domain unless it is a big provider.
+func (g *Gate) sourceShares(verified int, netKey, domainKey, wideKey []byte, big bool) []share {
+	class := []string{"new", "verified"}[verified]
+	out := []share{{"netmail-" + class, netKey, "one network"}}
+	if wideKey != nil {
+		out = append(out, share{"net48mail-" + class, wideKey, "one IPv6 /48"})
+	}
+	if !big {
+		out = append(out, share{"dommail-" + class, domainKey, "one mail domain"})
+	}
+	return out
+}
+
+// widerNetwork returns the IPv6 /48 a /56 network is in, "" for any other.
+func widerNetwork(network []byte) string {
+	p, err := netip.ParsePrefix(string(network))
+	if err != nil || !p.Addr().Is6() || p.Bits() < 48 {
+		return ""
+	}
+	w, err := p.Addr().Prefix(48)
+	if err != nil {
+		return ""
+	}
+	return w.String()
+}
+
+// shareAlert tells the owner, once a day for each kind of source, that a
+// source used its share of a class's mails (WEB-01): learners behind it
+// are then turned away silently until the day's window moves on, which
+// the owner should be able to see. It names no source.
+func shareAlert(tx *sql.Tx, k *Keys, now time.Time, c share, n int64) error {
+	var used int
+	if err := tx.QueryRow(`SELECT count(*) FROM limit_log WHERE kind = ? AND key = ? AND at > ?`, c.kind, c.key, n-86400).Scan(&used); err != nil {
+		return err
+	}
+	if used < sourceMailDay {
+		return nil
+	}
+	day := now.UTC().Format("2006-01-02")
+	key := "share_alert_" + c.kind
+	var last string
+	tx.QueryRow(`SELECT value FROM state WHERE key = ?`, key).Scan(&last)
+	if last == day {
+		return nil
+	}
+	if err := setState(tx, key, []byte(day)); err != nil {
+		return err
+	}
+	return alert(tx, k, now, "budget.share", fmt.Sprintf("Sign-up mail from %s used its share of today's mails (%d). Further learners from it are turned away silently until tomorrow. "+
+		"If that is a class or an office rather than misuse, tell them to try again tomorrow.", c.what, sourceMailDay))
 }
 
 // bigProvider lists public mail providers that the per-domain cap would

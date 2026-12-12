@@ -98,7 +98,7 @@ func TestRegress_P02_BigProviderStaysOpen(t *testing.T) {
 	err := r.enrol(t, "real.learner@googlemail.com", "learner-home")
 	after := r.drain(t)
 	// One network gets only its share of the day's mails (WEB-01).
-	if err != nil || after != 1 || before != min(perDomainHour, perNetworkMailDay) {
+	if err != nil || after != 1 || before != min(perDomainHour, sourceMailDay) {
 		t.Errorf("attacker mails %d; real Gmail learner: reply=%v, mails=%d; want served", before, err, after)
 	}
 	// A small domain is capped, honestly.

@@ -339,11 +339,19 @@ func Installed(dir string, keys []ed25519.PublicKey) (*Bundle, error) {
 // folder, and must not be able to point a root-run install at another
 // file (PLAT-02).
 func Save(dir string, b *Bundle) error {
-	if fi, err := os.Lstat(dir); err == nil && fi.Mode()&os.ModeSymlink != 0 && os.Geteuid() == 0 {
-		return fmt.Errorf("%s is a link; refusing to write the bundle through it as root", dir)
+	asRoot := os.Geteuid() == 0
+	if asRoot {
+		if err := noLinkedFolders(dir); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
+	}
+	if asRoot {
+		if err := noLinkedFolders(dir); err != nil {
+			return err
+		}
 	}
 	parent := filepath.Dir(dir)
 	if err := giveToFolderOwner(dir, parent); err != nil {
@@ -366,6 +374,31 @@ func Save(dir string, b *Bundle) error {
 		return err
 	}
 	return sig.Commit()
+}
+
+// noLinkedFolders refuses, as root, a content folder or its parent that
+// is a link: both belong to the service account, which could otherwise
+// point root's write at any folder (PLAT-02). Links higher up, such as a
+// data folder moved to another disk, are the system's own and allowed.
+func noLinkedFolders(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	parent := filepath.Dir(abs)
+	for _, p := range []string{abs, parent} {
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a link; refusing to write the bundle through it as root", p)
+		}
+	}
+	top, err := filepath.EvalSymlinks(filepath.Dir(parent))
+	if err != nil {
+		return nil // not made yet: MkdirAll creates real folders
+	}
+	if got, err := filepath.EvalSymlinks(abs); err == nil && got != filepath.Join(top, filepath.Base(parent), filepath.Base(abs)) {
+		return fmt.Errorf("%s resolves to %s; refusing to write the bundle through a link as root", dir, got)
+	}
+	return nil
 }
 
 // Remove deletes the installed bundle, so the rules built into Signalith

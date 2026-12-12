@@ -31,7 +31,7 @@ func TestOneNetworkGetsAShareOfTheDaysMails(t *testing.T) {
 		}
 		r.now = r.now.Add(time.Hour)
 	}
-	if n := mailCount(t, r, 0); n > perNetworkMailDay {
+	if n := mailCount(t, r, 0); n > sourceMailDay {
 		t.Fatalf("one network was sent %d mails in a day", n)
 	}
 	before := mailCount(t, r, 0)
@@ -47,7 +47,7 @@ func TestOneNetworkGetsAShareOfTheDaysMails(t *testing.T) {
 // of the day's mails, from however many networks.
 func TestOneDomainGetsAShareOfTheDaysMails(t *testing.T) {
 	r := newRig(t)
-	for i := 0; i < 60; i++ {
+	for i := 0; i < 2*sourceMailDay; i++ {
 		if i > 0 && i%25 == 0 {
 			r.now = r.now.Add(61 * time.Minute)
 		}
@@ -55,7 +55,7 @@ func TestOneDomainGetsAShareOfTheDaysMails(t *testing.T) {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
-	if n := mailCount(t, r, 0); n > perDomainMailDay {
+	if n := mailCount(t, r, 0); n > sourceMailDay {
 		t.Fatalf("one domain was sent %d mails in a day", n)
 	}
 }
@@ -99,6 +99,15 @@ func TestFinalLinksKeepTheirReserve(t *testing.T) {
 	if mailCount(t, r, 1) != before+1 {
 		t.Error("the final link was not sent from the reserve")
 	}
+	// An address already mailed today cannot ask again from the reserve.
+	r.now = r.now.Add(2 * time.Hour)
+	ch = r.gate.Challenge()
+	if err := f.Request(ctx, "real.learner@example.org", ch, solve(t, ch), []byte("198.51.100.0/24")); err != nil {
+		t.Fatal(err)
+	}
+	if mailCount(t, r, 1) != before+1 {
+		t.Error("a second final link the same day used the reserve")
+	}
 }
 
 // WEB-03: a new badge's name cannot carry a claim; a badge issued under
@@ -106,20 +115,21 @@ func TestFinalLinksKeepTheirReserve(t *testing.T) {
 func TestBadgeNamesCarryNoClaims(t *testing.T) {
 	for _, n := range []string{
 		"Jane Doe. Certified Security Expert", "Jane Doe - Lead Instructor", "Sam Sanchez. Course Owner",
-		"Jane Doe. Endorsed by the course team", "Jane Doe. Top scorer of all learners", "Jane Doe Team",
-		"Jane Doe.", "Jane -Doe", "Jane Doe Smith Jones Brown Green Black",
+		"Jane Doe. Endorsed by the course team", "Jane Doe. Top scorer of all learners", "Jane Doe CISO",
+		"Jane Doe.", "Jane -Doe", "Jane Ann Doe Smith Jones Brown Green Black Gray",
 	} {
 		if _, err := CleanBadgeName(n); err == nil {
 			t.Errorf("CleanBadgeName(%q) was accepted", n)
 		}
 	}
 	for _, n := range []string{"J. R. Smith", "J.R.R. Tolkien", "Martin Luther King Jr.", "Dr. Ada Lovelace", "Anne-Marie Dupont",
-		"María José García de la Fuente", "St. John Smith"} {
+		"María José García de la Fuente", "St. John Smith", "María José de la Cruz y García", "Mark Lead",
+		"Jane Doe Team", "Sam Owner", "Ann Teacher", "Bob Trainer"} {
 		if _, err := CleanBadgeName(n); err != nil {
 			t.Errorf("CleanBadgeName(%q): %v", n, err)
 		}
 	}
-	if _, err := cleanBadgeName("Jane Doe Team", false); err != nil {
+	if _, err := cleanBadgeName("Jane Doe CISO", false); err != nil {
 		t.Errorf("a name issued before could not be mailed again: %v", err)
 	}
 }
@@ -136,5 +146,58 @@ func TestOwnerActionPurposeNamesItsTarget(t *testing.T) {
 	}
 	if actionPurpose("backup-key", map[string]any{"recipient": "age1x"}) == actionPurpose("backup-key", map[string]any{"recipient": "age1y"}) {
 		t.Error("two recipients share a purpose")
+	}
+}
+
+// WEB-01: an IPv6 /48 is one source, however many /56 networks it uses.
+func TestOneIPv6SiteGetsAShareOfTheDaysMails(t *testing.T) {
+	r := newRig(t)
+	for i := 0; i < 2*sourceMailDay; i++ {
+		if i > 0 && i%25 == 0 {
+			r.now = r.now.Add(61 * time.Minute)
+		}
+		if err := r.enrol(t, fmt.Sprintf("v6.%d@gmail.com", i), fmt.Sprintf("2001:db8:1:%x00::/56", i)); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+	}
+	if n := mailCount(t, r, 0); n > sourceMailDay {
+		t.Fatalf("one /48 was sent %d mails in a day", n)
+	}
+	if widerNetwork([]byte("203.0.113.0/24")) != "" || widerNetwork([]byte("2001:db8:1:200::/56")) != "2001:db8:1::/48" {
+		t.Error("widerNetwork maps the wrong prefixes")
+	}
+}
+
+// WEB-01: a class of 40 behind one address all get their sign-up mail,
+// and the owner is told when a source uses its whole share.
+func TestAClassBehindOneAddressIsServed(t *testing.T) {
+	r := newRig(t)
+	for i := 0; i < 40; i++ {
+		if i > 0 && i%25 == 0 {
+			r.now = r.now.Add(61 * time.Minute)
+		}
+		if err := r.enrol(t, fmt.Sprintf("student%d@school.example", i), "192.0.2.0/24"); err != nil {
+			t.Fatalf("student %d: %v", i, err)
+		}
+	}
+	if n := mailCount(t, r, 0); n != 40 {
+		t.Fatalf("a class of 40 got %d mails", n)
+	}
+	var alerts int
+	alertCount := func() int {
+		r.st.db.QueryRow(`SELECT count(*) FROM state WHERE key LIKE 'share_alert_%'`).Scan(&alerts)
+		return alerts
+	}
+	if alertCount() != 0 {
+		t.Fatal("the owner was alerted below the share")
+	}
+	for i := 40; i < sourceMailDay+5; i++ {
+		if i%25 == 0 {
+			r.now = r.now.Add(61 * time.Minute)
+		}
+		r.enrol(t, fmt.Sprintf("student%d@school.example", i), "192.0.2.0/24")
+	}
+	if alertCount() == 0 {
+		t.Error("the owner was not told that a source used its share")
 	}
 }
