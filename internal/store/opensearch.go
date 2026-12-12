@@ -87,9 +87,72 @@ type maxResponseKey struct{}
 // WithMaxResponse returns ctx with a cap on the size of each answer read
 // for requests made with it, below Config.MaxResponseBytes if that is
 // set: a request whose answer a sender's data can make huge (an
-// aggregation over their values) fails instead of filling memory.
+// aggregation over their values) fails instead of filling memory. It
+// only ever lowers a cap ctx already has.
 func WithMaxResponse(ctx context.Context, n int64) context.Context {
+	if old, ok := ctx.Value(maxResponseKey{}).(int64); ok && old > 0 && old <= n {
+		return ctx
+	}
 	return context.WithValue(ctx, maxResponseKey{}, n)
+}
+
+type readMeterKey struct{}
+
+// WithReadMeter returns ctx that adds the size of each answer read for a
+// request made with it to m, so a caller can hold a budget of what its
+// requests read.
+func WithReadMeter(ctx context.Context, m *atomic.Int64) context.Context {
+	return context.WithValue(ctx, readMeterKey{}, m)
+}
+
+// ReadGate is asked for room before the bytes of an answer are read, a
+// step at a time, so a caller can hold a budget of what is read while it
+// is read. It gives up to n bytes of room, at least one; an error stops
+// the read.
+type ReadGate interface {
+	Take(n int64) (int64, error)
+}
+
+// ReadStep is how many bytes a ReadGate is asked for at a time.
+const ReadStep = 1 << 20
+
+type readGateKey struct{}
+
+// WithReadGate returns ctx whose requests read their answers through g.
+func WithReadGate(ctx context.Context, g ReadGate) context.Context {
+	return context.WithValue(ctx, readGateKey{}, g)
+}
+
+// gatedReader reads from r only as far as g has given room for.
+type gatedReader struct {
+	r    io.Reader
+	g    ReadGate
+	room int64
+}
+
+// gateError is a ReadGate's refusal, which is not OpenSearch's fault.
+type gateError struct{ err error }
+
+func (e *gateError) Error() string { return e.err.Error() }
+func (e *gateError) Unwrap() error { return e.err }
+
+func (g *gatedReader) Read(p []byte) (int, error) {
+	if g.room <= 0 {
+		got, err := g.g.Take(ReadStep)
+		if err == nil && got <= 0 {
+			err = errors.New("no room to read the answer")
+		}
+		if err != nil {
+			return 0, &gateError{err}
+		}
+		g.room += min(got, ReadStep)
+	}
+	if int64(len(p)) > g.room {
+		p = p[:g.room]
+	}
+	n, err := g.r.Read(p)
+	g.room -= int64(n)
+	return n, err
 }
 
 // maxResponse is the cap on one answer to a request made with ctx; 0 for
@@ -492,16 +555,27 @@ func (c *Client) doOne(ctx context.Context, e *endpoint, method, path string, ra
 	}
 	defer resp.Body.Close()
 	var rd2 io.Reader = resp.Body
+	if g, ok := ctx.Value(readGateKey{}).(ReadGate); ok && g != nil {
+		rd2 = &gatedReader{r: rd2, g: g}
+	}
 	limit := c.maxResponse(ctx)
 	if limit > 0 {
-		rd2 = io.LimitReader(resp.Body, limit+1)
+		rd2 = io.LimitReader(rd2, limit+1)
 	}
 	data, err := io.ReadAll(rd2)
+	var ge *gateError
+	if errors.As(err, &ge) {
+		return ge.err, failNone
+	}
 	if err != nil {
 		return err, failAfterSend
 	}
 	if limit > 0 && int64(len(data)) > limit {
 		return fmt.Errorf("%s at %s: %w", path, e.shown, ErrResponseTooLarge), failNone
+	}
+	if m, ok := ctx.Value(readMeterKey{}).(*atomic.Int64); ok && m != nil && resp.StatusCode/100 == 2 {
+		// Only an answer the caller keeps: error bodies are dropped.
+		m.Add(int64(len(data)))
 	}
 	if resp.StatusCode/100 == 3 {
 		return fmt.Errorf("opensearch at %s answered with a redirect (%d) to %q; Signalith does not follow redirects, so set opensearch.url to the address OpenSearch is really at",
@@ -766,6 +840,10 @@ func (c *Client) Bulk(ctx context.Context, docs []IndexedDoc) ([]BulkItemError, 
 func encodeBulk(docs []IndexedDoc) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
+	// Without HTML escaping, which writes <, > and & as six bytes each: a
+	// stored event takes about the room it arrived in, and searches read
+	// no more than that back.
+	enc.SetEscapeHTML(false)
 	for _, d := range docs {
 		meta := map[string]any{"_index": d.Index}
 		if d.ID != "" {

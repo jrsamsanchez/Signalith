@@ -236,12 +236,16 @@ func TestSearchRunRoutesIncludeDetections(t *testing.T) {
 	}
 }
 
-// A result the engine lets through is never cut off part way however much
-// JSON escaping grows it: a control character is written as six bytes.
+// A result the engine lets through is never cut off part way: the engine
+// measures it as JSON, escapes included (search.JSONSize), so the cap
+// needs room only for the result's other fields.
 func TestSearchResponseCapAllowsEscaping(t *testing.T) {
-	esc, _ := json.Marshal("\x01")
-	if per := len(esc) - 2; maxSearchResponse < per*search.MaxResultBytes {
-		t.Errorf("maxSearchResponse %d is below %d times search.MaxResultBytes", maxSearchResponse, per)
+	if maxSearchResponse <= search.MaxResultBytes {
+		t.Errorf("maxSearchResponse %d leaves no room past search.MaxResultBytes %d", maxSearchResponse, search.MaxResultBytes)
+	}
+	esc, _ := json.Marshal("\x01<\u2028")
+	if got := search.JSONSize("\x01<\u2028"); got < len(esc) {
+		t.Errorf("JSONSize of an escaped string is %d, JSON takes %d", got, len(esc))
 	}
 }
 
