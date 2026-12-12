@@ -33,9 +33,6 @@ Ideas and requests are welcome as
 :   The Instrument look on every screen, with the docs, website screenshots and videos,
     and the Signalith Fundamentals course and final updated to match.
 
-**Proof**
-:   A published false-positive rate for the starter rule set on a real network.
-
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a
@@ -50,15 +47,11 @@ command.
   every fix it calls for in before the release.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
-- [ ] A code-signed Windows installer and agent (see the
-  [code signing policy](code-signing.md)).
 
 **Proof**
 
 - [x] A seven-day lab run, at small-team size and with three servers, that loses no
   accepted event, raises no late detection, and keeps disk and memory flat.
-- [ ] A published false-positive rate for the starter rule set on one real network, low
-  enough for one analyst to work through.
 
 **Easy to keep running**
 
@@ -74,10 +67,6 @@ command.
   final updated to match the new look.
 - [x] A README that fits on two screens, with upgrade notes in these docs
   ([Upgrading](upgrading.md)).
-
-**Releases**
-
-- [ ] Two releases in a row on a fixed two-week schedule, with no emergency patch.
 
 ## Not being added before 1.0 { #freeze }
 
@@ -100,7 +89,10 @@ land, and community contributions in these areas are welcome.
     [Getting started](getting-started.md) to their first finding. Signalith never
     reports installs, so the
     [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
-    list, where anyone running it can add themselves, is the only count.
+    list, where anyone running it can add themselves, is the only count. Also a
+    code-signed Windows installer and agent (see the [code signing policy](code-signing.md)),
+    a published false-positive rate for the starter rule set on a real network, and
+    releases on a fixed two-week schedule.
 
 **Features after 1.0**
 :   Mutual TLS for senders, per-tenant quotas and tenant removal, permissions on saved
