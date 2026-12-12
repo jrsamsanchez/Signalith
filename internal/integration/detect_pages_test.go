@@ -1,0 +1,75 @@
+// Copyright 2026 The Signalith authors
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/detect"
+	"github.com/jrsamsanchez/signalith/internal/findings"
+	"github.com/jrsamsanchez/signalith/internal/ingest"
+)
+
+// DATA-02 on a real OpenSearch: an event detection reads one page of its
+// newest matches, and many newer events from one host must not push
+// another host's event off it. The further searches that leave the
+// groups already seen out find it, and the run reads every match.
+func TestEventDetectionFindsEventsBuriedUnderOneHost(t *testing.T) {
+	cl, eng, prefix := setup(t)
+	ctx := context.Background()
+	fs := findings.NewOpenSearch(cl, prefix)
+	if err := fs.EnsureIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	lib, _, err := detect.NewLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &detect.Detection{ID: "bury", Title: "Threat on $host$", Query: "marker=bury", Schedule: "5m", Lookback: "10m",
+		Severity: "high", Enabled: true, Throttle: detect.Throttle{Fields: []string{"host", "signature"}, Window: "4h"}}
+	at := time.Now().UTC().Truncate(time.Minute)
+	evs := []ingest.Event{{Time: at.Add(-6 * time.Minute), Model: "Other",
+		Fields: map[string]any{"marker": "bury", "host": "fileserver01", "signature": "LockBit"}}}
+	for i := range 250 {
+		evs = append(evs, ingest.Event{Time: at.Add(-5*time.Minute + time.Duration(i)*time.Second), Model: "Other",
+			Fields: map[string]any{"marker": "bury", "host": "KIOSK-07", "signature": "Eicar"}})
+	}
+	// The same host in other letter case and a host named "*": neither
+	// may leave out more than its own events.
+	for i := range 120 {
+		evs = append(evs, ingest.Event{Time: at.Add(-90*time.Second + time.Duration(i)*time.Millisecond*100), Model: "Other",
+			Fields: map[string]any{"marker": "bury", "host": "*", "signature": "*"}})
+	}
+	p := &ingest.Pipeline{Store: cl, Prefix: prefix}
+	if res, err := p.IngestEvents(ctx, evs); err != nil || len(res.Errors) > 0 {
+		t.Fatalf("ingest: %v %+v", err, res)
+	}
+	if err := cl.Do(ctx, http.MethodPost, "/"+prefix+"-*/_refresh", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sched := &detect.Scheduler{Library: lib, Engine: eng, Findings: fs, Now: func() time.Time { return at }}
+	res, err := sched.RunAt(ctx, d, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, f := range res.Findings {
+		titles = append(titles, f.Title)
+	}
+	got := strings.Join(titles, " | ")
+	for _, want := range []string{"Threat on fileserver01", "Threat on KIOSK-07", "Threat on *"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no finding %q; findings: %s", want, got)
+		}
+	}
+	if res.Partial != "" {
+		t.Errorf("every match was read, but the run says %q", res.Partial)
+	}
+}

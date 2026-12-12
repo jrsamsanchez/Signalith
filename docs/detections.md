@@ -150,6 +150,14 @@ Rules of thumb:
   goes on and says so: the detection shows **Partial**, findings it raised carry a note
   that their search left data out, the Health page lists it for a day, and the
   **Detections miss data** audit alert goes out.
+- **Many matches.** A detection that looks at single events (a search with no commands
+  after it) reads its newest 100 matches at a time. When more matched, it searches
+  again leaving out the hosts or other groups (its `throttle` fields) it has already
+  seen, so a flood of events from one source cannot hide another source's event. It
+  stops after 20 more searches or 200 groups; if matches were still left unread, the
+  run is **Partial** as above and its note says how many it read. A rule with no
+  `throttle` fields cannot leave groups out, so it is **Partial** whenever more than
+  100 events matched: give it throttle fields.
 - **New, turned on again, or rescheduled.** A new detection, one turned back on, and
   one whose `schedule` changed start at their next scheduled time; they do not make up
   the time before it. Changing only the query or `lookback` keeps the place in the

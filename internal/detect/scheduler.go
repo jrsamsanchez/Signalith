@@ -1194,7 +1194,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		// Events written after the slot ended are a later run's (late.go).
 		q.Search = andExpr(scoped, inTime(spec.slot))
 	}
-	res, err := s.Engine.Execute(ctx, q)
+	res, unread, err := s.executeAll(ctx, d, q, spec.at)
 	q.Search = own
 	if err != nil {
 		return nil, &searchError{Err: err}
@@ -1205,7 +1205,7 @@ func (s *Scheduler) run(ctx context.Context, d *Detection, spec runSpec) (*RunRe
 		// events, so its counts may be low. Say so on the rule.
 		out.Sampled, out.SampledOf = res.Sampled, res.Matched
 	}
-	out.Partial = partialNote(res)
+	out.Partial = joinNotes(partialNote(res), unread)
 	if err := s.raise(ctx, d, spec, q, res.Rows, spec.slot, earliest, latest, out); err != nil {
 		return nil, err
 	}
