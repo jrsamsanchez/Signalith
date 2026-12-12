@@ -7,11 +7,18 @@
 // install with sample data.
 //   TOKEN=$(signalith tokens create "Sample endpoints") node fake-endpoints.js [minutes]
 'use strict';
+const fs = require('fs');
 const https = require('https');
 const URL_ = (process.env.AGENT_URL || 'https://localhost:7779').replace(/\/$/, '');
 const TOKEN = process.env.TOKEN;
 const MINUTES = Number(process.argv[2] || 60);
 if (!TOKEN) { console.error('set TOKEN to an agent token'); process.exit(2); }
+// The agent port uses the cluster's own certificate authority: download it
+// from Settings > Security ("Download it", or /api/tls/ca.pem) and point
+// CA_FILE at it. The connection is checked against it like a real agent's.
+const CA_FILE = process.env.CA_FILE;
+if (!CA_FILE) { console.error('set CA_FILE to the cluster certificate authority (signalith-ca.pem)'); process.exit(2); }
+const CA = fs.readFileSync(CA_FILE);
 
 // SKIP=name,name leaves those computers out, so they show as Stopped on
 // Data sources two hours after they last sent.
@@ -31,7 +38,7 @@ const HOSTS = [
 function post(path, body) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
-    const req = https.request(URL_ + path, { method: 'POST', rejectUnauthorized: false, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+    const req = https.request(URL_ + path, { method: 'POST', ca: CA, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
       let s = ''; res.on('data', (c) => (s += c)); res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(s) }); } catch (_) { resolve({ status: res.statusCode, body: s }); } });
     });
     req.on('error', reject); req.end(data);

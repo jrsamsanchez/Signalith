@@ -17,3 +17,4 @@ site/learn/revoked.json
 tools/site-media/.state.json
 tools/site-media/.state.totp
 tools/site-media/out/
+tools/site-media/signalith-ca.pem

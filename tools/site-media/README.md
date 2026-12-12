@@ -39,12 +39,16 @@ company's nine computers through the real osquery routes and answers their
 configuration checks (the same few fail every run):
 
     TOKEN=$(docker compose -f deploy/docker/docker-compose.yml exec -T signalith signalith tokens create "Sample endpoints" | tail -1)
-    TOKEN=$TOKEN node fake-endpoints.js 240 &     # keeps them online for 4 hours
+    curl -sk https://localhost:9000/api/tls/ca.pem -o signalith-ca.pem   # or Settings > Security > Download it
+    TOKEN=$TOKEN CA_FILE=signalith-ca.pem node fake-endpoints.js 240 &   # keeps them online for 4 hours
+
+The agent address (`AGENT_URL`, default `https://localhost:7779`) must be a
+name the certificate covers; the script checks it like a real agent.
 
 The `data-sources` picture wants some sources sending and some stopped. A
 source counts as stopped two hours after its last event, so at least two
 hours before shooting, stop the script and start it again without two of
-the computers: `SKIP=mac-design-01,ws-it-02 TOKEN=$TOKEN node fake-endpoints.js 240 &`.
+the computers: `SKIP=mac-design-01,ws-it-02 TOKEN=$TOKEN CA_FILE=signalith-ca.pem node fake-endpoints.js 240 &`.
 
 ## 2. Sign in
 
