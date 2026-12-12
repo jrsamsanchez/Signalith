@@ -327,7 +327,7 @@ func (s *aggState) result(a query.Agg) any {
 			return toNumber(s.max - s.min)
 		}
 	case "median":
-		return percentile(s.nums, 50)
+		return median(s.nums)
 	case "sumsq":
 		if s.numeric > 0 {
 			return toNumber(s.sumsq)
@@ -416,18 +416,43 @@ func (s *aggState) result(a query.Agg) any {
 	return nil
 }
 
-// percentile interpolates between the closest ranks, as most tools do.
+// percentile interpolates between the closest ranks, as Splunk's perc
+// does: perc95 of 1 to 10 is 9.55. The fraction is worked out in whole
+// hundredths so a value such as 9.55 is not printed as 9.549999999999999.
 func percentile(nums []float64, p float64) any {
 	if len(nums) == 0 {
 		return nil
 	}
 	s := append([]float64(nil), nums...)
 	sort.Float64s(s)
-	rank := p / 100 * float64(len(s)-1)
-	lo := int(math.Floor(rank))
-	hi := int(math.Ceil(rank))
-	f := s[lo] + (s[hi]-s[lo])*(rank-float64(lo))
+	var lo, hi int
+	var frac float64
+	if p == math.Trunc(p) {
+		r := int(p) * (len(s) - 1)
+		lo, frac = r/100, float64(r%100)/100
+	} else {
+		rank := p / 100 * float64(len(s)-1)
+		lo = int(math.Floor(rank))
+		frac = rank - float64(lo)
+	}
+	hi = lo
+	if frac > 0 {
+		hi = lo + 1
+	}
+	f := s[lo] + (s[hi]-s[lo])*frac
 	return numOut(f)
+}
+
+// median is the middle value; with an even number of values it is the
+// higher of the two in the middle, as Splunk documents (use perc50 for
+// their average).
+func median(nums []float64) any {
+	if len(nums) == 0 {
+		return nil
+	}
+	s := append([]float64(nil), nums...)
+	sort.Float64s(s)
+	return numOut(s[len(s)/2])
 }
 
 // dcExact is the distinct count up to which OpenSearch's dc is exact (the
