@@ -26,7 +26,7 @@ Ideas and requests are welcome as
     Splunk's answers where the two should agree.
 
 **Easy to keep running**
-:   A wipe-and-restore backup test in CI for Docker, Linux and Windows, upgrade tests from
+:   A wipe-and-restore backup test in CI for Docker, Linux and Windows, and upgrade tests from
     every release of the past 90 days.
 
 **Proof**

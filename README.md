@@ -50,6 +50,7 @@ and Windows servers, see [Install from packages](https://signalith.io/docs/insta
 [Stability promise](https://signalith.io/docs/stability/) ·
 [How it compares](https://signalith.io/docs/comparison/) ·
 [Roadmap](https://signalith.io/docs/roadmap/) ·
+[I run Signalith](ADOPTERS.md) ·
 [Contributing](CONTRIBUTING.md) ·
 [Security policy](SECURITY.md)
 
