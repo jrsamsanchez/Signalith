@@ -169,9 +169,19 @@ func (l Layout) DataDir() string { return filepath.Join(l.Data, "data") }
 func (l Layout) Logs() string    { return filepath.Join(l.Data, "logs") }
 func (l Layout) Tmp() string     { return filepath.Join(l.Data, "tmp") }
 
+// Snapshots is the folder OpenSearch writes snapshots to (path.repo),
+// registered as the repository SnapshotRepository by "signalith
+// opensearch snapshot". It is on the same disk as the data: a backup
+// copies it somewhere else (docs/backup.md).
+func (l Layout) Snapshots() string { return filepath.Join(l.Data, "snapshots") }
+
+// SnapshotRepository is the name the snapshots folder is registered by,
+// the default of backup.snapshot_repository.
+const SnapshotRepository = "signalith"
+
 // ServiceFolders are the folders OpenSearch's service account may change.
 func (l Layout) ServiceFolders() []string {
-	return []string{l.Config(), l.DataDir(), l.Logs(), l.Tmp()}
+	return []string{l.Config(), l.DataDir(), l.Logs(), l.Tmp(), l.Snapshots()}
 }
 
 // Download is where the release's .zip is downloaded, or a -zip copied, to
@@ -945,6 +955,8 @@ node.name: ` + ospki.NodeName + `
 discovery.type: single-node
 path.data: ` + yamlPath(l.DataDir()) + `
 path.logs: ` + yamlPath(l.Logs()) + `
+# Snapshots of Signalith's indices: signalith opensearch snapshot.
+path.repo: [` + yamlPath(l.Snapshots()) + `]
 # Reached only from this computer: Signalith runs here too.
 network.host: 127.0.0.1
 http.port: ` + strconv.Itoa(port) + `

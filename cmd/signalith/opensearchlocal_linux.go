@@ -219,7 +219,9 @@ func (linuxOpenSearch) install(l oslocal.Layout, home string) error {
 }
 
 // serviceFolders are the folders the service may change on Linux.
-func serviceFolders(l oslocal.Layout) []string { return []string{l.DataDir(), l.Logs(), l.Tmp()} }
+func serviceFolders(l oslocal.Layout) []string {
+	return []string{l.DataDir(), l.Logs(), l.Tmp(), l.Snapshots()}
+}
 
 // toolEnv is the environment root runs OpenSearch's tools in: only
 // what they need, none of root's own Java options.
