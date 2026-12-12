@@ -19,7 +19,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="author" content="Samuel Sanchez Jr.">
 <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="../../assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../../assets/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../../assets/site.css">
 <link rel="stylesheet" href="../../assets/learn.css">
 <script src="../../assets/theme.js"></script>
@@ -163,6 +163,10 @@
       <p class="lesson__no">Lesson 4.2</p>
       <h2>Choose what to turn on</h2>
       <p><b>Detections</b> lists every rule with its last run: Signalith&rsquo;s own built-in detections, and content packs of community rules converted from <a href="https://github.com/SigmaHQ/sigma" target="_blank" rel="noopener noreferrer">Sigma<span class="vh"> (opens in a new tab)</span></a> (a shared, vendor-neutral format for detection rules) and from Splunk Security Content. Pack rules are converted and checked, then left off until you turn them on.</p>
+      <figure>
+        <img src="../../assets/shots/detections-720.webp" srcset="../../assets/shots/detections-720.webp 720w, ../../assets/shots/detections.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Detections page: a list of rules with severity, schedule, last run and whether each is on.">
+        <figcaption>The detections list.</figcaption>
+      </figure>
       <p>Start with the pack card&rsquo;s <b>Turn on N starter rules</b>: about 140 high and critical rules that read only what hosts send as installed. <b>Browse rules</b> lists the rest, each tagged with what it needs, such as <b>Needs Sysmon</b> or <b>Needs PowerShell logging</b>. A rule whose data you do not collect is not protection; it is a line on a report.</p>
       <p><b>ATT&amp;CK coverage</b> shows the techniques covered by enabled detections, those covered only by disabled ones, and the gaps. Read it honestly: covered means at least one rule looks for one way of doing it, if the data arrives. It is a map of intent, not proof.</p>
       <h3>Bring in a rule from outside</h3>
@@ -210,6 +214,10 @@
           </tbody>
         </table></div>
       <p>So on the sample, <b>Backtest over 30 days</b> is how you prove a rule. Test will look at the last few minutes and find nothing; Run now and the schedule deliberately leave sample events out, so a rule you turn on today never raises a real finding from the sample. A good rule fires on the attack in a backtest, and stays quiet on the look-alikes: test that too.</p>
+      <figure>
+        <img src="../../assets/shots/detection-backtest-720.webp" srcset="../../assets/shots/detection-backtest-720.webp 720w, ../../assets/shots/detection-backtest.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="A detection after a backtest over 30 days: a chart of when it would have fired and the number of findings.">
+        <figcaption>A backtest shows what a detection would have raised.</figcaption>
+      </figure>
       <h3>When one event is not enough</h3>
       <p>Some behaviour is two events together: an account created, then added to an admin group minutes later. Either alone is routine; together they are a classic way to keep access. <code>transaction</code> groups events that share field values within a time span:</p>
 <div class="code"><pre><code>datamodel=Change (object_category=user action=created)
@@ -367,7 +375,7 @@
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md">Security policy</a>
       <a href="https://github.com/jrsamsanchez/Signalith/blob/main/LICENSE">Apache License 2.0</a>
     </nav>
-    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Inter and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
+    <p class="foot__legal">Signalith Fundamentals is free, and so is Signalith, under the Apache License 2.0. Signalith is an independent personal project; it is not a product of its author&rsquo;s employer or of Anthropic. Splunk and SPL are trademarks or registered trademarks of Splunk LLC, a Cisco company; Signalith is not affiliated with or endorsed by Splunk, and names them only to describe its search syntax and the rules it can run. OpenSearch, Fluent Bit, Sigma and MITRE ATT&amp;CK are trademarks of their respective owners. Fonts: Space Grotesk and JetBrains Mono (SIL Open Font License). Icons: Lucide (ISC). Your course progress is kept only in this browser. Visits are counted with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and keeps no personal data (see <a href="../../docs/privacy/">Privacy</a>).</p>
   </div>
 </footer>
 

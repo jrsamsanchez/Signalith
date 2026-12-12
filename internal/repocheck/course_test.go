@@ -611,3 +611,35 @@ func TestCoursePagesAreBuilt(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// Every picture a course page shows is a file in the site, in both sizes,
+// and has alt text.
+func TestCoursePicturesExist(t *testing.T) {
+	pages, err := filepath.Glob(filepath.Join("..", "..", "site", "learn", "*", "index.html"))
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("no course pages found: %v", err)
+	}
+	img := regexp.MustCompile(`<img [^>]*>`)
+	file := regexp.MustCompile(`\.\./\.\./(assets/[A-Za-z0-9/_-]+\.(?:webp|png|jpg|svg))`)
+	seen := 0
+	for _, page := range pages {
+		b, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tag := range img.FindAllString(string(b), -1) {
+			if !regexp.MustCompile(`alt="[^"]{20,}"`).MatchString(tag) {
+				t.Errorf("%s: a picture has no real alt text: %s", page, tag)
+			}
+			for _, m := range file.FindAllStringSubmatch(tag, -1) {
+				seen++
+				if _, err := os.Stat(filepath.Join("..", "..", "site", filepath.FromSlash(m[1]))); err != nil {
+					t.Errorf("%s shows %s, which is not in the site", page, m[1])
+				}
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("the course pages show no pictures")
+	}
+}

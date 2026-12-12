@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """Module 3: Search like an analyst."""
-from learnlib import code, make_module, note, p, table, ul, why
+from learnlib import code, make_module, note, p, shot, table, ul, why
 
 L1 = '\n'.join([
     p('On <b>Search</b>, select <b>Write query</b> and type a question in plain English, such as <i>top 10 users with failed logins in the last 30 days</i>. Signalith writes the query, runs it, and lists how it read each phrase. Words it did not understand are listed, never guessed at, and a question less than 80% understood is shown with its query but not run until you check it. When an admin has set up an AI model, a <b>Use AI</b> switch lets the model write the query instead; the rules for checking it are the same.'),
@@ -28,6 +28,7 @@ L2 = '\n'.join([
     ]),
     '      <h3>Find your fields</h3>',
     p('Every data model has its own fields, and you cannot query a field you do not know exists. The sidebar beside the results lists the fields of what you found, with their top values: click one. Or let the data tell you: <code>datamodel=Network_Resolution | fieldsummary maxvals=5</code> lists every field with counts and examples. The <a href="../../docs/query-language/">query language reference</a> lists every command.'),
+    shot('search', 'The Search page: a query, a table of results, and at the side the fields found with their top values.', 'Search: the query, its results, and the fields found.'),
     note('<b>Coming from SPL?</b> The language reads like Splunk&rsquo;s SPL but is Signalith&rsquo;s own. The <a href="../../docs/compatibility/">compatibility page</a> lists what works the same, what differs and what is missing. Signalith is an independent project, not affiliated with Splunk.'),
 ])
 
@@ -45,6 +46,7 @@ L3 = '\n'.join([
     ]),
     p('Two limits to know. An event search without <code>stats</code> returns the newest 100 events: if you need all of them, count them instead of scrolling. And a search that would read too much is marked <b>Sampled</b>, meaning it saw only the newest events: narrow it before you trust its numbers.'),
     p('<b>Explain</b> turns any query into plain-English steps and shows the OpenSearch request it runs. When a result surprises you, Explain is the first place to look: the query usually says something other than what you meant.'),
+    shot('search-explain', 'The Explain panel on the Search page: the query broken into numbered plain-English steps, with the OpenSearch request below.', 'Explain walks through a query one command at a time.'),
 ])
 
 L4 = '\n'.join([

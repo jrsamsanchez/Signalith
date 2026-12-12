@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """Module 4: Detections that hold up."""
-from learnlib import code, make_module, note, p, table, ul, why
+from learnlib import code, make_module, note, p, shot, table, ul, why
 
 CORRELATE = ('datamodel=Change (object_category=user action=created)\n'
              '  OR (object_category=group action=modified\n'
@@ -27,6 +27,7 @@ L1 = '\n'.join([
 
 L2 = '\n'.join([
     p('<b>Detections</b> lists every rule with its last run: Signalith&rsquo;s own built-in detections, and content packs of community rules converted from <a href="https://github.com/SigmaHQ/sigma">Sigma</a> (a shared, vendor-neutral format for detection rules) and from Splunk Security Content. Pack rules are converted and checked, then left off until you turn them on.'),
+    shot('detections', 'The Detections page: a list of rules with severity, schedule, last run and whether each is on.', 'The detections list.'),
     p('Start with the pack card&rsquo;s <b>Turn on N starter rules</b>: about 140 high and critical rules that read only what hosts send as installed. <b>Browse rules</b> lists the rest, each tagged with what it needs, such as <b>Needs Sysmon</b> or <b>Needs PowerShell logging</b>. A rule whose data you do not collect is not protection; it is a line on a report.'),
     p('<b>ATT&amp;CK coverage</b> shows the techniques covered by enabled detections, those covered only by disabled ones, and the gaps. Read it honestly: covered means at least one rule looks for one way of doing it, if the data arrives. It is a map of intent, not proof.'),
     '      <h3>Bring in a rule from outside</h3>',
@@ -62,6 +63,7 @@ L5 = '\n'.join([
         ['<b>Run now</b>', 'One real run, now.', 'Yes, but never from sample data'],
     ]),
     p('So on the sample, <b>Backtest over 30 days</b> is how you prove a rule. Test will look at the last few minutes and find nothing; Run now and the schedule deliberately leave sample events out, so a rule you turn on today never raises a real finding from the sample. A good rule fires on the attack in a backtest, and stays quiet on the look-alikes: test that too.'),
+    shot('detection-backtest', 'A detection after a backtest over 30 days: a chart of when it would have fired and the number of findings.', 'A backtest shows what a detection would have raised.'),
     '      <h3>When one event is not enough</h3>',
     p('Some behaviour is two events together: an account created, then added to an admin group minutes later. Either alone is routine; together they are a classic way to keep access. <code>transaction</code> groups events that share field values within a time span:'),
     code(CORRELATE, 'Copy the correlation query'),

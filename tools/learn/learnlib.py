@@ -222,6 +222,14 @@ def note(text, ic='i-info'):
     return f'      <div class="callout">{icon(ic)}<div>{text}</div></div>'
 
 
+def shot(name, alt, caption):
+    """A product screenshot from site/assets/shots (a 1440 and a 720 wide
+    file), with alt text that says what it shows and a caption."""
+    return (f'      <figure>\n        <img src="../../assets/shots/{name}-720.webp" srcset="../../assets/shots/{name}-720.webp 720w, '
+            f'../../assets/shots/{name}.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" '
+            f'alt="{alt}">\n        <figcaption>{caption}</figcaption>\n      </figure>')
+
+
 def p(text):
     return f'      <p>{text}</p>'
 
