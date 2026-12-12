@@ -838,7 +838,11 @@ func (s *Store) UpdateIf(ctx context.Context, name, etag string, ch Change) (Use
 		}
 		if u.Role != cur.Role {
 			// A grant is for the analyst it was given to: a role change
-			// takes it back, so it never wakes up later (AUTH-02).
+			// takes it back, so it never wakes up later (AUTH-02). One
+			// request cannot do both, so nothing is dropped silently.
+			if ch.AllTenants != nil && *ch.AllTenants {
+				return fieldError("all_tenants", errors.New("change the role first, then let the analyst work in all tenants"))
+			}
 			u.AllTenants = false
 		}
 		if u.AllTenants && u.Role != Analyst {

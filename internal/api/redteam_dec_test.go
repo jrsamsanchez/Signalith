@@ -139,6 +139,10 @@ func TestSwitchingTenantsNeedsAGrant(t *testing.T) {
 	if u, err := store.Update(context.Background(), "pat", users.Change{Role: &analyst}); err != nil || u.AllTenants {
 		t.Fatalf("the grant outlived a role change: %v %v", u.AllTenants, err)
 	}
+	viewer := users.Viewer
+	if _, err := store.Update(context.Background(), "pat", users.Change{Role: &viewer, AllTenants: &[]bool{true}[0]}); err == nil {
+		t.Error("a role change and a grant in one request were accepted")
+	}
 	if _, err := store.Update(context.Background(), "pat", users.Change{AllTenants: &[]bool{true}[0]}); err != nil {
 		t.Fatal(err)
 	}

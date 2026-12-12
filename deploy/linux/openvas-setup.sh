@@ -102,6 +102,12 @@ if [ -s "$lock" ] && [ "$now" != "$(cat "$lock")" ]; then
   echo "Greenbone's images changed since they were last started here (< before, > now):"
   printf '%s\n' "$now" | diff "$lock" - | grep '^[<>]' || true
   if [ "$update" != true ]; then
+    # Point the tags back at the recorded images, so a later
+    # "compose up" does not start the new ones unchecked.
+    while read -r img digest; do
+      [ "$digest" = unknown ] || docker tag "$digest" "$img" 2>/dev/null ||
+        echo "Could not point $img back at $digest; do not start Greenbone by hand before running this again." >&2
+    done <"$lock"
     die "nothing was changed. To move to these images, run: sudo sh $0 -update"
   fi
 fi
