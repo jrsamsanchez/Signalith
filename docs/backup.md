@@ -264,12 +264,14 @@ too; run these from any computer that can reach OpenSearch.
 
 ### Restoring
 
-!!! warning "Known issue in 0.5.0 and earlier"
+!!! note "0.5.0 and earlier"
     Restoring onto a new Windows or Linux computer whose OpenSearch Signalith set up itself
-    (the Windows installer or `signalith opensearch install`) isn't reliable yet:
-    `signalith restore` puts back the old computer's OpenSearch client certificates, which
-    the new computer's OpenSearch does not accept, so Signalith can't reach it. A fix is
-    planned for the next release.
+    (the Windows installer or `signalith opensearch install`) needs a newer version:
+    `signalith restore` in 0.5.0 and earlier puts back the old computer's OpenSearch client
+    certificates, which the new computer's OpenSearch does not accept, and on Linux leaves
+    `/etc/signalith/signalith.yaml` readable by root only. Install the newer version on the
+    new computer before you restore; it keeps that computer's own certificates and the
+    config file's owner and group.
 
 1. Install Signalith, the same version as the backup (or newer), and stop it:
    `sudo systemctl stop signalith`, or `Stop-Service Signalith` on Windows.
