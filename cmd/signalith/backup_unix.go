@@ -27,4 +27,16 @@ func giveToOwnerOf(path, dir string) {
 	}
 }
 
+// giveOwnerOfFile gives path the owner and group of the file it
+// replaces, when running as root: /etc/signalith/signalith.yaml is
+// root's with the service's group, in a folder that is root's too.
+func giveOwnerOfFile(path string, old os.FileInfo) {
+	if os.Geteuid() != 0 {
+		return
+	}
+	if s, ok := old.Sys().(*syscall.Stat_t); ok {
+		_ = os.Lchown(path, int(s.Uid), int(s.Gid))
+	}
+}
+
 func isReadOnly(err error) bool { return errors.Is(err, syscall.EROFS) }

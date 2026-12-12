@@ -416,3 +416,54 @@ func TestRestoreKeepsLocalOpenSearchCertificates(t *testing.T) {
 		t.Errorf("output does not say the certificates were kept:\n%s", out.String())
 	}
 }
+
+// A restored file that replaces one keeps that file's group read bit:
+// the packages make signalith.yaml root's, readable by the service's
+// group, and a restore that made it root's alone stopped the service.
+func TestRestoreKeepsGroupReadOfReplacedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes")
+	}
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "b.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	h := &zip.FileHeader{Name: "config/signalith.yaml"}
+	h.SetMode(0o600)
+	w, _ := zw.CreateHeader(h)
+	io.WriteString(w, "restored\n")
+	zw.Close()
+	zf.Close()
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+
+	kept := filepath.Join(dir, "signalith.yaml")
+	if err := os.WriteFile(kept, []byte("old\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(kept, 0o640)
+	fresh := filepath.Join(dir, "new.yaml")
+	for _, dest := range []string{kept, fresh} {
+		if err := restoreOne(restoreFile{entry: zr.File[0], dest: dest}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dest, want := range map[string]os.FileMode{kept: 0o640, fresh: 0o600} {
+		st, err := os.Stat(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != want {
+			t.Errorf("%s: mode %v, want %v", filepath.Base(dest), st.Mode().Perm(), want)
+		}
+		if b, _ := os.ReadFile(dest); string(b) != "restored\n" {
+			t.Errorf("%s holds %q", filepath.Base(dest), b)
+		}
+	}
+}

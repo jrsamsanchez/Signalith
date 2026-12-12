@@ -823,8 +823,15 @@ func restoreOne(f restoreFile) error {
 	if _, err := io.Copy(tmp, r); err != nil {
 		return err
 	}
-	// Owner only, keeping whether it may be run (response scripts).
-	if err := tmp.Chmod(f.entry.Mode().Perm()&0o700 | 0o600); err != nil {
+	// Owner only, keeping whether it may be run (response scripts). A
+	// file it replaces keeps its group's read and run bits, so the
+	// config that root owns and the service's group reads stays readable.
+	perm := f.entry.Mode().Perm()&0o700 | 0o600
+	old, oldErr := os.Lstat(f.dest)
+	if oldErr == nil && old.Mode().IsRegular() {
+		perm |= old.Mode().Perm() & 0o050
+	}
+	if err := tmp.Chmod(perm); err != nil {
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
@@ -833,7 +840,11 @@ func restoreOne(f restoreFile) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	giveToOwnerOf(tmp.Name(), dir)
+	if oldErr == nil && old.Mode().IsRegular() {
+		giveOwnerOfFile(tmp.Name(), old)
+	} else {
+		giveToOwnerOf(tmp.Name(), dir)
+	}
 	if err := os.Rename(tmp.Name(), f.dest); err != nil {
 		return err
 	}
