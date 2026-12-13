@@ -82,7 +82,7 @@ configured index prefix and folders, so nothing moves when you upgrade.
   route about the server itself, whatever their role, and never see how the server runs
   (see [Roles of every route](users.md#roles-of-every-route)). `GET /api/health` gives
   them only the version, not the state of the provider's OpenSearch, ingest or other
-  tenants' traffic, and the Health card and page are hidden for them.
+  tenants' traffic, and the health dot and Health page are hidden for them.
 - **Turning a tenant off.** Its users cannot sign in (they are told their organization's
   access is turned off), its agents are refused, its background jobs stop, and its data
   stays.
