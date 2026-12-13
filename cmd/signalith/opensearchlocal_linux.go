@@ -219,7 +219,9 @@ func (linuxOpenSearch) install(l oslocal.Layout, home string) error {
 }
 
 // serviceFolders are the folders the service may change on Linux.
-func serviceFolders(l oslocal.Layout) []string { return []string{l.DataDir(), l.Logs(), l.Tmp()} }
+func serviceFolders(l oslocal.Layout) []string {
+	return []string{l.DataDir(), l.Logs(), l.Tmp(), l.Snapshots()}
+}
 
 // toolEnv is the environment root runs OpenSearch's tools in: only
 // what they need, none of root's own Java options.
@@ -480,7 +482,7 @@ UMask=0027
 NoNewPrivileges=true
 CapabilityBoundingSet=
 ProtectSystem=strict
-ReadWritePaths=` + strings.Join(serviceFolders(l), " ") + `
+ReadWritePaths=` + strings.Join(serviceFolders(l)[:3], " ") + ` -` + l.Snapshots() + `
 InaccessiblePaths=-` + l.CA() + ` -` + l.Download() + `
 ProtectHome=true
 PrivateTmp=true
@@ -587,6 +589,9 @@ func connectSignalith(out io.Writer, l oslocal.Layout) error {
 		}
 	}
 	p.Remove("opensearch.password")
+	if err := serviceFolderFor(signalithConfigFile); err != nil {
+		return err
+	}
 	if err := pf.Write(p); err != nil {
 		return err
 	}
@@ -599,3 +604,46 @@ func connectSignalith(out io.Writer, l oslocal.Layout) error {
 
 // homeInUse is for Windows: elsewhere an open file can be removed.
 func homeInUse(error) bool { return false }
+
+// giveSnapshots gives the snapshots folder, and what was copied into it
+// (a restore on another computer), to OpenSearch's account.
+func giveSnapshots(l oslocal.Layout) error {
+	if os.Geteuid() != 0 {
+		return errors.New("run it as root (sudo): it uses OpenSearch's admin certificate, which only root may read")
+	}
+	uid, gid, err := openSearchAccount(l)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(l.Snapshots(), 0o700); err != nil {
+		return err
+	}
+	return giveTree(l.Snapshots(), uid, gid, chownFD)
+}
+
+// serviceFolderFor makes the folder of the Settings page's file for
+// config, when it is missing, as the service's account's: on a new install
+// the service may not have made it yet, and a folder root made would keep
+// the service from reading its own settings. The file written there then
+// takes the folder's owner (securefile.Replace).
+func serviceFolderFor(config string) error {
+	file, err := settingsFileFor(config)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(file)
+	if _, err := os.Lstat(dir); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	uid, gid, ok := serviceOwner()
+	if !ok {
+		return nil
+	}
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		return err
+	}
+	return os.Lchown(dir, uid, gid)
+}
+
+// settingsFileFor is config.SettingsFileFor, which tests replace.
+var settingsFileFor = config.SettingsFileFor

@@ -68,6 +68,9 @@ func cmdAudit(args []string) error {
 		return fmt.Errorf("-to: %w", err)
 	}
 	q.Server = *server
+	// The OpenSearch that `signalith opensearch install` set up is named
+	// in the Settings-page file in the service's folders.
+	useServiceEnv(*path, io.Discard)
 	c, err := config.Load(*path)
 	if err != nil {
 		return err

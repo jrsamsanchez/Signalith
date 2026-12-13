@@ -16,6 +16,7 @@ import (
 
 	"github.com/jrsamsanchez/signalith/internal/cluster"
 	"github.com/jrsamsanchez/signalith/internal/config"
+	"github.com/jrsamsanchez/signalith/internal/oslocal"
 	"github.com/jrsamsanchez/signalith/internal/snapshots"
 )
 
@@ -366,5 +367,103 @@ func TestBackupRecordsItself(t *testing.T) {
 	r := snapshots.ReadFilesBackup(loadForBackup(t, src).StateDir())
 	if r == nil || r.File != out || r.Files == 0 || time.Since(r.At) > time.Hour {
 		t.Fatalf("record: %+v", r)
+	}
+}
+
+// A restore onto a computer where Signalith installed OpenSearch keeps
+// that OpenSearch's client certificates: the backup's are from another
+// OpenSearch's CA and would lock Signalith out of this one.
+func TestRestoreKeepsLocalOpenSearchCertificates(t *testing.T) {
+	noServiceSettings(t)
+	osYAML := "opensearch:\n  ca_file: opensearch/ca.pem\n  cert_file: opensearch/client.pem\n  key_file: opensearch/client-key.pem\n"
+	install := func(which string) (*config.Config, string) {
+		cfg := backupInstall(t, map[string]string{
+			"etc/opensearch/ca.pem":         which + " ca",
+			"etc/opensearch/client.pem":     which + " cert",
+			"etc/opensearch/client-key.pem": which + " key",
+			"data/lookups/assets.csv":       which + " assets",
+		})
+		b, _ := os.ReadFile(cfg)
+		os.WriteFile(cfg, append(b, osYAML...), 0o600)
+		return loadForBackup(t, cfg), filepath.Join(filepath.Dir(cfg), "opensearch")
+	}
+	old, _ := install("old")
+	zipFile := filepath.Join(t.TempDir(), "b.zip")
+	if _, err := writeBackup(zipFile, old, false, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	c, client := install("new")
+	l := oslocal.Layout{Data: t.TempDir(), Client: client}
+	if err := oslocal.SaveState(l, oslocal.State{Version: oslocal.Version, Port: 9200}); err != nil {
+		t.Fatal(err)
+	}
+	prev := localLayout
+	localLayout = func() oslocal.Layout { return l }
+	t.Cleanup(func() { localLayout = prev })
+	var out strings.Builder
+	if err := restoreBackup(zipFile, "", c, true, os.Stdin, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	for f, want := range map[string]string{"ca.pem": "new ca", "client.pem": "new cert", "client-key.pem": "new key"} {
+		if b, _ := os.ReadFile(filepath.Join(client, f)); string(b) != want {
+			t.Errorf("%s is %q, want %q", f, b, want)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(c.LookupsDir(), "assets.csv")); string(b) != "old assets" {
+		t.Errorf("assets.csv is %q, want the backup's", b)
+	}
+	if !strings.Contains(out.String(), "kept as they are: opensearch-ca, opensearch-cert, opensearch-key") {
+		t.Errorf("output does not say the certificates were kept:\n%s", out.String())
+	}
+}
+
+// A restored file that replaces one keeps that file's group read bit:
+// the packages make signalith.yaml root's, readable by the service's
+// group, and a restore that made it root's alone stopped the service.
+func TestRestoreKeepsGroupReadOfReplacedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes")
+	}
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "b.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	h := &zip.FileHeader{Name: "config/signalith.yaml"}
+	h.SetMode(0o600)
+	w, _ := zw.CreateHeader(h)
+	io.WriteString(w, "restored\n")
+	zw.Close()
+	zf.Close()
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+
+	kept := filepath.Join(dir, "signalith.yaml")
+	if err := os.WriteFile(kept, []byte("old\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(kept, 0o640)
+	fresh := filepath.Join(dir, "new.yaml")
+	for _, dest := range []string{kept, fresh} {
+		if err := restoreOne(restoreFile{entry: zr.File[0], dest: dest}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dest, want := range map[string]os.FileMode{kept: 0o640, fresh: 0o600} {
+		st, err := os.Stat(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != want {
+			t.Errorf("%s: mode %v, want %v", filepath.Base(dest), st.Mode().Perm(), want)
+		}
+		if b, _ := os.ReadFile(dest); string(b) != "restored\n" {
+			t.Errorf("%s holds %q", filepath.Base(dest), b)
+		}
 	}
 }

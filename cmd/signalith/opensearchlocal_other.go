@@ -20,3 +20,5 @@ func afterOpenSearchInstall(io.Writer, oslocal.Layout) error { return nil }
 
 // homeInUse is for Windows: elsewhere an open file can be removed.
 func homeInUse(error) bool { return false }
+
+func giveSnapshots(oslocal.Layout) error { return nil }
