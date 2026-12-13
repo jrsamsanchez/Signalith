@@ -34,6 +34,11 @@ var auditedSubcommands = map[string][]string{
 	"content":     {"install", "remove", "import-revocations"},
 	"sample-data": {"load", "remove"},
 	"archive":     {"decrypt", "restore"},
+	// OpenSearch's admin certificate: snapshots replace or remove every
+	// index, the audit records' too, and audit-retention decides when
+	// OpenSearch deletes those (FIN-AUTH-01). Every snapshot use, list
+	// too, as flags may stand between its words.
+	"opensearch": {"snapshot", "audit-retention", "snapshot-role", "remove"},
 }
 
 // maxAuditedArgs caps the arguments kept in the audit line.
