@@ -79,34 +79,70 @@ const mfaOff = "  mfa_required: \"off\"\n"
 // refuse a config that names it.
 var mfaKnown sync.Map
 
+// knowsMFA reports whether bin's config knows auth.mfa_required.
+func knowsMFA(t *testing.T, bin string) bool {
+	t.Helper()
+	if known, ok := mfaKnown.Load(bin); ok {
+		return known.(bool)
+	}
+	probe := filepath.Join(t.TempDir(), "probe.yaml")
+	if err := os.WriteFile(probe, []byte("auth:\n"+mfaOff), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := exec.Command(bin, "validate", "-c", probe).CombinedOutput()
+	known := !strings.Contains(string(out), "field mfa_required not found")
+	mfaKnown.Store(bin, known)
+	return known
+}
+
+// sharesSettings reports whether bin keeps shared settings in OpenSearch:
+// 0.1.0 had no cluster command.
+func sharesSettings(bin string) bool {
+	out, _ := exec.Command(bin, "cluster", "status", "-h").CombinedOutput()
+	return !strings.Contains(string(out), `unknown command "cluster"`)
+}
+
 // fitConfig makes s's config one bin starts with, as an admin running an
 // older release next to a newer one would: auth.mfa_required only for a
 // version that knows it.
 func fitConfig(s *testServer, bin string) {
 	t := s.h.t
 	t.Helper()
-	known, ok := mfaKnown.Load(bin)
-	if !ok {
-		probe := filepath.Join(t.TempDir(), "probe.yaml")
-		if err := os.WriteFile(probe, []byte("auth:\n"+mfaOff), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		out, _ := exec.Command(bin, "validate", "-c", probe).CombinedOutput()
-		known = !strings.Contains(string(out), "field mfa_required not found")
-		mfaKnown.Store(bin, known)
-	}
+	known := knowsMFA(t, bin)
 	path := filepath.Join(s.dir, "signalith.yaml")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := strings.Replace(string(b), mfaOff, "", 1)
-	if known.(bool) {
+	if known {
 		cfg = strings.Replace(cfg, "auth:\n", "auth:\n"+mfaOff, 1)
 	}
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sharedMFAOff turns two-step sign-in off for the cluster from s, on the
+// new version: a release from before 0.3.0 founded the shared settings
+// without auth.mfa_required, so this version requires it of admins, as it
+// should, and refuses the tests' sign-in over HTTP Basic. An admin would
+// set it the same way. It tries until s has joined the shared settings.
+func sharedMFAOff(t *testing.T, b upgradeBins, s *testServer) {
+	t.Helper()
+	f := filepath.Join(t.TempDir(), "mfa-off.yaml")
+	if err := os.WriteFile(f, []byte("auth:\n"+mfaOff), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out []byte
+	waitUntil(t, 90*time.Second, "cluster apply auth.mfa_required off on "+s.name, func() bool {
+		cmd := exec.Command(b.next, "cluster", "apply", "-c", filepath.Join(s.dir, "signalith.yaml"), "-f", f, "-yes")
+		cmd.Env = s.env()
+		var err error
+		out, err = cmd.CombinedOutput()
+		return err == nil
+	})
+	t.Logf("prev %s: the shared settings left out auth.mfa_required; turned it off for the tests' sign-in: %s", b.prevVersion, strings.TrimSpace(string(out)))
 }
 
 // startBin runs the server on bin, as start does with this commit's
@@ -521,7 +557,7 @@ func pageScripts(t *testing.T, s *testServer) map[string]string {
 	t.Helper()
 	code, _, body := s.request(http.MethodGet, "/", nil, nil)
 	if code != http.StatusOK {
-		t.Fatalf("GET / on %s: %d", s.name, code)
+		t.Fatalf("GET / on %s: %d: %.300s", s.name, code, body)
 	}
 	out := map[string]string{}
 	for _, m := range regexp.MustCompile(`<script[^>]*\ssrc="([^"]+)"`).FindAllStringSubmatch(string(body), -1) {
@@ -598,10 +634,13 @@ func TestUpgradePagesAgainstOtherAPI(t *testing.T) {
 		v, ok := old.view()
 		return ok && v.Lease.Mine
 	})
+	caps := detectCaps(t, b, old)
 	nw := h.add("siem-new", serverOptions{})
 	startBin(nw, b.next)
+	if !knowsMFA(t, b.prev) && sharesSettings(b.prev) {
+		sharedMFAOff(t, b, nw)
+	}
 	waitStandby(t, old, nw)
-	caps := detectCaps(t, b, old)
 
 	for _, dir := range []struct {
 		pages, api *testServer

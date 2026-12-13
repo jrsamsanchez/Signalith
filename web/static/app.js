@@ -478,6 +478,7 @@ const meReady = fetchMe(5).then((m) => {
   pageTenant = m.active_tenant || '';
   setRole(m.role);
   setScope(m);
+  initPins();
   showUser(m);
   // The role note is left by this user's own page just before it reloaded
   // (setRole), so claimUserStorage removes it only when someone else
@@ -543,7 +544,11 @@ function selectPage(name) {
   syncSettingsTabs(inSettings);
   syncSections(name, group);
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name));
-  $('crumb-group').textContent = group;
+  // Health has its own strip button, so its crumb names no section.
+  const ownButton = !!document.querySelector(`#rail .rail__item[data-standalone][data-page="${name}"]`);
+  $('crumb-group').textContent = ownButton ? '' : group;
+  $('crumb-group').classList.toggle('hidden', ownButton);
+  $('crumb-group').nextElementSibling.classList.toggle('hidden', ownButton);
   $('crumb-page').textContent = title;
   document.title = title + ' · Signalith';
 }
@@ -553,8 +558,11 @@ function selectPage(name) {
 // The tabs are copies of the section's items in the full list (#nav), so
 // role and scope rules hide the same ones.
 function syncSections(name, group) {
-  document.querySelectorAll('#rail .rail__item[data-section]').forEach((a) => {
-    if (a.dataset.section === group) a.setAttribute('aria-current', 'true');
+  // A page with its own strip button (Health, or one the user pinned)
+  // marks that button rather than its section's.
+  const own = document.querySelector(`#rail .rail__item[data-page="${name}"]:not([data-section])`);
+  document.querySelectorAll('#rail .rail__item[data-page]').forEach((a) => {
+    if (own ? a === own : a.dataset.section === group) a.setAttribute('aria-current', 'true');
     else a.removeAttribute('aria-current');
   });
   document.querySelectorAll('#tabbar .tabbar__item[data-page]').forEach((a) => {
@@ -595,6 +603,114 @@ function refreshSecTabs() {
   const tabs = [...document.querySelectorAll('#sec-tabs-list .sec-tab[data-page]')];
   $('sec-tabs').classList.toggle('hidden', tabs.filter((t) => pageAllowed(t.dataset.page)).length < 2);
 }
+// ---------- pinned pages ----------
+// Each user may pin up to MAX_PINS pages from the All pages panel. Pinned
+// pages get a button on the menu strip and take the first places on the
+// phone's tab bar. Pins are kept in this browser only, under a hash of the
+// user's name, outside the signalith.* keys that signing out clears; they hold
+// page names alone, and only names of pages in the panel are read back.
+const MAX_PINS = 5;
+const pinItem = (page) => document.querySelector(`#nav .nav__group:not(.nav__group--jump) .nav__item[data-page="${page}"]`);
+// The key names the user by a SHA-256 hash of the username, so a shared
+// browser does not list who signed in there.
+let pinKeyValue = '';
+const pinKey = () => pinKeyValue;
+async function initPins() {
+  const u = me && (me.username || me.user);
+  pinKeyValue = '';
+  if (u && window.crypto && crypto.subtle) {
+    try {
+      const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(u)));
+      pinKeyValue = 'signalith-pins:' + [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) { /* no pins without a key */ }
+  }
+  renderPins();
+}
+function readPins() {
+  const k = pinKey();
+  if (!k) return [];
+  try {
+    const v = JSON.parse(localStorage.getItem(k) || '[]');
+    if (!Array.isArray(v)) return [];
+    return [...new Set(v.filter((x) => typeof x === 'string' && /^[a-z-]{1,40}$/.test(x) && pinItem(x)))].slice(0, MAX_PINS);
+  } catch (_) { return []; }
+}
+function writePins(list) {
+  const k = pinKey();
+  if (!k) return;
+  try { if (list.length) localStorage.setItem(k, JSON.stringify(list)); else localStorage.removeItem(k); } catch (_) { /* storage may be blocked */ }
+}
+function copyGate(from, to) {
+  for (const k of ['minRole', 'providerOnly']) if (k in from.dataset) to.dataset[k] = from.dataset[k];
+}
+const pinLabel = (a) => a.querySelector('span').textContent.trim();
+function renderPins() {
+  const pins = readPins().filter((p) => pageAllowed(p));
+  // the strip
+  const box = $('rail-pins');
+  box.replaceChildren(...pins.map((p) => {
+    const a = pinItem(p);
+    const b = el('a', { class: 'rail__item rail__item--pin', href: '#' + p, 'data-page': p, title: pinLabel(a) });
+    copyGate(a, b);
+    const ic = a.querySelector('svg');
+    if (ic) b.append(ic.cloneNode(true));
+    b.append(el('span', {}, pinLabel(a)));
+    return b;
+  }));
+  box.classList.toggle('hidden', !pins.length);
+  // the phone tab bar: pinned pages first, then the usual ones, four in all
+  const bar = $('tabbar');
+  bar.querySelectorAll('.tabbar__item--pin').forEach((x) => x.remove());
+  const defaults = [...bar.querySelectorAll('.tabbar__item[data-default]')];
+  const shown = new Set(pins.slice(0, 4));
+  let room = 4 - shown.size;
+  defaults.forEach((d) => {
+    const keep = !shown.has(d.dataset.page) && room > 0;
+    if (keep) room--;
+    d.classList.toggle('hidden', !keep);
+  });
+  const first = defaults[0];
+  pins.slice(0, 4).forEach((p) => {
+    const a = pinItem(p);
+    const t = el('a', { class: 'tabbar__item tabbar__item--pin', href: '#' + p, 'data-page': p });
+    copyGate(a, t);
+    const ic = a.querySelector('svg');
+    if (ic) t.append(ic.cloneNode(true));
+    t.append(el('span', {}, pinLabel(a)));
+    bar.insertBefore(t, first);
+  });
+  // the panel's pin buttons
+  const all = readPins();
+  document.querySelectorAll('#nav .nav__pin').forEach((btn) => {
+    const on = all.includes(btn.dataset.page);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.setAttribute('aria-label', (on ? 'Unpin ' : 'Pin ') + btn.dataset.label + (on ? ' from the menu strip' : ' to the menu strip'));
+    btn.title = on ? 'Unpin' : 'Pin to the menu strip';
+  });
+  if (currentPage) syncSections(currentPage, pageInfo(currentPage).group);
+}
+// Each page in the panel gets a pin button beside its link (a button may
+// not sit inside a link), in a row that carries the link's role rules.
+document.querySelectorAll('#nav .nav__group:not(.nav__group--jump) .nav__item[data-page]').forEach((a) => {
+  const row = el('div', { class: 'nav__row' });
+  copyGate(a, row);
+  a.replaceWith(row);
+  const btn = el('button', { type: 'button', class: 'nav__pin', 'data-page': a.dataset.page, 'data-label': pinLabel(a), 'aria-pressed': 'false' });
+  btn.append(icon('pin'));
+  row.append(a, btn);
+  btn.addEventListener('click', () => {
+    const list = readPins();
+    const i = list.indexOf(a.dataset.page);
+    if (i >= 0) list.splice(i, 1);
+    else if (list.length >= MAX_PINS) {
+      if (typeof toast === 'function') toast(`Unpin a page first: the strip holds ${MAX_PINS} pinned pages.`, null, { title: 'Strip is full' });
+      return;
+    } else list.push(a.dataset.page);
+    writePins(list);
+    renderPins();
+  });
+});
+
 // mirrorCount returns a count badge that follows another one (the full
 // list keeps the real counts, which other code updates by id).
 function mirrorCount(src) {
@@ -803,7 +919,7 @@ document.addEventListener('click', (ev) => {
 // ---------- app shell: phone drawer ----------
 function setNavOpen(open) {
   appEl.toggleAttribute('data-nav-open', open);
-  for (const id of ['nav-toggle', 'rail-all', 'tabbar-more']) $(id).setAttribute('aria-expanded', String(open));
+  for (const id of ['rail-all', 'tabbar-more']) $(id).setAttribute('aria-expanded', String(open));
   syncDrawer();
 }
 // Off screen, the closed drawer must not take keyboard focus; while it is
@@ -815,15 +931,15 @@ function syncDrawer() {
   // The full list is a panel over the page at every width.
   $('sidebar').inert = !open || $('sidebar').hasAttribute('data-inspect-inert');
   mainEl.inert = open;
-  $('rail').inert = open;
+  $('rail').inert = open || $('rail').hasAttribute('data-inspect-inert');
 }
 $('crumb-page').tabIndex = -1;
 narrow.addEventListener('change', syncDrawer);
 syncDrawer();
-// The menu button (phone top bar), All pages (menu strip) and More (phone
+// All pages (menu strip) and More (phone
 // tab bar) open the full list with the jump box.
-let navOpener = 'nav-toggle';
-for (const id of ['nav-toggle', 'rail-all', 'tabbar-more']) {
+let navOpener = 'rail-all';
+for (const id of ['rail-all', 'tabbar-more']) {
   $(id).addEventListener('click', () => {
     navOpener = id;
     setNavOpen(true);
@@ -840,7 +956,7 @@ $('skip-link').addEventListener('click', (ev) => {
 // focusOpener puts focus back on whichever button opened the full list,
 // or on one that is shown at this width.
 function focusOpener() {
-  const b = [$(navOpener), $('rail-all'), $('nav-toggle'), $('tabbar-more')].find((x) => x && x.offsetParent);
+  const b = [$(navOpener), $('rail-all'), $('tabbar-more')].find((x) => x && x.offsetParent);
   if (b) b.focus();
 }
 document.querySelectorAll('[data-nav-close]').forEach((b) => b.addEventListener('click', () => {

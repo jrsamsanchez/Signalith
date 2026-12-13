@@ -375,7 +375,7 @@ func TestBackupRecordsItself(t *testing.T) {
 // OpenSearch's CA and would lock Signalith out of this one.
 func TestRestoreKeepsLocalOpenSearchCertificates(t *testing.T) {
 	noServiceSettings(t)
-	osYAML := "opensearch:\n  ca_file: opensearch/ca.pem\n  cert_file: opensearch/client.pem\n  key_file: opensearch/client-key.pem\n"
+	osYAML := "opensearch:\n  url: https://127.0.0.1:9201\n  ca_file: opensearch/ca.pem\n  cert_file: opensearch/client.pem\n  key_file: opensearch/client-key.pem\n"
 	install := func(which string) (*config.Config, string) {
 		cfg := backupInstall(t, map[string]string{
 			"etc/opensearch/ca.pem":         which + " ca",
@@ -388,6 +388,15 @@ func TestRestoreKeepsLocalOpenSearchCertificates(t *testing.T) {
 		return loadForBackup(t, cfg), filepath.Join(filepath.Dir(cfg), "opensearch")
 	}
 	old, _ := install("old")
+	// The old computer's OpenSearch took port 9201, also on the page.
+	page := &config.PageSettings{}
+	if err := page.Set("opensearch.url", "https://127.0.0.1:9201", "test", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := (config.PageFile{Config: old.Path()}).Write(page); err != nil {
+		t.Fatal(err)
+	}
+	old = loadForBackup(t, old.Path())
 	zipFile := filepath.Join(t.TempDir(), "b.zip")
 	if _, err := writeBackup(zipFile, old, false, true, ""); err != nil {
 		t.Fatal(err)
@@ -414,6 +423,23 @@ func TestRestoreKeepsLocalOpenSearchCertificates(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "kept as they are: opensearch-ca, opensearch-cert, opensearch-key") {
 		t.Errorf("output does not say the certificates were kept:\n%s", out.String())
+	}
+	// The address is this computer's again, on the page and in the
+	// config, with this layout's certificate files (FIN-DATA-02).
+	got, err := config.LoadSaved(c.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, cert, key := l.ClientFiles()
+	o := got.Config.OpenSearch
+	if o.URL != "https://127.0.0.1:9200" {
+		t.Errorf("opensearch.url is %q after the restore, want this computer's", o.URL)
+	}
+	if gca, gcert, gkey := got.Config.OpenSearchTLSFiles(); gca != ca || gcert != cert || gkey != key {
+		t.Errorf("certificate files %s %s %s, want %s %s %s", gca, gcert, gkey, ca, cert, key)
+	}
+	if y, _ := config.LoadUnchecked(c.Path()); y == nil || y.OpenSearch.URL != "https://127.0.0.1:9200" {
+		t.Errorf("signalith.yaml still names the old address: %+v", y)
 	}
 }
 
@@ -465,5 +491,160 @@ func TestRestoreKeepsGroupReadOfReplacedFile(t *testing.T) {
 		if b, _ := os.ReadFile(dest); string(b) != "restored\n" {
 			t.Errorf("%s holds %q", filepath.Base(dest), b)
 		}
+	}
+}
+
+// A link left in the state folder, even one named like a backup, is set
+// aside by restore, and nothing is written through it (FIN-DATA-04).
+func TestRestoreDoesNotFollowLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	src := backupInstall(t, map[string]string{
+		"state/signalith-backup-x.zip/evil": "planted\n",
+		"state/sub/inner/file":              "kept\n",
+	})
+	c := loadForBackup(t, src)
+	zipFile := filepath.Join(t.TempDir(), "b.zip")
+	if _, err := writeBackup(zipFile, c, false, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	for _, name := range []string{"signalith-backup-x.zip", "sub"} {
+		p := filepath.Join(c.StateDir(), name)
+		if err := os.RemoveAll(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := restoreBackup(zipFile, "", c, true, os.Stdin, io.Discard)
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Fatalf("restore wrote through a link: %v (restore: %v)", entries, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(c.StateDir(), "signalith-backup-x.zip", "evil")); err != nil || string(b) != "planted\n" {
+		t.Errorf("the backup's file is not back in the state folder: %q %v", b, err)
+	}
+}
+
+// Restoring into a role folder through a link that leads out of it is
+// refused for that file (os.Root).
+func TestRestoreOneRefusesLinkOutOfItsFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "b.zip")
+	zf, _ := os.Create(zipPath)
+	zw := zip.NewWriter(zf)
+	w, _ := zw.Create("state/sub/file")
+	io.WriteString(w, "x")
+	zw.Close()
+	zf.Close()
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	state, outside := filepath.Join(dir, "state"), t.TempDir()
+	os.Mkdir(state, 0o700)
+	os.Symlink(outside, filepath.Join(state, "sub"))
+	if err := restoreOne(restoreFile{entry: zr.File[0], dest: filepath.Join(state, "sub", "file"), root: state}); err == nil {
+		t.Error("restore wrote through a link out of its folder")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Errorf("written outside: %v", entries)
+	}
+}
+
+// Files signalith.yaml places outside the usual folders are backed up too
+// (FIN-DATA-05).
+func TestBackupCopiesFilesPlacedElsewhere(t *testing.T) {
+	cfg := backupInstall(t, map[string]string{
+		"other/tickets.yaml": "connections: []\n",
+		"other/crl.pem":      "crl\n",
+		"other/openvas.pem":  "ca\n",
+		"data/lookups/a.csv": "a\n",
+	})
+	b, _ := os.ReadFile(cfg)
+	b = append(b, []byte("ticketing:\n  file: ../other/tickets.yaml\nopensearch:\n  crl_file: ../other/crl.pem\nvulns:\n  openvas_ca_file: "+filepath.Join(filepath.Dir(cfg), "..", "other", "openvas.pem")+"\n")...)
+	if err := os.WriteFile(cfg, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := loadForBackup(t, cfg)
+	zipFile := filepath.Join(t.TempDir(), "b.zip")
+	if _, err := writeBackup(zipFile, c, false, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := zipEntries(t, zipFile)
+	for _, want := range []string{"ticketing/tickets.yaml", "opensearch-crl/crl.pem", "openvas-ca/openvas.pem"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("the backup has no %s: %v", want, keys(got))
+		}
+	}
+}
+
+// A link at a file role inside a folder the server writes, such as the
+// lookups' tickets.yaml, is not followed but listed as skipped (N3); a
+// relative vulns.openvas_ca_file is listed as skipped too (N4).
+func TestBackupDoesNotFollowLinkAtTicketsFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	cfg := backupInstall(t, map[string]string{"data/lookups/a.csv": "a\n"})
+	secret := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(secret, []byte("root only\n"), 0o600)
+	b, _ := os.ReadFile(cfg)
+	os.WriteFile(cfg, append(b, []byte("vulns:\n  openvas_ca_file: certs/openvas.pem\n")...), 0o600)
+	c := loadForBackup(t, cfg)
+	if err := os.Symlink(secret, c.TicketingFile()); err != nil {
+		t.Fatal(err)
+	}
+	zipFile := filepath.Join(t.TempDir(), "b.zip")
+	m, err := writeBackup(zipFile, c, false, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range zipEntries(t, zipFile) {
+		if strings.Contains(name, "tickets.yaml") || strings.Contains(name, "openvas") {
+			t.Errorf("%s is in the backup", name)
+		}
+	}
+	got := strings.Join(m.Skipped, "\n")
+	if !strings.Contains(got, "tickets.yaml: not a regular file") || !strings.Contains(got, "openvas_ca_file") {
+		t.Errorf("skipped: %s", got)
+	}
+}
+
+// A role folder inside another, such as state/scripts, that is a link
+// when the file is written is not followed out of the outer folder (N5).
+func TestRestoreOneRefusesLinkedRoleFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "b.zip")
+	zf, _ := os.Create(zipPath)
+	zw := zip.NewWriter(zf)
+	w, _ := zw.Create("scripts/run.sh")
+	io.WriteString(w, "x")
+	zw.Close()
+	zf.Close()
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	state, outside := filepath.Join(dir, "state"), t.TempDir()
+	os.Mkdir(state, 0o700)
+	scripts := filepath.Join(state, "scripts")
+	os.Symlink(outside, scripts)
+	err = restoreOne(restoreFile{entry: zr.File[0], dest: filepath.Join(scripts, "run.sh"), root: scripts, outer: state})
+	if err == nil {
+		t.Error("restore wrote through a linked role folder")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Errorf("written outside: %v", entries)
 	}
 }

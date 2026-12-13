@@ -120,8 +120,12 @@ for admins, **Settings**. Choose a group and its pages appear as tabs across the
 top, so "open **Detections** (under **Detect & respond**)" means: choose
 **Detect** on the strip, then the **Detections** tab. **All pages** on the strip,
 or Ctrl+K or / anywhere, lists every page with a box to type in. The **Guide**
-button opens the query guide, and a dot on the strip turns red when
-something needs attention (the **Health** tab under **Settings** says what).
+button opens the query guide, and the dot on the strip's **Health** button
+turns red when something needs attention (the **Health** page says what).
+
+To keep a page one click away, open **All pages** and click the pin beside it.
+Pinned pages appear on the menu strip below the groups, and first on a phone's
+bottom bar (up to five, remembered in this browser, also after you sign out).
 
 On a phone, a bar along the bottom has **Dashboards**, **Findings**,
 **Investigations**, **Search** and **More**, which opens the list of all pages.

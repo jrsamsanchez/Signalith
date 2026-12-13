@@ -44,3 +44,6 @@ Read the ones for every version you pass on the way.
 | A Docker quick start before 0.3.0 | OpenSearch 2.17 moves to 3.9, which can't be undone | [Moving to OpenSearch 3.x](opensearch-security.md#moving-to-opensearch-3x) |
 | A version that served plain HTTP | HTTPS on the same port | [Upgrading from plain HTTP](https.md#upgrading-from-plain-http) |
 | Retention on several servers | It runs on one server at a time | [Data retention: Upgrading](retention.md#upgrading) |
+| Before 0.4.3 | Admins must set up two-step sign-in (an authenticator app or passkey) at their next sign-in, and an admin's password no longer works over HTTP Basic: scripts use an API token instead | [Two-step sign-in](users.md#two-step-sign-in) |
+| 0.4.3 or older, on several servers | Once every server runs 0.4.4 or later, older versions cannot start against the cluster; rotate the cluster key once afterwards | [`signalith cluster rotate-key`](cluster-cli.md#rotate-key) |
+| 0.4.9 or older, with tenants on | A provider analyst no longer switches into customers' tenants until a provider admin grants it. Upgrade every server first, then on **Users** choose **Let work in all tenants** for each analyst who needs it | [Multi-tenant mode](multi-tenant.md#how-tenants-are-kept-apart) |
