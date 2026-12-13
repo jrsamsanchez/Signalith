@@ -27,7 +27,8 @@ Console.
 - **Links.** Confirmation, delete and pause links are random, one-time, and kept only
   as hashes. They sit after `#` in the link, so they never reach a web server log.
 - **Abuse limits.** Each sign-up needs a small proof-of-work from the browser. One
-  address gets at most one mail an hour and three a day, and nothing after three
+  address gets at most one mail of a kind (sign-up, final link) an hour and three
+  mails a day, and nothing after three
   unconfirmed mails; limits per mail domain and per network, and a daily total,
   stop floods. Each network, and each mail domain from one network, gets a share
   of 60 mails a day (enough for a class behind one address), a mail domain as a
