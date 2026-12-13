@@ -13,6 +13,9 @@ const { loadPlaywright, BASE, STATE, sleep, ensureSignedIn, themeScript, goPage,
 const OUT = process.argv[2] || 'out/shots';
 const ONLY = process.argv.slice(3);
 const THEME = process.env.THEME || 'dark';
+// ANSWERS=<file>, one value per line: warns when a picture's page shows any
+// of them (the course's lab answers must not be readable in its pictures).
+const ANSWERS = process.env.ANSWERS ? fs.readFileSync(process.env.ANSWERS, 'utf8').split('\n').map((x) => x.trim().toLowerCase()).filter(Boolean) : [];
 fs.mkdirSync(OUT, { recursive: true });
 
 const vis = (p, t) => p.getByText(t, { exact: true }).locator('visible=true').first();
@@ -68,13 +71,29 @@ async function openFinding(p, title) {
   await sleep(1500);
 }
 
+// visibleText returns the text drawn inside the window: text nodes whose box
+// is on screen and not hidden, and the values of fields.
+function visibleText() {
+  const W = innerWidth; const H = innerHeight; const out = [];
+  const onScreen = (r) => r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < W && r.top < H;
+  const shown = (e) => { for (; e; e = e.parentElement) { const st = getComputedStyle(e); if (st.visibility === 'hidden' || st.opacity === '0') return false; } return true; };
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.data.trim()) continue;
+    const r = document.createRange(); r.selectNodeContents(n);
+    if ([...r.getClientRects()].some(onScreen) && shown(n.parentElement)) out.push(n.data);
+  }
+  for (const f of document.querySelectorAll('input, textarea')) if (f.value && onScreen(f.getBoundingClientRect()) && shown(f)) out.push(f.value);
+  return out.join('\n');
+}
+
 // name: what to show. Each one starts from a fresh page.
 const SHOTS = {
   findings: (p) => openFinding(p, 'Credential dumping tool on ws-fin-07'),
   search: async (p) => {
     await goPage(p, 'search', 1200);
     const box = p.locator('#query, textarea:visible').first();
-    await box.fill('datamodel=Authentication action=failure\n| top limit=10 user');
+    await box.fill('datamodel=Endpoint\n| top limit=10 process_name');
     await p.keyboard.press('Control+Enter');
     await sleep(3000);
   },
@@ -184,6 +203,11 @@ const SHOTS = {
       await SHOTS[name](p);
       await p.mouse.move(1439, 899);
       await p.screenshot({ path: `${OUT}/${name}.png` });
+      if (ANSWERS.length) {
+        const seen = (await p.evaluate(visibleText)).toLowerCase();
+        const hits = ANSWERS.filter((a) => seen.includes(a));
+        if (hits.length) console.log('WARN', name, 'shows', hits.join(', '));
+      }
       console.log('ok', name);
     } catch (e) { bad++; console.log('FAIL', name, e.message.split('\n')[0]); }
     await ctx.close();

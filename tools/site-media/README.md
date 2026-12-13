@@ -11,6 +11,7 @@ Run them again whenever the look of the app changes.
 | 9 course screenshots (same format as the tour) | `site/assets/shots/` | `shots.js` |
 | 21 feature clips (960x600, 15-20 s) | `site/assets/clips/` | `record.js` + `scenes.js` |
 | Demo tour (1280x720, about 3 min) and its poster | `site/assets/video/` | `tour.js` |
+| Link preview picture (1200x630), from the site's hero | `site/assets/og.jpg` | `og.js` |
 
 The README's picture is `site/assets/shots/findings.webp`. The course
 (`tools/learn`) uses `security`, `search` and `detections` from the tour
