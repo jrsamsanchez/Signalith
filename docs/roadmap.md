@@ -48,8 +48,10 @@ command.
   and the [December 2026 review](security-review-2026-12.md)),
   every high and critical finding fixed and retested, and the docs saying plainly that
   Signalith has not been independently audited. An independent audit comes after 1.0.
-- [ ] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
-  every fix it calls for in before the release.
+- [x] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
+  every code fix it calls for in before the release. The two repository settings it asks
+  for (a required reviewer for releases and a rule protecting release tags) are the
+  maintainer's to add.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
 
