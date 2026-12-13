@@ -19,6 +19,7 @@ import (
 
 	"github.com/jrsamsanchez/signalith/internal/oslocal"
 	"github.com/jrsamsanchez/signalith/internal/ospki"
+	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
 // fakeSnapshots records the requests a snapshot command sends and
@@ -109,8 +110,9 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("output: %s", out.String())
 	}
 
-	// A failed restore still opens the indices again, and is an error.
-	f = &fakeSnapshots{fail: map[string]error{"POST /_snapshot/signalith/s1/_restore": errors.New("boom")}}
+	// A restore OpenSearch refuses still opens the indices again, and is
+	// an error.
+	f = &fakeSnapshots{fail: map[string]error{"POST /_snapshot/signalith/s1/_restore": &store.Error{Status: 500, Body: "boom"}}}
 	if err := restoreSnapshot(context.Background(), &out, f, l, "signalith", "s1"); err == nil {
 		t.Fatal("a failed restore was taken as done")
 	}
@@ -239,7 +241,7 @@ func TestSnapshotRestoreOutOfTimeLeavesIndicesClosed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &timeoutRestore{cancel: cancel}
 	err := restoreSnapshot(ctx, io.Discard, f, l, "signalith", "s1")
-	if err == nil || !strings.Contains(err.Error(), "may still be running") {
+	if err == nil || !strings.Contains(err.Error(), "may still be restoring") {
 		t.Fatalf("err %v", err)
 	}
 	for _, c := range f.calls {
@@ -262,4 +264,44 @@ func (f *timeoutRestore) Do(ctx context.Context, method, path string, body, out 
 		return ctx.Err()
 	}
 	return f.fakeSnapshots.Do(ctx, method, path, body, out)
+}
+
+// A restore whose connection is lost may still run in OpenSearch: the
+// indices stay closed, and the message names finish (N2).
+func TestSnapshotRestoreLostConnectionLeavesIndicesClosed(t *testing.T) {
+	l := oslocal.Layout{Data: t.TempDir()}
+	f := &fakeSnapshots{fail: map[string]error{"POST /_snapshot/signalith/s1/_restore": errors.New("EOF")}}
+	err := restoreSnapshot(context.Background(), io.Discard, f, l, "signalith", "s1")
+	if err == nil || !strings.Contains(err.Error(), "snapshot finish") {
+		t.Fatalf("err %v", err)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "/_open") {
+			t.Fatalf("indices opened while the restore may run: %q", f.calls)
+		}
+	}
+}
+
+// finish opens the indices only once OpenSearch recovers none (N1).
+func TestSnapshotFinish(t *testing.T) {
+	busy := &fakeSnapshots{answers: map[string]string{
+		"GET /signalith*/_recovery": `{"signalith-events-2026.12":{"shards":[{"id":0}]},"signalith-cases":{"shards":[]}}`,
+	}}
+	if err := finishRestore(context.Background(), io.Discard, busy, "signalith"); err == nil || !strings.Contains(err.Error(), "still restoring 1") {
+		t.Fatalf("err %v", err)
+	}
+	if strings.Contains(strings.Join(busy.calls, "\n"), "_open") {
+		t.Fatalf("opened during the restore: %q", busy.calls)
+	}
+	done := &fakeSnapshots{answers: map[string]string{"GET /signalith*/_recovery": `{}`}}
+	var out strings.Builder
+	if err := finishRestore(context.Background(), &out, done, "signalith"); err != nil {
+		t.Fatal(err)
+	}
+	if last := done.calls[len(done.calls)-1]; !strings.HasPrefix(last, "POST /signalith*/_open") {
+		t.Fatalf("calls %q", done.calls)
+	}
+	if !strings.Contains(out.String(), "accept-restore") {
+		t.Fatalf("output %s", out.String())
+	}
 }

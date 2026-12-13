@@ -311,7 +311,11 @@ too; run these from any computer that can reach OpenSearch.
     ```
 
     It gives the folder to OpenSearch's account, closes Signalith's indices, restores
-    the snapshot's and opens the rest again. On an OpenSearch of your own,
+    the snapshot's and opens the rest again. It waits up to a day. If it stops first
+    (out of time, Ctrl-C, or the connection lost), OpenSearch may still be restoring,
+    and the indices stay closed: keep Signalith stopped and run
+    `sudo signalith opensearch snapshot finish`, which says whether OpenSearch has
+    ended and, once it has, opens the indices again. On an OpenSearch of your own,
     Signalith's indices must be closed to be restored over; this closes them, restores
     the snapshot's, and opens the rest again:
 

@@ -584,3 +584,67 @@ func TestBackupCopiesFilesPlacedElsewhere(t *testing.T) {
 		}
 	}
 }
+
+// A link at a file role inside a folder the server writes, such as the
+// lookups' tickets.yaml, is not followed but listed as skipped (N3); a
+// relative vulns.openvas_ca_file is listed as skipped too (N4).
+func TestBackupDoesNotFollowLinkAtTicketsFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	cfg := backupInstall(t, map[string]string{"data/lookups/a.csv": "a\n"})
+	secret := filepath.Join(t.TempDir(), "secret")
+	os.WriteFile(secret, []byte("root only\n"), 0o600)
+	b, _ := os.ReadFile(cfg)
+	os.WriteFile(cfg, append(b, []byte("vulns:\n  openvas_ca_file: certs/openvas.pem\n")...), 0o600)
+	c := loadForBackup(t, cfg)
+	if err := os.Symlink(secret, c.TicketingFile()); err != nil {
+		t.Fatal(err)
+	}
+	zipFile := filepath.Join(t.TempDir(), "b.zip")
+	m, err := writeBackup(zipFile, c, false, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range zipEntries(t, zipFile) {
+		if strings.Contains(name, "tickets.yaml") || strings.Contains(name, "openvas") {
+			t.Errorf("%s is in the backup", name)
+		}
+	}
+	got := strings.Join(m.Skipped, "\n")
+	if !strings.Contains(got, "tickets.yaml: not a regular file") || !strings.Contains(got, "openvas_ca_file") {
+		t.Errorf("skipped: %s", got)
+	}
+}
+
+// A role folder inside another, such as state/scripts, that is a link
+// when the file is written is not followed out of the outer folder (N5).
+func TestRestoreOneRefusesLinkedRoleFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("links")
+	}
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "b.zip")
+	zf, _ := os.Create(zipPath)
+	zw := zip.NewWriter(zf)
+	w, _ := zw.Create("scripts/run.sh")
+	io.WriteString(w, "x")
+	zw.Close()
+	zf.Close()
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	state, outside := filepath.Join(dir, "state"), t.TempDir()
+	os.Mkdir(state, 0o700)
+	scripts := filepath.Join(state, "scripts")
+	os.Symlink(outside, scripts)
+	err = restoreOne(restoreFile{entry: zr.File[0], dest: filepath.Join(scripts, "run.sh"), root: scripts, outer: state})
+	if err == nil {
+		t.Error("restore wrote through a linked role folder")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) > 0 {
+		t.Errorf("written outside: %v", entries)
+	}
+}
