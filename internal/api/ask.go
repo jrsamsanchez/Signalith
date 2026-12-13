@@ -14,6 +14,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/config"
 	"github.com/jrsamsanchez/signalith/internal/nlq"
 	"github.com/jrsamsanchez/signalith/internal/query"
+	"github.com/jrsamsanchez/signalith/internal/users"
 )
 
 // aiThreshold is the translator confidence below which "auto" asks the AI
@@ -44,7 +45,9 @@ func (s *Server) routeAsk(api *router) {
 func (s *Server) handleAskInfo(w http.ResponseWriter, r *http.Request) {
 	ai := s.model()
 	resp := map[string]any{"ai_available": ai != nil, "examples": askExamples}
-	if ai != nil {
+	// The model's name is for those who may use it: a viewer learns only
+	// whether AI is on (LAB-01).
+	if p := principalOf(r); ai != nil && p != nil && p.Role.AtLeast(users.Analyst) {
 		resp["ai_model"] = ai.Name()
 	}
 	writeJSON(w, http.StatusOK, resp)

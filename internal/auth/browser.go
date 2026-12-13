@@ -34,7 +34,7 @@ const browserKeySize = 32
 // changing or resetting a local password, or the built-in admin's, makes
 // every browser a stranger again until it signs in.
 type BrowserKey struct {
-	name, mac []byte
+	name, mac, build []byte
 }
 
 // NewBrowserKey returns a random key kept only in memory: browsers are
@@ -57,7 +57,18 @@ func browserKeyFrom(raw []byte) *BrowserKey {
 		h.Write([]byte("signalith known browser " + label))
 		return h.Sum(nil)
 	}
-	return &BrowserKey{name: derive("name"), mac: derive("mac")}
+	return &BrowserKey{name: derive("name"), mac: derive("mac"), build: derive("build")}
+}
+
+// BuildSalt is a value of this install, the same on every server that
+// shares the key, kept from anyone outside it. Mixed into the build token,
+// it keeps someone not signed in from matching the token to a release
+// (WEB-02).
+func (k *BrowserKey) BuildSalt() []byte {
+	if k == nil {
+		return nil
+	}
+	return k.build
 }
 
 const browserKeyHeader = `# Signalith sign-in key. It signs the cookie that lets a browser that
