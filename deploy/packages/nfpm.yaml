@@ -65,7 +65,7 @@ contents:
     file_info:
       mode: 0755
   # needrestart (Debian, Ubuntu) leaves the built-in OpenSearch running
-  # after an upgrade: every server of a cluster may use it.
+  # after an upgrade, so Signalith is not cut off from it by surprise.
   - src: ./needrestart.conf
     dst: /etc/needrestart/conf.d/signalith.conf
     type: config
