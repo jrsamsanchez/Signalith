@@ -362,10 +362,10 @@ func checkJoiner(req *Request, version string, level int) error {
 // leafNames are the names the new server's HTTPS certificate is asked
 // for: its name, and the host of the address the other servers reach it
 // at.
-func leafNames(req *Request) []string {
+func leafNames(req *Request, tokenNodeURL string) []string {
 	names := []string{strings.ToLower(req.Name)}
-	if req.NodeURL != "" {
-		if u, err := url.Parse(req.NodeURL); err == nil && u.Hostname() != "" {
+	for _, nu := range []string{req.NodeURL, tokenNodeURL} {
+		if u, err := url.Parse(nu); nu != "" && err == nil && u.Hostname() != "" {
 			names = append(names, strings.ToLower(u.Hostname()))
 		}
 	}
@@ -524,13 +524,13 @@ func (d *Deps) bundle(ctx context.Context, req *Request, p Parsed, cb *shared.Cl
 			ClientCertPEM: cr.ClientCertPEM, ClientKeyPEM: cr.ClientKeyPEM, Managed: cr.Managed, Shared: cr.Shared,
 			AuditUsername: cr.AuditUsername, AuditPassword: cr.AuditPassword, AuditCertPEM: cr.AuditCertPEM, AuditKeyPEM: cr.AuditKeyPEM},
 		KID: k.ID(), ClusterKey: raw, PublicURL: view.PublicURL, NodeName: req.Name, Listen: view.Listen, AgentListen: view.AgentListen,
-		IssuerVersion: d.Version, Level: cb.Level, Role: c.Body.Role}
+		IssuerVersion: d.Version, Level: cb.Level, Role: c.Body.Role, NodeURL: cmp.Or(req.NodeURL, c.Body.NodeURL)}
 	if req.CopySyslog {
 		s := view.Syslog
 		b.Syslog = &s
 	}
 	if d.IssueLeaf != nil && req.CSRPEM != "" {
-		ca, leaf, err := d.IssueLeaf([]byte(req.CSRPEM), leafNames(req))
+		ca, leaf, err := d.IssueLeaf([]byte(req.CSRPEM), leafNames(req, c.Body.NodeURL))
 		if err != nil {
 			// The new server makes its own certificate authority then,
 			// and takes the cluster's at its first start.

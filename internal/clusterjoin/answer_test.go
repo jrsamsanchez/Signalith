@@ -151,6 +151,35 @@ func TestAnswerScannerRole(t *testing.T) {
 	}
 }
 
+// The address a token was made for (signalith cluster token -node-url)
+// reaches the new server in its bundle, and its HTTPS certificate covers
+// that host, though the join line carries no --node-url.
+func TestAnswerTokenNodeURL(t *testing.T) {
+	e := newEnv(t)
+	a, tk := e.member("siem-a")
+	view := securedView(t)
+	var names []string
+	d := Deps{RT: a, Tokens: tk, Version: "1.5.0", View: func() View { return view }, Now: e.clock,
+		IssueLeaf: func(csr []byte, n []string) ([]byte, []byte, error) {
+			names = n
+			return []byte("CA PEM"), []byte("LEAF PEM"), nil
+		}}
+	tok := e.issue(tk, func(x *IssueArgs) { x.NodeURL = "https://10.0.2.13:9000" }).Token
+	nk, req := joiner(t, tok, "siem-c")
+	req.CSRPEM = "-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n-----END CERTIFICATE REQUEST-----\n"
+	sealed, err := Answer(context.Background(), d, req)
+	if err != nil {
+		t.Fatalf("answer: %v (%s)", err, Reason(err))
+	}
+	b, err := Open(nk, req.NodeID, tok.ID, tok.Secret, sealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.NodeURL != "https://10.0.2.13:9000" || !slices.Contains(names, "10.0.2.13") {
+		t.Errorf("bundle node url %q, certificate names %v", b.NodeURL, names)
+	}
+}
+
 func TestAnswerRefusals(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

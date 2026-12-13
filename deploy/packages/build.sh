@@ -37,7 +37,7 @@ bindir=$(cd "$bindir" && pwd)
 stage=$work/stage
 mkdir -p "$stage"
 sed 's#/usr/local/bin/signalith#/usr/bin/signalith#g' "$root/deploy/systemd/signalith.service" > "$stage/signalith.service"
-cp "$here"/nfpm.yaml "$here"/*.sh "$root/LICENSE" "$root/NOTICE" "$root/README.md" "$stage/"
+cp "$here"/nfpm.yaml "$here"/*.sh "$here"/needrestart.conf "$root/LICENSE" "$root/NOTICE" "$root/README.md" "$stage/"
 # The OpenVAS add-on: the Docker quick start's Greenbone files and the
 # script that sets them up next to a package install.
 mkdir -p "$stage/openvas"

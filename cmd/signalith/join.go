@@ -299,6 +299,9 @@ type joiner struct {
 	bundle *clusterjoin.Bundle
 	key    *shared.ClusterKey
 	listen string
+	// nodeURL is server.node_url to write, "" for the default (see
+	// pickNodeURL).
+	nodeURL string
 	// agentListen is server.agent_listen to write, "" for none.
 	agentListen string
 	// name is the name this server joins with, "" for the one it has or
@@ -724,7 +727,47 @@ func (j *joiner) join(ctx context.Context) error {
 	}
 	j.listen = firstSet(j.o.listen, b.Listen, j.c.Server.Listen)
 	j.agentListen = firstSet(j.o.agentListen, b.AgentListen)
+	j.nodeURL = j.pickNodeURL()
 	return nil
+}
+
+// pickNodeURL is the address the other servers will reach this one at:
+// --node-url, else the token's, else none when the HTTPS certificate the
+// cluster issued covers this computer's name (the default address uses
+// it). When it does not (the cluster's certificate authority signs only
+// names it may, and a short host name is not one), it is this computer's
+// first address the certificate covers, so the other servers can check it.
+func (j *joiner) pickNodeURL() string {
+	if u := firstSet(j.o.nodeURL, j.bundle.NodeURL); u != "" {
+		return u
+	}
+	if j.bundle.LeafPEM == "" || cluster.InContainer() {
+		return ""
+	}
+	b, _ := pem.Decode([]byte(j.bundle.LeafPEM))
+	if b == nil {
+		return ""
+	}
+	leaf, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return ""
+	}
+	if h, err := os.Hostname(); err == nil && h != "" && leaf.VerifyHostname(strings.ToLower(h)) == nil {
+		return ""
+	}
+	_, port, err := net.SplitHostPort(j.listen)
+	if err != nil || port == "" {
+		port = "9000"
+	}
+	local := localAddresses(32)
+	for _, ip := range leaf.IPAddresses {
+		if !ip.IsLoopback() && slices.Contains(local, ip.String()) {
+			u := "https://" + net.JoinHostPort(ip.String(), port)
+			j.printf("The other servers will reach this one at %s: its certificate does not cover this computer's name. Change it on its Settings page (Address for other servers) if they reach it another way.\n", u)
+			return u
+		}
+	}
+	return ""
 }
 
 // newToken says what to do once the token is used and the join cannot go
@@ -1119,8 +1162,8 @@ func (j *joiner) writeSettings(path string, files osFiles, now time.Time) error 
 			return err
 		}
 	}
-	if j.o.nodeURL != "" {
-		if err := set("server.node_url", j.o.nodeURL); err != nil {
+	if j.nodeURL != "" {
+		if err := set("server.node_url", j.nodeURL); err != nil {
 			return err
 		}
 	}
@@ -1208,7 +1251,7 @@ func within(path, dir string) bool {
 
 // start starts the service, unless --no-start.
 func (j *joiner) start() error {
-	where := firstSet(j.o.nodeURL)
+	where := firstSet(j.nodeURL)
 	if where == "" {
 		host := j.id.Name
 		_, port, err := net.SplitHostPort(j.listen)
