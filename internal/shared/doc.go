@@ -229,7 +229,7 @@ func (d *Doc[T]) apply(doc store.Doc, uuid string, gen uint64) bool {
 	d.missing = !doc.Found
 	if !doc.Found {
 		if d.cur != nil {
-			d.h.report(d.id, &Problem{Kind: ProblemTamper, Reason: "it was deleted in OpenSearch outside Signalith", ownDeleted: d.Local}, store.Version{})
+			d.h.report(d.id, tamperProblem("it was deleted in OpenSearch outside Signalith").own(d.Local), store.Version{})
 		}
 		d.mu.Unlock()
 		return true

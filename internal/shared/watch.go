@@ -91,7 +91,20 @@ type Problem struct {
 	ownDeleted bool
 	// waits counts the cycles a held problem waited (see Settle).
 	waits int
+	// why is Reason for a tamper problem, the only text its audit log
+	// line carries. It is set only from Signalith's own fixed messages
+	// and envelope checks, never from a setting's contents.
+	why string
 }
+
+// tamperProblem is a ProblemTamper for why.
+func tamperProblem(why string) *Problem {
+	return &Problem{Kind: ProblemTamper, Reason: why, why: why}
+}
+
+func (p *Problem) unknown(kid string) *Problem { p.unknownKID = kid; return p }
+
+func (p *Problem) own(local bool) *Problem { p.ownDeleted = local; return p }
 
 // ProblemError is a write refused because the document has a problem.
 type ProblemError struct{ Problem }
@@ -321,7 +334,7 @@ func (h *Hub) now() string { return h.clock.Now().UTC().Format(time.RFC3339Nano)
 func (h *Hub) open(id, kind string, format int, src json.RawMessage) (*Envelope, *Problem) {
 	var e Envelope
 	if err := json.Unmarshal(src, &e); err != nil {
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it is not a document Signalith wrote"}
+		return nil, tamperProblem("it is not a document Signalith wrote")
 	}
 	h.mu.Lock()
 	keys, listed := h.keys, h.listed
@@ -337,21 +350,21 @@ func (h *Hub) open(id, kind string, format int, src json.RawMessage) (*Envelope,
 		// OpenSearch could put one there: it is never trusted to mean
 		// "upgrade". A newer version that adds a form says so in a signed
 		// document (the cluster level) first.
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it was changed in OpenSearch outside Signalith, or written by a newer version of Signalith (" + err.Error() + ")"}
+		return nil, tamperProblem("it was changed in OpenSearch outside Signalith, or written by a newer version of Signalith (" + err.Error() + ")")
 	case errors.As(err, &uk) && listed[uk.KID]:
 		return nil, &Problem{Kind: ProblemKeyMissing, Reason: err.Error()}
 	case uk != nil:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it was changed in OpenSearch outside Signalith (" + err.Error() + ")", unknownKID: uk.KID}
+		return nil, tamperProblem("it was changed in OpenSearch outside Signalith (" + err.Error() + ")").unknown(uk.KID)
 	case err != nil:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it was changed in OpenSearch outside Signalith (" + err.Error() + ")"}
+		return nil, tamperProblem("it was changed in OpenSearch outside Signalith (" + err.Error() + ")")
 	case e.ID != id:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it holds the id " + e.ID}
+		return nil, tamperProblem("it holds the id " + e.ID)
 	case e.Kind != kind:
 		return nil, &Problem{Kind: ProblemUpgrade, Reason: fmt.Sprintf("it is of kind %q, which this version of Signalith does not know", e.Kind)}
 	case e.Format > format:
 		return nil, &Problem{Kind: ProblemUpgrade, Reason: fmt.Sprintf("it is in format %d; this version of Signalith reads up to %d", e.Format, format)}
 	case e.Format < 1:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it has no format"}
+		return nil, tamperProblem("it has no format")
 	}
 	return &e, nil
 }
@@ -363,7 +376,7 @@ func (h *Hub) checkRev(id string, rev int64) *Problem {
 	floor := h.floors[id]
 	h.mu.Unlock()
 	if rev < floor {
-		return &Problem{Kind: ProblemTamper, Reason: fmt.Sprintf("it was rolled back to revision %d; revision %d was applied before", rev, floor)}
+		return tamperProblem(fmt.Sprintf("it was rolled back to revision %d; revision %d was applied before", rev, floor))
 	}
 	return nil
 }
@@ -416,7 +429,7 @@ func (h *Hub) Settle(removed bool) {
 	h.mu.Unlock()
 	for _, p := range quiet {
 		h.log.Warn("this server was removed from the cluster, so it cannot use a shared setting any more; the last good copy stays in use",
-			"doc", p.ID, "reason", p.Reason)
+			"doc", p.ID, "reason", p.why)
 	}
 	for _, p := range tamper {
 		h.logTamper(p)
@@ -425,7 +438,7 @@ func (h *Hub) Settle(removed bool) {
 
 func (h *Hub) logTamper(p *Problem) {
 	h.log.Error("config.tamper: a shared setting was changed in OpenSearch outside Signalith; the last good copy stays in use",
-		"audit", true, "doc", p.ID, "reason", p.Reason, "seq_no", p.ver.SeqNo)
+		"audit", true, "doc", p.ID, "reason", p.why, "seq_no", p.ver.SeqNo)
 }
 
 // report records a problem with document id at version v and logs it the

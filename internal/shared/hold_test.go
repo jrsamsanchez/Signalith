@@ -48,7 +48,7 @@ func TestSettleForgetsWhatWentAway(t *testing.T) {
 	e := newEnv(t)
 	h, logs := e.hub("siem-a")
 	h.HoldKeyProblems()
-	p := &Problem{Kind: ProblemTamper, Reason: "signed with an unknown key", unknownKID: "k9"}
+	p := tamperProblem("signed with an unknown key").unknown("k9")
 	h.report("settings", p, store.Version{SeqNo: 1, PrimaryTerm: 1})
 	h.fine("settings", 1)
 	for range settleWaits + 1 {
@@ -59,7 +59,7 @@ func TestSettleForgetsWhatWentAway(t *testing.T) {
 	}
 	// One left while this server is removed is logged without an audit
 	// record.
-	q := &Problem{Kind: ProblemTamper, Reason: "deleted", ownDeleted: true}
+	q := tamperProblem("deleted").own(true)
 	h.report("nodecfg:n_1", q, store.Version{SeqNo: 1, PrimaryTerm: 1})
 	h.Settle(true)
 	if l := logs.String(); strings.Contains(l, "config.tamper") || !strings.Contains(l, "was removed from the cluster") {
@@ -74,7 +74,7 @@ func TestForgedKeyRewrittenEveryCycleIsLogged(t *testing.T) {
 	h, logs := e.hub("siem-a")
 	h.HoldKeyProblems()
 	for seq := int64(1); seq <= 2*settleWaits+2; seq++ {
-		p := &Problem{Kind: ProblemTamper, Reason: "signed with an unknown key", unknownKID: "k9"}
+		p := tamperProblem("signed with an unknown key").unknown("k9")
 		h.report("settings", p, store.Version{SeqNo: seq, PrimaryTerm: 1})
 		h.Settle(false)
 	}

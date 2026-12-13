@@ -158,7 +158,7 @@ func TestCollectionUnrefreshedItemIsNotRemoved(t *testing.T) {
 	}
 	// Reported by an older listing, but listed now: cleared.
 	e.os.SetUnrefreshed()
-	a.report("user:jlee", &Problem{Kind: ProblemTamper, Reason: reasonRemoved}, store.Version{})
+	a.report("user:jlee", tamperProblem(reasonRemoved), store.Version{})
 	if _, err := ca.reload(ctx); err != nil {
 		t.Fatal(err)
 	}

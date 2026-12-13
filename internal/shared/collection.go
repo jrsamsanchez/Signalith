@@ -300,7 +300,7 @@ func (c *Collection[T]) reload(ctx context.Context) (bool, error) {
 					dropped = true
 					continue
 				}
-				c.h.report(d.ID, &Problem{Kind: ProblemTamper, Reason: reasonRemoved}, store.Version{})
+				c.h.report(d.ID, tamperProblem(reasonRemoved), store.Version{})
 			}
 		}
 		c.mu.Unlock()
