@@ -23,7 +23,7 @@ You do not need to memorize the syntax:
 - **Query builder.** Pick the data, add conditions, and choose events, a table or a
   chart. The query text is written as you click, and typing in the text updates the
   builder when it can represent the query.
-- **Fields sidebar.** Click a field for its top values; click a value to filter on it.
+- **Fields list.** Click a field for its top values; click a value to filter on it.
 - **Click any result cell** to filter to it, exclude it, count by that field, or chart
   it over time.
 - **Autocomplete** for fields, commands and functions as you type.
