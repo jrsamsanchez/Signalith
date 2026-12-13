@@ -83,6 +83,10 @@ else
   # A newer OpenSearch than the one "signalith opensearch install" put here.
   if [ -e /var/lib/signalith-opensearch/installed.json ]; then
     /usr/bin/signalith opensearch status 2>/dev/null | grep "upgrade to it" | sed 's/signalith opensearch install/sudo signalith opensearch install/' || true
+    # Installed by an older version: its settings have no snapshots folder.
+    if ! grep -qs '^path\.repo:' /var/lib/signalith-opensearch/config/opensearch.yml; then
+      echo "OpenSearch has no snapshots folder yet. To take snapshots with signalith opensearch snapshot, run once (it restarts OpenSearch): sudo signalith opensearch install"
+    fi
   fi
 fi
 exit 0

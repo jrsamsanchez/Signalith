@@ -5,12 +5,21 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/oslocal"
+	"github.com/jrsamsanchez/signalith/internal/ospki"
+	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
 // fakeSnapshots records the requests a snapshot command sends and
@@ -101,8 +110,9 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("output: %s", out.String())
 	}
 
-	// A failed restore still opens the indices again, and is an error.
-	f = &fakeSnapshots{fail: map[string]error{"POST /_snapshot/signalith/s1/_restore": errors.New("boom")}}
+	// A restore OpenSearch refuses still opens the indices again, and is
+	// an error.
+	f = &fakeSnapshots{fail: map[string]error{"POST /_snapshot/signalith/s1/_restore": &store.Error{Status: 500, Body: "boom"}}}
 	if err := restoreSnapshot(context.Background(), &out, f, l, "signalith", "s1"); err == nil {
 		t.Fatal("a failed restore was taken as done")
 	}
@@ -148,3 +158,150 @@ func TestSnapshotNeedsALocalOpenSearch(t *testing.T) {
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// The snapshot commands wait for a snapshot and a restore as long as they
+// take, through the real client, and open the indices again only once
+// the restore has ended (FIN-DATA-01). OpenSearch is a TLS server here
+// with the certificates an install makes, answering the waiting calls
+// later than an ordinary admin request may take.
+func TestSnapshotWaitsLongerThanAnAdminRequest(t *testing.T) {
+	prev := localAdminTimeout
+	localAdminTimeout = time.Second
+	t.Cleanup(func() { localAdminTimeout = prev })
+	const slow = 2 * time.Second
+
+	d := t.TempDir()
+	l := oslocal.Layout{Data: filepath.Join(d, "os"), Home: filepath.Join(d, "home"), Client: filepath.Join(d, "client")}
+	if err := oslocal.MakeCerts(l, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.LoadX509KeyPair(filepath.Join(l.Certs(), ospki.NodeCertFile), filepath.Join(l.Certs(), ospki.NodeKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var restoreEnded, openedAt time.Time
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.RawQuery, "wait_for_completion=true") {
+			time.Sleep(slow)
+			if strings.HasSuffix(r.URL.Path, "/_restore") {
+				mu.Lock()
+				restoreEnded = time.Now()
+				mu.Unlock()
+			}
+			w.Write([]byte(`{"snapshot":{"state":"SUCCESS","shards":{"total":5,"failed":0}}}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/_open") {
+			mu.Lock()
+			openedAt = time.Now()
+			mu.Unlock()
+		}
+		w.Write([]byte(`{}`))
+	})
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	port := ln.Addr().(*net.TCPAddr).Port
+	ctx := context.Background()
+
+	// The ordinary admin client gives up: the test's server is slow enough.
+	short := localAdmin(l, port)
+	if err := createSnapshot(ctx, io.Discard, short, l, "signalith", "first"); err == nil {
+		t.Fatal("the ordinary admin client waited longer than its limit; the test proves nothing")
+	}
+	admin := snapshotAdmin(l, port)
+	defer admin.CloseIdleConnections()
+	var out strings.Builder
+	if err := createSnapshot(ctx, &out, admin, l, "signalith", "nightly"); err != nil {
+		t.Fatalf("create: %v\n%s", err, out.String())
+	}
+	if err := restoreSnapshot(ctx, &out, admin, l, "signalith", "nightly"); err != nil {
+		t.Fatalf("restore: %v\n%s", err, out.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if openedAt.IsZero() || restoreEnded.IsZero() || openedAt.Before(restoreEnded) {
+		t.Errorf("indices opened at %v, the restore ended at %v", openedAt, restoreEnded)
+	}
+	if !strings.Contains(out.String(), "signalith cluster accept-restore") {
+		t.Errorf("the output does not give the next step:\n%s", out.String())
+	}
+}
+
+// A restore that outlasts the command's limit may still run in
+// OpenSearch: the indices are left closed, not opened under it.
+func TestSnapshotRestoreOutOfTimeLeavesIndicesClosed(t *testing.T) {
+	l := oslocal.Layout{Data: t.TempDir()}
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &timeoutRestore{cancel: cancel}
+	err := restoreSnapshot(ctx, io.Discard, f, l, "signalith", "s1")
+	if err == nil || !strings.Contains(err.Error(), "may still be restoring") {
+		t.Fatalf("err %v", err)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "/_open") {
+			t.Fatalf("indices opened while the restore may run: %q", f.calls)
+		}
+	}
+}
+
+// timeoutRestore answers every call, and runs out of time on the restore.
+type timeoutRestore struct {
+	fakeSnapshots
+	cancel func()
+}
+
+func (f *timeoutRestore) Do(ctx context.Context, method, path string, body, out any) error {
+	if strings.Contains(path, "/_restore") {
+		f.calls = append(f.calls, method+" "+path)
+		f.cancel()
+		return ctx.Err()
+	}
+	return f.fakeSnapshots.Do(ctx, method, path, body, out)
+}
+
+// A restore whose connection is lost may still run in OpenSearch: the
+// indices stay closed, and the message names finish (N2).
+func TestSnapshotRestoreLostConnectionLeavesIndicesClosed(t *testing.T) {
+	l := oslocal.Layout{Data: t.TempDir()}
+	f := &fakeSnapshots{fail: map[string]error{"POST /_snapshot/signalith/s1/_restore": errors.New("EOF")}}
+	err := restoreSnapshot(context.Background(), io.Discard, f, l, "signalith", "s1")
+	if err == nil || !strings.Contains(err.Error(), "snapshot finish") {
+		t.Fatalf("err %v", err)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "/_open") {
+			t.Fatalf("indices opened while the restore may run: %q", f.calls)
+		}
+	}
+}
+
+// finish opens the indices only once OpenSearch recovers none (N1).
+func TestSnapshotFinish(t *testing.T) {
+	busy := &fakeSnapshots{answers: map[string]string{
+		"GET /signalith*/_recovery": `{"signalith-events-2026.12":{"shards":[{"id":0}]},"signalith-cases":{"shards":[]}}`,
+	}}
+	if err := finishRestore(context.Background(), io.Discard, busy, "signalith"); err == nil || !strings.Contains(err.Error(), "still restoring 1") {
+		t.Fatalf("err %v", err)
+	}
+	if strings.Contains(strings.Join(busy.calls, "\n"), "_open") {
+		t.Fatalf("opened during the restore: %q", busy.calls)
+	}
+	done := &fakeSnapshots{answers: map[string]string{"GET /signalith*/_recovery": `{}`}}
+	var out strings.Builder
+	if err := finishRestore(context.Background(), &out, done, "signalith"); err != nil {
+		t.Fatal(err)
+	}
+	if last := done.calls[len(done.calls)-1]; !strings.HasPrefix(last, "POST /signalith*/_open") {
+		t.Fatalf("calls %q", done.calls)
+	}
+	if !strings.Contains(out.String(), "accept-restore") {
+		t.Fatalf("output %s", out.String())
+	}
+}

@@ -147,6 +147,14 @@ func backupRoots(c *config.Config, archive bool) []backupRoot {
 		{Role: "opensearch-key", Path: key},
 		{Role: "opensearch-audit-cert", Path: auditCert},
 		{Role: "opensearch-audit-key", Path: auditKey},
+		{Role: "opensearch-crl", Path: c.OpenSearchCRLFile()},
+		{Role: "ticketing", Path: c.TicketingFile()},
+	}
+	// The server reads a relative vulns.openvas_ca_file from its working
+	// folder, which a command run by hand does not share: only an
+	// absolute one is backed up (N4).
+	if f := c.Vulns.OpenVASCAFile; filepath.IsAbs(f) {
+		roots = append(roots, backupRoot{Role: "openvas-ca", Path: f})
 	}
 	if c.Auth.LDAP != nil {
 		roots = append(roots, backupRoot{Role: "ldap-ca", Path: c.Auth.LDAP.CACertFile})
@@ -160,6 +168,27 @@ func backupRoots(c *config.Config, archive bool) []backupRoot {
 		out = append(out, r)
 	}
 	return out
+}
+
+// inDirRole reports whether p lies inside the folder of one of the roles
+// all, which the server may write.
+func inDirRole(p string, all []backupRoot) bool {
+	return enclosingDirRole(p, all) != ""
+}
+
+// enclosingDirRole returns the innermost folder of a role of all that p
+// lies inside (not p itself), or "".
+func enclosingDirRole(p string, all []backupRoot) string {
+	best := ""
+	for _, o := range all {
+		if !o.Dir || o.Path == "" || samePath(o.Path, p) {
+			continue
+		}
+		if rel, err := filepath.Rel(o.Path, p); err == nil && filepath.IsLocal(rel) && len(o.Path) > len(best) {
+			best = o.Path
+		}
+	}
+	return best
 }
 
 // samePath compares paths as the file system does: without case on Windows.
@@ -382,6 +411,9 @@ func writeBackup(name string, c *config.Config, archive, noKey bool, keyFile str
 	m := &backupManifest{Format: backupFormat, Made: time.Now().UTC(), Version: version, Config: c.Path(), NoMasterKey: noKey, MasterKeyFile: keyFile, Archive: archive}
 	m.Host, _ = os.Hostname()
 	all := backupRoots(c, archive)
+	if f := c.Vulns.OpenVASCAFile; f != "" && !filepath.IsAbs(f) {
+		m.Skipped = append(m.Skipped, "vulns.openvas_ca_file "+f+": give it as a full path to have it backed up")
+	}
 	// Roots the archived days are in are left out of their parents too,
 	// unless -archive.
 	skipDirs := []string{}
@@ -395,7 +427,15 @@ func writeBackup(name string, c *config.Config, archive, noKey bool, keyFile str
 			continue
 		}
 		if !r.Dir {
-			// Copied once, under the first role that names it.
+			// Copied once, under the first role that names it. In a folder
+			// the server writes (the lookups' tickets.yaml, users.json), a
+			// link is not followed, as in the folder's own walk (N3).
+			if inDirRole(r.Path, all) {
+				if lst, err := os.Lstat(r.Path); err == nil && !lst.Mode().IsRegular() {
+					m.Skipped = append(m.Skipped, r.Path+": not a regular file")
+					continue
+				}
+			}
 			st, err := os.Stat(r.Path)
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
@@ -500,7 +540,9 @@ func ownFiles(r backupRoot, all []backupRoot, skipDirs []string, noKey bool, fn 
 			}
 			return nil
 		}
-		if isBackupFile(d.Name()) {
+		// Only a real file is an earlier backup: a link of any name is
+		// set aside by restore, not followed (FIN-DATA-04).
+		if d.Type().IsRegular() && isBackupFile(d.Name()) {
 			return nil
 		}
 		for _, o := range all {
@@ -538,6 +580,11 @@ func addFile(zw *zip.Writer, name, p string, info fs.FileInfo) error {
 type restoreFile struct {
 	entry *zip.File
 	dest  string
+	// root is the role's folder dest is in; empty for a file role.
+	root string
+	// outer is the innermost role folder that holds root (or, for a file
+	// role, dest's folder), which the server may write; "" if none.
+	outer string
 }
 
 func cmdRestore(args []string) error {
@@ -578,7 +625,8 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 		return fmt.Errorf("Signalith is running with the state folder %s. Stop it first (sudo systemctl stop signalith, Stop-Service Signalith, or docker compose stop signalith), then run restore again", c.StateDir())
 	}
 	here := map[string]backupRoot{}
-	for _, r := range backupRoots(c, true) {
+	hereAll := backupRoots(c, true)
+	for _, r := range hereAll {
 		here[r.Role] = r
 	}
 	backed := map[string]backupRoot{}
@@ -607,11 +655,15 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 			unknown = append(unknown, e.Name)
 			continue
 		}
-		dest := dst.Path
+		dest, top := dst.Path, ""
 		if dst.Dir {
-			dest = filepath.Join(dst.Path, filepath.FromSlash(rel))
+			dest, top = filepath.Join(dst.Path, filepath.FromSlash(rel)), dst.Path
 		}
-		files = append(files, restoreFile{entry: e, dest: dest})
+		top0 := top
+		if top0 == "" {
+			top0 = filepath.Dir(dest)
+		}
+		files = append(files, restoreFile{entry: e, dest: dest, root: top, outer: enclosingDirRole(top0, hereAll)})
 		perRole[role]++
 	}
 	keepKey := m.NoMasterKey
@@ -627,7 +679,7 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 			if role != "state" || path.Dir(rel) != "keys" || !masterKeyEntry(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) || strings.Contains(rel, "\\") {
 				return fmt.Errorf("%s: %q is not a master key file", keyFile, e.Name)
 			}
-			files = append(files, restoreFile{entry: e, dest: filepath.Join(c.StateDir(), filepath.FromSlash(rel))})
+			files = append(files, restoreFile{entry: e, dest: filepath.Join(c.StateDir(), filepath.FromSlash(rel)), root: c.StateDir(), outer: enclosingDirRole(c.StateDir(), backupRoots(c, true))})
 			perRole["master key"]++
 			n++
 		}
@@ -708,6 +760,11 @@ func restoreBackup(name, keyFile string, c *config.Config, yes bool, in *os.File
 		written++
 	}
 	fmt.Fprintf(out, "Restored %d files.\n", written)
+	if len(kept) > 0 {
+		if err := keepLocalOpenSearchAddress(c.Path(), out); err != nil {
+			failed = append(failed, "the address of the OpenSearch on this computer: "+err.Error())
+		}
+	}
 	// The audit records written between an OpenSearch snapshot and this
 	// backup are named as lost to the restore, not removed (STO3-04).
 	spool := filepath.Join(c.StateDir(), auditSpoolDir)
@@ -798,18 +855,33 @@ func readBackupManifest(zr *zip.Reader) (*backupManifest, error) {
 
 // restoreOne writes one file through a temporary file renamed into place,
 // so a file is never left half written. It is private to the account
-// that owns the folder it goes in, which is the server's.
+// that owns the folder it goes in, which is the server's. Everything
+// below the role's folder (f.root) goes through an os.Root opened there,
+// so a link left in that folder cannot send a file elsewhere (FIN-DATA-04).
 func restoreOne(f restoreFile) error {
 	r, err := f.entry.Open()
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	dir := filepath.Dir(f.dest)
-	if err := mkdirOwned(dir); err != nil {
+	top := f.root
+	if top == "" {
+		top = filepath.Dir(f.dest)
+	}
+	rel, err := filepath.Rel(top, f.dest)
+	if err != nil || !filepath.IsLocal(rel) {
+		return fmt.Errorf("%s is not inside %s", f.dest, top)
+	}
+	root, err := openRestoreRoot(top, f.outer)
+	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(f.dest)+".restore-*")
+	defer root.Close()
+	if err := mkdirOwnedIn(root, filepath.Dir(rel)); err != nil {
+		return err
+	}
+	tmpRel := filepath.Join(filepath.Dir(rel), "."+filepath.Base(rel)+".restore-"+newRunID())
+	tmp, err := root.OpenFile(tmpRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -817,7 +889,7 @@ func restoreOne(f restoreFile) error {
 	defer func() {
 		if !done {
 			tmp.Close()
-			os.Remove(tmp.Name())
+			root.Remove(tmpRel)
 		}
 	}()
 	if _, err := io.Copy(tmp, r); err != nil {
@@ -827,8 +899,9 @@ func restoreOne(f restoreFile) error {
 	// file it replaces keeps its group's read and run bits, so the
 	// config that root owns and the service's group reads stays readable.
 	perm := f.entry.Mode().Perm()&0o700 | 0o600
-	old, oldErr := os.Lstat(f.dest)
-	if oldErr == nil && old.Mode().IsRegular() {
+	old, oldErr := root.Lstat(rel)
+	replaces := oldErr == nil && old.Mode().IsRegular()
+	if replaces {
 		perm |= old.Mode().Perm() & 0o050
 	}
 	if err := tmp.Chmod(perm); err != nil {
@@ -840,15 +913,74 @@ func restoreOne(f restoreFile) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if oldErr == nil && old.Mode().IsRegular() {
-		giveOwnerOfFile(tmp.Name(), old)
-	} else {
-		giveToOwnerOf(tmp.Name(), dir)
+	owner := old
+	if !replaces {
+		owner, err = root.Stat(filepath.Dir(rel))
+		if err != nil {
+			return err
+		}
 	}
-	if err := os.Rename(tmp.Name(), f.dest); err != nil {
+	chownLike(root, tmpRel, owner)
+	if err := root.Rename(tmpRel, rel); err != nil {
 		return err
 	}
 	done = true
+	return nil
+}
+
+// openRestoreRoot opens the folder top, made if missing. When top lies
+// inside outer, a folder the server may write, it is opened through
+// outer's os.Root, so a link put in place of top cannot lead out of outer
+// (N5).
+func openRestoreRoot(top, outer string) (*os.Root, error) {
+	if outer == "" {
+		if err := mkdirOwned(top); err != nil {
+			return nil, err
+		}
+		return os.OpenRoot(top)
+	}
+	rel, err := filepath.Rel(outer, top)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("%s is not inside %s", top, outer)
+	}
+	if err := mkdirOwned(outer); err != nil {
+		return nil, err
+	}
+	o, err := os.OpenRoot(outer)
+	if err != nil {
+		return nil, err
+	}
+	defer o.Close()
+	if err := mkdirOwnedIn(o, rel); err != nil {
+		return nil, err
+	}
+	return o.OpenRoot(rel)
+}
+
+// mkdirOwnedIn makes the folder rel in root and the ones above it that
+// are missing, each private and owned by the owner of the one above it.
+func mkdirOwnedIn(root *os.Root, rel string) error {
+	if rel == "." {
+		return nil
+	}
+	if st, err := root.Lstat(rel); err == nil {
+		if !st.IsDir() {
+			return fmt.Errorf("%s is not a folder", filepath.Join(root.Name(), rel))
+		}
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	parent := filepath.Dir(rel)
+	if err := mkdirOwnedIn(root, parent); err != nil {
+		return err
+	}
+	if err := root.Mkdir(rel, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if st, err := root.Stat(parent); err == nil {
+		chownLike(root, rel, st)
+	}
 	return nil
 }
 
@@ -874,6 +1006,61 @@ func mkdirOwned(dir string) error {
 		return err
 	}
 	giveToOwnerOf(dir, parent)
+	return nil
+}
+
+// keepLocalOpenSearchAddress points the restored settings of the config
+// at path back at the OpenSearch Signalith installed on this computer,
+// whose certificates the restore kept: the backup's address, port and
+// certificate paths are the other computer's (FIN-DATA-02). They are set
+// where the backup had them: the Settings page's file, signalith.yaml, or
+// both.
+func keepLocalOpenSearchAddress(path string, out io.Writer) error {
+	l := localLayout()
+	st, err := oslocal.LoadState(l)
+	if err != nil || st == nil {
+		return err
+	}
+	url := st.URL()
+	ca, cert, key := l.ClientFiles()
+	var set []string
+	pf := config.PageFile{Config: path}
+	p, err := pf.Read()
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(p.Keys(), func(k string) bool { return strings.HasPrefix(k, "opensearch.") }) {
+		const by = "signalith restore"
+		now := time.Now()
+		for k, v := range map[string]any{"opensearch.url": url, "opensearch.ca_file": ca, "opensearch.cert_file": cert,
+			"opensearch.key_file": key, "opensearch.tls_skip_verify": false, "opensearch.username": ""} {
+			if err := p.Set(k, v, by, now); err != nil {
+				return err
+			}
+		}
+		p.Remove("opensearch.password")
+		if err := pf.Write(p); err != nil {
+			return err
+		}
+		set = append(set, "the Settings page's file")
+	}
+	if y, err := config.LoadUnchecked(path); err == nil && y.OpenSearch.URL != "" {
+		_, ycert, _ := y.OpenSearchTLSFiles()
+		if rel, err := filepath.Rel(l.Client, ycert); err == nil && filepath.IsLocal(rel) &&
+			(y.OpenSearch.URL != url || ycert != cert) {
+			before, _ := os.Stat(path)
+			if err := config.SetOpenSearch(path, url, ca, cert, key); err != nil {
+				return err
+			}
+			if before != nil {
+				keepModeAndOwner(path, before)
+			}
+			set = append(set, filepath.Base(path))
+		}
+	}
+	if len(set) > 0 {
+		fmt.Fprintf(out, "Kept this computer's OpenSearch address (%s) in %s.\n", url, strings.Join(set, " and "))
+	}
 	return nil
 }
 
