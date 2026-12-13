@@ -450,3 +450,42 @@ func TestCollectionLetsGoWhatARestoreTookAway(t *testing.T) {
 		t.Errorf("an item removed outside Signalith after the restore: %v, tamper %v", got, b.Tamper())
 	}
 }
+
+// After an accepted restore, every surviving item is rewritten at the
+// restore's rev, so one deleted outside Signalith later is not below it:
+// it is still tamper, kept in memory, not let go as restored away.
+func TestCollectionDeleteAfterRestoreIsTamper(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.hub("siem-a")
+	b, _ := e.hub("siem-b")
+	ca := NewCollection[testBody](a, "user", "users", 1)
+	cb := NewCollection[testBody](b, "user", "users", 1)
+	for _, n := range []string{"kept", "after"} {
+		if _, err := ca.Create(ctx, "sam", n, &testBody{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cycle(t, b)
+	e.os.Delete(testIndex, "user:after")
+	rev, err := a.acceptRestore(ctx, "sam", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.SetRestoreRev(rev)
+	if err := a.BumpWatches(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cycle(t, b)
+	if got := names(cb.List()); !slices.Equal(got, []string{"kept"}) || len(b.Tamper()) != 0 {
+		t.Fatalf("after the accepted restore: %v, tamper %v", got, b.Tamper())
+	}
+	e.os.Delete(testIndex, "user:kept")
+	if _, err := ca.Create(ctx, "sam", "other", &testBody{Name: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	cycle(t, b)
+	if got := names(cb.List()); !slices.Contains(got, "kept") || !slices.Equal(b.Tamper(), []string{"user:kept"}) {
+		t.Errorf("an item deleted outside Signalith after the restore: %v, tamper %v", got, b.Tamper())
+	}
+}

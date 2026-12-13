@@ -66,3 +66,23 @@ func TestSettleForgetsWhatWentAway(t *testing.T) {
 		t.Fatalf("a removed server's own deleted settings:\n%s", l)
 	}
 }
+
+// A forged document rewritten every cycle keeps its count: each new
+// version does not start the wait again, so it is still logged.
+func TestForgedKeyRewrittenEveryCycleIsLogged(t *testing.T) {
+	e := newEnv(t)
+	h, logs := e.hub("siem-a")
+	h.HoldKeyProblems()
+	for seq := int64(1); seq <= 2*settleWaits+2; seq++ {
+		p := &Problem{Kind: ProblemTamper, Reason: "signed with an unknown key", unknownKID: "k9"}
+		h.report("settings", p, store.Version{SeqNo: seq, PrimaryTerm: 1})
+		h.Settle(false)
+	}
+	n := strings.Count(logs.String(), "config.tamper")
+	if n == 0 {
+		t.Fatalf("a forged document rewritten every cycle was never logged:\n%s", logs)
+	}
+	if n < settleWaits+1 {
+		t.Errorf("logged %d times; each version after the first wait should be logged", n)
+	}
+}

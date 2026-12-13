@@ -441,6 +441,11 @@ func (h *Hub) report(id string, p *Problem, v store.Version) {
 	}
 	p.At = h.clock.Now()
 	h.problems[id] = p
+	if old != nil && holdable(old) && holdable(p) {
+		// A rewrite of a document already held keeps its count, so
+		// rewriting it every cycle cannot keep it from being logged.
+		p.waits = old.waits
+	}
 	if h.holding && holdable(p) {
 		if h.held == nil {
 			h.held = map[string]*Problem{}
