@@ -1,7 +1,7 @@
 /* Copyright 2026 The Signalith authors
    SPDX-License-Identifier: Apache-2.0 */
 :root { color-scheme: light dark; --bg: #f6f7fb; --card: #fff; --text: #14161f; --muted: #5b6072; --line: #dfe2ec; --brand: #4f46e5; --bad: #c0262d; --ok: #137a43; }
-@media (prefers-color-scheme: dark) { :root { --bg: #0d0f17; --card: #161927; --text: #e8eaf3; --muted: #a2a7bb; --line: #2a2f45; --brand: #8e90ff; --bad: #ff6b70; --ok: #4ad08a; } }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d0f17; --card: #161927; --text: #e8eaf3; --muted: #a2a7bb; --line: #2a2f45; --brand: #7DB4F5; --bad: #ff6b70; --ok: #4ad08a; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 .top { padding: 18px 20px; }

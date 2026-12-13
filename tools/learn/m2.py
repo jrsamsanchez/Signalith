@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """Module 2: Bring in your data."""
-from learnlib import code, make_module, note, p, steps, table, ul, why
+from learnlib import code, make_module, note, p, shot, steps, table, ul, why
 
 SEND_SH = ('(\n'
            'umask 077\n'
@@ -52,6 +52,7 @@ L2 = '\n'.join([
         '<p>Within a minute the computer shows on <b>Endpoints</b>, and its events in <b>Search</b>.</p>',
     ]),
     p('Read the line before you run it. It downloads the install script and checks its SHA-256 before running it. It checks Signalith&rsquo;s certificate authority against a hash in the line before it sends the token. And it hands the token over on standard input, never as a command-line argument, so other users cannot see it in the process list.'),
+    shot('agent-install', 'The Add data page for the Signalith Agent: the address agents send to, options for Sysmon and osquery, and the install line to copy.', 'Add data builds the install line for the Signalith Agent.'),
 ])
 
 L3 = '\n'.join([
@@ -81,6 +82,7 @@ L4 = '\n'.join([
 
 L5 = '\n'.join([
     p('A detection cannot fire on data that never arrives, and attackers know it: stopping a log agent is a classic first move. The <b>Data sources</b> page (under <b>Data</b>) lists every host and source type that sent in the last seven days, one row each, with its status: <b>Sending</b> in the last 15 minutes, <b>Quiet</b> after that, and <b>Stopped</b> once nothing has arrived for <b>Quiet data source after</b> (2 hours by default, under <b>Settings &gt; Search</b>).'),
+    shot('data-sources', 'The Data sources page: one row per source with its last event, its usual rate, and whether it is sending, quiet or stopped.', 'Data sources shows what is sending, quiet or stopped.'),
     p('For a source first seen more than a day ago, it also compares the last hour with a usual hour and flags a sharp rise or drop. <b>Needs a look</b> shows only the sources that stopped or changed sharply. And the built-in detection <b>Data source stopped sending</b> raises a finding when a host and source type that sent all day goes quiet. Silence is a signal too.'),
     p('One computer is several rows. The agent and osquery are separate services that send separately, so a computer can be half blind: its logs stopped while osquery still reports, or the other way round. Watch each row, not just the host.'),
 ])
