@@ -63,3 +63,30 @@ func TestStylesheetBracesBalance(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestPhoneBottomBarsClearTheTabBar keeps the sticky save bars and toasts
+// above the phone tab bar, which covers the bottom of the window at 720
+// pixels and below; under it their buttons could not be tapped.
+func TestPhoneBottomBarsClearTheTabBar(t *testing.T) {
+	b, err := fs.ReadFile(FS(), "assets/css/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	i := strings.LastIndex(s, "@media (max-width: 720px)")
+	if i < 0 {
+		t.Fatal("no phone block")
+	}
+	block := s[i:]
+	for _, sel := range []string{".st-savebar {", ".u-savebar.is-dirty {", "#toast, .toasts {"} {
+		j := strings.Index(block, sel)
+		if j < 0 {
+			t.Errorf("last phone block has no rule for %q", sel)
+			continue
+		}
+		rule := block[j : j+strings.IndexByte(block[j:], '}')]
+		if !strings.Contains(rule, "var(--tabbar-h)") {
+			t.Errorf("%q does not clear the tab bar: %s", sel, rule)
+		}
+	}
+}

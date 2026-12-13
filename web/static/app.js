@@ -543,7 +543,11 @@ function selectPage(name) {
   syncSettingsTabs(inSettings);
   syncSections(name, group);
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + name));
-  $('crumb-group').textContent = group;
+  // Health has its own strip button, so its crumb names no section.
+  const ownButton = !!document.querySelector(`#rail .rail__item[data-page="${name}"]:not([data-section])`);
+  $('crumb-group').textContent = ownButton ? '' : group;
+  $('crumb-group').classList.toggle('hidden', ownButton);
+  $('crumb-group').nextElementSibling.classList.toggle('hidden', ownButton);
   $('crumb-page').textContent = title;
   document.title = title + ' · Signalith';
 }
@@ -553,8 +557,11 @@ function selectPage(name) {
 // The tabs are copies of the section's items in the full list (#nav), so
 // role and scope rules hide the same ones.
 function syncSections(name, group) {
-  document.querySelectorAll('#rail .rail__item[data-section]').forEach((a) => {
-    if (a.dataset.section === group) a.setAttribute('aria-current', 'true');
+  // A page with its own strip button (Health) marks that button rather
+  // than its section's, which viewers may not see.
+  const own = document.querySelector(`#rail .rail__item[data-page="${name}"]:not([data-section])`);
+  document.querySelectorAll('#rail .rail__item[data-page]').forEach((a) => {
+    if (own ? a === own : a.dataset.section === group) a.setAttribute('aria-current', 'true');
     else a.removeAttribute('aria-current');
   });
   document.querySelectorAll('#tabbar .tabbar__item[data-page]').forEach((a) => {
@@ -803,7 +810,7 @@ document.addEventListener('click', (ev) => {
 // ---------- app shell: phone drawer ----------
 function setNavOpen(open) {
   appEl.toggleAttribute('data-nav-open', open);
-  for (const id of ['nav-toggle', 'rail-all', 'tabbar-more']) $(id).setAttribute('aria-expanded', String(open));
+  for (const id of ['rail-all', 'tabbar-more']) $(id).setAttribute('aria-expanded', String(open));
   syncDrawer();
 }
 // Off screen, the closed drawer must not take keyboard focus; while it is
@@ -815,15 +822,15 @@ function syncDrawer() {
   // The full list is a panel over the page at every width.
   $('sidebar').inert = !open || $('sidebar').hasAttribute('data-inspect-inert');
   mainEl.inert = open;
-  $('rail').inert = open;
+  $('rail').inert = open || $('rail').hasAttribute('data-inspect-inert');
 }
 $('crumb-page').tabIndex = -1;
 narrow.addEventListener('change', syncDrawer);
 syncDrawer();
-// The menu button (phone top bar), All pages (menu strip) and More (phone
+// All pages (menu strip) and More (phone
 // tab bar) open the full list with the jump box.
-let navOpener = 'nav-toggle';
-for (const id of ['nav-toggle', 'rail-all', 'tabbar-more']) {
+let navOpener = 'rail-all';
+for (const id of ['rail-all', 'tabbar-more']) {
   $(id).addEventListener('click', () => {
     navOpener = id;
     setNavOpen(true);
@@ -840,7 +847,7 @@ $('skip-link').addEventListener('click', (ev) => {
 // focusOpener puts focus back on whichever button opened the full list,
 // or on one that is shown at this width.
 function focusOpener() {
-  const b = [$(navOpener), $('rail-all'), $('nav-toggle'), $('tabbar-more')].find((x) => x && x.offsetParent);
+  const b = [$(navOpener), $('rail-all'), $('tabbar-more')].find((x) => x && x.offsetParent);
   if (b) b.focus();
 }
 document.querySelectorAll('[data-nav-close]').forEach((b) => b.addEventListener('click', () => {

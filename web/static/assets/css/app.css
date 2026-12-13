@@ -336,7 +336,7 @@ html:has(.app[data-nav-open]) { overflow: hidden; }
 .topbar__actions { padding: 0 var(--sp-3) 0 var(--sp-2); box-shadow: inset 1px 0 0 var(--line); }
 /* the search line: a query runs on the Search page */
 .cmdline { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 var(--sp-4); color: var(--text-3); }
-.cmdline:focus-within { box-shadow: inset 0 -2px 0 var(--accent); color: var(--accent); }
+.cmdline:focus-within { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
 .cmdline input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--text); font: 400 var(--fs-base) var(--font-mono); outline: none; }
 .cmdline input::placeholder { color: var(--text-3); opacity: 1; }
 .cmdline input::-webkit-search-cancel-button { display: none; }
@@ -367,7 +367,6 @@ html:has(.app[data-nav-open]) { overflow: hidden; }
 .topbar__title h1 { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar__actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
 .topbar__mark { display: none; height: 20px; width: auto; color: var(--text); }
-.nav-toggle { display: none !important; }
 
 /* theme toggle shows the icon of the theme you would switch TO */
 .theme-toggle .when-dark { display: none; }
@@ -6849,3 +6848,15 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
 /* Settings: which tenant a page is for, when a provider admin works in one */
 .set-scope { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }
 .cp-summary__note { margin: 6px 0 0; color: var(--text-3); font-size: var(--fs-xs); }
+
+/* Phone: the tab bar (--tabbar-h tall) owns the bottom of the window, so
+   sticky save bars and toasts sit above it instead of under it. Kept last
+   so it wins over the save bar and toast offsets above. */
+@media (max-width: 720px) {
+  :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom)); }
+  :is(#page-settings, #page-sso, #page-baselines) .st-savebar { bottom: calc(var(--tabbar-h) + var(--sp-3)); }
+  #page-users .u-savebar.is-dirty { bottom: var(--tabbar-h); }
+  #toast, .toasts { bottom: calc(var(--tabbar-h) + 12px); }
+  body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: calc(var(--tabbar-h) + 88px); }
+  body:has(:is(#page-settings, #page-sso, #page-baselines).active .st-savebar:not([hidden])) #toast { bottom: calc(var(--tabbar-h) + 136px); }
+}
