@@ -160,7 +160,13 @@ type ClusterBody struct {
 	// audit.VerifyQuery.SignedSince). Versions before it keep it through
 	// Extra.
 	AuditSigned map[string]string `json:"audit_signed,omitempty"`
-	Extra       `json:"-"`
+	// RestoreRev is the revision `signalith cluster accept-restore` wrote
+	// every document at, after a snapshot was restored on purpose: an
+	// item of a collection gone from OpenSearch whose last revision is
+	// below it was taken away by the restore, and is let go rather than
+	// kept as tampered with. Versions before it keep it through Extra.
+	RestoreRev int64 `json:"restore_rev,omitempty"`
+	Extra      `json:"-"`
 }
 
 // ErrClusterExists is a founding that found a cluster already there.

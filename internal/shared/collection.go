@@ -276,6 +276,7 @@ func (c *Collection[T]) reload(ctx context.Context) (bool, error) {
 	for _, f := range clear {
 		f()
 	}
+	dropped := false
 	if len(missing) > 0 {
 		got, err := cl.MGet(ctx, missing)
 		if err != nil {
@@ -291,6 +292,14 @@ func (c *Collection[T]) reload(ctx context.Context) (bool, error) {
 				continue
 			}
 			if gens[d.ID] == c.gens[d.ID] && c.items[d.ID] != nil {
+				if c.h.restoredAway(c.items[d.ID].env.Rev) {
+					// A snapshot restore an admin accepted took it away.
+					delete(c.items, d.ID)
+					c.gens[d.ID]++
+					c.h.forget(d.ID)
+					dropped = true
+					continue
+				}
 				c.h.report(d.ID, &Problem{Kind: ProblemTamper, Reason: reasonRemoved}, store.Version{})
 			}
 		}
@@ -300,7 +309,7 @@ func (c *Collection[T]) reload(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	changed, all := false, true
+	changed, all := dropped, true
 	for _, d := range docs {
 		if !d.Found {
 			continue

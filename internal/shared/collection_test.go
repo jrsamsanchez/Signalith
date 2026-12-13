@@ -404,3 +404,49 @@ func TestCollectionMutateChecksTheLatestBeforeRefusing(t *testing.T) {
 		t.Errorf("refusal on the latest copy: %v", err)
 	}
 }
+
+// After an admin accepted a snapshot restore (RestoreRev), an item gone
+// from OpenSearch that was last written below the restore's revision went
+// with the restore: it is let go, not kept as tampered with. One written
+// after the restore and then removed in OpenSearch is still tamper.
+func TestCollectionLetsGoWhatARestoreTookAway(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	a, _ := e.hub("siem-a")
+	b, _ := e.hub("siem-b")
+	ca := NewCollection[testBody](a, "user", "users", 1)
+	cb := NewCollection[testBody](b, "user", "users", 1)
+	for _, n := range []string{"before", "after"} {
+		if _, err := ca.Create(ctx, "sam", n, &testBody{Name: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cycle(t, b)
+	_, _, _ = cb.Get("after")
+	// The restore took "after" away; accept-restore wrote at rev 100.
+	e.os.Delete(testIndex, "user:after")
+	b.SetRestoreRev(100)
+	cycle(t, b)
+	if got := names(cb.List()); !slices.Equal(got, []string{"before"}) {
+		t.Errorf("b after the accepted restore: %v", got)
+	}
+	if len(b.Tamper()) != 0 {
+		t.Errorf("tamper after an accepted restore: %v", b.Tamper())
+	}
+	// Written after the restore (above rev 100), then removed outside
+	// Signalith: tamper, kept from memory.
+	b.SetRestoreRev(1)
+	if _, err := ca.Create(ctx, "sam", "later", &testBody{Name: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	cycle(t, b)
+	e.os.Delete(testIndex, "user:later")
+	// Another write bumps the watch document, so b lists users again.
+	if _, err := ca.Create(ctx, "sam", "other", &testBody{Name: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	cycle(t, b)
+	if got := names(cb.List()); !slices.Contains(got, "later") || !slices.Equal(b.Tamper(), []string{"user:later"}) {
+		t.Errorf("an item removed outside Signalith after the restore: %v, tamper %v", got, b.Tamper())
+	}
+}

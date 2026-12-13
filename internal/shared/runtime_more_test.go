@@ -183,8 +183,10 @@ func TestRuntimeAcceptRestoreAndPeers(t *testing.T) {
 	if err := a.rt.AcceptRestore(ctx, "sam", 0); err != nil {
 		t.Fatal(err)
 	}
-	if env, _ := clusterBody(t, e); env.Rev != 51 {
-		t.Errorf("cluster document at rev %d, want 51", env.Rev)
+	// Every document is written at 51; the cluster document then records
+	// that revision as the restore's (RestoreRev), at 52.
+	if env, body := clusterBody(t, e); env.Rev != 52 || body.RestoreRev != 51 {
+		t.Errorf("cluster document at rev %d with restore_rev %d, want 52 and 51", env.Rev, body.RestoreRev)
 	}
 	for id, want := range map[string]bool{"n_siem-a": false, "n_old": true, "n_never": true} {
 		if got := a.rt.offline(id); got != want {
