@@ -183,25 +183,30 @@ func (c *configWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 // a load balancer may send a page's requests to any of them, and it
 // changes with the version and with any file of the web UI.
 //
-// It is not a secret either: the public files (assets/) are the same for
-// everyone who runs a release, so someone who downloads every release
-// can still match them. It keeps the version out of plain sight.
+// The token mixes in a secret of the install (WEB-02), so a table of
+// tokens per release does not name the version. The public files
+// (assets/) are the same for everyone who runs a release, so someone who
+// downloads every release can still compare them; that needs fetching
+// and comparing files, not reading one header.
 
 // buildToken is this server's build token, "" when the server has no
 // version that can be a path segment (as before: no /v/ paths then).
 func (s *Server) buildToken() string {
-	s.pageCache.buildOnce.Do(func() { s.pageCache.build = makeBuildToken(s.Version, s.UI) })
+	s.pageCache.buildOnce.Do(func() { s.pageCache.build = makeBuildToken(s.Version, s.UI, s.browserKey().BuildSalt()) })
 	return s.pageCache.build
 }
 
 // makeBuildToken hashes the version and every file of the web UI into a
-// token that is a path segment.
-func makeBuildToken(version string, ui fs.FS) string {
+// token that is a path segment. salt, a secret of the install that every
+// server of it shares, keeps the token from naming the release to someone
+// who hashes every release's files the same way (WEB-02).
+func makeBuildToken(version string, ui fs.FS, salt []byte) string {
 	if versionSegment(version) == "" {
 		return ""
 	}
 	h := sha256.New()
 	_, _ = io.WriteString(h, "signalith build\x00"+version+"\x00")
+	_, _ = h.Write(salt)
 	if ui != nil {
 		_ = fs.WalkDir(ui, ".", func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {

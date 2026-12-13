@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/assistant"
 	"github.com/jrsamsanchez/signalith/internal/cases"
 	"github.com/jrsamsanchez/signalith/internal/clusterjoin"
 	"github.com/jrsamsanchez/signalith/internal/tenants"
@@ -185,5 +186,29 @@ func TestHashSlotsAreOnePoolPerProcess(t *testing.T) {
 	}
 	if _, err := fresh.hashSlot(context.Background()); err != nil {
 		t.Errorf("sign-ins found no slot left: %v", err)
+	}
+}
+
+// LAB-01: a viewer learns whether AI is on, not which model; an analyst,
+// who may use it, sees its name.
+func TestViewersDoNotSeeTheAIModel(t *testing.T) {
+	store := users.NewMemory()
+	for _, u := range []users.NewUser{{Username: "vic", Role: users.Viewer}, {Username: "pat", Role: users.Analyst}} {
+		u.Password = "role-password-long"
+		if _, err := store.Create(context.Background(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts, _ := newTestServerWith(t, func(s *Server) {
+		s.Users = store
+		s.Assistant = assistant.New(assistant.Anthropic, "http://127.0.0.1:1", "", "k")
+	})
+	code, body := doAs(t, ts, "vic", "role-password-long", "GET", "/api/ask", "")
+	if _, named := body["ai_model"]; code != 200 || body["ai_available"] != true || named {
+		t.Errorf("viewer: %d %v", code, body)
+	}
+	code, body = doAs(t, ts, "pat", "role-password-long", "GET", "/api/ask", "")
+	if code != 200 || body["ai_model"] == nil {
+		t.Errorf("analyst: %d %v", code, body)
 	}
 }
