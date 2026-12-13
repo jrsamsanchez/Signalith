@@ -73,7 +73,7 @@ lab is shared with outside testers, so we used only the two test accounts.
 | DATA-02 | High | Detections | Possible in principle; lab traffic was below the limit | Fixed in 0.5.0; covered by tests, not retested live |
 | DATA-03 | High | Search | Yes, to signed-in users | Fixed in 0.5.0; covered by tests, no regression in the lab retest |
 | DATA-04 | High | Dashboards and notebooks | Yes, to signed-in users | Fixed in 0.5.0; retested on the lab |
-| DATA-05 | High | Search | Partly: needs large stored events, and none were present | Fixed in 0.5.0; covered by tests, no regression in the lab retest |
+| DATA-05 | High | Search | Partly: needs large stored events, and none were present | Fixed in 0.5.0; covered by tests, not provable live with a small request |
 | DATA-06 | Medium | Search | Yes, to signed-in users | Fixed in 0.5.0; retested on the lab |
 | AUTH-01 | Medium | Audit log | No: blocked by the reverse proxy | Fixed in 0.5.0; still blocked on the lab, so covered by tests only |
 | AUTH-02 | Medium | Tenants | No: the lab has a single tenant | Fixed in 0.5.0 (behaviour change); retested on the lab |
@@ -91,8 +91,8 @@ safe request, or the lab's proxy still blocks their path, so they rest on the re
 tests that came with each fix; the retest found no regression in them. AUTH-03, PLAT-01 and
 WEB-01, and the lower findings fixed in 0.5.0, were not retested live. A Viewer and an
 Analyst got the same answer from every route as on 0.4.9: no route above their role
-answered, and every route still refused anyone not signed in. Two Low items stay open:
-LAB-01 and WEB-02 below.
+answered, and every route still refused anyone not signed in. Two Low items were still open on
+1.0.0, LAB-01 and WEB-02 below; both are fixed for the next release.
 
 ### High
 
@@ -192,14 +192,14 @@ This server is separate from Signalith itself.
 | DATA-07 | Low | A few routes that run searches had no rate limit | Fixed in 0.5.0 |
 | DATA-08 | Low | An agent computer key could add a suffix to its own host name without the mismatch mark | Not changed; the mark stays informational |
 | DATA-09 | Info | No volume limit per agent token | Not changed; the new intake value limits reduce its effect |
-| WEB-02 | Low | The release can be worked out from a build header sent before sign-in | Open: still sent on 1.0.0 |
+| WEB-02 | Low | The release can be worked out from a build header sent before sign-in | Fixed after 1.0.0 (the header is now different on each install); ships in the next release |
 | WEB-03 | Low | A course badge name could read like a title or claim | Fixed in 0.5.0 |
 | WEB-04 | Info | Webhook and threat-feed addresses weren't checked after name lookup behind an outbound proxy | Fixed in 0.5.0 |
 | WEB-05 | Info | The course owner page's passkey check named the action, not its target | Fixed in 0.5.0 |
 | PLAT-02 | Low | `signalith content install` run as root could write through links the service account planted | Fixed in 0.5.0 |
 | PLAT-03 | Low | The optional OpenVAS add-on moved to new images on every run | Fixed in 0.5.0 (images recorded; a change needs `-update`) |
 | PLAT-09 | Info | The quick start's OpenSearch container kept its default capabilities | Fixed in 0.5.0 |
-| LAB-01 | Low | On the lab, the AI assistant's answers name its model to a Viewer | Open: unchanged on 1.0.0 |
+| LAB-01 | Low | On the lab, the AI assistant's answers name its model to a Viewer | Fixed after 1.0.0 (only analysts and admins see the model); ships in the next release |
 | LAB-02 | Low | Lab SSH relied on the cloud firewall alone | Fixed on the lab and still in force after the 1.0.0 upgrade; the lab set-up scripts match |
 
 ## What held up

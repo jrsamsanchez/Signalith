@@ -21,7 +21,7 @@ Ideas and requests are welcome as
 
 ## Now <span class="sg-pill sg-pill--now">In progress</span> { #now data-toc-label="Now" }
 
-**After 1.0**
+**Next steps**
 :   The work listed under [Later](#later): outside review, proof in real use, and a
     signed Windows installer.
 
