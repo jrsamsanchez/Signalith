@@ -61,7 +61,7 @@ async function courseCase(p) {
   await apiJSON(p, 'POST', path + '/findings', { ids: [finding.id] });
   const ev = await apiJSON(p, 'POST', '/api/search', { query: 'datamodel=Authentication action=failure src=203.0.113.45 dest=db-01 | head 1', earliest: '-30d' });
   if ((ev.rows || []).length) await apiJSON(p, 'POST', path + '/entries', { kind: 'event', event: ev.rows[0] });
-  await apiJSON(p, 'POST', path + '/entries', { kind: 'note', text: 'Many failed sign-ins on db-01 from one outside address in a few minutes. No success from it afterwards. Blocking the address at the firewall.' });
+  await apiJSON(p, 'POST', path + '/entries', { kind: 'note', text: 'Many failed sign-ins on db-01 from one outside address in a few minutes. Checking whether any sign-in succeeded; blocking the address at the firewall.' });
   await apiJSON(p, 'POST', path + '/tasks', { titles: ['Check for a successful sign-in from 203.0.113.45', 'Block 203.0.113.45 at the firewall'] });
   return id;
 }
