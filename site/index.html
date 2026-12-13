@@ -44,7 +44,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.4.9",
+      "softwareVersion": "0.5.0",
       "keywords": "SIEM, open source SIEM, security monitoring, log management, threat detection, Sigma rules, MITRE ATT&CK, OpenSearch, Fluent Bit, risk-based alerting, AI",
       "featureList": ["Pipe-style search language and plain-English questions", "More than 3,900 tested SigmaHQ and Splunk Security Content detection rules", "Findings queue, risk-based alerting and investigation cases", "Threat intel feeds and vulnerability scanning", "Investigate with AI and a read-only MCP server for AI tools", "HTTPS, encryption, roles, single sign-on and audit logging by default"],
       "sameAs": ["https://github.com/jrsamsanchez/Signalith"],
@@ -554,7 +554,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
 
       <div class="start__panel" role="tabpanel" id="sp-windows" aria-labelledby="s-windows" hidden>
         <ol class="steps">
-          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.4.9/signalith-0.4.9-x64.msi">signalith-0.4.9-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest" target="_blank" rel="noopener noreferrer">latest release<span class="vh"> (opens in a new tab)</span></a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
+          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.5.0/signalith-0.5.0-x64.msi">signalith-0.5.0-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest" target="_blank" rel="noopener noreferrer">latest release<span class="vh"> (opens in a new tab)</span></a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
           <li><p>Double-click it and follow the steps. It downloads and sets up OpenSearch 3.9 on this computer, then installs and starts the <b>Signalith</b> and <b>SignalithOpenSearch</b> services, each under its own account. The first install downloads about 1 GB.</p></li>
           <li><p>Open a new PowerShell as Administrator and show the admin password, then open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning.</p>
 <div class="code"><pre><code>signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Windows password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
@@ -600,8 +600,8 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
     </div>
     <div class="soon">
       <article class="soon__item">
-        <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-package"/></svg></span>
-        <div><h3>A signed Windows installer</h3><p>A code-signed <code>.msi</code>, so Windows trusts the installer and the service it puts in place.</p></div>
+        <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span>
+        <div><h3>A final review</h3><p>A last AI-assisted security review of the finished 1.0 code with Claude Mythos 5.2, with every fix it calls for in before the release.</p></div>
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg></span>
@@ -609,11 +609,11 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg></span>
-        <div><h3>Real installs</h3><p>The maintainer&rsquo;s own install running for 30 days on real Windows computers, an <a href="https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md">I run Signalith</a> list anyone can join, and a published false-positive rate for the starter rule set.</p></div>
+        <div><h3>A new look</h3><p>The Instrument look on every screen, with the docs, website, videos and course updated to match.</p></div>
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg></span>
-        <div><h3>Version 1.0</h3><p>When every line of the <a href="docs/roadmap/#next">1.0 checklist</a> is ticked: published security reviews with every high finding fixed, a signed Windows installer, first findings within 30 minutes for new users, and two on-time releases in a row. An independent audit and a second reviewer come after 1.0.</p></div>
+        <div><h3>Version 1.0</h3><p>When every line of the <a href="docs/roadmap/#next">1.0 checklist</a> is ticked: published security reviews with every high finding fixed, a final review of the 1.0 code with Claude Mythos 5.2, backup and upgrade tests, and the new look everywhere. An independent audit, a second reviewer and a signed Windows installer come after 1.0.</p></div>
       </article>
     </div>
   </div>

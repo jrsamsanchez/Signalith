@@ -226,6 +226,23 @@ func TestInstallOpenSearch(t *testing.T) {
 		t.Fatal("the certificates changed")
 	}
 
+	// An install from before path.repo (an upgrade of Signalith alone):
+	// opensearch.yml and the service are written again, with the
+	// snapshots folder.
+	old := strings.Replace(string(yml), "path.repo:", "# path.repo:", 1)
+	os.WriteFile(filepath.Join(l.Config(), "opensearch.yml"), []byte(old), 0o600)
+	sys.stop()
+	out.Reset()
+	if err := installOpenSearch(context.Background(), &out, sys, l, "", nil, heapKept); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if strings.Contains(out.String(), "is installed; checking it runs") {
+		t.Fatalf("an outdated opensearch.yml was kept:\n%s", out.String())
+	}
+	if now, _ := os.ReadFile(filepath.Join(l.Config(), "opensearch.yml")); !strings.Contains(string(now), "path.repo: ['"+l.Snapshots()+"']") {
+		t.Fatalf("opensearch.yml has no snapshots folder:\n%s", now)
+	}
+
 	// An upgrade from an older OpenSearch: the new version's program, the
 	// same port, data and certificates, and the old program removed.
 	fakeRelease(t, l, "3.0.0")

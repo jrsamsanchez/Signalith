@@ -14,12 +14,19 @@ on:
         description: The release (tag or ref) to run next to this commit; empty for the one before it
         required: false
         default: ''
+  # The weekly Upgrades workflow runs it once for each recent release.
+  workflow_call:
+    inputs:
+      previous:
+        description: The release (tag) to run next to this commit
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: mixed-version-${{ github.event.pull_request.number || github.ref }}
+  group: mixed-version-${{ github.event.pull_request.number || github.ref }}-${{ inputs.previous }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -44,30 +51,31 @@ jobs:
           PREVIOUS: ${{ inputs.previous }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          prev="$PREVIOUS"
-          if [ -z "$prev" ]; then
-            # HEAD^ so that a release's own commit is compared with the
-            # release before it.
-            # The newest such tag that has a published release: a tag
-            # whose release run has not finished has no image yet.
-            for t in $(git tag --merged HEAD^ --sort=-version:refname 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- -); do
-              if err=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" --silent 2>&1); then prev=$t; break; fi
-              case "$err" in
-                *"HTTP 404"*) echo "$t has no published release yet; looking further back." ;;
-                *) echo "::error::Could not look up the release for $t: $err"; exit 1 ;;
-              esac
-            done
-          fi
+          # HEAD^ so that a release's own commit is compared with the
+          # release before it.
+          # The newest such tag that has a published release: a tag
+          # whose release run has not finished has no image yet.
+          latest=""
+          for t in $(git tag --merged HEAD^ --sort=-version:refname 'v[0-9]*.[0-9]*.[0-9]*' | grep -v -- -); do
+            if err=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$t" --silent 2>&1); then latest=$t; break; fi
+            case "$err" in
+              *"HTTP 404"*) echo "$t has no published release yet; looking further back." ;;
+              *) echo "::error::Could not look up the release for $t: $err"; exit 1 ;;
+            esac
+          done
+          prev=${PREVIOUS:-$latest}
           if [ -z "$prev" ]; then
             echo "::notice::No earlier release to run next to this commit."
             exit 0
           fi
           echo "ref=$prev" >> "$GITHUB_OUTPUT"
           echo "version=${prev#v}" >> "$GITHUB_OUTPUT"
-          # The quick start's setup image comes from the previous release,
-          # which is published; a release commit already names its own
-          # version, whose image exists only once the tag is released.
-          echo "SIGNALITH_VERSION=${prev#v}" >> "$GITHUB_ENV"
+          # The quick start's setup image comes from the newest published
+          # release, which knows this compose file's options (an older
+          # release named in PREVIOUS may not); a release commit already
+          # names its own version, whose image exists only once the tag is
+          # released.
+          echo "SIGNALITH_VERSION=${latest#v}" >> "$GITHUB_ENV"
           echo "Previous release: $prev"
       - name: Build both versions
         if: steps.prev.outputs.ref != ''

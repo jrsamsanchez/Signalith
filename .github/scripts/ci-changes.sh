@@ -41,4 +41,6 @@ out fuzz 'internal/*.go' 'cmd/*.go' '*/testdata/fuzz/*' go.mod go.sum .github/sc
 out packages 'deploy/*' 'cmd/signalith/*' go.mod go.sum '.github/scripts/test-*' .github/scripts/package-versions.sh \
   .github/workflows/packages.yml .github/scripts/ci-changes.sh "$ci"
 out lab 'deploy/lab/*' go.mod .github/scripts/ci-changes.sh "$ci"
+out restore 'cmd/signalith/backup*' 'cmd/signalith/opensearch*' 'cmd/signalith/cluster*' 'internal/oslocal/*' 'internal/clustercfg/*' \
+  'deploy/docker/*' 'deploy/packages/*' 'deploy/windows/*' '.github/scripts/*restore*' .github/scripts/ci-changes.sh "$ci"
 out sensor 'deploy/sensor*' 'deploy/docker/*' 'internal/agents/*' '*sensor*' .github/scripts/ci-changes.sh "$ci"
