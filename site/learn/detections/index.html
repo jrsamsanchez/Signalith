@@ -164,7 +164,7 @@
       <h2>Choose what to turn on</h2>
       <p><b>Detections</b> lists every rule with its last run: Signalith&rsquo;s own built-in detections, and content packs of community rules converted from <a href="https://github.com/SigmaHQ/sigma" target="_blank" rel="noopener noreferrer">Sigma<span class="vh"> (opens in a new tab)</span></a> (a shared, vendor-neutral format for detection rules) and from Splunk Security Content. Pack rules are converted and checked, then left off until you turn them on.</p>
       <figure>
-        <img src="../../assets/shots/detections-720.webp" srcset="../../assets/shots/detections-720.webp 720w, ../../assets/shots/detections.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Detections page: a list of rules with severity, schedule, last run and whether each is on.">
+        <a href="../../assets/shots/detections.webp" target="_blank" rel="noopener" title="Open the picture full size"><img src="../../assets/shots/detections-720.webp" srcset="../../assets/shots/detections-720.webp 720w, ../../assets/shots/detections.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Detections page: a list of rules with severity, schedule, last run and whether each is on."></a>
         <figcaption>The detections list.</figcaption>
       </figure>
       <p>Start with the pack card&rsquo;s <b>Turn on N starter rules</b>: about 140 high and critical rules that read only what hosts send as installed. <b>Browse rules</b> lists the rest, each tagged with what it needs, such as <b>Needs Sysmon</b> or <b>Needs PowerShell logging</b>. A rule whose data you do not collect is not protection; it is a line on a report.</p>
@@ -215,7 +215,7 @@
         </table></div>
       <p>So on the sample, <b>Backtest over 30 days</b> is how you prove a rule. Test will look at the last few minutes and find nothing; Run now and the schedule deliberately leave sample events out, so a rule you turn on today never raises a real finding from the sample. A good rule fires on the attack in a backtest, and stays quiet on the look-alikes: test that too.</p>
       <figure>
-        <img src="../../assets/shots/detection-backtest-720.webp" srcset="../../assets/shots/detection-backtest-720.webp 720w, ../../assets/shots/detection-backtest.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The detection editor after a backtest over 30 days: a line saying how many findings it would have raised, a bar for each search, and below it the title, query and schedule of the rule.">
+        <a href="../../assets/shots/detection-backtest.webp" target="_blank" rel="noopener" title="Open the picture full size"><img src="../../assets/shots/detection-backtest-720.webp" srcset="../../assets/shots/detection-backtest-720.webp 720w, ../../assets/shots/detection-backtest.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The detection editor after a backtest over 30 days: a line saying how many findings it would have raised, a bar for each search, and below it the title, query and schedule of the rule."></a>
         <figcaption>A backtest shows what a detection would have raised.</figcaption>
       </figure>
       <h3>When one event is not enough</h3>

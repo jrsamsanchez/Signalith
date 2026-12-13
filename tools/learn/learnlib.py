@@ -224,10 +224,12 @@ def note(text, ic='i-info'):
 
 def shot(name, alt, caption):
     """A product screenshot from site/assets/shots (a 1440 and a 720 wide
-    file), with alt text that says what it shows and a caption."""
-    return (f'      <figure>\n        <img src="../../assets/shots/{name}-720.webp" srcset="../../assets/shots/{name}-720.webp 720w, '
+    file), with alt text that says what it shows and a caption. The picture
+    links to the full-size file, which a phone can zoom."""
+    return (f'      <figure>\n        <a href="../../assets/shots/{name}.webp" target="_blank" rel="noopener" title="Open the picture full size">'
+            f'<img src="../../assets/shots/{name}-720.webp" srcset="../../assets/shots/{name}-720.webp 720w, '
             f'../../assets/shots/{name}.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" '
-            f'alt="{alt}">\n        <figcaption>{caption}</figcaption>\n      </figure>')
+            f'alt="{alt}"></a>\n        <figcaption>{caption}</figcaption>\n      </figure>')
 
 
 def p(text):

@@ -98,6 +98,7 @@
 .tablewrap tr:last-child td { border-bottom: 0; }
 .lesson .flow { margin-top: 28px; }
 .lesson figure { margin: 24px 0 0; }
+.lesson figure a { display: block; border-radius: var(--r-lg); }
 .lesson figure img { width: 100%; height: auto; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line-2), var(--shadow-lg); }
 .lesson figcaption { margin-top: 10px; font-size: 13.5px; color: var(--text-3); }
 

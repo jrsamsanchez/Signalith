@@ -174,7 +174,7 @@
       <h3>Find your fields</h3>
       <p>Every data model has its own fields, and you cannot query a field you do not know exists. The sidebar beside the results lists the fields of what you found, with their top values: click one. Or let the data tell you: <code>datamodel=Network_Resolution | fieldsummary maxvals=5</code> lists every field with counts and examples. The <a href="../../docs/query-language/" target="_blank" rel="noopener noreferrer">query language reference<span class="vh"> (opens in a new tab)</span></a> lists every command.</p>
       <figure>
-        <img src="../../assets/shots/search-720.webp" srcset="../../assets/shots/search-720.webp 720w, ../../assets/shots/search.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Search page: a query, a table of results, and at the side the fields found with their top values.">
+        <a href="../../assets/shots/search.webp" target="_blank" rel="noopener" title="Open the picture full size"><img src="../../assets/shots/search-720.webp" srcset="../../assets/shots/search-720.webp 720w, ../../assets/shots/search.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Search page: a query, a table of results, and at the side the fields found with their top values."></a>
         <figcaption>Search: the query, its results, and the fields found.</figcaption>
       </figure>
       <div class="callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><div><b>Coming from SPL?</b> The language reads like Splunk&rsquo;s SPL but is Signalith&rsquo;s own. The <a href="../../docs/compatibility/" target="_blank" rel="noopener noreferrer">compatibility page<span class="vh"> (opens in a new tab)</span></a> lists what works the same, what differs and what is missing. Signalith is an independent project, not affiliated with Splunk.</div></div>
@@ -200,7 +200,7 @@
       <p>Two limits to know. An event search without <code>stats</code> returns the newest 100 events: if you need all of them, count them instead of scrolling. And a search that would read too much is marked <b>Sampled</b>, meaning it saw only the newest events: narrow it before you trust its numbers.</p>
       <p><b>Explain</b> turns any query into plain-English steps and shows the OpenSearch request it runs. When a result surprises you, Explain is the first place to look: the query usually says something other than what you meant.</p>
       <figure>
-        <img src="../../assets/shots/search-explain-720.webp" srcset="../../assets/shots/search-explain-720.webp 720w, ../../assets/shots/search-explain.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Explain panel on the Search page: the query broken into numbered plain-English steps, with the OpenSearch request below.">
+        <a href="../../assets/shots/search-explain.webp" target="_blank" rel="noopener" title="Open the picture full size"><img src="../../assets/shots/search-explain-720.webp" srcset="../../assets/shots/search-explain-720.webp 720w, ../../assets/shots/search-explain.webp 1440w" sizes="(max-width: 760px) 100vw, 720px" width="1440" height="900" loading="lazy" alt="The Explain panel on the Search page: the query broken into numbered plain-English steps, with the OpenSearch request below."></a>
         <figcaption>Explain walks through a query one command at a time.</figcaption>
       </figure>
     </article>
