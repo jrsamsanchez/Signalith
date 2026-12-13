@@ -1,5 +1,5 @@
 ---
-description: The December 2026 AI-assisted security review of Signalith 0.4.9 and its public test lab, what it found, and what 0.5.0 fixed.
+description: The December 2026 AI-assisted security reviews of Signalith: of 0.4.9 and its public test lab, fixed in 0.5.0, and of the finished 1.0 code, fixed in 1.0.0.
 ---
 
 # Security review, December 2026
@@ -82,7 +82,7 @@ lab is shared with outside testers, so we used only the two test accounts.
 | WEB-01 | Medium | Course sign-up server | Not part of the lab | Fixed in 0.5.0 |
 | Lows and Info | Low/Info | Various | Mixed | See [Lower findings](#lower-findings) |
 
-The lab is retested once it runs 0.5.0, and this page will say so then.
+The lab is retested once it runs 1.0, and this page will say so then.
 
 ### High
 
@@ -218,6 +218,28 @@ This server is separate from Signalith itself.
 - **Earlier findings:** the High finding from the November 2026 review is fixed for normal
   results. So are the sign-in Mediums: two-step sign-in by default, a limit on failed
   attempts per account, and the password rules.
+
+## Final review of the 1.0 code
+
+Before 1.0.0, the maintainer ran one more AI-assisted review, on 13 December 2026, of the
+finished 1.0 code: sign-in and permissions, data intake and search, backup and restore,
+upgrades, the web app, the course sign-up server, and the build and release pipeline.
+Claude Mythos 5.2 reviewed the code and checked the fixes; it did not write them. It is
+not an independent audit.
+
+It found nothing critical, and every fix above still holds. Its findings, leaving out notes:
+
+| ID | Severity | Area | Status |
+| --- | --- | --- | --- |
+| FIN-DATA-01, FIN-PLAT-01 | High | `signalith opensearch snapshot create` and `restore` stopped waiting after 30 seconds (new in 1.0, never released) | Fixed in 1.0.0 |
+| FIN-WEB-01 | Medium | On phones the tab bar covered the Settings save buttons | Fixed in 1.0.0 |
+| FIN-PLAT-02 | Medium | The release environment has no required reviewer and release tags have no protection rule | Open: repository settings for the maintainer to add |
+| FIN-AUTH-01, FIN-PLAT-03 | Low | Some `signalith opensearch` commands left no audit line | Fixed in 1.0.0 |
+| FIN-DATA-02 to FIN-DATA-05 | Low | Backup and restore edge cases (OpenSearch address, snapshots folder on Linux updates, links in the state folder, files kept outside it) | Fixed in 1.0.0 |
+| FIN-WEB-02, FIN-WEB-03, FIN-AUTH-02 | Low | Keyboard focus behind a side panel; docs that still described the old menu and left out two upgrade notes | Fixed in 1.0.0 |
+| FIN-DATA-06 | Info | A `strptime` format read two-digit fields wrongly when one number followed another | Fixed in 1.0.0 |
+
+See the [1.0.0 release notes](https://github.com/jrsamsanchez/Signalith/releases/tag/v1.0.0).
 
 ## Limits
 
