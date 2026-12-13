@@ -16,10 +16,10 @@ time runs them. The **Servers** page shows which one.
 
 ## The Servers page
 
-Open **Servers** in the navigation, under Health, or press Ctrl+K and type
+Open **Settings**, then the **Servers** tab, or press Ctrl+K and type
 "servers". The page is for admins. When something stops for everyone, such as no
 server running detections or OpenSearch's disk being full, every signed-in person
-sees a red banner at the top of every page, and the Health card in the sidebar
+sees a red banner at the top of every page, and the health dot on the menu strip
 turns red.
 
 The line above the list says how many servers there are, which one runs the jobs,

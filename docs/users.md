@@ -479,6 +479,10 @@ them too, within a second or so. Servers that share their users in OpenSearch ke
 sessions there, so a session works on every server at once (see
 [Sessions on every server](#sessions-on-every-server)).
 
+Signing out ends the session but leaves your pinned pages in the browser, so they are
+there next time. They are stored as a list of page names under a hash of your user
+name, never the name itself.
+
 **Signed-in sessions** in the account menu lists the browsers signed in as you, this
 one first: the address each signed in from, when, when it was last used, and whether
 it was kept signed in. End any you don't recognize with its sign-out button, or all

@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """Module 6: Run it safely."""
-from learnlib import DC, code, make_module, note, p, steps, table, ul, why
+from learnlib import DC, code, make_module, note, p, shot, steps, table, ul, why
 
 BACKUP = (f'{DC} exec opensearch sh snapshot.sh create\n'
           f'{DC} exec signalith signalith backup -o /var/lib/signalith/signalith-backup.zip\n'
@@ -28,6 +28,7 @@ L1 = '\n'.join([
     ]),
     p('Give each person their own account with the lowest role that does their job. With many people, sign them in through your directory or single sign-on, so leavers lose access when they leave.'),
     p('Once you have an admin account of your own, turn the built-in <code>signalithadmin</code> off: a shared, well-known account name is the first one an attacker tries, and a shared account makes the audit log say nothing about who did what. On <b>Settings &gt; Users</b>: <b>Actions</b> on its row, then <b>Turn off</b>, signed in as your own admin. It only turns off while another enabled <b>local</b> admin exists; directory and single sign-on admins do not count, since their role can change outside Signalith.'),
+    shot('users', 'Settings &gt; Users: a list of accounts with their role, two-step sign-in state and last sign-in.', 'Roles on Settings &gt; Users.'),
     note('<b>The way back in.</b> If every admin is locked out, run <code>signalith passwd</code> on the server and restart it: setting the built-in admin&rsquo;s password from the server turns it on again. On the quick start: <code>' + DC + ' exec signalith signalith passwd</code>, then <code>' + DC + ' restart signalith</code>. This is your break-glass procedure: whoever can run commands on the server can always get in, which is one more reason to guard the server itself.', 'i-lock'),
 ])
 
@@ -38,6 +39,7 @@ L2 = '\n'.join([
 
 L3 = '\n'.join([
     p('Signalith writes an <b>audit line</b> for every change: sign-ins and failed sign-ins, users and roles, settings, tokens, response actions, triage, cases, detections and their exceptions, and every search someone runs. Each line goes to the server&rsquo;s log, marked <code>audit=true</code>, and to OpenSearch, chained and signed. A server that uses OpenSearch counts as a cluster of one, so the quick start does this too, once its first start has finished setting up. The <b>Audit</b> tab of <b>Settings</b> searches the lines in OpenSearch, and <b>Check integrity</b> proves no line in a range was changed or removed.'),
+    shot('audit', 'Settings &gt; Audit: a list of audit lines with time, who, what changed and from which address.', 'The audit log records who changed what.'),
     p('A sign-in line looks like this, and every field means something:'),
     code('level=INFO msg="signed in" audit=true user=amira role=analyst source=local client=192.0.2.14 method=session mfa=app', 'Copy the example audit line'),
     p('Keep a second copy outside OpenSearch too. An attacker with admin rights in OpenSearch, or a restore from a backup, can take lines out of it; the server&rsquo;s log is the other witness. The container&rsquo;s log is a poor one: it is capped in size, every search adds a line, and Docker deletes it when the container is recreated, as an upgrade does. For a real install, send the server&rsquo;s log somewhere an attacker in Signalith cannot reach. And turn on <b>audit alerts</b> (on <b>Settings &gt; Notifications</b>) for the lines that matter most, such as the built-in admin signing in, lockouts, and changes to users and settings, so you hear about them as they happen.'),

@@ -6,7 +6,7 @@ the detection scheduler, the AI assistant and more, without editing
 `signalith.yaml` on the server. Each setting says where its value comes from, and
 whether it applies at once or after a restart, which the page does for you.
 
-**Settings**, at the foot of the sidebar, opens this page. Tabs along its top
+**Settings**, under the gear at the foot of the menu strip, opens this page. Tabs along its top
 lead to the other pages that set Signalith up: **Users** (with directory
 sign-in), **Notifications**, **Data retention**, **Security**, **Servers**,
 **Scanners** (which server scans which network; see
@@ -15,8 +15,8 @@ sign-in), **Notifications**, **Data retention**, **Security**, **Servers**,
 [Settings > Network sensors](network-sensor.md#settings-network-sensors)) and **Health**. Agent tokens are on **Add data**, threat intel feeds on **Threat
 intel**; the Settings page links to them too.
 
-Only admins see the page (**Settings** in the sidebar, or type "settings" in the
-**Jump to** box with Ctrl+K). Viewers and analysts do not see it, and its API
+Only admins see the page (**Settings** on the menu strip, or press Ctrl+K and
+type "settings" in the **All pages** box). Viewers and analysts do not see it, and its API
 answers them `403`.
 
 When several servers share one OpenSearch, the page changes the settings of all of

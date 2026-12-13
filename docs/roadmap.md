@@ -69,8 +69,8 @@ command.
 
 **Easy to use**
 
-- [ ] The Instrument look on every screen of the web app.
-- [ ] The docs, website screenshots and videos, and the Signalith Fundamentals course and
+- [x] The Instrument look on every screen of the web app.
+- [x] The docs, website screenshots and videos, and the Signalith Fundamentals course and
   final updated to match the new look.
 - [x] A README that fits on two screens, with upgrade notes in these docs
   ([Upgrading](upgrading.md)).

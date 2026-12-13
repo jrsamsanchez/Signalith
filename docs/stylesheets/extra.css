@@ -1,12 +1,19 @@
 /* Copyright 2026 The Signalith authors */
 /* SPDX-License-Identifier: Apache-2.0 */
-/* Signalith docs: the "Midnight" look of the app and website (web/static,
+/* Signalith docs: the "Instrument" look of the app and website (web/static,
    site/) on top of Material for MkDocs. Fonts are served from assets/fonts. */
 
 @font-face {
-  font-family: "Inter";
-  src: url("../assets/fonts/inter.woff2") format("woff2");
-  font-weight: 100 900; font-style: normal; font-display: swap;
+  font-family: "Space Grotesk";
+  src: url("../assets/fonts/space-grotesk.woff2") format("woff2");
+  font-weight: 300 700; font-style: normal; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("../assets/fonts/space-grotesk-ext.woff2") format("woff2");
+  font-weight: 300 700; font-style: normal; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
   font-family: "JetBrains Mono";
@@ -15,49 +22,49 @@
 }
 
 :root {
-  --md-text-font: "Inter";
+  --md-text-font: "Space Grotesk";
   --md-code-font: "JetBrains Mono";
-  --sg-radius: 8px;
-  --sg-radius-lg: 12px;
+  --sg-radius: 4px;
+  --sg-radius-lg: 6px;
 }
 
 /* Light */
 [data-md-color-scheme="default"] {
-  --sg-canvas: #F6F7FB;
+  --sg-canvas: #F2F5F9;
   --sg-sheet: #FFFFFF;
-  --sg-line: rgba(15, 19, 36, .09);
-  --sg-line-2: rgba(15, 19, 36, .14);
+  --sg-line: rgba(20, 32, 50, .09);
+  --sg-line-2: rgba(20, 32, 50, .14);
 
   --md-default-bg-color: #FFFFFF;
-  --md-default-fg-color: #0F1324;
-  --md-default-fg-color--light: #454C63;
-  --md-default-fg-color--lighter: #8890A8;
-  --md-default-fg-color--lightest: rgba(15, 19, 36, .08);
+  --md-default-fg-color: #142032;
+  --md-default-fg-color--light: #3F4C61;
+  --md-default-fg-color--lighter: #5F6C82;
+  --md-default-fg-color--lightest: rgba(20, 32, 50, .08);
 
   --md-primary-fg-color: #FFFFFF;
-  --md-primary-fg-color--light: #F6F7FB;
-  --md-primary-fg-color--dark: #ECEEF4;
-  --md-primary-bg-color: #0F1324;
-  --md-primary-bg-color--light: #5A627A;
+  --md-primary-fg-color--light: #F2F5F9;
+  --md-primary-fg-color--dark: #E6ECF3;
+  --md-primary-bg-color: #142032;
+  --md-primary-bg-color--light: #526075;
 
-  --md-accent-fg-color: #4F46E5;
-  --md-accent-fg-color--transparent: rgba(84, 87, 230, .08);
+  --md-accent-fg-color: #1F5FAF;
+  --md-accent-fg-color--transparent: rgba(31, 95, 175, .08);
   --md-accent-bg-color: #FFFFFF;
 
-  --md-typeset-color: #1B2033;
-  --md-typeset-a-color: #4F46E5;
-  --md-typeset-mark-color: rgba(84, 87, 230, .16);
+  --md-typeset-color: #222C3A;
+  --md-typeset-a-color: #1F5FAF;
+  --md-typeset-mark-color: rgba(31, 95, 175, .16);
 
   --md-code-bg-color: #F3F4F8;
-  --md-code-fg-color: #1B2033;
-  --md-code-hl-color: #4F46E5;
-  --md-code-hl-color--light: rgba(84, 87, 230, .1);
+  --md-code-fg-color: #222C3A;
+  --md-code-hl-color: #1F5FAF;
+  --md-code-hl-color--light: rgba(31, 95, 175, .1);
 
-  --md-footer-bg-color: #F6F7FB;
-  --md-footer-bg-color--dark: #ECEEF4;
-  --md-footer-fg-color: #0F1324;
-  --md-footer-fg-color--light: #454C63;
-  --md-footer-fg-color--lighter: #5A627A;
+  --md-footer-bg-color: #F2F5F9;
+  --md-footer-bg-color--dark: #E6ECF3;
+  --md-footer-fg-color: #142032;
+  --md-footer-fg-color--light: #3F4C61;
+  --md-footer-fg-color--lighter: #526075;
 
   --sg-logo-light: block;
   --sg-logo-dark: none;
@@ -66,42 +73,42 @@
 /* Dark ("Midnight") */
 [data-md-color-scheme="slate"] {
   --md-hue: 228;
-  --sg-canvas: #070A12;
-  --sg-sheet: #0C101B;
-  --sg-line: rgba(148, 163, 209, .13);
-  --sg-line-2: rgba(148, 163, 209, .2);
+  --sg-canvas: #0E141C;
+  --sg-sheet: #121922;
+  --sg-line: rgba(169, 182, 199, .13);
+  --sg-line-2: rgba(169, 182, 199, .2);
 
-  --md-default-bg-color: #0C101B;
-  --md-default-bg-color--light: #111624;
-  --md-default-fg-color: #E8EBF4;
-  --md-default-fg-color--light: #A3ABC1;
+  --md-default-bg-color: #121922;
+  --md-default-bg-color--light: #1A2330;
+  --md-default-fg-color: #EAF0F7;
+  --md-default-fg-color--light: #B9C4D3;
   --md-default-fg-color--lighter: #6E7690;
-  --md-default-fg-color--lightest: rgba(148, 163, 209, .12);
+  --md-default-fg-color--lightest: rgba(169, 182, 199, .12);
 
-  --md-primary-fg-color: #0C101B;
-  --md-primary-fg-color--light: #111624;
-  --md-primary-fg-color--dark: #070A12;
-  --md-primary-bg-color: #E8EBF4;
-  --md-primary-bg-color--light: #8890A8;
+  --md-primary-fg-color: #121922;
+  --md-primary-fg-color--light: #1A2330;
+  --md-primary-fg-color--dark: #0E141C;
+  --md-primary-bg-color: #EAF0F7;
+  --md-primary-bg-color--light: #A9B6C7;
 
-  --md-accent-fg-color: #A5A7FF;
-  --md-accent-fg-color--transparent: rgba(124, 126, 255, .12);
-  --md-accent-bg-color: #0C101B;
+  --md-accent-fg-color: #9CC6F8;
+  --md-accent-fg-color--transparent: rgba(125, 180, 245, .12);
+  --md-accent-bg-color: #121922;
 
-  --md-typeset-color: #D5DAE7;
-  --md-typeset-a-color: #8E90FF;
-  --md-typeset-mark-color: rgba(124, 126, 255, .25);
+  --md-typeset-color: #D9E1EB;
+  --md-typeset-a-color: #7DB4F5;
+  --md-typeset-mark-color: rgba(125, 180, 245, .25);
 
-  --md-code-bg-color: #111624;
-  --md-code-fg-color: #D5DAE7;
-  --md-code-hl-color: #8E90FF;
-  --md-code-hl-color--light: rgba(124, 126, 255, .14);
+  --md-code-bg-color: #1A2330;
+  --md-code-fg-color: #D9E1EB;
+  --md-code-hl-color: #7DB4F5;
+  --md-code-hl-color--light: rgba(125, 180, 245, .14);
 
-  --md-footer-bg-color: #070A12;
+  --md-footer-bg-color: #0E141C;
   --md-footer-bg-color--dark: #05070D;
-  --md-footer-fg-color: #E8EBF4;
-  --md-footer-fg-color--light: #A3ABC1;
-  --md-footer-fg-color--lighter: #8890A8;
+  --md-footer-fg-color: #EAF0F7;
+  --md-footer-fg-color--light: #B9C4D3;
+  --md-footer-fg-color--lighter: #A9B6C7;
 
   --md-shadow-z1: 0 4px 10px rgba(0, 0, 0, .25);
   --md-shadow-z2: 0 4px 10px rgba(0, 0, 0, .35);
@@ -112,7 +119,7 @@
 
 body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 .md-typeset { letter-spacing: -0.006em; }
-::selection { background: rgba(124, 126, 255, .3); }
+::selection { background: rgba(125, 180, 245, .3); }
 
 /* Header and tabs: the page colour with one hairline, not a coloured bar */
 .md-header,
@@ -174,7 +181,7 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
   background: var(--md-default-bg-color); transition: border-color .15s, box-shadow .15s, transform .15s;
 }
 .md-typeset .grid.cards > ul > li:hover, .md-typeset .grid > .card:hover {
-  border-color: var(--md-typeset-a-color); box-shadow: 0 10px 30px -18px rgba(84, 87, 230, .55);
+  border-color: var(--md-typeset-a-color); box-shadow: 0 10px 30px -18px rgba(31, 95, 175, .55);
 }
 .md-typeset .grid.cards > ul > li > hr { margin: .5rem 0; border-color: var(--sg-line); }
 .md-typeset .grid.cards .twemoji, .md-typeset .grid.cards .lg { color: var(--md-typeset-a-color); }
@@ -193,8 +200,8 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
   color: var(--md-default-fg-color); border-color: var(--sg-line-2);
 }
 .md-typeset .md-button:hover, .md-typeset .md-button:focus { border-color: var(--md-typeset-a-color); background: var(--md-accent-fg-color--transparent); color: var(--md-default-fg-color); }
-.md-typeset .md-button--primary { background: #5457E6; border-color: #5457E6; color: #FFFFFF; }
-.md-typeset .md-button--primary:hover, .md-typeset .md-button--primary:focus { background: #4548D6; border-color: #4548D6; color: #FFFFFF; }
+.md-typeset .md-button--primary { background: #1F5FAF; border-color: #1F5FAF; color: #FFFFFF; }
+.md-typeset .md-button--primary:hover, .md-typeset .md-button--primary:focus { background: #1A529A; border-color: #1A529A; color: #FFFFFF; }
 .sg-hero .md-button { margin: 0 .4rem .4rem 0; }
 
 /* Roadmap status pills */
@@ -203,13 +210,13 @@ body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; 
   padding: .12rem .5rem; border-radius: 999px; vertical-align: .15em; margin-left: .35rem;
 }
 .sg-pill--done { color: #0E7A46; background: rgba(14, 122, 70, .1); }
-.sg-pill--now { color: #4F46E5; background: rgba(84, 87, 230, .1); }
+.sg-pill--now { color: #1F5FAF; background: rgba(31, 95, 175, .1); }
 .sg-pill--next { color: #9A5B00; background: rgba(176, 106, 0, .1); }
-.sg-pill--later { color: #5A627A; background: rgba(90, 98, 122, .12); }
+.sg-pill--later { color: #526075; background: rgba(82, 96, 117, .12); }
 [data-md-color-scheme="slate"] .sg-pill--done { color: #43D396; background: rgba(67, 211, 150, .12); }
-[data-md-color-scheme="slate"] .sg-pill--now { color: #A5A7FF; background: rgba(124, 126, 255, .15); }
+[data-md-color-scheme="slate"] .sg-pill--now { color: #9CC6F8; background: rgba(125, 180, 245, .15); }
 [data-md-color-scheme="slate"] .sg-pill--next { color: #F2B84B; background: rgba(242, 184, 75, .12); }
-[data-md-color-scheme="slate"] .sg-pill--later { color: #A3ABC1; background: rgba(148, 163, 209, .12); }
+[data-md-color-scheme="slate"] .sg-pill--later { color: #B9C4D3; background: rgba(169, 182, 199, .12); }
 
 /* Footer */
 .md-footer-meta { border-top: 1px solid var(--sg-line); }

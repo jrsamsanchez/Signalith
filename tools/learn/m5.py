@@ -1,7 +1,7 @@
 # Copyright 2026 The Signalith authors
 # SPDX-License-Identifier: Apache-2.0
 """Module 5: Investigate and respond."""
-from learnlib import make_module, note, p, table, ul, why
+from learnlib import make_module, note, p, shot, table, ul, why
 
 L1 = '\n'.join([
     p('The <b>Findings</b> queue is sorted by urgency. Work it the same way every time:'),
@@ -12,6 +12,7 @@ L1 = '\n'.join([
         'Close with a <b>disposition</b> (true positive, benign true positive, false positive or undetermined, from module 4). Signalith treats <b>Resolved</b> and <b>Closed</b> the same: both end the work, both count as done on dashboards and in retention, and either can be reopened. Many teams use Resolved for &ldquo;fixed&rdquo; and Closed for &ldquo;nothing to fix&rdquo;; pick one convention and write it down.',
     ]),
     p('Each finding has <b>due times</b> set by its urgency, for a first response and for resolving it, so the queue shows what is late. Triage is about order: the critical finding on a domain controller before the medium one on a test box, whatever arrived first.'),
+    shot('finding-detail', 'One finding opened on its Overview tab: the title, severity and status, the ATT&amp;CK technique, the triage fields, and the hosts and accounts involved. Tabs beside it hold the evidence and the activity.', 'One finding: what fired, on what, and where you triage it.'),
     p('Dispositions are not paperwork. They are how you, and the next analyst, learn which rules to trust and which to tune: a rule with fifty false positives a month needs work; a rule with fifty benign true positives needs an exception.'),
 ])
 
@@ -29,6 +30,7 @@ L2 = '\n'.join([
 L3 = '\n'.join([
     p('A <b>case</b> gathers the findings of one incident with the work done on it. Cases live on the <b>Investigations</b> tab. A finding belongs to one case at a time: adding it to another moves it. From a storyline, <b>Open an investigation</b> opens a case holding every finding in the story; findings already in another case stay there.'),
     p('<b>New case</b> can start from a template, such as <b>Ransomware</b>, which adds the tasks such an incident needs as a checklist. The case&rsquo;s <b>timeline</b> holds three kinds of evidence:'),
+    shot('investigation-course', 'A case on the Investigations tab: its findings, tasks, notes and a timeline of pinned events.', 'A case gathers findings, notes and a timeline.'),
     table(['Evidence', 'How', 'Keeps'], [
         ['<b>Notes</b>', 'Write on the case.', 'What you saw, where, and what you concluded, for a reader who was not there.'],
         ['<b>Search snapshots</b>', '<b>Add to case</b> on the Search page.', 'The query and its first 50 rows, even after the events age out.'],
