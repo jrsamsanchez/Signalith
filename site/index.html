@@ -44,7 +44,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.0",
+      "softwareVersion": "1.0.0",
       "keywords": "SIEM, open source SIEM, security monitoring, log management, threat detection, Sigma rules, MITRE ATT&CK, OpenSearch, Fluent Bit, risk-based alerting, AI",
       "featureList": ["Pipe-style search language and plain-English questions", "More than 3,900 tested SigmaHQ and Splunk Security Content detection rules", "Findings queue, risk-based alerting and investigation cases", "Threat intel feeds and vulnerability scanning", "Investigate with AI and a read-only MCP server for AI tools", "HTTPS, encryption, roles, single sign-on and audit logging by default"],
       "sameAs": ["https://github.com/jrsamsanchez/Signalith"],
@@ -326,7 +326,7 @@
       <article class="card" data-clip="servers">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg></span>
         <h3>One server or several <span class="tag">Preview</span></h3>
-        <p>Add a server from the Servers page with one line for Linux, Windows or Docker, or run them on Kubernetes with the Helm chart. Servers share users, settings and detections, take over each other&rsquo;s jobs, can split the detections between them, upgrade one at a time and can be drained and removed. Put them behind a load balancer and the real sender of every connection is kept. A preview until 1.0.</p>
+        <p>Add a server from the Servers page with one line for Linux, Windows or Docker, or run them on Kubernetes with the Helm chart. Servers share users, settings and detections, take over each other&rsquo;s jobs, can split the detections between them, upgrade one at a time and can be drained and removed. Put them behind a load balancer and the real sender of every connection is kept. A preview in 1.0.</p>
       </article>
       <article class="card" data-clip="agent">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg></span>
@@ -554,7 +554,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
 
       <div class="start__panel" role="tabpanel" id="sp-windows" aria-labelledby="s-windows" hidden>
         <ol class="steps">
-          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v0.5.0/signalith-0.5.0-x64.msi">signalith-0.5.0-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest" target="_blank" rel="noopener noreferrer">latest release<span class="vh"> (opens in a new tab)</span></a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
+          <li><p>Download <a href="https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/signalith-1.0.0-x64.msi">signalith-1.0.0-x64.msi</a> (or the newest from the <a href="https://github.com/jrsamsanchez/Signalith/releases/latest" target="_blank" rel="noopener noreferrer">latest release<span class="vh"> (opens in a new tab)</span></a>). There is nothing to install first, but the computer needs at least 4&nbsp;GB of memory (8&nbsp;GB is better). The installer is not code-signed yet, so Windows SmartScreen warns: <a href="docs/install-packages/#check-a-download">check the download</a>, then choose <b>More info</b> &gt; <b>Run anyway</b>.</p></li>
           <li><p>Double-click it and follow the steps. It downloads and sets up OpenSearch 3.9 on this computer, then installs and starts the <b>Signalith</b> and <b>SignalithOpenSearch</b> services, each under its own account. The first install downloads about 1 GB.</p></li>
           <li><p>Open a new PowerShell as Administrator and show the admin password, then open <code>https://localhost:9000</code> and sign in as <code>signalithadmin</code>. The browser warns about the certificate the first time, because Signalith made it itself; <a href="docs/https/#trust-the-certificate">trust it</a> to stop the warning.</p>
 <div class="code"><pre><code>signalith initial-password</code></pre><button class="copy" type="button" aria-label="Copy the Windows password command"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button></div></li>
@@ -572,7 +572,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
       <div>
         <p class="kicker">Free course</p>
         <h2>Signalith Fundamentals</h2>
-        <p class="section__lede">Learn to run a SIEM by running one. Six hands-on modules on your own install, each ending in a lab whose answers are in the data, not the lessons. A practical final and a badge are being designed.</p>
+        <p class="section__lede">Learn to run a SIEM by running one. Six hands-on modules on your own install, each ending in a lab whose answers are in the data, not the lessons. It ends in a practical final and a completion badge.</p>
         <div class="hero__cta">
           <a class="btn btn--primary btn--lg" href="learn/">Start the course<svg class="icon" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
         </div>
@@ -584,7 +584,7 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
         <li>Detections that hold up</li>
         <li>Investigate and respond</li>
         <li>Run it safely</li>
-        <li class="is-final">Practical final (being designed)</li>
+        <li class="is-final">Practical final and badge</li>
       </ol>
     </div>
   </div>
@@ -601,19 +601,19 @@ sudo dnf install signalith</code></pre><button class="copy" type="button" aria-l
     <div class="soon">
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg></span>
-        <div><h3>A final review</h3><p>A last AI-assisted security review of the finished 1.0 code with Claude Mythos 5.2, with every fix it calls for in before the release.</p></div>
+        <div><h3>Retest on 1.0</h3><p>The public test lab upgraded to 1.0 and the findings of the <a href="docs/security-review-2026-12/">December 2026 review</a> retested there.</p></div>
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-gauge"/></svg></span>
-        <div><h3>Easier to keep running</h3><p>A wipe-and-restore backup test for Docker, Linux and Windows, and upgrade tests from every recent release. The <a href="/docs/stability/">stability promise</a> says what keeps working after 1.0.</p></div>
+        <div><h3>Outside eyes</h3><p>An independent security audit by people outside the project, and a second person who reviews and merges changes.</p></div>
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-database"/></svg></span>
-        <div><h3>A new look</h3><p>The Instrument look on every screen, with the docs, website, videos and course updated to match.</p></div>
+        <div><h3>Proof in real use</h3><p>The maintainer&rsquo;s own install running for 30 days with real Windows computers, and first-time users timed from <a href="docs/getting-started/">Getting started</a> to their first finding.</p></div>
       </article>
       <article class="soon__item">
         <span class="card__icon"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg></span>
-        <div><h3>Version 1.0</h3><p>When every line of the <a href="docs/roadmap/#next">1.0 checklist</a> is ticked: published security reviews with every high finding fixed, a final review of the 1.0 code with Claude Mythos 5.2, backup and upgrade tests, and the new look everywhere. An independent audit, a second reviewer and a signed Windows installer come after 1.0.</p></div>
+        <div><h3>After that</h3><p>A code-signed Windows installer, then mutual TLS for senders, per-tenant quotas and an allow-list for outbound connections. The <a href="docs/stability/">stability promise</a> says what keeps working across 1.x.</p></div>
       </article>
     </div>
   </div>
