@@ -33,6 +33,11 @@ Ideas and requests are welcome as
 :   The Instrument look on every screen, with the docs, website screenshots and videos,
     and the Signalith Fundamentals course and final updated to match.
 
+**The next release**
+:   Finished and waiting for the next release: `signalith opensearch snapshot` to take,
+    list, restore and delete snapshots when Signalith installed OpenSearch (see
+    [Backup](backup.md)).
+
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
 Version 1.0 means every line below is ticked. Each one can be checked by a link or a

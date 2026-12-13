@@ -203,7 +203,7 @@ readable only by the account that made them, on Windows too. Options:
 ### OpenSearch snapshots
 
 **When Signalith installed OpenSearch**, as the Windows installer does and
-`signalith opensearch install` does on Linux, it keeps snapshots in a folder of its
+`signalith opensearch install` does on Linux, then from the release after 0.5.0 it keeps snapshots in a folder of its
 own, `/var/lib/signalith-opensearch/snapshots` or
 `C:\ProgramData\SignalithOpenSearch\snapshots`, and one command takes, lists,
 restores and deletes them. Run it as root, or in PowerShell as Administrator: it uses
