@@ -174,7 +174,7 @@
     if (!sensorSetupActive()) return;
     if (S.error) {
       box.replaceChildren(el('div', { class: 'alert', 'data-tone': 'danger', role: 'alert' }, icon('circle-alert'),
-        el('div', {}, el('b', {}, 'Couldn’t make the line.'), el('p', {}, sentence(S.error.message)))));
+        el('div', {}, el('b', {}, 'Couldn’t make the line.'), el('p', {}, sentence(installLineError(S.error, '/api/sensor/install'))))));
       return;
     }
     const d = S.data;
