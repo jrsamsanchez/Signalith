@@ -11,7 +11,10 @@ import "os"
 // folder's access list.
 func giveToOwnerOf(path, dir string) {}
 
-// giveOwnerOfFile does nothing here, as giveToOwnerOf.
-func giveOwnerOfFile(path string, old os.FileInfo) {}
+// chownLike does nothing here, as giveToOwnerOf.
+func chownLike(root *os.Root, rel string, like os.FileInfo) {}
+
+// keepModeAndOwner does nothing here: the file keeps its access list.
+func keepModeAndOwner(path string, before os.FileInfo) {}
 
 func isReadOnly(err error) bool { return false }

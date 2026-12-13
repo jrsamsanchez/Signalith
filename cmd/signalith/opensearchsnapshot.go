@@ -17,6 +17,7 @@ import (
 	"github.com/jrsamsanchez/signalith/internal/audit"
 	"github.com/jrsamsanchez/signalith/internal/cluster"
 	"github.com/jrsamsanchez/signalith/internal/oslocal"
+	"github.com/jrsamsanchez/signalith/internal/store"
 )
 
 const snapshotUsage = `usage: signalith opensearch snapshot create [NAME] | list | restore NAME | delete NAME
@@ -57,7 +58,11 @@ func cmdOpenSearchSnapshot(out io.Writer, l oslocal.Layout, args []string, prefi
 	if err := giveSnapshots(l); err != nil {
 		return fmt.Errorf("%s: %w", l.Snapshots(), err)
 	}
-	admin := localAdmin(l, st.Port)
+	// A snapshot or a restore answers only when it has ended, which takes
+	// as long as the data it copies: the client waits as long as the
+	// command does, a minute more, so the command's own limit is what
+	// ends a wait (FIN-DATA-01).
+	admin := snapshotAdmin(l, st.Port)
 	defer admin.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), snapshotTimeout)
 	defer cancel()
@@ -97,6 +102,11 @@ func cmdOpenSearchSnapshot(out io.Writer, l oslocal.Layout, args []string, prefi
 	return errors.New(snapshotUsage)
 }
 
+// snapshotAdmin is the admin client of the snapshot commands.
+func snapshotAdmin(l oslocal.Layout, port int) *store.Client {
+	return localAdminFor(l, port, snapshotTimeout+time.Minute)
+}
+
 func checkSnapshotName(name string) error {
 	if !snapshotName.MatchString(name) {
 		return fmt.Errorf("%q is not a snapshot name: use lower-case letters, digits, '.', '_' and '-'", name)
@@ -132,7 +142,7 @@ func createSnapshot(ctx context.Context, out io.Writer, admin audit.Doer, l oslo
 	if err := registerSnapshots(ctx, admin, l); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Taking snapshot %s of the %s* indices...\n", name, prefix)
+	fmt.Fprintf(out, "Taking snapshot %s of the %s* indices. This takes as long as copying them; leave the command running...\n", name, prefix)
 	var res struct {
 		Snapshot struct {
 			State    string `json:"state"`
@@ -140,6 +150,9 @@ func createSnapshot(ctx context.Context, out io.Writer, admin audit.Doer, l oslo
 		} `json:"snapshot"`
 	}
 	if err := admin.Do(ctx, http.MethodPut, snapshotPath(name)+"?wait_for_completion=true", snapshotIndices(prefix), &res); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("the snapshot %s did not end within %v; OpenSearch may still be taking it: see signalith opensearch snapshot list", name, snapshotTimeout)
+		}
 		return err
 	}
 	if res.Snapshot.State != "SUCCESS" {
@@ -192,7 +205,7 @@ func restoreSnapshot(ctx context.Context, out io.Writer, admin audit.Doer, l osl
 	if err := admin.Do(ctx, http.MethodPost, all+"/_close?expand_wildcards=open&ignore_unavailable=true&allow_no_indices=true", nil, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Restoring %s...\n", name)
+	fmt.Fprintf(out, "Restoring %s. This takes as long as copying it back; leave the command running...\n", name)
 	var res struct {
 		Snapshot struct {
 			Shards struct {
@@ -202,7 +215,14 @@ func restoreSnapshot(ctx context.Context, out io.Writer, admin audit.Doer, l osl
 		} `json:"snapshot"`
 	}
 	restoreErr := admin.Do(ctx, http.MethodPost, snapshotPath(name)+"/_restore?wait_for_completion=true", snapshotIndices(prefix), &res)
-	// Opened again on a context of its own: the restore's may have run out.
+	if restoreErr != nil && ctx.Err() != nil {
+		// The restore may still run: opening the indices now would let
+		// Signalith write into them while they are restored.
+		return fmt.Errorf("the restore of %s did not end within %v and may still be running in OpenSearch: "+
+			"leave Signalith stopped, give OpenSearch time to finish, then run this restore again", name, snapshotTimeout)
+	}
+	// The restore has ended, or was refused: open the other indices again,
+	// on a context of its own.
 	octx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	openErr := admin.Do(octx, http.MethodPost, all+"/_open?expand_wildcards=closed&ignore_unavailable=true&allow_no_indices=true", nil, nil)

@@ -105,7 +105,8 @@ an API key, and a feed's password and headers are only said to have changed, nev
   server's state folder. So do commands that copy keys, change secrets or settings, or read
   events directly (`signalith backup`, `restore`, `secrets encrypt|set|rotate-master|decrypt`,
   `settings reset`, `report revoke-key`, `content install|remove|import-revocations`,
-  `sample-data load|remove`, `archive decrypt|restore` and `query`): each leaves
+  `sample-data load|remove`, `archive decrypt|restore`, `query`, and `opensearch snapshot`,
+  `opensearch audit-retention`, `opensearch snapshot-role` and `opensearch remove`): each leaves
   `command started: signalith <command>` when it reads its config, before it does anything
   with it, in the state folder of that config, and `command run: signalith <command>` with
   whether it worked. Both carry the same `run` id: a start with no result means the command

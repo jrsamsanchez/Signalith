@@ -203,7 +203,7 @@ readable only by the account that made them, on Windows too. Options:
 ### OpenSearch snapshots
 
 **When Signalith installed OpenSearch**, as the Windows installer does and
-`signalith opensearch install` does on Linux, then from the release after 0.5.0 it keeps snapshots in a folder of its
+`signalith opensearch install` does on Linux, then from 1.0 it keeps snapshots in a folder of its
 own, `/var/lib/signalith-opensearch/snapshots` or
 `C:\ProgramData\SignalithOpenSearch\snapshots`, and one command takes, lists,
 restores and deletes them. Run it as root, or in PowerShell as Administrator: it uses
@@ -219,8 +219,13 @@ sudo signalith opensearch snapshot delete <name>
 give it, and holds Signalith's indices, not OpenSearch's own settings or security
 configuration. Later snapshots only copy what changed. The folder is on the same disk
 as OpenSearch's data, so copy it somewhere else after each snapshot, together with the
-`signalith backup` zip. Installs from before 0.5 get the folder when the update runs
-`signalith opensearch install`.
+`signalith backup` zip. Snapshots and restores take as long as copying the data: leave the
+command running, however long that is.
+
+On Windows, the installer adds the folder when it updates an install of 0.5.0 or earlier.
+On Linux, a package update does not change OpenSearch's settings: after updating from 0.5.0
+or earlier, run `sudo signalith opensearch install` once (it restarts OpenSearch) to add the
+folder. The package update says so.
 
 **On an OpenSearch of your own**, OpenSearch writes snapshots to a folder named in `path.repo`. Once, on every
 OpenSearch node: make the folder, give it to OpenSearch's account, add it to
@@ -264,14 +269,14 @@ too; run these from any computer that can reach OpenSearch.
 
 ### Restoring
 
-!!! note "0.5.0 and earlier"
+!!! note "Restoring with 0.5.0 and earlier"
     Restoring onto a new Windows or Linux computer whose OpenSearch Signalith set up itself
-    (the Windows installer or `signalith opensearch install`) needs a newer version:
+    (the Windows installer or `signalith opensearch install`) needs 1.0 or later:
     `signalith restore` in 0.5.0 and earlier puts back the old computer's OpenSearch client
     certificates, which the new computer's OpenSearch does not accept, and on Linux leaves
-    `/etc/signalith/signalith.yaml` readable by root only. Install the newer version on the
-    new computer before you restore; it keeps that computer's own certificates and the
-    config file's owner and group.
+    `/etc/signalith/signalith.yaml` readable by root only. Install 1.0 or later on the new
+    computer before you restore; it keeps that computer's own OpenSearch certificates and
+    address, and the config file's owner and group.
 
 1. Install Signalith, the same version as the backup (or newer), and stop it:
    `sudo systemctl stop signalith`, or `Stop-Service Signalith` on Windows.

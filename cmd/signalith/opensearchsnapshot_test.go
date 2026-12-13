@@ -5,12 +5,20 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/oslocal"
+	"github.com/jrsamsanchez/signalith/internal/ospki"
 )
 
 // fakeSnapshots records the requests a snapshot command sends and
@@ -148,3 +156,110 @@ func TestSnapshotNeedsALocalOpenSearch(t *testing.T) {
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// The snapshot commands wait for a snapshot and a restore as long as they
+// take, through the real client, and open the indices again only once
+// the restore has ended (FIN-DATA-01). OpenSearch is a TLS server here
+// with the certificates an install makes, answering the waiting calls
+// later than an ordinary admin request may take.
+func TestSnapshotWaitsLongerThanAnAdminRequest(t *testing.T) {
+	prev := localAdminTimeout
+	localAdminTimeout = time.Second
+	t.Cleanup(func() { localAdminTimeout = prev })
+	const slow = 2 * time.Second
+
+	d := t.TempDir()
+	l := oslocal.Layout{Data: filepath.Join(d, "os"), Home: filepath.Join(d, "home"), Client: filepath.Join(d, "client")}
+	if err := oslocal.MakeCerts(l, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.LoadX509KeyPair(filepath.Join(l.Certs(), ospki.NodeCertFile), filepath.Join(l.Certs(), ospki.NodeKeyFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var restoreEnded, openedAt time.Time
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.RawQuery, "wait_for_completion=true") {
+			time.Sleep(slow)
+			if strings.HasSuffix(r.URL.Path, "/_restore") {
+				mu.Lock()
+				restoreEnded = time.Now()
+				mu.Unlock()
+			}
+			w.Write([]byte(`{"snapshot":{"state":"SUCCESS","shards":{"total":5,"failed":0}}}`))
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/_open") {
+			mu.Lock()
+			openedAt = time.Now()
+			mu.Unlock()
+		}
+		w.Write([]byte(`{}`))
+	})
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	port := ln.Addr().(*net.TCPAddr).Port
+	ctx := context.Background()
+
+	// The ordinary admin client gives up: the test's server is slow enough.
+	short := localAdmin(l, port)
+	if err := createSnapshot(ctx, io.Discard, short, l, "signalith", "first"); err == nil {
+		t.Fatal("the ordinary admin client waited longer than its limit; the test proves nothing")
+	}
+	admin := snapshotAdmin(l, port)
+	defer admin.CloseIdleConnections()
+	var out strings.Builder
+	if err := createSnapshot(ctx, &out, admin, l, "signalith", "nightly"); err != nil {
+		t.Fatalf("create: %v\n%s", err, out.String())
+	}
+	if err := restoreSnapshot(ctx, &out, admin, l, "signalith", "nightly"); err != nil {
+		t.Fatalf("restore: %v\n%s", err, out.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if openedAt.IsZero() || restoreEnded.IsZero() || openedAt.Before(restoreEnded) {
+		t.Errorf("indices opened at %v, the restore ended at %v", openedAt, restoreEnded)
+	}
+	if !strings.Contains(out.String(), "signalith cluster accept-restore") {
+		t.Errorf("the output does not give the next step:\n%s", out.String())
+	}
+}
+
+// A restore that outlasts the command's limit may still run in
+// OpenSearch: the indices are left closed, not opened under it.
+func TestSnapshotRestoreOutOfTimeLeavesIndicesClosed(t *testing.T) {
+	l := oslocal.Layout{Data: t.TempDir()}
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &timeoutRestore{cancel: cancel}
+	err := restoreSnapshot(ctx, io.Discard, f, l, "signalith", "s1")
+	if err == nil || !strings.Contains(err.Error(), "may still be running") {
+		t.Fatalf("err %v", err)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "/_open") {
+			t.Fatalf("indices opened while the restore may run: %q", f.calls)
+		}
+	}
+}
+
+// timeoutRestore answers every call, and runs out of time on the restore.
+type timeoutRestore struct {
+	fakeSnapshots
+	cancel func()
+}
+
+func (f *timeoutRestore) Do(ctx context.Context, method, path string, body, out any) error {
+	if strings.Contains(path, "/_restore") {
+		f.calls = append(f.calls, method+" "+path)
+		f.cancel()
+		return ctx.Err()
+	}
+	return f.fakeSnapshots.Do(ctx, method, path, body, out)
+}
