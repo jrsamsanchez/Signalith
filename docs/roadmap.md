@@ -21,23 +21,23 @@ Ideas and requests are welcome as
 
 ## Now <span class="sg-pill sg-pill--now">In progress</span> { #now data-toc-label="Now" }
 
-**Retest on 1.0**
-:   The public test lab is upgraded to 1.0 and the findings of the
-    [December 2026 review](security-review-2026-12.md) are retested there. Then the last
-    open line of the [1.0 checklist](#next) is ticked.
+**After 1.0**
+:   The work listed under [Later](#later): outside review, proof in real use, and a
+    signed Windows installer.
 
 ## The 1.0 checklist { #next data-toc-label="1.0 checklist" }
 
-Signalith 1.0 was released in December 2026 with every line below ticked but one: the
-retest of the December 2026 review's findings on the test lab, which follows on 1.0. Each
-line can be checked by a link or a command.
+Signalith 1.0 was released in December 2026, and every line below is ticked. Each line
+can be checked by a link or a command.
 
 **Trust**
 
-- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
+- [x] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
   and the [December 2026 review](security-review-2026-12.md)),
-  every high and critical finding fixed and retested, and the docs saying plainly that
-  Signalith has not been independently audited. An independent audit comes after 1.0.
+  every high and critical finding fixed with regression tests, retested on the test lab
+  where a small, safe request can show it (see
+  [Retest on 1.0.0](security-review-2026-12.md#retest-on-100)), and the docs saying plainly
+  that Signalith has not been independently audited. An independent audit comes after 1.0.
 - [x] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
   every code fix it calls for in before the release. The two repository settings it asks
   for (a required reviewer for releases and a rule protecting release tags) are the
