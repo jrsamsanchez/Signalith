@@ -101,6 +101,12 @@ func TestPrivilegedCommandsLeaveAuditLines(t *testing.T) {
 		{"archive", []string{"decrypt", "-c", cfg, "d"}, true},
 		{"archive", []string{"list", "-c", cfg}, false},
 		{"query", []string{"-c", cfg, "event.action=x", "help"}, true},
+		{"opensearch", []string{"snapshot", "-c", cfg, "restore", "s1"}, true},
+		{"opensearch", []string{"snapshot", "delete", "s1", "-c", cfg}, true},
+		{"opensearch", []string{"audit-retention", "-c", cfg, "1"}, true},
+		{"opensearch", []string{"snapshot-role", "-c", cfg, "on"}, true},
+		{"opensearch", []string{"remove", "-c", cfg}, true},
+		{"opensearch", []string{"status", "-c", cfg}, false},
 		{"version", nil, false},
 	} {
 		os.RemoveAll(dir)

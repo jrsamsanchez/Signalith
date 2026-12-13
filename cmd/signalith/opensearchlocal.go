@@ -119,6 +119,15 @@ func cmdOpenSearch(args []string) error {
 		return err
 	}
 	installPrefix = prefixIn(*path)
+	// These leave an audit line in the state folder of the config: one
+	// that cannot be read would leave none, so they stop (N6). remove
+	// does not, as an uninstall may run it after the config is gone.
+	switch cmd {
+	case "snapshot", "audit-retention", "snapshot-role":
+		if _, err := config.LoadFileOnly(*path); err != nil {
+			return fmt.Errorf("could not read Signalith's config, whose server records who ran this command: %w (give it with -c)", err)
+		}
+	}
 	switch cmd {
 	case "install":
 		if err := installOpenSearch(context.Background(), os.Stdout, sys, l, *zip, client, heap); err != nil {

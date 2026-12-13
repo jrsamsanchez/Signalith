@@ -250,6 +250,9 @@ kbd {
 .rail__dot { position: absolute; top: 9px; right: 17px; width: 7px; height: 7px; background: var(--sev-critical); box-shadow: 0 0 0 2px var(--rail); }
 .rail__dot--warn { background: var(--sev-high); }
 .rail__item--health .pulse { margin: 6px 0 3px; }
+.rail__pins { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; box-shadow: inset 0 1px 0 rgba(169, 182, 199, .18); }
+.rail__item--pin { letter-spacing: 0; text-transform: none; font-weight: 500; }
+.rail__item--pin span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; overflow-wrap: anywhere; }
 
 /* the full list of pages: a panel over the page, opened from All pages,
    Ctrl K or /, the phone's More, or the menu button */
@@ -301,6 +304,22 @@ html:has(.app[data-nav-open]) { overflow: hidden; }
 .nav__item[aria-current="page"]::before {
   content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
 }
+/* a page row in the All pages panel: the link and its pin button */
+.nav__row { position: relative; }
+.nav__row:has(> .nav__item.hidden) { display: none; }
+.nav__row > .nav__item { padding-right: 38px; }
+.nav__pin {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3);
+  opacity: 0; transition: opacity var(--t-fast), color var(--t-fast);
+}
+.nav__row:hover .nav__pin, .nav__pin:focus-visible, .nav__pin[aria-pressed="true"] { opacity: 1; }
+.nav__pin:hover { color: var(--text); background: var(--hover); }
+.nav__pin[aria-pressed="true"] { color: var(--accent); }
+.nav__pin[aria-pressed="true"] .icon { fill: currentColor; }
+.nav__pin:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nav__pin .icon { width: 15px; height: 15px; }
+@media (hover: none) { .nav__pin { opacity: .7; } }
 .nav__item > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* count: always neutral; a small critical dot says "criticals are in here" without a red badge */
 .nav__count {
@@ -336,7 +355,7 @@ html:has(.app[data-nav-open]) { overflow: hidden; }
 .topbar__actions { padding: 0 var(--sp-3) 0 var(--sp-2); box-shadow: inset 1px 0 0 var(--line); }
 /* the search line: a query runs on the Search page */
 .cmdline { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 var(--sp-4); color: var(--text-3); }
-.cmdline:focus-within { box-shadow: inset 0 -2px 0 var(--accent); color: var(--accent); }
+.cmdline:focus-within { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
 .cmdline input { flex: 1; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--text); font: 400 var(--fs-base) var(--font-mono); outline: none; }
 .cmdline input::placeholder { color: var(--text-3); opacity: 1; }
 .cmdline input::-webkit-search-cancel-button { display: none; }
@@ -367,7 +386,6 @@ html:has(.app[data-nav-open]) { overflow: hidden; }
 .topbar__title h1 { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar__actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
 .topbar__mark { display: none; height: 20px; width: auto; color: var(--text); }
-.nav-toggle { display: none !important; }
 
 /* theme toggle shows the icon of the theme you would switch TO */
 .theme-toggle .when-dark { display: none; }
@@ -6849,3 +6867,15 @@ button.sl-step__box[aria-pressed="true"] { box-shadow: inset 0 3px 0 var(--c), i
 /* Settings: which tenant a page is for, when a provider admin works in one */
 .set-scope { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }
 .cp-summary__note { margin: 6px 0 0; color: var(--text-3); font-size: var(--fs-xs); }
+
+/* Phone: the tab bar (--tabbar-h tall) owns the bottom of the window, so
+   sticky save bars and toasts sit above it instead of under it. Kept last
+   so it wins over the save bar and toast offsets above. */
+@media (max-width: 720px) {
+  :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom)); }
+  :is(#page-settings, #page-sso, #page-baselines) .st-savebar { bottom: calc(var(--tabbar-h) + var(--sp-3)); }
+  #page-users .u-savebar.is-dirty { bottom: var(--tabbar-h); }
+  #toast, .toasts { bottom: calc(var(--tabbar-h) + 12px); }
+  body:has(.page.active .inspector:not([hidden], .hidden)) #toast { bottom: calc(var(--tabbar-h) + 88px); }
+  body:has(:is(#page-settings, #page-sso, #page-baselines).active .st-savebar:not([hidden])) #toast { bottom: calc(var(--tabbar-h) + 136px); }
+}
