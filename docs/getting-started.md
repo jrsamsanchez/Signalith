@@ -125,7 +125,7 @@ turns red when something needs attention (the **Health** page says what).
 
 To keep a page one click away, open **All pages** and click the pin beside it.
 Pinned pages appear on the menu strip below the groups, and first on a phone's
-bottom bar (up to five, remembered in this browser).
+bottom bar (up to five, remembered in this browser, also after you sign out).
 
 On a phone, a bar along the bottom has **Dashboards**, **Findings**,
 **Investigations**, **Search** and **More**, which opens the list of all pages.
