@@ -464,6 +464,32 @@ func TestFinalLinkIsSilentForOtherAddresses(t *testing.T) {
 	}
 }
 
+// A sign-up mail does not hold back the final link asked for right after
+// it: the hour's limit counts each kind of mail by itself, the day's limit
+// counts them together.
+func TestFinalLinkRightAfterSignUpMail(t *testing.T) {
+	f := newFinalRig(t)
+	f.on("final")
+	f.verified("member@example.org")
+	// The same learner signs up again in a new browser, then asks for the
+	// final a few minutes later.
+	if err := f.enrol(t, "member@example.org", "home"); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(10 * time.Minute)
+	if n := f.request("member@example.org"); n != 1 {
+		t.Fatalf("%d final links right after a sign-up mail; want 1", n)
+	}
+	// Still one of a kind an hour, and three mails a day in all.
+	if n := f.request("member@example.org"); n != 0 {
+		t.Fatal("two final links within an hour")
+	}
+	f.now = f.now.Add(61 * time.Minute)
+	if n := f.request("member@example.org"); n != 0 {
+		t.Fatal("a fourth mail to one address within a day")
+	}
+}
+
 func TestFinalCooldowns(t *testing.T) {
 	f := newFinalRig(t)
 	f.on("final")

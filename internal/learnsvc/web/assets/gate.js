@@ -72,7 +72,7 @@
         const ch = await call('/v1/challenge');
         const solution = await solve(ch.challenge, ch.bits);
         await call(path, Object.assign({ [field || 'email']: email, challenge: ch.challenge, solution }, extra ? extra() : {}));
-        say('Check your inbox for a link from learn@signalith.io. It works for 30 minutes. If nothing arrives in a few minutes, look in spam. Still nothing after an hour? Try again tomorrow: on a very busy day the server holds some mail back.', 'ok');
+        say('Check your inbox for a link from learn@signalith.io. It works for 30 minutes. If nothing arrives in a few minutes, look in spam. Asking again within the hour sends nothing: an address gets one such mail an hour and three mails a day. Still nothing after an hour? Try again tomorrow: on a very busy day the server holds some mail back.', 'ok');
       });
     });
   }
