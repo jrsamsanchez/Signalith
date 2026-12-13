@@ -1534,6 +1534,14 @@ func strptimeIn(s, format string, loc *time.Location) (time.Time, bool) {
 		if !ok {
 			return time.Time{}, false
 		}
+		if digitNext(format[i+1:]) {
+			// Right before more digits a one-digit form would run into
+			// them, and Go would read the joined layout as another one
+			// ("%m%S" as "15", the hour): take two digits there.
+			if padded, ok := paddedParts[c]; ok {
+				p = padded
+			}
+		}
 		names = names || strings.IndexByte("bhBaA", c) >= 0
 		layout.WriteString(p)
 	}
@@ -1547,6 +1555,25 @@ func strptimeIn(s, format string, loc *time.Location) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return t.UTC(), true
+}
+
+// paddedParts are the two-digit layouts strptimeIn uses for a directive
+// that a number follows.
+var paddedParts = map[byte]string{
+	'm': "01", 'd': "02", 'I': "03", 'M': "04", 'S': "05",
+	'T': "15:04:05", 'F': "2006-01-02", 'D': "01/02/06",
+}
+
+// digitNext reports whether the rest of a strptime format starts with a
+// digit or a directive that reads digits.
+func digitNext(rest string) bool {
+	if rest == "" {
+		return false
+	}
+	if rest[0] >= '0' && rest[0] <= '9' {
+		return true
+	}
+	return rest[0] == '%' && len(rest) > 1 && strings.IndexByte("YymdeHkIMSjTFDsNQf123456789", rest[1]) >= 0
 }
 
 // longNames maps full month and weekday names, lower case, to the three
