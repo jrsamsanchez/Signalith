@@ -193,8 +193,9 @@
   <a class="rail__item" href="#search" data-page="search" data-section="Hunt" data-group="hunt" title="Hunt"><svg class="icon" aria-hidden="true"><use href="#i-sec-hunt"/></svg><span>Hunt</span></a>
   <a class="rail__item" href="#detections" data-page="detections" data-section="Detect &amp; respond" data-group="detect" title="Detect &amp; respond" aria-label="Detect &amp; respond"><svg class="icon" aria-hidden="true"><use href="#i-sec-detect"/></svg><span>Detect</span></a>
   <a class="rail__item" href="#sources" data-page="sources" data-section="Data" data-group="data" title="Data"><svg class="icon" aria-hidden="true"><use href="#i-sec-data"/></svg><span>Data</span></a>
+  <div class="rail__pins hidden" id="rail-pins" aria-label="Pinned pages" role="group"></div>
   <span class="rail__fill"></span>
-  <a class="rail__item rail__item--health hidden" id="rail-health" href="#health" data-page="health" data-provider-only title="Health"><span class="pulse" id="rail-pulse"></span><span>Health</span></a>
+  <a class="rail__item rail__item--health hidden" id="rail-health" href="#health" data-page="health" data-provider-only data-standalone title="Health"><span class="pulse" id="rail-pulse"></span><span>Health</span></a>
   <a class="rail__item" href="#help" data-page="help" data-section="Help" data-group="help" title="Query guide" aria-label="Query guide"><svg class="icon" aria-hidden="true"><use href="#i-book-open"/></svg><span>Guide</span></a>
   <a class="rail__item" href="#settings" data-page="settings" data-min-role="admin" data-section="Settings" data-group="settings" data-settings-home title="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span><i class="rail__dot rail__dot--warn hidden" id="rail-dot-settings" aria-hidden="true"></i></a>
   <button class="rail__item" type="button" id="rail-all" aria-controls="sidebar" aria-expanded="false" title="All pages (Ctrl K)"><svg class="icon" aria-hidden="true"><use href="#i-sec-all"/></svg><span>All pages</span></button>
@@ -2168,10 +2169,10 @@ login-bank.example,Phishing site,,2026-12-31,phishing</pre>
 </main>
 <!-- On a phone: the four places used most, and the full list. -->
 <nav class="tabbar" id="tabbar" aria-label="Quick">
-  <a class="tabbar__item" href="#dashboards" data-page="dashboards"><svg class="icon" aria-hidden="true"><use href="#i-sec-monitor"/></svg><span>Dashboards</span></a>
-  <a class="tabbar__item" href="#findings" data-page="findings"><svg class="icon" aria-hidden="true"><use href="#i-shield-alert"/></svg><span>Findings</span></a>
-  <a class="tabbar__item" href="#cases" data-page="cases"><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Investigations</span></a>
-  <a class="tabbar__item" href="#search" data-page="search"><svg class="icon" aria-hidden="true"><use href="#i-sec-hunt"/></svg><span>Search</span></a>
+  <a class="tabbar__item" href="#dashboards" data-page="dashboards" data-default><svg class="icon" aria-hidden="true"><use href="#i-sec-monitor"/></svg><span>Dashboards</span></a>
+  <a class="tabbar__item" href="#findings" data-page="findings" data-default><svg class="icon" aria-hidden="true"><use href="#i-shield-alert"/></svg><span>Findings</span></a>
+  <a class="tabbar__item" href="#cases" data-page="cases" data-default><svg class="icon" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Investigations</span></a>
+  <a class="tabbar__item" href="#search" data-page="search" data-default><svg class="icon" aria-hidden="true"><use href="#i-sec-hunt"/></svg><span>Search</span></a>
   <button class="tabbar__item" type="button" id="tabbar-more" aria-controls="sidebar" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-sec-all"/></svg><span>More</span></button>
 </nav>
 </div>
