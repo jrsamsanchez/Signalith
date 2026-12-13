@@ -617,3 +617,39 @@ func TestKeyringUnmarksAListedKey(t *testing.T) {
 		t.Fatal("the key the keyring lists is still marked retired")
 	}
 }
+
+// A member restarted after a rotation starts from its cache.enc, which
+// brings back only the active key: the key the rotation retired must
+// still pass the session cookie check once it reads the keyring, or
+// everyone signed in before the rotation is refused on that server.
+func TestRestartAfterRotationKeepsCookieKey(t *testing.T) {
+	rc := newRotationCluster(t)
+	old := rc.a.key().ID()
+	res, err := rc.rotate(RotateOptions{By: "admin", Reason: "rotate-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.b.step()
+	if rc.b.rt.Hub().Keys().CookieKey(old) == nil {
+		t.Fatal("siem-b does not check cookies made with the retired key before its restart")
+	}
+	if err := rc.b.rt.FlushCache(); err != nil {
+		t.Fatal(err)
+	}
+	again := NewRuntime(RuntimeOptions{StateDir: rc.b.dir, Self: Self{NodeID: "n_siem-b", Name: "siem-b"},
+		Clock: rc.e.clock, Importers: rotationImporters(), Log: rc.b.rt.log})
+	again.Use(rc.e.c, testPrefix, rc.b.master)
+	for range 3 {
+		again.step(context.Background(), false)
+	}
+	if m, _ := again.Mode(); m != ModeMember {
+		t.Fatalf("siem-b after its restart: %s", m)
+	}
+	ks := again.Hub().Keys()
+	if ks.Active() == nil || ks.Active().ID() != res.KID {
+		t.Fatalf("siem-b signs with %v after its restart", ks.Active())
+	}
+	if ks.CookieKey(old) == nil {
+		t.Error("siem-b no longer checks cookies made with the retired key after its restart: everyone signed in before the rotation is refused there")
+	}
+}

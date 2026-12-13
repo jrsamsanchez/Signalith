@@ -947,7 +947,8 @@ its archive manifests into OpenSearch; the other servers keep their own until it
 - **Audit records.** Each server writes its audit log lines (sign-ins, changes to users,
   settings and retention) to monthly indices, `<prefix>_audit-YYYY.MM`, as well as
   to its log. Lines wait in a small spool on disk (`audit-spool` in the state folder, at
-  most 50 MB) while OpenSearch is away, so none are lost. Search them on the
+  most 50 MB) while OpenSearch is away. If the spool fills before OpenSearch is back, the
+  oldest lines are dropped, and that is recorded; the log keeps every line. Search them on the
   [Audit](audit.md) page. They are kept 400 days by default, and deleted by OpenSearch's
   audit retention policy, never by Signalith (see [Keeping audit
   records](opensearch-security.md#keeping-audit-records)).
@@ -991,8 +992,9 @@ upgrade.
 Once every server runs this version, the servers also share their custom detections, the
 choices made for built-in and content pack detections (on or off, and their
 [exceptions](detections.md#exceptions)), and their custom dashboards. A detection saved
-on any server runs on the server that runs the background jobs at its next scheduled run,
-and a dashboard saved anywhere is the same everywhere within a couple of seconds.
+on any server runs at its next scheduled run, on whichever server runs it (see
+[the background jobs](#the-background-jobs): detections are spread over the servers by
+default), and a dashboard saved anywhere is the same everywhere within a couple of seconds.
 
 The server that founds the cluster brings its own: the files in its detections folder
 (and its `state` folder) and its dashboards folder. From then on, each server's folders

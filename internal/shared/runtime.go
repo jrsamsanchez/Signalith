@@ -69,7 +69,10 @@ type Runtime struct {
 	// addedBy is how this server got the cluster key, for the keyring.
 	addedBy string
 	// keysSig names the cluster keys in use, to notice new ones.
-	keysSig     string
+	keysSig string
+	// cookieTried is the retired key whose session cookie check newKeys
+	// last tried to add (see cookieKeyBehind).
+	cookieTried string
 	listed      []string
 	clusterID   string
 	clusterName string
@@ -448,6 +451,10 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 // one else has rt yet.
 func (rt *Runtime) build() {
 	h := NewHub(Options{NodeName: rt.opts.Self.Name, Clock: rt.opts.Clock, Timing: rt.opts.Timing, Log: rt.opts.Log})
+	// A server that restarts after a key rotation, or was removed, reads
+	// documents signed with a key it does not have yet, or never will:
+	// afterCycle settles which those were (Hub.Settle).
+	h.HoldKeyProblems()
 	rt.hub = h
 	rt.cluster = NewDoc[ClusterBody](h, ClusterDocID, "cluster", 1)
 	rt.keyring = NewDoc[KeyringBody](h, KeyringDocID, "keyring", 1)
@@ -1230,6 +1237,7 @@ func (rt *Runtime) afterCycle(ctx context.Context) {
 	rt.mu.Lock()
 	h, cdoc, kdoc := rt.hub, rt.cluster, rt.keyring
 	rt.mu.Unlock()
+	defer func() { h.Settle(rt.RemovedSelf()) }()
 	if cdoc.Missing() {
 		rt.setMode(ModeGone, "")
 		return
@@ -1274,6 +1282,7 @@ func (rt *Runtime) afterCycle(ctx context.Context) {
 		rt.fail(err)
 		return
 	}
+	h.SetRestoreRev(body.RestoreRev)
 	rt.mu.Lock()
 	rt.clusterID, rt.clusterName, rt.level, rt.provisional = body.ClusterID, body.Name, body.Level, false
 	addedBy := rt.addedBy
@@ -1294,7 +1303,7 @@ func (rt *Runtime) afterCycle(ctx context.Context) {
 	// in memory is behind.
 	if !picked && (len(h.KeyMissing()) > 0 || len(h.Tamper()) > 0) && rt.catchUp(ctx) {
 		rt.Kick()
-	} else if (len(h.KeyMissing()) > 0 || moved || picked || kok && rt.keysBehind(kr)) && rt.newKeys() {
+	} else if (len(h.KeyMissing()) > 0 || moved || picked || kok && rt.keysBehind(kr) || kok && rt.cookieKeyBehind(kr)) && rt.newKeys() {
 		// Read everything again with the key found.
 		rt.Kick()
 	}
@@ -1623,7 +1632,21 @@ func (rt *Runtime) AcceptRestore(ctx context.Context, by string, peerMaxRev int6
 			peerMaxRev = max(peerMaxRev, p.MaxRev)
 		}
 	}
-	return h.AcceptRestore(ctx, by, peerMaxRev)
+	rev, err := h.acceptRestore(ctx, by, peerMaxRev)
+	if err != nil {
+		return err
+	}
+	// Items made after the snapshot are gone from OpenSearch without a
+	// tombstone: RestoreRev tells every server they went with the
+	// restore, and the bump makes each list its collections again.
+	if _, err := rt.Cluster().Mutate(ctx, by, func(b *ClusterBody) error {
+		b.RestoreRev = rev
+		return nil
+	}); err != nil {
+		return err
+	}
+	h.SetRestoreRev(rev)
+	return h.BumpWatches(ctx)
 }
 
 // Housekeep removes old tombstones and finished requests; the server that

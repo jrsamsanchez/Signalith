@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -85,7 +86,25 @@ type Problem struct {
 	// unknownKID is the key a document is signed with that this server
 	// neither has nor finds in the keyring it read.
 	unknownKID string
+	// ownDeleted marks this server's own document (its nodecfg) found
+	// deleted.
+	ownDeleted bool
+	// waits counts the cycles a held problem waited (see Settle).
+	waits int
+	// why is Reason for a tamper problem, the only text its audit log
+	// line carries. It is set only from Signalith's own fixed messages
+	// and envelope checks, never from a setting's contents.
+	why string
 }
+
+// tamperProblem is a ProblemTamper for why.
+func tamperProblem(why string) *Problem {
+	return &Problem{Kind: ProblemTamper, Reason: why, why: why}
+}
+
+func (p *Problem) unknown(kid string) *Problem { p.unknownKID = kid; return p }
+
+func (p *Problem) own(local bool) *Problem { p.ownDeleted = local; return p }
 
 // ProblemError is a write refused because the document has a problem.
 type ProblemError struct{ Problem }
@@ -190,6 +209,13 @@ type Hub struct {
 	// confirmed is when a cycle last read everything it found, on the
 	// wall clock, or when the cache.enc restored was written.
 	confirmed time.Time
+	// holding is set by a runtime that calls Settle after each cycle:
+	// problems a key change or a removal of this server may explain are
+	// held, not logged, until it does (held).
+	holding bool
+	held    map[string]*Problem
+	// restoreRev is the cluster document's RestoreRev.
+	restoreRev atomic.Int64
 }
 
 // NewHub returns a hub; Use points it at OpenSearch.
@@ -308,7 +334,7 @@ func (h *Hub) now() string { return h.clock.Now().UTC().Format(time.RFC3339Nano)
 func (h *Hub) open(id, kind string, format int, src json.RawMessage) (*Envelope, *Problem) {
 	var e Envelope
 	if err := json.Unmarshal(src, &e); err != nil {
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it is not a document Signalith wrote"}
+		return nil, tamperProblem("it is not a document Signalith wrote")
 	}
 	h.mu.Lock()
 	keys, listed := h.keys, h.listed
@@ -324,21 +350,21 @@ func (h *Hub) open(id, kind string, format int, src json.RawMessage) (*Envelope,
 		// OpenSearch could put one there: it is never trusted to mean
 		// "upgrade". A newer version that adds a form says so in a signed
 		// document (the cluster level) first.
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it was changed in OpenSearch outside Signalith, or written by a newer version of Signalith (" + err.Error() + ")"}
+		return nil, tamperProblem("it was changed in OpenSearch outside Signalith, or written by a newer version of Signalith (" + err.Error() + ")")
 	case errors.As(err, &uk) && listed[uk.KID]:
 		return nil, &Problem{Kind: ProblemKeyMissing, Reason: err.Error()}
 	case uk != nil:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it was changed in OpenSearch outside Signalith (" + err.Error() + ")", unknownKID: uk.KID}
+		return nil, tamperProblem("it was changed in OpenSearch outside Signalith (" + err.Error() + ")").unknown(uk.KID)
 	case err != nil:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it was changed in OpenSearch outside Signalith (" + err.Error() + ")"}
+		return nil, tamperProblem("it was changed in OpenSearch outside Signalith (" + err.Error() + ")")
 	case e.ID != id:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it holds the id " + e.ID}
+		return nil, tamperProblem("it holds the id " + e.ID)
 	case e.Kind != kind:
 		return nil, &Problem{Kind: ProblemUpgrade, Reason: fmt.Sprintf("it is of kind %q, which this version of Signalith does not know", e.Kind)}
 	case e.Format > format:
 		return nil, &Problem{Kind: ProblemUpgrade, Reason: fmt.Sprintf("it is in format %d; this version of Signalith reads up to %d", e.Format, format)}
 	case e.Format < 1:
-		return nil, &Problem{Kind: ProblemTamper, Reason: "it has no format"}
+		return nil, tamperProblem("it has no format")
 	}
 	return &e, nil
 }
@@ -350,13 +376,74 @@ func (h *Hub) checkRev(id string, rev int64) *Problem {
 	floor := h.floors[id]
 	h.mu.Unlock()
 	if rev < floor {
-		return &Problem{Kind: ProblemTamper, Reason: fmt.Sprintf("it was rolled back to revision %d; revision %d was applied before", rev, floor)}
+		return tamperProblem(fmt.Sprintf("it was rolled back to revision %d; revision %d was applied before", rev, floor))
 	}
 	return nil
 }
 
+// HoldKeyProblems makes the hub hold the problems that a change of the
+// cluster key or a removal of this server explains, until Settle says
+// which they were. The runtime calls Settle after every cycle.
+func (h *Hub) HoldKeyProblems() {
+	h.mu.Lock()
+	h.holding = true
+	h.mu.Unlock()
+}
+
+// holdable reports whether problem p may be what a change of the cluster
+// key or a removal of this server leaves for a moment, rather than a
+// change outside Signalith: a document signed with a key this server
+// does not have yet, or its own nodecfg deleted.
+func holdable(p *Problem) bool {
+	return p.Kind == ProblemTamper && (p.unknownKID != "" || p.ownDeleted)
+}
+
+// settleWaits is how many cycles a held problem waits for the key that
+// explains it, before it is logged as a change outside Signalith.
+const settleWaits = 3
+
+// Settle runs after a cycle of a runtime that holds key problems. A held
+// problem that went away (the new key was found, or the document read
+// again) is forgotten. One left while this server is removed from the
+// cluster (removed) is what the removal does, and logged without an
+// audit record: an admin did it. Any other is logged as a change outside
+// Signalith, an audit event, once it has waited settleWaits cycles.
+func (h *Hub) Settle(removed bool) {
+	h.mu.Lock()
+	var tamper, quiet []*Problem
+	for id, p := range h.held {
+		switch {
+		case h.problems[id] != p:
+			delete(h.held, id)
+		case removed:
+			quiet = append(quiet, p)
+			delete(h.held, id)
+		default:
+			p.waits++
+			if p.waits >= settleWaits {
+				tamper = append(tamper, p)
+				delete(h.held, id)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, p := range quiet {
+		h.log.Warn("this server was removed from the cluster, so it cannot use a shared setting any more; the last good copy stays in use",
+			"doc", p.ID, "reason", p.why)
+	}
+	for _, p := range tamper {
+		h.logTamper(p)
+	}
+}
+
+func (h *Hub) logTamper(p *Problem) {
+	h.log.Error("config.tamper: a shared setting was changed in OpenSearch outside Signalith; the last good copy stays in use",
+		"audit", true, "doc", p.ID, "reason", p.why, "seq_no", p.ver.SeqNo)
+}
+
 // report records a problem with document id at version v and logs it the
-// first time. A tampered document is an audit event.
+// first time. A tampered document is an audit event; one a change of the
+// cluster key may explain is held until Settle (HoldKeyProblems).
 func (h *Hub) report(id string, p *Problem, v store.Version) {
 	h.mu.Lock()
 	old := h.problems[id]
@@ -367,11 +454,23 @@ func (h *Hub) report(id string, p *Problem, v store.Version) {
 	}
 	p.At = h.clock.Now()
 	h.problems[id] = p
+	if old != nil && holdable(old) && holdable(p) {
+		// A rewrite of a document already held keeps its count, so
+		// rewriting it every cycle cannot keep it from being logged.
+		p.waits = old.waits
+	}
+	if h.holding && holdable(p) {
+		if h.held == nil {
+			h.held = map[string]*Problem{}
+		}
+		h.held[id] = p
+		h.mu.Unlock()
+		return
+	}
 	h.mu.Unlock()
 	switch p.Kind {
 	case ProblemTamper:
-		h.log.Error("config.tamper: a shared setting was changed in OpenSearch outside Signalith; the last good copy stays in use",
-			"audit", true, "doc", id, "reason", p.Reason, "seq_no", v.SeqNo)
+		h.logTamper(p)
 	case ProblemUpgrade:
 		h.log.Warn("a shared setting was written by a newer version of Signalith; upgrade this server. The last good copy stays in use",
 			"doc", id, "reason", p.Reason)
@@ -881,18 +980,72 @@ const acceptRestoreTries = 5
 // servers' heartbeats report). Documents that fail their MAC stay
 // refused.
 func (h *Hub) AcceptRestore(ctx context.Context, by string, peerMaxRev int64) error {
+	_, err := h.acceptRestore(ctx, by, peerMaxRev)
+	return err
+}
+
+// SetRestoreRev records the cluster document's RestoreRev. A new one makes
+// the next cycle list every collection again, so the items the restore
+// took away are let go: the listing that saw them gone may have run
+// before the cluster document was read.
+func (h *Hub) SetRestoreRev(rev int64) {
+	if old := h.restoreRev.Swap(rev); rev > old {
+		h.mu.Lock()
+		h.resyncAt = 0
+		h.mu.Unlock()
+	}
+}
+
+// restoredAway reports whether an item last read at revision rev and now
+// gone from OpenSearch was taken away by a restore an admin accepted.
+func (h *Hub) restoredAway(rev int64) bool {
+	rr := h.restoreRev.Load()
+	return rr > 0 && rev < rr
+}
+
+// forget drops the problem with document id.
+func (h *Hub) forget(id string) {
+	h.mu.Lock()
+	delete(h.problems, id)
+	delete(h.held, id)
+	h.mu.Unlock()
+}
+
+// BumpWatches bumps every watch document, so every server lists its
+// collections again.
+func (h *Hub) BumpWatches(ctx context.Context) error {
+	c, prefix := h.target()
+	if c == nil {
+		return errors.New("this server cannot reach the shared settings now")
+	}
+	watches, err := c.SearchVersions(ctx, ConfigIndex(prefix), map[string]any{"term": map[string]any{"kind": "watch"}})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, w := range watches {
+		if _, err := h.bump(ctx, w.ID, nil); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// acceptRestore is AcceptRestore, which also returns the revision it
+// wrote the documents at.
+func (h *Hub) acceptRestore(ctx context.Context, by string, peerMaxRev int64) (int64, error) {
 	rev := max(peerMaxRev, h.MaxRev()) + 1
 	c, prefix := h.target()
 	keys := h.Keys()
 	k := keys.Active()
 	if c == nil || k == nil {
-		return errors.New("this server cannot sign the shared settings now")
+		return 0, errors.New("this server cannot sign the shared settings now")
 	}
 	index := ConfigIndex(prefix)
 	docs, err := c.SearchDocs(ctx, index, map[string]any{"bool": map[string]any{
 		"must_not": []any{map[string]any{"term": map[string]any{"kind": "watch"}}}}})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var errs []error
 	var refused []string
@@ -964,7 +1117,7 @@ func (h *Hub) AcceptRestore(ctx context.Context, by string, peerMaxRev int64) er
 		}
 	}
 	h.log.Info("accepted the shared settings restored in OpenSearch", "audit", true, "by", by, "rev", rev)
-	return errors.Join(errs...)
+	return rev, errors.Join(errs...)
 }
 
 // itemName returns the name of a collection item from its id.
