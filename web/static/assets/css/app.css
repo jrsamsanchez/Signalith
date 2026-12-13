@@ -250,6 +250,9 @@ kbd {
 .rail__dot { position: absolute; top: 9px; right: 17px; width: 7px; height: 7px; background: var(--sev-critical); box-shadow: 0 0 0 2px var(--rail); }
 .rail__dot--warn { background: var(--sev-high); }
 .rail__item--health .pulse { margin: 6px 0 3px; }
+.rail__pins { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; box-shadow: inset 0 1px 0 rgba(169, 182, 199, .18); }
+.rail__item--pin { letter-spacing: 0; text-transform: none; font-weight: 500; }
+.rail__item--pin span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; overflow-wrap: anywhere; }
 
 /* the full list of pages: a panel over the page, opened from All pages,
    Ctrl K or /, the phone's More, or the menu button */
@@ -301,6 +304,22 @@ html:has(.app[data-nav-open]) { overflow: hidden; }
 .nav__item[aria-current="page"]::before {
   content: ""; position: absolute; left: -12px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
 }
+/* a page row in the All pages panel: the link and its pin button */
+.nav__row { position: relative; }
+.nav__row:has(> .nav__item.hidden) { display: none; }
+.nav__row > .nav__item { padding-right: 38px; }
+.nav__pin {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: grid; place-items: center;
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-3);
+  opacity: 0; transition: opacity var(--t-fast), color var(--t-fast);
+}
+.nav__row:hover .nav__pin, .nav__pin:focus-visible, .nav__pin[aria-pressed="true"] { opacity: 1; }
+.nav__pin:hover { color: var(--text); background: var(--hover); }
+.nav__pin[aria-pressed="true"] { color: var(--accent); }
+.nav__pin[aria-pressed="true"] .icon { fill: currentColor; }
+.nav__pin:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nav__pin .icon { width: 15px; height: 15px; }
+@media (hover: none) { .nav__pin { opacity: .7; } }
 .nav__item > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* count: always neutral; a small critical dot says "criticals are in here" without a red badge */
 .nav__count {
