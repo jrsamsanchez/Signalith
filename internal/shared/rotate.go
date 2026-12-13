@@ -800,6 +800,26 @@ func (rt *Runtime) keysBehind(kr *KeyringBody) bool {
 	return false
 }
 
+// cookieKeyBehind reports whether the key the last rotation retired should
+// still pass the session cookie check (its catch-up copies are kept) but
+// the keys in use lack it: after a restart, the copy of the shared
+// settings brings back only the active key, so sessions made before the
+// rotation would be refused on this server. It asks once for each retired
+// key, since a server that never had that key cannot add it.
+func (rt *Runtime) cookieKeyBehind(kr *KeyringBody) bool {
+	cu := kr.catchUpLive(rt.clock.Now())
+	if cu == nil || rt.Hub().Keys().CookieKey(cu.From) != nil {
+		return false
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.cookieTried == cu.From {
+		return false
+	}
+	rt.cookieTried = cu.From
+	return true
+}
+
 // Reseal opens sealed, a value sealed with a cluster key for field, with
 // any key of keys, and seals it again with the active key; "" and a value
 // sealed with the active key already are returned as they are. A

@@ -69,7 +69,10 @@ type Runtime struct {
 	// addedBy is how this server got the cluster key, for the keyring.
 	addedBy string
 	// keysSig names the cluster keys in use, to notice new ones.
-	keysSig     string
+	keysSig string
+	// cookieTried is the retired key whose session cookie check newKeys
+	// last tried to add (see cookieKeyBehind).
+	cookieTried string
 	listed      []string
 	clusterID   string
 	clusterName string
@@ -1300,7 +1303,7 @@ func (rt *Runtime) afterCycle(ctx context.Context) {
 	// in memory is behind.
 	if !picked && (len(h.KeyMissing()) > 0 || len(h.Tamper()) > 0) && rt.catchUp(ctx) {
 		rt.Kick()
-	} else if (len(h.KeyMissing()) > 0 || moved || picked || kok && rt.keysBehind(kr)) && rt.newKeys() {
+	} else if (len(h.KeyMissing()) > 0 || moved || picked || kok && rt.keysBehind(kr) || kok && rt.cookieKeyBehind(kr)) && rt.newKeys() {
 		// Read everything again with the key found.
 		rt.Kick()
 	}
