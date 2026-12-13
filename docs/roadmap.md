@@ -26,8 +26,7 @@ Ideas and requests are welcome as
     Splunk's answers where the two should agree.
 
 **Easy to keep running**
-:   A wipe-and-restore backup test in CI for Docker, Linux and Windows, and upgrade tests from
-    every release of the past 90 days.
+:   A wipe-and-restore backup test in CI for Docker, Linux and Windows.
 
 **A new look**
 :   The Instrument look on every screen, with the docs, website screenshots and videos,
@@ -62,7 +61,9 @@ command.
 **Easy to keep running**
 
 - [x] Backup and restore for Docker, Linux and Windows, with a wipe-and-restore test in CI.
-- [ ] Upgrades from every release of the past 90 days tested in CI.
+- [x] Upgrades from every release of the past 90 days tested in CI: each week the Docker
+  quick start, the `.deb`, `.rpm` and `.msi` packages, and two servers on mixed versions
+  are upgraded from every release published in that time.
 - [x] A written promise of what settings, API and query language keep working after 1.0:
   the [stability promise](stability.md).
 
