@@ -13,7 +13,8 @@ run.
 | siem-c | Rocky Linux 9 | Joins with the Linux line, the `.rpm` installed first |
 | client | Ubuntu 24.04 | Sends events and runs the soak (`soak.sh`) |
 
-About $0.04 an hour, so about $7 a week. It has its own Terraform state, apart from
+About €0.12 an hour, so about $22 a week (siem-c is a dedicated-core ccx13 when the
+project's shared-core limit is full). It has its own Terraform state, apart from
 `deploy/lab`, and makes nothing that lab uses.
 
 ## Make it
@@ -35,12 +36,20 @@ Follow the docs, as a person would, and write down every place they are wrong or
 1. **siem-a:** add the apt repository and install the previous release's package
    ([Install packages](../../docs/install-packages.md)), then
    `sudo signalith opensearch install`.
-2. **Prepare OpenSearch** for a second server, as
-   [Adding servers](../../docs/multi-server.md#prepare-opensearch) says for Linux.
+2. **Prepare OpenSearch** for a second server. The OpenSearch that
+   `signalith opensearch install` set up serves only siem-a
+   ([Adding servers](../../docs/multi-server.md#opensearch-that-signalith-installed)), so
+   for this lab only: add siem-b and siem-c to its service with a systemd drop-in
+   (`IPAddressAllow=10.0.2.0/24`), and set `network.host` and its certificate as the Linux
+   steps say. Don't run `signalith opensearch install` again afterwards: it writes its
+   settings again.
 3. **siem-b:** install the same version's `.deb`; on siem-a, make a token
-   (`sudo signalith cluster token -url https://siem-a:9000`, or the **Add a server**
-   dialog) and run the Linux line on siem-b.
-4. **siem-c:** the same with the `.rpm` (with firewalld).
+   (`sudo signalith cluster token -url https://10.0.2.11:9000 -node-url https://10.0.2.12:9000`,
+   or the **Add a server** dialog) and run the Linux line on siem-b.
+4. **siem-c:** the same with the `.rpm` and `-node-url https://10.0.2.13:9000`. Open its
+   ports in firewalld first:
+   `firewall-cmd --permanent --add-rich-rule='rule family=ipv4 source address=10.0.2.0/24 port port=9000 protocol=tcp accept'`
+   (and 7779, and 8088 for HEC), then `firewall-cmd --reload`.
 5. **Agents and HEC:** turn on HEC, make a token, and put it in `/root/soak/token` on the
    client with the cluster's CA in `/root/soak/ca.pem`. Give the client root SSH to the
    three servers.
