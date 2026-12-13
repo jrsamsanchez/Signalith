@@ -55,8 +55,8 @@ and Windows servers, see [Install from packages](https://signalith.io/docs/insta
 [Security policy](SECURITY.md)
 
 > Signalith is a personal project by Samuel Sanchez Jr., written with Claude Code
-> ([Built with AI](https://signalith.io/docs/built-with-ai/)). It is early software,
-> working toward 1.0: it has not had an independent security audit yet, and the Windows
+> ([Built with AI](https://signalith.io/docs/built-with-ai/)). It is young
+> software: 1.0 has not had an independent security audit yet, and the Windows
 > installer is not code signed yet. Issues and feedback are welcome. Release GPG key:
 > `58F0 AF4F 674A 5391 431C  1D5F 580C B767 9DAF 957A`
 > ([how to check a download](https://signalith.io/docs/install-packages/#check-a-download)).

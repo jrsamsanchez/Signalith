@@ -136,7 +136,7 @@ func PlanFile(rt *shared.Runtime, d *Docs, cur, f *config.Config) (*FilePlan, er
 		case fv.source != "" && fv.source != shared.SourceYAML, fv.key == "ingest.tokens", fv.key == "auth.admin_password_hash":
 			continue
 		case fv.adminUser:
-			name := fmt.Sprint(fv.value)
+			name := fv.name
 			if a := d.Auth(); a != nil && slices.Contains(drift, fv.key) {
 				p.adminUser = name
 				p.Changes = append(p.Changes, FileChange{Key: fv.key, Have: asJSON(a.BuiltinName()), Want: asJSON(name)})

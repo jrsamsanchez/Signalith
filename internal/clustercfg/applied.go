@@ -71,6 +71,9 @@ type fileValue struct {
 	// is only compared (Drift).
 	setting   bool
 	adminUser bool
+	// name is auth.admin_user's value as text, kept apart from value so
+	// that nothing else in the list can reach it.
+	name string
 }
 
 // from says where a value came from, for the audit.
@@ -120,7 +123,7 @@ func settingValues(c *config.Config) []fileValue {
 		}
 	}
 	for _, sv := range c.SourceValues("auth.admin_user") {
-		out = append(out, fileValue{key: "auth.admin_user", value: sv.Value, source: sv.Source, adminUser: true})
+		out = append(out, fileValue{key: "auth.admin_user", value: sv.Value, source: sv.Source, adminUser: true, name: fmt.Sprint(sv.Value)})
 	}
 	return out
 }

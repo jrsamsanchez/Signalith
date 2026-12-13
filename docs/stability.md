@@ -8,9 +8,8 @@ From 1.0 on, upgrading Signalith within the same major version (1.0 to 1.1, 1.4 
 should never break what you set up. This page says what that covers, what it does not,
 and how a change that can't be avoided is announced.
 
-Until 1.0 this page is the plan, not yet a promise. Releases before 1.0 already follow it
-where they can, and every change that breaks something gets a **Before you upgrade** note
-in its [release notes](https://github.com/jrsamsanchez/Signalith/releases).
+This promise applies from 1.0.0 on. Every change that breaks something gets a **Before you
+upgrade** note in its [release notes](https://github.com/jrsamsanchez/Signalith/releases).
 
 ## Version numbers
 

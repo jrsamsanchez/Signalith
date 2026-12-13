@@ -10,46 +10,38 @@ Signalith aims to be a complete, general-purpose open-source SIEM: collect event
 the systems you run, find the attacks in them, and help you respond. It is a personal
 project built in the open, so this page has no dates.
 
-**Where we are.** Signalith already does a lot (see [Done](#done)), but it is young: it
-has not been independently audited, no install outside the maintainer's lab has run it
-for long, and one person reviews every change. Until 1.0, the work goes into making what exists correct, easy to keep running
-and proven, not into adding more. Version 1.0 comes when every line of the
-[1.0 checklist](#next) is ticked.
+**Where we are.** Signalith 1.0 is out (see [Done](#done)). It is still young: it has
+not been independently audited, no install outside the maintainer's lab has run it for
+long, and one person reviews every change. The work after 1.0 goes into those (see
+[Later](#later)), and the [stability promise](stability.md) says what keeps working across
+1.x releases.
 
 Ideas and requests are welcome as
 [feature requests](https://github.com/jrsamsanchez/Signalith/issues/new/choose) on GitHub.
 
 ## Now <span class="sg-pill sg-pill--now">In progress</span> { #now data-toc-label="Now" }
 
-**Correct answers**
-:   Fixes for the remaining findings of an internal review, and searches checked against
-    Splunk's answers where the two should agree.
+**Next steps**
+:   The work listed under [Later](#later): outside review, proof in real use, and a
+    signed Windows installer.
 
-**Easy to keep running**
-:   A wipe-and-restore backup test in CI for Docker, Linux and Windows.
+## The 1.0 checklist { #next data-toc-label="1.0 checklist" }
 
-**A new look**
-:   The Instrument look on every screen, with the docs, website screenshots and videos,
-    and the Signalith Fundamentals course and final updated to match.
-
-**The next release**
-:   Finished and waiting for the next release: `signalith opensearch snapshot` to take,
-    list, restore and delete snapshots when Signalith installed OpenSearch (see
-    [Backup](backup.md)).
-
-## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
-
-Version 1.0 means every line below is ticked. Each one can be checked by a link or a
-command.
+Signalith 1.0 was released in December 2026, and every line below is ticked. Each line
+can be checked by a link or a command.
 
 **Trust**
 
-- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
+- [x] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
   and the [December 2026 review](security-review-2026-12.md)),
-  every high and critical finding fixed and retested, and the docs saying plainly that
-  Signalith has not been independently audited. An independent audit comes after 1.0.
-- [ ] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
-  every fix it calls for in before the release.
+  every high and critical finding fixed with regression tests, retested on the test lab
+  where a small, safe request can show it (see
+  [Retest on 1.0.0](security-review-2026-12.md#retest-on-100)), and the docs saying plainly
+  that Signalith has not been independently audited. An independent audit comes after 1.0.
+- [x] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
+  every code fix it calls for in before the release. The two repository settings it asks
+  for (a required reviewer for releases and a rule protecting release tags) are the
+  maintainer's to add.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
 
@@ -75,9 +67,9 @@ command.
 - [x] A README that fits on two screens, with upgrade notes in these docs
   ([Upgrading](upgrading.md)).
 
-## Not being added before 1.0 { #freeze }
+## Not being added for now { #freeze }
 
-To keep the work on the checklist, these stay as they are until 1.0. Bug fixes still
+To keep the work on what comes after 1.0, these stay as they are for now. Bug fixes still
 land, and community contributions in these areas are welcome.
 
 - **New compliance frameworks.** The eight already mapped stay; the evidence behind them
@@ -126,6 +118,14 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 1.0.0**
+
+- The Instrument look on every screen, with pinned pages; `signalith opensearch snapshot`
+  for the OpenSearch Signalith installed; backup and restore tested end to end on Docker,
+  Linux and Windows; upgrades tested each week from every release of the past 90 days;
+  the docs, website, videos and course redone to match; and the fixes from a final
+  AI-assisted review of the 1.0 code.
 
 **Released in 0.5.0**
 
@@ -259,7 +259,7 @@ Everything below is in Signalith now.
 - [Several teams or customers](multi-tenant.md) on one install, each with its own data,
   users, detections and behavior baselines, managed on **Settings > Tenants** with a
   tenant picker in the top bar.
-- [Several servers](servers.md) sharing one OpenSearch (a preview until 1.0): [add a server](multi-server.md)
+- [Several servers](servers.md) sharing one OpenSearch (a preview): [add a server](multi-server.md)
   with one line on Linux, Windows or Docker, shared settings, users and detections,
   each server's detection health on the Servers page,
   [detections spread over the servers](servers.md#the-background-jobs) (on by default

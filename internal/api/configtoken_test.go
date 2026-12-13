@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jrsamsanchez/signalith/internal/auth"
 	"github.com/jrsamsanchez/signalith/internal/cluster/ostest"
 	"github.com/jrsamsanchez/signalith/internal/shared"
 	"github.com/jrsamsanchez/signalith/internal/store"
@@ -69,8 +70,9 @@ func TestConfigHeadersAndVersionedFiles(t *testing.T) {
 		"assets/favicon.svg":  {Data: []byte("<svg/>")},
 		"assets/fonts/x.woff": {Data: []byte("font")},
 	}
+	installKey := auth.NewBrowserKeyFrom([]byte("install key"))
 	ts, _ := newUsersServer(t, func(s *Server) {
-		s.Version, s.ConfigToken, s.UI = "1.5.0", hb, ui
+		s.Version, s.ConfigToken, s.UI, s.KnownBrowsers = "1.5.0", hb, ui, installKey
 	})
 	_, _, cookie := login(t, ts, "admin", adminPass)
 	get := func(path, min string, signedIn bool) *http.Response {
@@ -90,9 +92,14 @@ func TestConfigHeadersAndVersionedFiles(t *testing.T) {
 		return resp
 	}
 
-	build := makeBuildToken("1.5.0", ui)
+	build := makeBuildToken("1.5.0", ui, installKey.BuildSalt())
 	if build == "" || strings.Contains(build, "1.5") || versionSegment(build) != build {
 		t.Fatalf("build token %q", build)
+	}
+	// WEB-02: the token of a release depends on the install's key, so it
+	// cannot be looked up in a table of release tokens.
+	if build == makeBuildToken("1.5.0", ui, nil) || build == makeBuildToken("1.5.0", ui, auth.NewBrowserKey().BuildSalt()) {
+		t.Error("the build token does not depend on the install")
 	}
 	resp := get("/api/health", "", true)
 	if v := resp.Header.Get(headerVersion); v != "1.5.0" {
@@ -235,18 +242,18 @@ func TestConfigHeadersAndVersionedFiles(t *testing.T) {
 // the same for the same build on every server.
 func TestBuildToken(t *testing.T) {
 	ui := fstest.MapFS{"app.js": {Data: []byte("// a")}, "assets/x.css": {Data: []byte("x{}")}}
-	a := makeBuildToken("1.5.0", ui)
-	if a == "" || a != makeBuildToken("1.5.0", fstest.MapFS{"app.js": {Data: []byte("// a")}, "assets/x.css": {Data: []byte("x{}")}}) {
+	a := makeBuildToken("1.5.0", ui, nil)
+	if a == "" || a != makeBuildToken("1.5.0", fstest.MapFS{"app.js": {Data: []byte("// a")}, "assets/x.css": {Data: []byte("x{}")}}, nil) {
 		t.Fatalf("token %q is not stable", a)
 	}
-	if b := makeBuildToken("1.5.1", ui); b == a {
+	if b := makeBuildToken("1.5.1", ui, nil); b == a {
 		t.Error("same token for another version")
 	}
-	if b := makeBuildToken("1.5.0", fstest.MapFS{"app.js": {Data: []byte("// b")}, "assets/x.css": {Data: []byte("x{}")}}); b == a {
+	if b := makeBuildToken("1.5.0", fstest.MapFS{"app.js": {Data: []byte("// b")}, "assets/x.css": {Data: []byte("x{}")}}, nil); b == a {
 		t.Error("same token for another app.js")
 	}
 	for _, v := range []string{"", "..", "1.5.0/x"} {
-		if b := makeBuildToken(v, ui); b != "" {
+		if b := makeBuildToken(v, ui, nil); b != "" {
 			t.Errorf("version %q: token %q, want none", v, b)
 		}
 	}

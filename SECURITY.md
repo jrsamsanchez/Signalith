@@ -34,8 +34,8 @@ that isn't yours, and test only against your own install.
 ## Supported versions
 
 Security fixes go to the `main` branch and to the latest release: the newest
-minor version (0.4 now, starting with v0.4.0), as a new patch release. Older
-releases, such as 0.3, are not patched, so please upgrade to the latest release
+minor version (1.0 now, starting with v1.0.0), as a new patch release. Older
+releases, such as 0.5, are not patched, so please upgrade to the latest release
 to get a fix.
 
 | Version          | Gets security fixes |
