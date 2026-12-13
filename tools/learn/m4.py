@@ -22,7 +22,7 @@ L1 = '\n'.join([
         ['<b>Risk</b>', 'Points it adds to the users and hosts in its result. <b>Risk only</b> adds the points and raises no finding.'],
     ]),
     p('A <code>$field$</code> in the title is filled from the result, so a finding reads <i>Shadow copies deleted on file-01</i>. Each finding also gets an <b>urgency</b>: its severity, one level higher when a critical asset or watchlisted user is involved, and one lower when every known entity is low priority. Priorities come from the <b>Assets &amp; identities</b> page, two CSV files that say which hosts and people matter most: one row per host (with its addresses) or person, and a <code>priority</code> column of <code>low</code>, <code>medium</code>, <code>high</code> or <code>critical</code>. Upload or edit them there; risk scores are multiplied by the same priority (critical &times;2, high &times;1.5, low &times;0.5).'),
-    p('One rule of thumb the product cannot enforce for you: a rule that <b>counts</b>, such as ten failures in five minutes, should look back the window plus the schedule (<code>10m</code> every <code>5m</code>), so a burst that spans two runs is counted whole in one instead of half in each.'),
+    p('One rule of thumb the product cannot enforce for you: a rule that <b>counts</b>, such as ten failures in five minutes, should look back the window plus the schedule (<code>10m</code> every <code>5m</code>), so a burst that spans two runs is counted whole in one instead of half in each. In the detection editor the schedule is the field <b>Run every</b> and the lookback is <b>Search back</b>.'),
 ])
 
 L2 = '\n'.join([
