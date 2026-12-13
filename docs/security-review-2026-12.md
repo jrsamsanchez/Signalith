@@ -73,7 +73,7 @@ lab is shared with outside testers, so we used only the two test accounts.
 | DATA-02 | High | Detections | Possible in principle; lab traffic was below the limit | Fixed in 0.5.0; covered by tests, not retested live |
 | DATA-03 | High | Search | Yes, to signed-in users | Fixed in 0.5.0; covered by tests, no regression in the lab retest |
 | DATA-04 | High | Dashboards and notebooks | Yes, to signed-in users | Fixed in 0.5.0; retested on the lab |
-| DATA-05 | High | Search | Partly: needs large stored events, and none were present | Fixed in 0.5.0; covered by tests, no regression in the lab retest |
+| DATA-05 | High | Search | Partly: needs large stored events, and none were present | Fixed in 0.5.0; covered by tests, not provable live with a small request |
 | DATA-06 | Medium | Search | Yes, to signed-in users | Fixed in 0.5.0; retested on the lab |
 | AUTH-01 | Medium | Audit log | No: blocked by the reverse proxy | Fixed in 0.5.0; still blocked on the lab, so covered by tests only |
 | AUTH-02 | Medium | Tenants | No: the lab has a single tenant | Fixed in 0.5.0 (behaviour change); retested on the lab |
