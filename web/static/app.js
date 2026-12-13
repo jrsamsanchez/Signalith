@@ -478,7 +478,7 @@ const meReady = fetchMe(5).then((m) => {
   pageTenant = m.active_tenant || '';
   setRole(m.role);
   setScope(m);
-  renderPins();
+  initPins();
   showUser(m);
   // The role note is left by this user's own page just before it reloaded
   // (setRole), so claimUserStorage removes it only when someone else
@@ -606,12 +606,26 @@ function refreshSecTabs() {
 // ---------- pinned pages ----------
 // Each user may pin up to MAX_PINS pages from the All pages panel. Pinned
 // pages get a button on the menu strip and take the first places on the
-// phone's tab bar. Pins are kept in this browser only, under the user's
-// name, outside the signalith.* keys that signing out clears; they hold
+// phone's tab bar. Pins are kept in this browser only, under a hash of the
+// user's name, outside the signalith.* keys that signing out clears; they hold
 // page names alone, and only names of pages in the panel are read back.
 const MAX_PINS = 5;
 const pinItem = (page) => document.querySelector(`#nav .nav__group:not(.nav__group--jump) .nav__item[data-page="${page}"]`);
-const pinKey = () => { const u = me && (me.username || me.user); return u ? 'signalith-pins:' + String(u).slice(0, 200) : ''; };
+// The key names the user by a SHA-256 hash of the username, so a shared
+// browser does not list who signed in there.
+let pinKeyValue = '';
+const pinKey = () => pinKeyValue;
+async function initPins() {
+  const u = me && (me.username || me.user);
+  pinKeyValue = '';
+  if (u && window.crypto && crypto.subtle) {
+    try {
+      const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(u)));
+      pinKeyValue = 'signalith-pins:' + [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) { /* no pins without a key */ }
+  }
+  renderPins();
+}
 function readPins() {
   const k = pinKey();
   if (!k) return [];
