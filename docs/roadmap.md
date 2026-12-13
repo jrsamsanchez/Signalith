@@ -10,9 +10,9 @@ Signalith aims to be a complete, general-purpose open-source SIEM: collect event
 the systems you run, find the attacks in them, and help you respond. It is a personal
 project built in the open, so this page has no dates.
 
-**Where we are.** Signalith already does a lot (see [Done](#done)), but it is young: no
-install outside the maintainer's lab has run it for long, and one person reviews every
-change. Until 1.0, the work goes into making what exists correct, easy to keep running
+**Where we are.** Signalith already does a lot (see [Done](#done)), but it is young: it
+has not been independently audited, no install outside the maintainer's lab has run it
+for long, and one person reviews every change. Until 1.0, the work goes into making what exists correct, easy to keep running
 and proven, not into adding more. Version 1.0 comes when every line of the
 [1.0 checklist](#next) is ticked.
 
@@ -26,17 +26,12 @@ Ideas and requests are welcome as
     Splunk's answers where the two should agree.
 
 **Easy to keep running**
-:   A wipe-and-restore backup test in CI for Docker, Linux and Windows, upgrade tests from
-    every release of the past 90 days, and a written promise of what keeps working
-    after 1.0.
+:   A wipe-and-restore backup test in CI for Docker, Linux and Windows, and upgrade tests from
+    every release of the past 90 days.
 
-**Proof**
-:   Installs outside the lab running for 30 days, and a published false-positive rate
-    for the starter rule set on a real network.
-
-**The next release**
-:   Finished and waiting for the next release: one-step OpenVAS on servers installed from
-    the Linux packages (see [Vulnerabilities](vulnerabilities.md)).
+**A new look**
+:   The Instrument look on every screen, with the docs, website screenshots and videos,
+    and the Signalith Fundamentals course and final updated to match.
 
 ## Next: the 1.0 checklist <span class="sg-pill sg-pill--next">Planned</span> { #next data-toc-label="Next: 1.0" }
 
@@ -45,38 +40,34 @@ command.
 
 **Trust**
 
-- [ ] An outside security review of the main attack surface, its report published, and
-  every high and critical finding fixed and retested.
+- [ ] The AI-assisted security reviews published (see [Built with AI](built-with-ai.md)
+  and the [December 2026 review](security-review-2026-12.md)),
+  every high and critical finding fixed and retested, and the docs saying plainly that
+  Signalith has not been independently audited. An independent audit comes after 1.0.
+- [ ] A final AI-assisted review of the finished 1.0 code with Claude Mythos 5.2, and
+  every fix it calls for in before the release.
 - [x] The [OpenSSF Best Practices](https://www.bestpractices.dev/projects/15694) silver
   badge.
-- [ ] A code-signed Windows installer and agent (see the
-  [code signing policy](code-signing.md)).
-- [ ] A second person who reviews and merges changes, at least to detection content.
 
 **Proof**
 
 - [x] A seven-day lab run, at small-team size and with three servers, that loses no
   accepted event, raises no late detection, and keeps disk and memory flat.
-- [ ] Five installs outside the lab running for 30 days, two of them with real Windows
-  computers, listed by name with their permission.
-- [ ] A published false-positive rate for the starter rule set on one real network, low
-  enough for one analyst to work through.
 
 **Easy to keep running**
 
-- [ ] Backup and restore for Docker, Linux and Windows, with a wipe-and-restore test in CI.
+- [x] Backup and restore for Docker, Linux and Windows, with a wipe-and-restore test in CI.
 - [ ] Upgrades from every release of the past 90 days tested in CI.
-- [ ] A written promise of what settings, API and query language keep working after 1.0.
+- [x] A written promise of what settings, API and query language keep working after 1.0:
+  the [stability promise](stability.md).
 
 **Easy to use**
 
-- [ ] Five people other than the maintainer get their first finding from their own
-  Windows computer within 30 minutes of opening [Getting started](getting-started.md).
-- [ ] A README that fits on two screens, with upgrade notes in these docs.
-
-**Releases**
-
-- [ ] Two releases in a row on a fixed two-week schedule, with no emergency patch.
+- [ ] The Instrument look on every screen of the web app.
+- [ ] The docs, website screenshots and videos, and the Signalith Fundamentals course and
+  final updated to match the new look.
+- [x] A README that fits on two screens, with upgrade notes in these docs
+  ([Upgrading](upgrading.md)).
 
 ## Not being added before 1.0 { #freeze }
 
@@ -93,6 +84,18 @@ land, and community contributions in these areas are welcome.
 ## Later <span class="sg-pill sg-pill--later">Exploring</span> { #later data-toc-label="Later" }
 
 **After 1.0**
+:   An independent security audit by people outside the project, a second person who
+    reviews and merges changes, the maintainer's own install running for 30 days with
+    real Windows computers, and first-time users timed from opening
+    [Getting started](getting-started.md) to their first finding. Signalith never
+    reports installs, so the
+    [I run Signalith](https://github.com/jrsamsanchez/Signalith/blob/main/ADOPTERS.md)
+    list, where anyone running it can add themselves, is the only count. Also a
+    code-signed Windows installer and agent (see the [code signing policy](code-signing.md)),
+    a published false-positive rate for the starter rule set on a real network, and
+    releases on a fixed two-week schedule.
+
+**Features after 1.0**
 :   Mutual TLS for senders, per-tenant quotas and tenant removal, permissions on saved
     objects, an allow-list for outbound connections, OCSF export, and filtering events
     before they are stored.
@@ -117,6 +120,27 @@ These are outside what Signalith is for:
 ## Done <span class="sg-pill sg-pill--done">Available</span> { #done data-toc-label="Done" }
 
 Everything below is in Signalith now.
+
+**Released in 0.5.0**
+
+- The fixes from the [December 2026 security review](security-review-2026-12.md): firmer
+  limits on searches, dashboards, notebooks and intake, osquery results checked before they
+  are read, detections that no longer skip older matches, tenant switching only with an
+  admin's grant, and audited command-line actions. Search answers checked against Splunk's
+  documented examples, a [stability promise](stability.md) and an Upgrading page.
+
+**Released in 0.4.9**
+
+- Go 1.26.12. The Docker quick start's OpenVAS add-on installs again: it follows
+  Greenbone's image tags, and the scanners trust only Greenbone's Community Feed signing
+  key, picked by its fingerprint. Course learners who lost their badge mail can have the
+  same badge mailed again from the final page.
+
+**Released in 0.4.8**
+
+- Course sign-up server updates that finish instead of hanging, and **Check for updates
+  now** on its owner page. The Docker quick start's OpenVAS add-on starts again (it had
+  pinned Greenbone feed images that Greenbone deletes after a day).
 
 **Released in 0.4.7**
 

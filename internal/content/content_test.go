@@ -361,3 +361,61 @@ func TestUnreadableRevocationListRefusesUpdates(t *testing.T) {
 		t.Fatal("an update is in use")
 	}
 }
+
+// PLAT-02: a link planted where the bundle or its signature is kept is
+// replaced, not written through.
+func TestSaveReplacesPlantedLinks(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "content")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{bundleFile, sigFile} {
+		if err := os.Symlink(victim, filepath.Join(dir, name)); err != nil {
+			t.Skip("no symbolic links here:", err)
+		}
+	}
+	if err := Save(dir, &Bundle{Data: []byte("bundle"), Signature: []byte("sig")}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Errorf("the link's target was written: %q", b)
+	}
+	for name, want := range map[string]string{bundleFile: "bundle", sigFile: "sig"} {
+		fi, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s is still a link: %v", name, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, name)); string(b) != want {
+			t.Errorf("%s = %q", name, b)
+		}
+	}
+}
+
+// PLAT-02: as root, neither the content folder nor its parent may be a
+// link; a link higher up is the system's own.
+func TestNoLinkedFolders(t *testing.T) {
+	base := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(base, "detections")); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+	if err := noLinkedFolders(filepath.Join(base, "detections", "content")); err == nil {
+		t.Error("a linked parent was accepted")
+	}
+	if err := os.MkdirAll(filepath.Join(elsewhere, "state", "detections"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, "state"), filepath.Join(base, "state")); err != nil {
+		t.Fatal(err)
+	}
+	if err := noLinkedFolders(filepath.Join(base, "state", "detections", "content")); err != nil {
+		t.Errorf("a link two folders up was refused: %v", err)
+	}
+	if err := noLinkedFolders(filepath.Join(base, "real", "content")); err != nil {
+		t.Errorf("a plain path was refused: %v", err)
+	}
+}

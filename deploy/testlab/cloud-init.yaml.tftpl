@@ -19,12 +19,20 @@ write_files:
     permissions: "0755"
     encoding: gz+b64
     content: ${setup}
-  # Keys only, for root as well.
+  # Keys only, for root as well; nothing forwarded or tunnelled; few
+  # tries and a short wait for each connection.
   - path: /etc/ssh/sshd_config.d/10-testlab.conf
     content: |
       PasswordAuthentication no
       KbdInteractiveAuthentication no
       PermitRootLogin prohibit-password
+      X11Forwarding no
+      AllowTcpForwarding no
+      AllowAgentForwarding no
+      AllowStreamLocalForwarding no
+      PermitTunnel no
+      MaxAuthTries 3
+      LoginGraceTime 30
   - path: /etc/systemd/system/testlab-setup.service
     content: |
       [Unit]

@@ -112,9 +112,10 @@ OpenVAS loads its tests for about 40 minutes the first time. **Settings > Scanne
 "still loading its feed" until then. Then edit a network on the **Vulnerabilities** page
 and turn on **Also scan with OpenVAS**.
 
-If the download stops with `not found` for an image such as `notus-data`, your copy of
-the add-on is from Signalith 0.4.6 or 0.4.7, which pinned Greenbone's daily feed images
-to versions Greenbone has since removed. Run `git pull`, then the command again. If
+If the download stops with `not found` for an image such as `notus-data` or `pg-gvm`,
+your copy of the add-on is from Signalith 0.4.6, 0.4.7 or 0.4.8, which pinned Greenbone's
+images to exact versions that Greenbone has since removed. Run `git pull`, then the
+command again. If
 `git pull` says you are not on a branch, you checked out a release tag: run
 `git checkout main` first.
 
@@ -128,12 +129,24 @@ A command with only the first file leaves OpenVAS out.
 
 How it is set up:
 
-- Greenbone's images come from Greenbone's own registry. They are open source (GPL and
-  AGPL), and Signalith does not copy or ship them. Greenbone's programs and the key
-  that signs its feed are pinned to the exact versions Signalith's OpenVAS check ran.
-  The feed of vulnerability tests is not pinned, because Greenbone publishes a new one
-  every day and removes the old ones. To get the newest tests, run the command above
-  with `pull` in place of `up -d`, then with `up -d` again.
+- Greenbone's images come from Greenbone's own registry over HTTPS. They are open source
+  (GPL and AGPL), and Signalith does not copy or ship them. They use the same tags as
+  Greenbone's own setup (`stable` for its programs, `latest` for its feed), not exact
+  versions: Greenbone replaces the images behind its tags often and removes the old
+  ones within days, so an exact version soon stops downloading. Signalith's CI checks
+  every week that each tag still downloads and scans with them. To get Greenbone's
+  newest programs and tests, run the command above with `pull` in place of `up -d`,
+  then with `up -d` again.
+- The scanner only accepts vulnerability tests signed by the keys in its keyring. Because
+  the images are not pinned, the keyring Greenbone ships (`gpg-data`) comes from
+  Greenbone's registry too, and it holds more than one key. So before the scanner starts,
+  `feed-key-check` (`deploy/docker/openvas/check-feed-key.sh`) builds the scanner's
+  keyring from it with only Greenbone's Community Feed integrity key, picked by its
+  fingerprint as Greenbone publishes it (`8AE4BE429B60A59B311C2E739823FAA60ED1E580`).
+  Without that key, the scanner does not start. This pins the feed's signing key; it
+  does not verify the registry itself. Greenbone's programs, including the one that runs
+  this check, and the other feed data (SCAP, CERT, report formats) are trusted as they
+  come from Greenbone's registry.
 - Greenbone runs on a Docker network of its own and publishes no port. Signalith reaches
   gvmd only through its socket, in a volume that only the two of them mount.
 - There is no `admin`/`admin` login. gvmd's feed owner, `admin`, gets a random password
@@ -279,7 +292,7 @@ same):
    ```
    The old one no longer works. People you added on the **Users** page keep theirs.
 4. Open **https**://localhost:9000 (old `http://` bookmarks are redirected) and sign in as
-   before: `admin` on an install made before 0.3.1, `signalithadmin` on a newer one. You are asked to choose your own password before anything else (an install
+   before: `admin` on an install made with 0.2.0 to 0.3.0, `signalithadmin` on a newer one. An install made with 0.1.0 kept no shared settings to hold the name `admin`, so after the upgrade it signs in as `signalithadmin`, with the same password. You are asked to choose your own password before anything else (an install
    that still uses the first password Signalith made is asked once, after any upgrade,
    however often it was used before). Trust the certificate as described in [HTTPS](https.md).
 5. Update the agents. Agents you set up before keep sending for now: on its first start

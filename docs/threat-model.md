@@ -9,7 +9,7 @@ environment, and to decide what to check before putting it on a network that mat
     Signalith has not had an independent security audit. It has one maintainer, and its
     code is reviewed with AI assistance before each change is merged (see
     [How it is reviewed](#how-it-is-reviewed)), but no second person approves changes and
-    no outside firm has looked at it yet. An outside review is planned. Until then, treat
+    no outside firm has looked at it yet. An independent audit is planned after 1.0. Until then, treat
     Signalith as you would any young security tool: run it on a network you control, keep
     it up to date, and report anything you find (see [SECURITY.md](https://github.com/jrsamsanchez/Signalith/blob/main/SECURITY.md)).
 

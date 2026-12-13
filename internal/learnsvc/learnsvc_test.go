@@ -91,9 +91,13 @@ func newRig(t *testing.T) *rig {
 // solve finds a proof-of-work solution, as the page does.
 func solve(t *testing.T, ch string) string {
 	t.Helper()
-	for i := 0; i < 1<<24; i++ {
+	bits := ChallengeBits
+	if parts := strings.Split(ch, "."); len(parts) == 4 {
+		bits, _ = strconv.Atoi(parts[2])
+	}
+	for i := 0; i < 1<<26; i++ {
 		s := strconv.Itoa(i)
-		if leadingZeroBits(sha256.Sum256([]byte(ch+":"+s))) >= ChallengeBits {
+		if leadingZeroBits(sha256.Sum256([]byte(ch+":"+s))) >= bits {
 			return s
 		}
 	}

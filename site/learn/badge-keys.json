@@ -1,3 +1,11 @@
 {
-  "keys": []
+  "keys": [
+    {
+      "kid": "23a344089410ea48",
+      "x": "U3gU4McWugboGqfNfade_5BTh91zjQ6wuprj1nCxTz8",
+      "status": "active",
+      "not_before": 1796999783,
+      "not_after": null
+    }
+  ]
 }

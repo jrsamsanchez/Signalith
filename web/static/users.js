@@ -322,6 +322,8 @@
     if (has('reset_password')) items.push({ icon: 'key-round', label: 'Reset password', run: () => openResetPassword(u) });
     if (has('reset_mfa')) items.push({ icon: 'shield-off', label: 'Reset two-step sign-in', run: () => resetMFA(u) });
     if (has('end_sessions')) items.push({ icon: 'log-out', label: 'Sign out everywhere', run: () => endUserSessions(u) });
+    if (has('tenants_on')) items.push({ icon: 'building-2', label: 'Let work in all tenants', run: () => setAllTenants(u, true) });
+    if (has('tenants_off')) items.push({ icon: 'lock', label: 'Default tenant only', run: () => setAllTenants(u, false) });
     const builtin = u.source === 'builtin';
     if (has('disable')) items.push({ icon: 'user-x', label: builtin ? 'Turn off' : 'Disable', run: () => setDisabled(u, true) });
     if (has('enable')) items.push({ icon: 'user-check', label: builtin ? 'Turn on' : 'Enable', run: () => setDisabled(u, false) });
@@ -600,6 +602,28 @@
     }
     toast(res.ended === 1 ? `${u.username} was signed out of one browser.` : `${u.username} was signed out of ${res.ended} browsers.`, null, { title: 'Signed out everywhere' });
     focusRow(u.username);
+  }
+
+  // setAllTenants lets a provider analyst work in every tenant, or takes
+  // it back (admins always may; analysts only with this grant).
+  async function setAllTenants(u, on) {
+    const ok = await caseConfirm({
+      title: on ? `Let ${u.username} work in all tenants?` : `Keep ${u.username} to the default tenant?`,
+      text: on
+        ? 'They can switch into any tenant and read and change its events, findings and cases. Each switch is in the audit log.'
+        : 'If they are working in another tenant now, they are moved back to the default tenant at their next click.',
+      confirm: on ? 'Let work in all tenants' : 'Default tenant only',
+    });
+    if (!ok) { focusRow(u.username); return; }
+    try {
+      await api('api/users/' + encodeURIComponent(u.username), { all_tenants: on }, 'PUT', ifMatch(u, usersShared()));
+    } catch (e) {
+      toastChangeFailed(u, e, 'Couldn’t change ' + u.username + '’s tenant access');
+      focusRow(u.username);
+      return;
+    }
+    toast(on ? `${u.username} can work in every tenant now.` : `${u.username} works in the default tenant only.`, null, { title: 'Tenant access changed' });
+    loadUsers({ quiet: true }).then(() => focusRow(u.username));
   }
 
   async function setDisabled(u, off) {

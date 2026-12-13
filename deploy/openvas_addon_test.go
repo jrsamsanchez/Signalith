@@ -6,6 +6,7 @@ package deploy
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,8 +113,9 @@ func TestOpenVASAddOn(t *testing.T) {
 		t.Error("greenbone.yml has no openvas_login_vol")
 	}
 	password := regexp.MustCompile(`(?i)password=`)
-	feedImage := regexp.MustCompile(`/(vulnerability-tests|notus-data|scap-data|cert-bund-data|dfn-cert-data|data-objects|report-formats):`)
-	pinned := regexp.MustCompile(`^[a-z0-9./-]+:[a-z0-9._-]+@sha256:[0-9a-f]{64}$`)
+	// Greenbone removes old digests within days, so its images follow
+	// their tags as in Greenbone's own compose file, never a digest.
+	tagged := regexp.MustCompile(`^registry\.community\.greenbone\.net/community/[a-z0-9-]+:(stable|latest)$`)
 	for name, s := range gb.Services {
 		if len(s.Ports) > 0 {
 			t.Errorf("%s publishes ports %v; Signalith reaches gvmd over its socket only", name, s.Ports)
@@ -121,19 +123,15 @@ func TestOpenVASAddOn(t *testing.T) {
 		if !strings.HasPrefix(s.Image, "registry.community.greenbone.net/community/") {
 			t.Errorf("%s: image %s is not Greenbone's", name, s.Image)
 		}
-		if feedImage.MatchString(s.Image) {
-			if s.Image != strings.SplitN(s.Image, "@", 2)[0] || !strings.HasSuffix(s.Image, ":latest") {
-				t.Errorf("%s: feed image %s must be :latest, not pinned: Greenbone removes old feed digests", name, s.Image)
-			}
-		} else if !pinned.MatchString(s.Image) {
-			t.Errorf("%s: image %s is not pinned as name:tag@sha256:<digest>", name, s.Image)
+		if !tagged.MatchString(s.Image) {
+			t.Errorf("%s: image %s must be Greenbone's :stable or :latest tag with no digest: Greenbone removes old digests", name, s.Image)
 		}
 		for _, e := range envList(t, s.Environment) {
 			if password.MatchString(e) {
 				t.Errorf("%s sets %s; passwords are made at run time, never written here", name, e)
 			}
 		}
-		if name == "openvas-login" {
+		if name == "openvas-login" || name == "feed-key-check" {
 			continue
 		}
 		if !strings.Contains(yamlString(s.Networks), "greenbone") {
@@ -161,6 +159,50 @@ func TestOpenVASAddOn(t *testing.T) {
 	}
 	if !strings.Contains(yamlString(gb.Services["gvmd"].DependsOn), "openvas-login") {
 		t.Error("gvmd does not wait for openvas-login")
+	}
+
+	// The scanners trust a keyring built from gpg-data's with only
+	// Greenbone's published feed key (F-GB1): the images are not pinned,
+	// so gpg-data's keyring comes from the same registry as the feed.
+	check, ok := gb.Services["feed-key-check"]
+	if !ok {
+		t.Fatal("greenbone.yml has no feed-key-check service")
+	}
+	if check.NetworkMode != "none" || strings.Join(check.CapDrop, ",") != "ALL" || strings.Join(check.CapAdd, ",") != "DAC_OVERRIDE,FOWNER" ||
+		!strings.Contains(strings.Join(check.SecurityOpt, ","), "no-new-privileges:true") {
+		t.Errorf("feed-key-check is not locked down: network %q, cap_drop %v, cap_add %v, security_opt %v",
+			check.NetworkMode, check.CapDrop, check.CapAdd, check.SecurityOpt)
+	}
+	for _, name := range []string{"openvasd", "ospd-openvas"} {
+		if !strings.Contains(yamlString(gb.Services[name].DependsOn), "feed-key-check") {
+			t.Errorf("%s does not wait for feed-key-check, so it may trust an unchecked keyring", name)
+		}
+	}
+	// gpg-data's own keyring is read only by the check; the scanners
+	// mount the checked one, read-only.
+	for name, s := range gb.Services {
+		for _, v := range s.Volumes {
+			if strings.HasPrefix(v, "gpg_data_vol:") && name != "gpg-data" && v != "gpg_data_vol:/signalith/gpg-data:ro" {
+				t.Errorf("%s mounts gpg-data's unchecked keyring (%s); the scanners use feed_key_vol", name, v)
+			}
+			if strings.HasPrefix(v, "feed_key_vol:") && name != "feed-key-check" && !strings.HasSuffix(v, ":ro") {
+				t.Errorf("%s mounts the checked feed keyring writable (%s)", name, v)
+			}
+		}
+	}
+	for _, name := range []string{"openvasd", "ospd-openvas"} {
+		if !slices.Contains(gb.Services[name].Volumes, "feed_key_vol:/etc/openvas/gnupg:ro") {
+			t.Errorf("%s does not use the checked feed keyring", name)
+		}
+	}
+	key, err := os.ReadFile("docker/openvas/check-feed-key.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Greenbone's published fingerprint; see the source cited in the script.
+	// Windows checkouts may have CRLF line ends.
+	if !strings.Contains(strings.ReplaceAll(string(key), "\r\n", "\n"), "\nFEED_KEY=8AE4BE429B60A59B311C2E739823FAA60ED1E580\n") {
+		t.Error("check-feed-key.sh does not pin Greenbone's Community Feed integrity key")
 	}
 
 	// No password on a command line, and the file goes to Signalith's
@@ -210,7 +252,7 @@ func TestOpenVASLinuxSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"greenbone.yml", "openvas-login.sh", "start-gvmd.sh", "setup.sh"} {
+	for _, f := range []string{"greenbone.yml", "openvas-login.sh", "start-gvmd.sh", "check-feed-key.sh", "setup.sh"} {
 		if !strings.Contains(string(nfpm), "dst: /usr/share/signalith/openvas/"+f) {
 			t.Errorf("the packages do not install %s", f)
 		}

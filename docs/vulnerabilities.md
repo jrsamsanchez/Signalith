@@ -295,9 +295,9 @@ login and password made for Signalith that nobody needs to see. Then wait for it
 turn on **Also scan with OpenVAS** for a network. [Adding OpenVAS for deeper
 scans](docker.md#adding-openvas-for-deeper-scans) has the details.
 
-**On a server installed from the Linux packages, it is one step too** (from the release
-after 0.4.7), once Docker (with
-its Compose plugin) is installed there:
+**On a server installed from the Linux packages, it is one step too** (0.4.9 or later; in
+0.4.8 it stops with `not found` because its Greenbone images were pinned to versions
+Greenbone has since removed), once Docker (with its Compose plugin) is installed there:
 
 ```sh
 sudo sh /usr/share/signalith/openvas/setup.sh
@@ -305,9 +305,16 @@ sudo sh /usr/share/signalith/openvas/setup.sh
 
 It runs the same Greenbone containers as the Docker add-on, makes Signalith's login the
 same way, and tells the Signalith service where to find them (a systemd drop-in,
-`signalith.service.d/openvas.conf`). Run it again after updating Signalith to move to the
-Greenbone versions that release pins, and `setup.sh -remove` takes OpenVAS away again.
-From a checkout of the code it is `sudo sh deploy/linux/openvas-setup.sh`.
+`signalith.service.d/openvas.conf`). It records the exact image of each Greenbone tag in
+`/var/lib/signalith-openvas/images.lock`. A later run that finds Greenbone has published
+different images lists them and stops before starting any; run `setup.sh -update` to move
+to them. `setup.sh -remove` takes OpenVAS away again.
+From a checkout of the code it is `sudo sh deploy/linux/openvas-setup.sh`. On Rocky Linux,
+RHEL and other systems with SELinux, Docker Engine from Docker's own repository does not
+turn on its SELinux support by default, so SELinux does not confine the containers even
+when it is enforcing. If you have turned it on (`"selinux-enabled": true`
+in `/etc/docker/daemon.json`), the containers may be refused access to
+`/var/lib/signalith-openvas`.
 
 Elsewhere, set it up by hand as below. Greenbone runs only on Linux, so a Windows server cannot run OpenVAS
 itself: give that network to a Linux scanning server

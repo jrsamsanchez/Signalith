@@ -592,7 +592,7 @@ certificate, and turn off **Skip certificate check**
 **Looks at:** **Sign out after** (`auth.session_timeout`, 1 hour by default): how
 long a sign-in lasts without use, and **Sign in again after** (`auth.session_max_age`,
 24 hours by default): how long any sign-in lasts. An open tab's own refreshes (the
-Health card, dashboards and other timers) don't count as use, so a tab left unattended
+health dot, dashboards and other timers) don't count as use, so a tab left unattended
 still signs out. **Keep me signed in** is offered only when **Offer Keep me signed in**
 (`auth.keep_signed_in`) is on, which it is not by default from 0.4.3. Someone who ticks
 it isn't signed out for being idle, but is still signed out once **Sign in again after**

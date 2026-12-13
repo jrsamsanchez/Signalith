@@ -215,6 +215,13 @@
     const result = (text, kind) => { show('f-result', true); $('f-result-text').textContent = text; $('f-result-text').className = 'result' + (kind ? ' is-' + kind : ''); };
     const badgeView = () => {
       show('f-attempt', false); show('f-ready', false);
+      if (att.badge_issued) {
+        if (att.reissue && att.badge_open) { show('f-again', true); return; }
+        result(att.reissue
+          ? 'You passed, and your badge was mailed. Badges are not being sent right now; to have it mailed again, come back later with a new link from this page.'
+          : 'You passed, and your badge was mailed to your address.', 'ok');
+        return;
+      }
       if (att.badge_open) { show('f-badge', true); return; }
       result('You passed. Badges are not being issued right now; your pass is kept. Come back later with a new link from this page to get your badge.', 'ok');
     };
@@ -335,6 +342,13 @@
       show('f-badge', false);
       result('Your badge is on its way to your address, as a link and as the attached file badge.jws. We do not keep the name, so keep that mail.', 'ok');
     }));
+    $('f-reissue').addEventListener('click', () => busy($('f-reissue'), async () => {
+      const name = $('f-again-name').value.trim();
+      if (!name) throw new Error('Type your name as it is on the badge.');
+      await call('/v1/badge/reissue', body({ name }));
+      show('f-again', false);
+      result('Your badge is on its way to your address again, as a link and as the attached file badge.jws.', 'ok');
+    }));
   }
 
   // ---- pages ----
@@ -438,8 +452,18 @@
       }));
     },
     async owner() {
+      // actionPurpose binds the passkey check to what the action acts on
+      // (which badge, which recipient), as the server checks it.
+      const actionPurpose = async (action, extra) => {
+        const text = ['earlier_badges', 'hash', 'id', 'password', 'recipient']
+          .filter((k) => extra && extra[k] !== undefined && extra[k] !== null)
+          .map((k) => `${k}=${String(extra[k])}\n`).join('');
+        if (!text) return 'action:' + action;
+        const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+        return 'action:' + action + ':' + Array.from(sum.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+      };
       const act = async (action, extra) => {
-        const a = await assertion('action:' + action);
+        const a = await assertion(await actionPurpose(action, extra));
         return call('/v1/owner/action', Object.assign({ action }, a, extra || {}));
       };
       let status = null;

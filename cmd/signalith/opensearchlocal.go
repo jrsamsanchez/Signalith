@@ -35,6 +35,8 @@ const opensearchUsage = `usage:
   signalith opensearch status                show what is installed
   signalith opensearch adopt -c CONFIG       on an upgrade: install it when CONFIG's OpenSearch was never set up
   signalith opensearch snapshot-role on|off  give Signalith the role scheduled snapshots need, or take it away
+  signalith opensearch snapshot create [NAME] | list | restore NAME | delete NAME
+                                             take, list, restore or delete snapshots of Signalith's indices
   signalith opensearch audit-retention DAYS  keep the audit records DAYS days (0: forever), then OpenSearch deletes them
 
 The Windows installer runs these; on Linux, run them as root after
@@ -50,12 +52,22 @@ CONFIG still has the address older installers wrote (plain http on this
 computer, port 9200, no sign-in) and nothing answers there. On Linux,
 install also sets Signalith to use it. snapshot-role on gives Signalith's
 certificates the signalith_snapshots role, which lets it take and delete
-snapshots, for scheduled snapshots (docs/backup.md); off takes it away.
+snapshots, for scheduled snapshots (docs/backup.md), and registers the
+snapshots folder as the repository "signalith"; off takes the role away.
+snapshot keeps snapshots of Signalith's indices in that folder
+(` + "`signalith opensearch snapshot`" + ` alone explains it).
 Install and upgrade also store this version's roles (roles.yml and
 roles_mapping.yml) and make the audit retention policy, 400 days, if
 there is none: neither of Signalith's logins may delete audit records,
 so OpenSearch does (docs/audit.md). audit-retention changes it.
 `
+
+// settingsCurrent says whether opensearch.yml is the one this Signalith
+// writes for port.
+func settingsCurrent(l oslocal.Layout, port int) bool {
+	b, err := os.ReadFile(filepath.Join(l.Config(), "opensearch.yml"))
+	return err == nil && string(b) == oslocal.Settings(l, port)
+}
 
 // localOpenSearch is what installing OpenSearch needs from the system.
 type localOpenSearch interface {
@@ -137,7 +149,22 @@ func cmdOpenSearch(args []string) error {
 		if err != nil {
 			return err
 		}
-		return setSnapshotRole(os.Stdout, admin, st.URL(), fs.Arg(0) == "on")
+		if err := setSnapshotRole(os.Stdout, admin, st.URL(), fs.Arg(0) == "on"); err != nil || fs.Arg(0) == "off" {
+			return err
+		}
+		// The snapshots folder, as the repository scheduled snapshots use
+		// by default.
+		local := localAdmin(l, st.Port)
+		defer local.CloseIdleConnections()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := registerSnapshots(ctx, local, l); err != nil {
+			return err
+		}
+		fmt.Printf("The snapshots folder %s is registered as the repository %q.\n", l.Snapshots(), oslocal.SnapshotRepository)
+		return nil
+	case "snapshot":
+		return cmdOpenSearchSnapshot(os.Stdout, l, fs.Args(), installPrefix, *path)
 	case "audit-retention":
 		days, err := strconv.Atoi(fs.Arg(0))
 		if fs.NArg() != 1 || err != nil || days < 0 || days > retention.MaxKeepDays {
@@ -334,7 +361,10 @@ func installOpenSearchFrom(ctx context.Context, out io.Writer, sys localOpenSear
 		version = st.Version
 	}
 	home := l.VersionHome(version)
-	if !fresh && st.Version == version && chosen == kept && sys.exists() {
+	// opensearch.yml as this Signalith writes it: an upgrade of Signalith
+	// that changes it (such as path.repo, added for snapshots) writes it
+	// and the service again.
+	if !fresh && st.Version == version && chosen == kept && sys.exists() && settingsCurrent(l, st.Port) {
 		if _, err := os.Stat(filepath.Join(home, "bin")); err == nil {
 			fmt.Fprintf(out, "OpenSearch %s is installed; checking it runs.\n", version)
 			// An upgrade of Signalith alone may bring certificates it

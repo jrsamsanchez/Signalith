@@ -173,8 +173,11 @@ func TestTouchesLearnsvc(t *testing.T) {
 // helperFS points every helper path into a temporary folder and records
 // the system commands instead of running them.
 type helperFS struct {
-	dir  string
-	cmds []string
+	dir      string
+	cmds     []string
+	updating bool // what updateRunning answers
+	// earlierBoot is what markFromEarlierBoot answers.
+	earlierBoot bool
 }
 
 func newHelperFS(t *testing.T) *helperFS {
@@ -189,12 +192,12 @@ func newHelperFS(t *testing.T) *helperFS {
 	for i, p := range saved {
 		old[i] = *p
 	}
-	oldRun, oldEuid := run, geteuid
+	oldRun, oldEuid, oldUpdating, oldEarlier := run, geteuid, updateRunning, markFromEarlierBoot
 	t.Cleanup(func() {
 		for i, p := range saved {
 			*p = old[i]
 		}
-		run, geteuid = oldRun, oldEuid
+		run, geteuid, updateRunning, markFromEarlierBoot = oldRun, oldEuid, oldUpdating, oldEarlier
 	})
 	stateDir = filepath.Join(h.dir, "state")
 	binPath = filepath.Join(h.dir, "bin", "learnsvc")
@@ -211,6 +214,8 @@ func newHelperFS(t *testing.T) *helperFS {
 		h.cmds = append(h.cmds, name+" "+strings.Join(args, " "))
 		return nil
 	}
+	updateRunning = func() bool { return h.updating }
+	markFromEarlierBoot = func() bool { return h.earlierBoot }
 	return h
 }
 
@@ -260,6 +265,11 @@ func TestInterruptedUpdateIsRolledBackAtBoot(t *testing.T) {
 	if n := h.read(t, filepath.Join(stateDir, "helper-note")); !strings.Contains(n, "v0.4.7 was interrupted and was rolled back to v0.4.6") {
 		t.Fatalf("note = %q", n)
 	}
+	// The service waits for the recover step, so the step itself never
+	// asks systemd to start or stop it: that would wait forever.
+	if len(h.cmds) != 0 {
+		t.Fatalf("recover ran commands: %v", h.cmds)
+	}
 	// With nothing pending, recover only clears a stale hold.
 	writeOwned(state, holdName, nil)
 	if err := helperRecover(); err != nil {
@@ -267,6 +277,62 @@ func TestInterruptedUpdateIsRolledBackAtBoot(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(stateDir, holdName)); err == nil {
 		t.Fatal("a stale hold was kept")
+	}
+}
+
+// During an update the helper starts the new version itself, and the
+// service pulls the recover step in at that start. The step must then
+// leave everything to the helper: no rollback under it, no systemd calls.
+func TestRecoverLeavesARunningUpdateAlone(t *testing.T) {
+	h := newHelperFS(t)
+	os.WriteFile(binPath, []byte("old binary"), 0o755)
+	os.WriteFile(filepath.Join(stateDir, "learn.db"), []byte("old db"), 0o600)
+	state, err := openState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	if err := saveForRollback(state, "v0.4.6", "v0.4.7"); err != nil {
+		t.Fatal(err)
+	}
+	writeOwned(state, holdName, nil)
+	os.WriteFile(binPath, []byte("new binary"), 0o755)
+	h.updating = true
+	if err := helperRecover(); err != nil {
+		t.Fatal(err)
+	}
+	if h.read(t, binPath) != "new binary" {
+		t.Fatal("recover rolled back an update the helper is still checking")
+	}
+	for _, kept := range []string{filepath.Join(rollbackDir, "pending"), filepath.Join(rollbackDir, "learnsvc"), filepath.Join(stateDir, holdName)} {
+		if _, err := os.Lstat(kept); err != nil {
+			t.Errorf("%s removed during an update: %v", kept, err)
+		}
+	}
+	if len(h.cmds) != 0 {
+		t.Fatalf("recover ran commands during an update: %v", h.cmds)
+	}
+	// A mark from before a reboot is an interrupted update even while the
+	// helper runs for something else.
+	h.earlierBoot = true
+	if err := helperRecover(); err != nil {
+		t.Fatal(err)
+	}
+	if h.read(t, binPath) != "old binary" {
+		t.Fatal("an update cut short by a reboot was not rolled back")
+	}
+	// Once the helper is gone (it crashed), the next start rolls back.
+	if err := saveForRollback(state, "v0.4.6", "v0.4.7"); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(binPath, []byte("new binary"), 0o755)
+	h.earlierBoot = false
+	h.updating = false
+	if err := helperRecover(); err != nil {
+		t.Fatal(err)
+	}
+	if h.read(t, binPath) != "old binary" {
+		t.Fatal("an update the helper abandoned was not rolled back")
 	}
 }
 
@@ -478,5 +544,28 @@ func TestUpdateRequestKind(t *testing.T) {
 		if got != want || (want == "") != (err != nil) {
 			t.Errorf("updateRequestKind(%q) = %q, %v; want %q", body, got, err, want)
 		}
+	}
+}
+
+// A mark written now is from this boot; one dated before the boot time is
+// from an earlier boot.
+func TestMarkFromEarlierBoot(t *testing.T) {
+	newHelperFS(t)
+	markFromEarlierBoot = defaultMarkFromEarlierBoot
+	if _, err := os.Stat("/proc/stat"); err != nil {
+		t.Skip("no /proc/stat")
+	}
+	p := filepath.Join(rollbackDir, "pending")
+	if markFromEarlierBoot() {
+		t.Fatal("no mark counted as an earlier boot's")
+	}
+	os.WriteFile(p, []byte("v0.4.6 v0.4.7\n"), 0o600)
+	if markFromEarlierBoot() {
+		t.Fatal("a mark written now counted as an earlier boot's")
+	}
+	old := time.Unix(86400, 0)
+	os.Chtimes(p, old, old)
+	if !markFromEarlierBoot() {
+		t.Fatal("a mark from 1970 counted as this boot's")
 	}
 }

@@ -14,3 +14,7 @@ __pycache__/
 # The badge lists, written at deploy time by .github/scripts/learn-lists.py
 site/learn/issued.json
 site/learn/revoked.json
+tools/site-media/.state.json
+tools/site-media/.state.totp
+tools/site-media/out/
+tools/site-media/signalith-ca.pem

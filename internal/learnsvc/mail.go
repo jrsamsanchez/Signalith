@@ -369,7 +369,7 @@ func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed 
 		return Message{}, err
 	}
 	typedAt := "/start/"
-	if kind == "final" || kind == "badge" {
+	if kind == "final" || kind == "badge" || kind == "badge-again" {
 		typedAt = "/final/"
 	}
 	leave := "\n\n--\nYou get this because this address was typed at " + m.BaseURL + typedAt + ".\n" +
@@ -396,8 +396,18 @@ func (m *Mailer) compose(ctx context.Context, kind string, addrID int64, sealed 
 			Body: "You passed the Signalith Fundamentals final. Here is your completion badge:\n\n" +
 				BadgeLinkBase + p.Badge + "\n\n" +
 				"The same badge is attached as badge.jws. Anyone can check it on the page the link opens; nothing is sent to us but its fingerprint.\n\n" +
-				"We do not keep the name you typed, so keep this mail: it is your copy of the badge. " +
+				"We do not keep the name you typed, so keep this mail: it is your copy of the badge. If you lose it, the final page can mail the same badge again when you type the name exactly as it is on the badge. " +
 				"The badge says that an attempt tied to this address passed. It is a completion badge, not a certification of identity." + leave,
+			Attach: []byte(p.Badge), AttachName: "badge.jws", AttachType: "application/jose"}, nil
+	case "badge-again":
+		if p.Badge == "" {
+			return Message{}, PermanentError{errors.New("badge mail without a badge")}
+		}
+		return Message{To: to, Subject: "Your Signalith Fundamentals completion badge, again",
+			Body: "You asked on the final page for your completion badge again. Here it is, the same badge as before:\n\n" +
+				BadgeLinkBase + p.Badge + "\n\n" +
+				"The same badge is attached as badge.jws. Anyone can check it on the page the link opens; nothing is sent to us but its fingerprint.\n\n" +
+				"If you did not ask for this, someone opened a link we mailed to this address; nothing else was changed." + leave,
 			Attach: []byte(p.Badge), AttachName: "badge.jws", AttachType: "application/jose"}, nil
 	case "leave":
 		return Message{To: to, Subject: "Your Signalith Fundamentals data",

@@ -93,6 +93,14 @@ func (s *Server) finalRoutes(mux *http.ServeMux) {
 		err := f.IssueBadge(r.Context(), str(in, "session"), str(in, "attempt"), name, network(r))
 		return map[string]any{"result": "mailed"}, err
 	}))
+	mux.HandleFunc("POST /v1/badge/reissue", s.apiMax(badgeBodyMax, func(r *http.Request, in map[string]any) (any, error) {
+		if !s.limits.allow("final", network(r), 30, time.Minute) {
+			return nil, ErrBusy
+		}
+		name, _ := in["name"].(string)
+		err := f.ReissueBadge(r.Context(), str(in, "session"), str(in, "attempt"), name, network(r))
+		return map[string]any{"result": "mailed"}, err
+	}))
 	// The verify page on signalith.io asks this one route from its own
 	// origin, so only it carries CORS, and only for that origin (D5).
 	mux.HandleFunc("GET /v1/lists/check", func(w http.ResponseWriter, r *http.Request) {

@@ -74,7 +74,7 @@ known limits: [docs/threat-model.md](docs/threat-model.md).
 
 ## Independent review
 
-Signalith has not had an independent security audit yet. One is planned.
+Signalith has not had an independent security audit yet. One is planned after 1.0.
 
 It has one maintainer, and most of its code is written with an AI coding
 assistant (Claude Code). Security-sensitive changes get a security review before

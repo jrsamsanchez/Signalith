@@ -47,7 +47,7 @@ func newTenantServer(t *testing.T) (*Server, func(method, path, body, user strin
 		for _, u := range []users.NewUser{
 			{Username: "ada", Role: users.Admin, Tenant: "acme"},
 			{Username: "otto", Role: users.Admin, Tenant: "off"},
-			{Username: "pat", Role: users.Analyst},
+			{Username: "pat", Role: users.Analyst, AllTenants: true},
 		} {
 			u.Password = "role-password-long"
 			if _, err := s.Users.Create(context.Background(), u); err != nil {
@@ -121,7 +121,7 @@ func TestProviderSwitchesTenants(t *testing.T) {
 		reg.Add("acme", "Acme", "test", time.Now())
 		s.Tenants = reg
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, AllTenants: true, Password: "role-password-long"})
 		s.Users.Create(context.Background(), users.NewUser{Username: "ada", Role: users.Admin, Tenant: "acme", Password: "role-password-long"})
 	})
 	_ = srv
@@ -194,7 +194,7 @@ func TestSwitchedTenantTurnedOff(t *testing.T) {
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Tenants, s.TenantRuntime = reg, &fakeTenantRuntime{}
 		s.Users = users.NewMemory()
-		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
+		s.Users.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, AllTenants: true, Password: "role-password-long"})
 	})
 	_, _, cookie := login(t, ts, "pat", "role-password-long")
 	if code, _, _ := call(t, ts, "POST", "/api/tenants/switch", `{"tenant":"acme"}`, "", "", cookie); code != 200 {
@@ -221,7 +221,7 @@ func TestSwitchedTenantRoleLowered(t *testing.T) {
 	reg, _ := tenants.Open(tenants.File(t.TempDir()))
 	reg.Add("acme", "Acme", "test", time.Now())
 	store := users.NewMemory()
-	store.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, Password: "role-password-long"})
+	store.Create(context.Background(), users.NewUser{Username: "pat", Role: users.Analyst, AllTenants: true, Password: "role-password-long"})
 	ts, _ := newTestServerWith(t, func(s *Server) {
 		s.Tenants = reg
 		s.TenantRuntime = &fakeTenantRuntime{}
@@ -462,7 +462,7 @@ func TestTenantRequestsReachOnlyTheirData(t *testing.T) {
 	store := users.NewMemory()
 	for _, u := range []users.NewUser{
 		{Username: "ada", Role: users.Analyst, Tenant: "acme"},
-		{Username: "pat", Role: users.Analyst},
+		{Username: "pat", Role: users.Analyst, AllTenants: true},
 	} {
 		u.Password = "role-password-long"
 		store.Create(context.Background(), u)

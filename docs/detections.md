@@ -150,6 +150,23 @@ Rules of thumb:
   goes on and says so: the detection shows **Partial**, findings it raised carry a note
   that their search left data out, the Health page lists it for a day, and the
   **Detections miss data** audit alert goes out.
+- **Many matches.** A detection that looks at single events (a search with no commands
+  after it) reads its newest 100 matches at a time. When more matched, it reads on, up
+  to 20 more searches: first leaving out the hosts or other groups (its `throttle`
+  fields) it has already seen, so a flood from one source cannot hide another source's
+  event, then paging through the rest. If matches are still unread after that, the run
+  is **Partial** as above and its note says how many it read. Paging orders events by
+  time only, so among many events with the same time one at the edge of a page can
+  be read twice or not at all; the run then counts the different events it read
+  against those that matched and is **Partial** if any are missing.
+- **Finding cap.** One run raises at most `detections.max_findings_per_run` findings
+  (100 by default). They are taken host by host
+  (the first `throttle` field): each host's first finding comes before any host's
+  second, so one noisy host cannot use the cap up. A run the cap cut is **Partial**,
+  and its note says how many groups were not checked and names some of them. A sender
+  that can name any host can still use the cap up with 100 or more host names in one
+  run; the run then shows **Partial**, and the hosts not checked are found by searching
+  the rule's query over that time.
 - **New, turned on again, or rescheduled.** A new detection, one turned back on, and
   one whose `schedule` changed start at their next scheduled time; they do not make up
   the time before it. Changing only the query or `lookback` keeps the place in the

@@ -29,8 +29,13 @@ Console.
 - **Abuse limits.** Each sign-up needs a small proof-of-work from the browser. One
   address gets at most one mail an hour and three a day, and nothing after three
   unconfirmed mails; limits per mail domain and per network, and a daily total,
-  stop floods. Limits that say something about an address are silent, so the
-  form never tells anyone whether an address is signed up.
+  stop floods. Each network, and each mail domain from one network, gets a share
+  of 60 mails a day (enough for a class behind one address), a mail domain as a
+  whole 150, and the last part of the daily total is kept for networks new that day
+  and for final-exam links. The proof-of-work grows as the day's mails fill. The
+  owner gets a mail naming the source when one uses its share. Limits that say
+  something about an address are silent, so the form never tells anyone whether an
+  address is signed up.
 - **The owner.** The owner page opens only with a passkey. Two are required, one of
   them a hardware security key; the hardware key is also needed to add or remove a
   passkey, change the mail password, make a new backup key or install an update.
@@ -124,6 +129,18 @@ shows "Final exam: coming soon" until the badge key is in the site's keys file.
   of tries), the badge moves to the revoked list (the published issued list only
   grows), the pass may ask for a badge again from the final page, and the owner gets
   an alert.
+- **A lost badge.** The pass keeps its badge's random id and issue time, sealed with
+  the data key on the attempt (so they go when the address does), and never the
+  name. A learner who lost the mail asks for a final link, and the final page offers
+  **Mail my badge again**: the name typed there, with the kept id and time, rebuilds
+  the payload, and only if it hashes to a badge on the issued list that is not
+  revoked is that same badge signed and mailed again. Another name gets nothing, and
+  nothing new is listed. Asks are limited to 5 a day per pass, wrong names included.
+  Names are easy to guess, so someone holding both the database and its data key
+  can test name guesses for an address against the issued list.
+  A badge signed before the current key cannot be mailed again from the page (the
+  badge page accepts a badge only inside its key's window); nor can a badge from
+  before this feature, or a revoked one.
 - **Checking a badge.** The badge page asks
   `https://learn.signalith.io/v1/lists/check?h=<hash>`, which answers `issued`,
   `revoked`, `unknown` (not issued by us) or `unavailable` (the page says it could not
