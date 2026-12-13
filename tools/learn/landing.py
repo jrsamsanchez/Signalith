@@ -173,7 +173,7 @@ def build():
       <li>{icon("i-check")}<div><b>Different each attempt.</b> The scenario is built for each attempt, so last week&rsquo;s answers are no help.</div></li>
       <li>{icon("i-check")}<div><b>Signed and checkable.</b> {CHECK_NOTE}</div></li>
       <li>{icon("i-check")}<div><b>An e-mail address, verified.</b> Starting the course {ASKS} for one, confirmed with a link. It is what lets you take the final, limits retries, and is where the badge is sent. {OPEN_NOTE} The badge also carries the name you type. Nothing else, and no sign-up agreement.</div></li>
-      <li>{icon("i-check")}<div><b>Honest about what it proves.</b> That an attempt tied to a verified e-mail address passed the final, not who sat it. The final&rsquo;s events are on your own machine, so it is a completion badge, not proof against a determined cheat. When Signalith reaches 1.0, the final grows into a certification exam.</div></li>
+      <li>{icon("i-check")}<div><b>Honest about what it proves.</b> That an attempt tied to a verified e-mail address passed the final, not who sat it. The final&rsquo;s events are on your own machine, so it is a completion badge, not proof against a determined cheat. A certification exam is planned after 1.0.</div></li>
     </ul>
   </div>
 </section>
@@ -191,7 +191,7 @@ def build():
       <details><summary>Can I use the live demo instead of installing?</summary><p>For looking around, yes: the <a href="https://demo.signalith.io">live demo</a> has the same sample data and needs no install. The labs need an admin account on your own Signalith, so the course is done on an install of your own.</p></details>
       <details><summary>How hard is it?</summary><p>Hard enough to be worth it. Module 1 is the gentlest. The labs ask you to use what the lessons taught on things they did not show you, the parser suggestion in module 2 is wrong on purpose, and a knowledge check says only whether you passed, reshuffling its options after a miss. Expect to get things wrong and go back.</p></details>
       <details><summary>What does it not cover?</summary><p>It is a fundamentals course. It touches dashboards, notifications and the incident lifecycle without going deep, and leaves out sizing and scaling, several servers sharing one OpenSearch, single sign-on and directory setup, compliance reporting, writing playbooks, and the network sensor. The <a href="../docs/">documentation</a> covers each.</p></details>
-      <details><summary>Is this a certification?</summary><p>Not yet. Signalith is still before version 1.0, so the badge will say you passed the course&rsquo;s practical final. When Signalith reaches 1.0, the final grows into a certification exam.</p></details>
+      <details><summary>Is this a certification?</summary><p>Not yet. The badge is a completion badge: it says you passed the course&rsquo;s practical final. A certification exam is planned after 1.0.</p></details>
     </div>
   </div>
 </section>

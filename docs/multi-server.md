@@ -6,7 +6,7 @@ one of them stops. [Servers](servers.md) explains how they work together. This p
 adding one.
 
 !!! note "Preview"
-    Running several servers is a preview in the 0.x releases. It is tested in CI and in
+    Running several servers is a preview in 1.0. It is tested in CI and in
     the lab, but it is newer than the rest of Signalith and has not run for long outside
     the lab. One server is the recommended setup for now; keep a
     [backup](backup.md) before adding a second.
