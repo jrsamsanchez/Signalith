@@ -119,6 +119,12 @@ These are outside what Signalith is for:
 
 Everything below is in Signalith now.
 
+**Released in 1.0.1**
+
+- Fixes: restoring a backup now removes accounts and tokens made after it; several
+  servers join, restart and upgrade more reliably; viewers no longer see the AI model's
+  name (LAB-01) and the build token no longer reveals the release (WEB-02).
+
 **Released in 1.0.0**
 
 - The Instrument look on every screen, with pinned pages; `signalith opensearch snapshot`

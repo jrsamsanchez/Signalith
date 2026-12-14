@@ -2,16 +2,16 @@
 
 Each [release](https://github.com/jrsamsanchez/Signalith/releases) has ready-made
 packages that install Signalith as a service in one step. Downloads for the current
-release, 1.0.0 (newer ones are on the
+release, 1.0.1 (newer ones are on the
 [latest release](https://github.com/jrsamsanchez/Signalith/releases/latest) page):
 
 | System | Download |
 | --- | --- |
-| Debian, Ubuntu | [amd64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/signalith_1.0.0-1_amd64.deb), [arm64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/signalith_1.0.0-1_arm64.deb) |
-| Red Hat, Rocky, Alma, Fedora, SUSE | [x86_64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/signalith-1.0.0-1.x86_64.rpm), [aarch64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/signalith-1.0.0-1.aarch64.rpm) |
-| Windows 10, 11, Server 2019 and later (64-bit) | [signalith-1.0.0-x64.msi](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/signalith-1.0.0-x64.msi) |
-| Docker | `ghcr.io/jrsamsanchez/signalith:1.0.0` |
-| Checksums | [SHA256SUMS](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.0/SHA256SUMS) ([check a download](#check-a-download)) |
+| Debian, Ubuntu | [amd64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.1/signalith_1.0.1-1_amd64.deb), [arm64 .deb](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.1/signalith_1.0.1-1_arm64.deb) |
+| Red Hat, Rocky, Alma, Fedora, SUSE | [x86_64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.1/signalith-1.0.1-1.x86_64.rpm), [aarch64 .rpm](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.1/signalith-1.0.1-1.aarch64.rpm) |
+| Windows 10, 11, Server 2019 and later (64-bit) | [signalith-1.0.1-x64.msi](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.1/signalith-1.0.1-x64.msi) |
+| Docker | `ghcr.io/jrsamsanchez/signalith:1.0.1` |
+| Checksums | [SHA256SUMS](https://github.com/jrsamsanchez/Signalith/releases/download/v1.0.1/SHA256SUMS) ([check a download](#check-a-download)) |
 
 On Linux, the [apt](#debian-and-ubuntu) and [dnf](#red-hat-rocky-alma-fedora-and-suse)
 repositories are easier than a download: they install the latest release and upgrade
@@ -57,7 +57,7 @@ sudo signalith initial-password
 Or install a downloaded package (upgrades are then by hand, with the next one):
 
 ```sh
-sudo apt install ./signalith_1.0.0-1_amd64.deb
+sudo apt install ./signalith_1.0.1-1_amd64.deb
 ```
 
 ## Red Hat, Rocky, Alma, Fedora and SUSE
@@ -84,7 +84,7 @@ check says when the copy the server last accepted was built more than 14 days ag
 Or install a downloaded package (upgrades are then by hand, with the next one):
 
 ```sh
-sudo dnf install ./signalith-1.0.0-1.x86_64.rpm
+sudo dnf install ./signalith-1.0.1-1.x86_64.rpm
 ```
 
 ### What the Linux packages do
@@ -215,20 +215,20 @@ without them). `Start-Process -Wait` waits for the install to finish, and the lo
 what went wrong if it did not:
 
 ```powershell
-Start-Process msiexec -Wait -ArgumentList '/i signalith-1.0.0-x64.msi /qn /l*v signalith-install.log'
+Start-Process msiexec -Wait -ArgumentList '/i signalith-1.0.1-x64.msi /qn /l*v signalith-install.log'
 ```
 
 To use an OpenSearch you already run instead of installing one, give its address (then
 [secure it](opensearch-security.md) and give Signalith a certificate to sign in with):
 
 ```powershell
-Start-Process msiexec -Wait -ArgumentList '/i signalith-1.0.0-x64.msi /qn OPENSEARCHURL=https://opensearch.example.com:9200'
+Start-Process msiexec -Wait -ArgumentList '/i signalith-1.0.1-x64.msi /qn OPENSEARCHURL=https://opensearch.example.com:9200'
 ```
 
 To remove it silently, in the same kind of PowerShell:
 
 ```powershell
-Start-Process msiexec -Wait -ArgumentList '/x signalith-1.0.0-x64.msi /qn'
+Start-Process msiexec -Wait -ArgumentList '/x signalith-1.0.1-x64.msi /qn'
 ```
 
 Signalith's own log is `C:\ProgramData\Signalith\signalith.log`; when the service cannot start, the reason is also in the Windows Event Log (**Application**, source **Signalith**).
@@ -362,13 +362,13 @@ A computer without internet access: download
 over, and install with:
 
 ```powershell
-msiexec /i signalith-1.0.0-x64.msi OPENSEARCHZIP=C:\Downloads\opensearch-3.9.0-windows-x64.zip
+msiexec /i signalith-1.0.1-x64.msi OPENSEARCHZIP=C:\Downloads\opensearch-3.9.0-windows-x64.zip
 ```
 
 Behind a proxy that the computer's own setting (`netsh winhttp show proxy`) does not name:
 
 ```powershell
-msiexec /i signalith-1.0.0-x64.msi OPENSEARCHPROXY=proxy.example.com:3128
+msiexec /i signalith-1.0.1-x64.msi OPENSEARCHPROXY=proxy.example.com:3128
 ```
 
 The installer first checks there is room for the download and the program, and stops
@@ -386,7 +386,7 @@ yourself:
 
 ```powershell
 # Windows, on a new install or an upgrade
-msiexec /i signalith-1.0.0-x64.msi OPENSEARCHHEAP=4g
+msiexec /i signalith-1.0.1-x64.msi OPENSEARCHHEAP=4g
 # Windows, once installed: in PowerShell as Administrator
 signalith opensearch install -heap 4g
 ```
@@ -413,7 +413,7 @@ sudo signalith opensearch install -heap 4g
 Each release is also a container image for amd64 and arm64:
 
 ```sh
-docker pull ghcr.io/jrsamsanchez/signalith:1.0.0
+docker pull ghcr.io/jrsamsanchez/signalith:1.0.1
 ```
 
 The [Docker quick start](getting-started.md#docker-quick-start) runs this image with
@@ -431,8 +431,8 @@ whatever later happens to the tag, and `SIGNALITH_VERSION` doesn't change it. It
 commands from its folder:
 
 ```sh
-tar -xzf signalith-1.0.0-docker.tar.gz
-cd signalith-1.0.0-docker
+tar -xzf signalith-1.0.1-docker.tar.gz
+cd signalith-1.0.1-docker
 docker compose -f deploy/docker/docker-compose.yml up -d
 ```
 
@@ -441,8 +441,8 @@ the same Compose project as before (`docker`), so your data is kept. To check th
 own Sigstore signature as well:
 
 ```sh
-cosign verify ghcr.io/jrsamsanchez/signalith:1.0.0 \
-  --certificate-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.0 \
+cosign verify ghcr.io/jrsamsanchez/signalith:1.0.1 \
+  --certificate-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -454,7 +454,7 @@ other workflow or branch, such as the nightly `:main` image or a test run, does 
 How to upgrade each kind of install, and the notes for older versions, are in
 [Upgrading](upgrading.md).
 
-The released versions are 0.1.0, 0.2.0, 0.3.0, 0.3.1, 0.3.2, 0.4.0, 0.4.1, 0.4.2, 0.4.3, 0.4.4, 0.4.5, 0.4.6, 0.4.7, 0.4.8, 0.4.9, 0.5.0 and 1.0.0.
+The released versions are 0.1.0, 0.2.0, 0.3.0, 0.3.1, 0.3.2, 0.4.0, 0.4.1, 0.4.2, 0.4.3, 0.4.4, 0.4.5, 0.4.6, 0.4.7, 0.4.8, 0.4.9, 0.5.0, 1.0.0 and 1.0.1.
 
 ### What the project tests
 
@@ -535,29 +535,29 @@ what you downloaded is exactly what it built.
 **With the GitHub CLI** (any file from the release, or the image):
 
 ```sh
-gh attestation verify signalith_1.0.0-1_amd64.deb --repo jrsamsanchez/Signalith \
-  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.0 \
-  --source-ref refs/tags/v1.0.0
-gh attestation verify oci://ghcr.io/jrsamsanchez/signalith:1.0.0 --repo jrsamsanchez/Signalith \
-  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.0 \
-  --source-ref refs/tags/v1.0.0
+gh attestation verify signalith_1.0.1-1_amd64.deb --repo jrsamsanchez/Signalith \
+  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.1 \
+  --source-ref refs/tags/v1.0.1
+gh attestation verify oci://ghcr.io/jrsamsanchez/signalith:1.0.1 --repo jrsamsanchez/Signalith \
+  --cert-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.1 \
+  --source-ref refs/tags/v1.0.1
 ```
 
 To tie a file to the exact commit too, add `--source-digest` with the full commit ID of the
-release, which `git rev-parse v1.0.0^{commit}` prints in a clone of the repository.
+release, which `git rev-parse v1.0.1^{commit}` prints in a clone of the repository.
 
 **With the checksums**: download `SHA256SUMS` and its signatures from the release, then
 check the signature and the files. For the Sigstore check, use cosign 3 or newer.
 
 ```sh
-v=1.0.0
+v=1.0.1
 base=https://github.com/jrsamsanchez/Signalith/releases/download/v$v
 curl -fsSLO "$base/SHA256SUMS" -O "$base/SHA256SUMS.sigstore.json" \
   -O "$base/SHA256SUMS.asc" -O "$base/signalith-release-key.asc"
 
 # Sigstore (no key to fetch: the signature names the workflow that made it)
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.0 \
+  --certificate-identity https://github.com/jrsamsanchez/Signalith/.github/workflows/release.yml@refs/tags/v1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # or GPG, with the release key: check its fingerprint (below) before you trust it
 gpg --show-keys --with-fingerprint signalith-release-key.asc
@@ -575,7 +575,7 @@ fingerprint check above is what makes it trustworthy.
 (download both from the release page first):
 
 ```powershell
-$f = 'signalith-1.0.0-x64.msi'
+$f = 'signalith-1.0.1-x64.msi'
 $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
 if (Select-String -Path SHA256SUMS -SimpleMatch "$h  $f" -Quiet) { 'OK' } else { 'MISMATCH: do not install' }
 ```
