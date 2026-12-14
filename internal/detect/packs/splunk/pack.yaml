@@ -3,8 +3,8 @@ name: splunk
 title: Splunk Security Content
 description: Windows detections for process, file and registry events, macOS detections for the program starts osquery reports, web detections for web requests, network detections over connections and DNS lookups, AWS detections for CloudTrail records, Entra ID detections for its sign-in and audit logs, Microsoft 365 detections for its audit records, Okta detections for its System Log, Kubernetes detections for its audit log and GitHub detections for its audit log, from Splunk's Threat Research Team (security_content), converted to Signalith detections. TTP rules raise findings; anomaly rules only add risk, as in Splunk's risk-based alerting. Each rule shipped here agrees with Splunk's reading of its search on its test events, checked in CI.
 source: https://github.com/splunk/security_content
-version: 85fc433bca40a31302a500703af84f959a31cc1a
-date: "2026-12-07"
+version: d4fb497d5314c085b8e3d1d304ae44ecba380756
+date: "2026-12-14"
 license: Apache-2.0
 license_url: https://www.apache.org/licenses/LICENSE-2.0
 notice: The detections in this pack, and the lookup tables they read (lookups/), are from Splunk security_content, Copyright Splunk Inc., licensed under the Apache License 2.0. They are shipped unchanged; Signalith converts the detections when it starts. Findings from them name the rule's author.
@@ -1390,6 +1390,10 @@ rules:
     rule_id: 91b8ca78-f205-4826-a3ef-cd8d6b24e97b
     file: linux_auditd_doas_tool_execution.yml
     path: detections/endpoint/linux_auditd_doas_tool_execution.yml
+  - id: splunk-linux-auditd-ebpf-program-load-by-executable-in-home-or-t
+    rule_id: b469bd55-6398-4be5-ba23-c077f673d5f3
+    file: linux_auditd_ebpf_program_load_by_executable_in_home_or_temp_paths.yml
+    path: detections/endpoint/linux_auditd_ebpf_program_load_by_executable_in_home_or_temp_paths.yml
   - id: splunk-linux-auditd-edit-cron-table-parameter
     rule_id: f4bb7321-7e64-4d1e-b1aa-21f8b019a91f
     file: linux_auditd_edit_cron_table_parameter.yml
@@ -1442,6 +1446,10 @@ rules:
     rule_id: 31810b7a-0abe-42be-a210-0dec8106afee
     file: linux_auditd_kernel_module_using_rmmod_utility.yml
     path: detections/endpoint/linux_auditd_kernel_module_using_rmmod_utility.yml
+  - id: splunk-linux-auditd-memfd-creation-in-selected-process-contexts
+    rule_id: 3d8f6a29-7b14-4c05-9e82-1f6a4b2c5d70
+    file: linux_auditd_memfd_creation_in_selected_process_contexts.yml
+    path: detections/endpoint/linux_auditd_memfd_creation_in_selected_process_contexts.yml
   - id: splunk-linux-auditd-nopasswd-entry-in-sudoers-file
     rule_id: 651df959-ad17-4b73-a323-90cb96d5fa1b
     file: linux_auditd_nopasswd_entry_in_sudoers_file.yml
@@ -2402,6 +2410,10 @@ rules:
     rule_id: 65711630-f9bf-11eb-8d72-acde48001122
     file: powershell_execute_com_object.yml
     path: detections/endpoint/powershell_execute_com_object.yml
+  - id: splunk-powershell-execution-using-isinrole-method
+    rule_id: e5d5792c-fa9a-492f-918a-ab9a85242437
+    file: powershell_execution_using_isinrole_method.yml
+    path: detections/endpoint/powershell_execution_using_isinrole_method.yml
   - id: splunk-powershell-fileless-process-injection-via-getprocaddress
     rule_id: a26d9db4-c883-11eb-9d75-acde48001122
     file: powershell_fileless_process_injection_via_getprocaddress.yml
@@ -4722,6 +4734,10 @@ rules:
     rule_id: 8fbd2e88-4ea5-40b9-9217-fd0855e08cc0
     file: windows_remote_services_rdp_enable.yml
     path: detections/endpoint/windows_remote_services_rdp_enable.yml
+  - id: splunk-windows-remotepanel-rat-execution
+    rule_id: 57aa9faa-c71c-4b2f-9f57-d7b4dc0336ac
+    file: windows_remotepanel_rat_execution.yml
+    path: detections/endpoint/windows_remotepanel_rat_execution.yml
   - id: splunk-windows-renamed-python-binary-was-executed
     rule_id: 6735153f-2da0-4eba-a428-288898613837
     file: windows_renamed_python_binary_was_executed.yml
