@@ -180,6 +180,17 @@ inside Docker. In the Signalith folder, with your computer's address in place of
 To publish it on one network only, put `SIGNALITH_OPENSEARCH_PORT=192.168.1.20:9200` in the
 same `.env` file.
 
+### OpenSearch that Signalith installed
+
+The OpenSearch that `signalith opensearch install` (or the Windows installer) set up serves
+only the server it is on: it listens on 127.0.0.1, its Linux service accepts connections
+from this computer only, and every run of `signalith opensearch install` writes its settings
+and its service again. Don't share it with other servers by editing its files: the next
+install or upgrade takes the change back and cuts the other servers off.
+
+For several servers, run OpenSearch on its own (its package, a managed service, or the
+Docker quick start's) and follow the steps for it here.
+
 ### Linux and Windows
 
 1. **Security.** If OpenSearch runs with its security plugin off, or with the package's demo
@@ -272,4 +283,16 @@ In the dialog, after the join:
 - **is running, but this server can't reach it**: open the new server's web port (TCP 9000
   by default) to the other servers, in its firewall and any in between.
 - **joined, but the other servers can't check it**: give it its address for the other
-  servers (**Address for other servers** on its Settings page, `server.node_url`).
+  servers (**Address for other servers** on its Settings page, `server.node_url`), with a
+  name or address its certificate covers, such as its private IP address.
+
+The Servers page checks the same once a minute for each running server and shows **This
+server can't reach it** or **This server can't check its certificate** under one that the
+server you are on can't reach, so a join done with `signalith cluster token` and no dialog
+shows it too.
+
+The new server's address for the other servers is, in this order, `--node-url`, the
+address the token was made for (`signalith cluster token -node-url`), or its computer's
+name. When the certificate the cluster gives it doesn't cover that name (the cluster's
+certificate authority signs only names it may, and a short name like `siem-b` is not one),
+the join uses its first address that the certificate covers instead, and says so.

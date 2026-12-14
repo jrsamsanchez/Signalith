@@ -32,7 +32,7 @@ const (
 	challengeTTL       = 5 * time.Minute
 	verifyTTL          = 30 * time.Minute
 	leaveTTL           = 30 * 24 * time.Hour
-	perAddressHour     = 1
+	perAddressHour     = 1 // of one kind (sign-up, final link, leave)
 	perAddressDay      = 3
 	unconfirmedSilence = 3 // unconfirmed mails before 7 days of silence
 	perNetworkHour     = 30
@@ -395,7 +395,10 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 			return errSilent
 		}
 		for _, c := range []limitCheck{
-			{"addr", canonKey, n - 3600, perAddressHour},
+			// The hour counts each kind of mail by itself, so a sign-up
+			// mail does not hold back the final link asked for right after
+			// it; the day counts every mail to the address together.
+			{"addr-" + kind, canonKey, n - 3600, perAddressHour},
 			{"addr", canonKey, n - 86400, perAddressDay},
 			{"unconf", canonKey, n - 7*86400, unconfirmedSilence},
 		} {
@@ -496,7 +499,7 @@ func (g *Gate) sendTx(tx *sql.Tx, kind, addr string, updates bool, ch, solution 
 				return err
 			}
 		}
-		if err := logLimit(tx, n, []string{"addr"}, canonKey); err != nil {
+		if err := logLimit(tx, n, []string{"addr", "addr-" + kind}, canonKey, canonKey); err != nil {
 			return err
 		}
 		// Every mail counts as unanswered until one of its links is used,

@@ -64,6 +64,13 @@ contents:
     dst: /usr/share/signalith/openvas/setup.sh
     file_info:
       mode: 0755
+  # needrestart (Debian, Ubuntu) leaves the built-in OpenSearch running
+  # after an upgrade: every server of a cluster may use it.
+  - src: ./needrestart.conf
+    dst: /etc/needrestart/conf.d/signalith.conf
+    type: config
+    file_info:
+      mode: 0644
   - src: ./LICENSE
     dst: /usr/share/doc/signalith/LICENSE
   - src: ./NOTICE

@@ -398,6 +398,11 @@ func (s *Server) dialBack(ctx context.Context, nodeURL string) (result, detail s
 		port = "443"
 	}
 	if err != nil {
+		var host x509.HostnameError
+		if errors.As(err, &host) {
+			return "certificate", fmt.Sprintf("It answered, but its certificate does not cover the name %s, so the other servers cannot check it. "+
+				"Set its Address for other servers (server.node_url) to one its certificate covers, such as its private IP address.", u.Hostname())
+		}
 		var cert *tls.CertificateVerificationError
 		if errors.As(err, &cert) {
 			return "certificate", "It answered, but its certificate is not from the cluster's certificate authority."

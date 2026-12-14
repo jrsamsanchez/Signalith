@@ -40,6 +40,31 @@ const serverPanels = [];
     down: ['down', 'Couldn’t start'],
   };
   const gone = (s) => s.state === 'offline' || s.state === 'stopped';
+
+  // reach is, per other running server, whether this server reaches it at
+  // its address for the other servers (api/cluster/servers/{id}/check):
+  // { result, detail, at }. Its heartbeat says it runs, not that the
+  // others can reach it (a closed firewall, or a certificate that does not
+  // cover its address). Checked once a minute; an admin's page only.
+  const REACH_MS = 60000;
+  const reach = new Map();
+  function checkReach(s) {
+    if (s.self || s.state !== 'ready' || !s.node_id) return;
+    const r = reach.get(s.node_id);
+    if (r && (r.busy || Date.now() - r.at < REACH_MS)) return;
+    reach.set(s.node_id, Object.assign(r || {}, { busy: true, at: Date.now() }));
+    api('api/cluster/servers/' + encodeURIComponent(s.node_id) + '/check').then((c) => {
+      const before = reach.get(s.node_id) || {};
+      reach.set(s.node_id, { result: c.result, detail: c.detail || '', at: Date.now() });
+      if (before.result !== c.result && S.data) render(S.data);
+    }).catch(() => reach.set(s.node_id, { result: '', at: Date.now() }));
+  }
+  function reachWarn(s) {
+    const r = !s.self && s.state === 'ready' ? reach.get(s.node_id) : null;
+    if (!r || (r.result !== 'unreachable' && r.result !== 'certificate')) return null;
+    return el('div', { class: 'sv-sub sv-warn', title: r.detail }, icon('triangle-alert', 'icon--sm'),
+      el('span', {}, r.result === 'certificate' ? 'This server can’t check its certificate' : 'This server can’t reach it'));
+  }
   const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
   pageHooks.push((name) => {
@@ -189,7 +214,7 @@ const serverPanels = [];
       sub = el('div', { class: 'sv-sub', title: s.started_at ? 'Started ' + fmtTime(s.started_at) : '' }, ageSpan('up', s.uptime_seconds));
     }
     const clock = clockOff(s);
-    return el('td', { 'data-col': 'status' }, head, sub,
+    return el('td', { 'data-col': 'status' }, head, sub, reachWarn(s),
       clock ? el('div', { class: 'sv-sub sv-warn', title: 'Keep every server’s clock in sync with NTP' }, icon('clock', 'icon--sm'), clock) : null);
   }
 
@@ -430,12 +455,13 @@ const serverPanels = [];
     return JSON.stringify([d.warnings, d.writes_refused, lease.frozen, lease.holder_name, (d.opensearch || {}).status, (d.opensearch || {}).problem, noteHidden(),
       servers.map((s) => [spreadText(s, d), healthOf(s, d)]),
       servers.map((s) => [s.node_id, s.name, s.self, s.state, (s.opensearch || {}).problem, s.jobs, s.version, s.node_url, s.listen, s.cannot_take_over, s.not_eligible,
-        clockOff(s), s.problems, s.seen_seconds_ago == null, s.uptime_seconds == null,
+        clockOff(s), s.problems, s.seen_seconds_ago == null, s.uptime_seconds == null, (reach.get(s.node_id) || {}).result,
         s.shared && [s.shared.mode, s.shared.tamper, s.shared.needs_upgrade, s.shared.settings_drift, s.shared.restart_needed, s.shared.settings_refused, s.shared.restart]])]);
   }
 
   function render(d) {
     const servers = ordered(d.servers || []);
+    servers.forEach(checkReach);
     const key = view(d, servers);
     if (key === S.key) {
       // The same page: only the ages move, from the new answer.
