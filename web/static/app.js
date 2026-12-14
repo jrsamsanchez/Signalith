@@ -263,6 +263,17 @@ function plainStatus(status) {
   return 'The request did not work (HTTP ' + status + '). Try again.';
 }
 
+// installLineError says why a pasted line could not be made. A "not
+// found" with no message of Signalith's own came from a reverse proxy in
+// front of it that closes the route, not from a removed item.
+function installLineError(e, route) {
+  if (e && e.status === 404 && !(e.data && e.data.error)) {
+    return 'Something in front of Signalith, such as a reverse proxy, answered “not found” for ' + route +
+      ', so the line could not be made. Let ' + route + ' through to Signalith, or open this page at Signalith’s own address.';
+  }
+  return (e && e.message) || plainStatus(0);
+}
+
 async function api(path, body, method, extraHeaders, signal) {
   const headers = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
