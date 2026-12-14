@@ -180,7 +180,11 @@ func TestSAMLSessionEndsWhenPolicyApplies(t *testing.T) {
 			if code, _ := get(); code != 200 {
 				t.Fatalf("me = %d", code)
 			}
-			tc.then(s.Config)
+			// Change a copy and swap it in, as the Settings page does: the
+			// server reads its configuration from other goroutines.
+			changed := *s.conf()
+			tc.then(&changed)
+			s.live.Store(&changed)
 			code, body := get()
 			if tc.ended != (code == 401 && body["code"] == "sso_reauth") || !tc.ended && code != 200 {
 				t.Errorf("me = %d %v, ended %v", code, body, tc.ended)
