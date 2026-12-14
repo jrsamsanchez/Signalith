@@ -42,7 +42,7 @@ Follow the docs, as a person would, and write down every place they are wrong or
    for this lab only: add siem-b and siem-c to its service with a systemd drop-in
    (`IPAddressAllow=10.0.2.0/24`), and set `network.host` and its certificate as the Linux
    steps say. Don't run `signalith opensearch install` again afterwards: it writes its
-   settings again.
+   settings again and undoes both, and so may a package upgrade that runs it.
 3. **siem-b:** install the same version's `.deb`; on siem-a, make a token
    (`sudo signalith cluster token -url https://10.0.2.11:9000 -node-url https://10.0.2.12:9000`,
    or the **Add a server** dialog) and run the Linux line on siem-b.

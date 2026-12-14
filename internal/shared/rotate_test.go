@@ -653,3 +653,22 @@ func TestRestartAfterRotationKeepsCookieKey(t *testing.T) {
 		t.Error("siem-b no longer checks cookies made with the retired key after its restart: everyone signed in before the rotation is refused there")
 	}
 }
+
+// Once the catch-up copies are no longer kept, the key the rotation
+// retired stops passing the session cookie check.
+func TestRetiredCookieKeyLetGoAfterCatchUp(t *testing.T) {
+	rc := newRotationCluster(t)
+	old := rc.a.key().ID()
+	if _, err := rc.rotate(RotateOptions{By: "admin", Reason: "rotate-key"}); err != nil {
+		t.Fatal(err)
+	}
+	rc.b.step()
+	if rc.b.rt.Hub().Keys().CookieKey(old) == nil {
+		t.Fatal("the retired key does not pass the cookie check during catch-up")
+	}
+	rc.e.clock.Advance(CatchUpFor + time.Minute)
+	rc.b.step()
+	if rc.b.rt.Hub().Keys().CookieKey(old) != nil {
+		t.Error("the retired key still passes the cookie check after the catch-up copies are dropped")
+	}
+}

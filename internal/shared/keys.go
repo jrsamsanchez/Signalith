@@ -260,6 +260,12 @@ func (s *KeySet) CookieKey(kid string) *ClusterKey {
 	return s.cookie[kid]
 }
 
+// CookieOnly reports whether the set keeps a retired key for the session
+// cookie check (WithCookieKeys).
+func (s *KeySet) CookieOnly() bool {
+	return s != nil && len(s.cookie) > 0
+}
+
 // IDs lists the ids of the keys, sorted.
 func (s *KeySet) IDs() []string {
 	if s == nil {

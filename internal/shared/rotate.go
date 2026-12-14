@@ -805,10 +805,15 @@ func (rt *Runtime) keysBehind(kr *KeyringBody) bool {
 // the keys in use lack it: after a restart, the copy of the shared
 // settings brings back only the active key, so sessions made before the
 // rotation would be refused on this server. It asks once for each retired
-// key, since a server that never had that key cannot add it.
+// key, since a server that never had that key cannot add it. Once the
+// catch-up copies are dropped, a retired key still kept for the check is
+// behind too: it is let go.
 func (rt *Runtime) cookieKeyBehind(kr *KeyringBody) bool {
 	cu := kr.catchUpLive(rt.clock.Now())
-	if cu == nil || rt.Hub().Keys().CookieKey(cu.From) != nil {
+	if cu == nil {
+		return rt.Hub().Keys().CookieOnly()
+	}
+	if rt.Hub().Keys().CookieKey(cu.From) != nil {
 		return false
 	}
 	rt.mu.Lock()
