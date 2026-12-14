@@ -14,7 +14,7 @@ security teams and anyone who wants a real SIEM without a big budget or weeks of
 
 - **Collect** Windows, Linux and macOS logs with one install line per computer, plus
   syslog, OpenTelemetry and cloud audit logs. Events are stored in OpenSearch.
-- **Detect** with 2,639 SigmaHQ rules and 1,335 rules from Splunk's open-source
+- **Detect** with 2,639 SigmaHQ rules and 1,339 rules from Splunk's open-source
   security_content, each tested in CI. Signalith also ships 61 built-in detections
   (brute force, password spray, encoded PowerShell and more); 56 are on by default.
 - **Triage** with risk-based alerting, a findings queue, cases and an optional
