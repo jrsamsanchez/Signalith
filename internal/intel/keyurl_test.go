@@ -79,6 +79,11 @@ func TestFillURL(t *testing.T) {
 	if _, _, err := fillURL(fd, "http://plain.example/{Auth-Key}/x"); err == nil {
 		t.Error("key put into a plain http URL")
 	}
+	for _, bad := range []string{"https://feeds.example/x?key={Auth-Key}", "https://{Auth-Key}.feeds.example/x", "https://feeds.example/x#{Auth-Key}"} {
+		if _, _, err := fillURL(fd, bad); err == nil {
+			t.Errorf("key put outside the path: %s", bad)
+		}
+	}
 	if got, used, err := fillURL(fd, "https://feeds.example/list.txt"); err != nil || got != "https://feeds.example/list.txt" || used != nil {
 		t.Errorf("no placeholder = %q %v %v", got, used, err)
 	}
@@ -92,6 +97,7 @@ func TestKeyInURLProblems(t *testing.T) {
 		{FeedSpec{URL: "https://mb-api.abuse.ch/v2/files/exports/{Auth-Key}/recent.csv", Headers: map[string]string{"Auth-Key": "k"}}, ""},
 		{FeedSpec{URL: "https://mb-api.abuse.ch/v2/files/exports/{Auth-Key}/recent.csv"}, "set header Auth-Key"},
 		{FeedSpec{URL: "http://feeds.example/{Auth-Key}/x", Headers: map[string]string{"Auth-Key": "k"}}, "must start with https://"},
+		{FeedSpec{URL: "https://feeds.example/x?key={Auth-Key}", Headers: map[string]string{"Auth-Key": "k"}}, "only be in the url's path"},
 		{FeedSpec{Kind: KindTAXII, URL: "https://cti.example/{Auth-Key}/", Collection: "c", Headers: map[string]string{"Auth-Key": "k"}}, "TAXII"},
 	}
 	for _, c := range cases {

@@ -159,6 +159,8 @@ func (s *FeedSpec) Problems(env bool) []FeedProblem {
 			add("url", "a TAXII feed's url cannot hold {%s}; use headers or a username and password", name)
 		case !strings.HasPrefix(strings.ToLower(s.URL), "https://"):
 			add("url", "url holds {%s}, which puts a key in the address, so it must start with https://", name)
+		case !keysOnlyInPath(s.URL):
+			add("url", "{%s} may only be in the url's path, not its host or query", name)
 		case !hasHeader(s.Headers, name):
 			add("headers", "url holds {%s}: set header %s to the API key, which is put into the url at each download", name, name)
 		}

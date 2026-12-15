@@ -157,6 +157,18 @@ func urlKeyNames(rawURL string) []string {
 	return out
 }
 
+// keysOnlyInPath reports whether every {Header-Name} in rawURL is in its
+// path: a key in the query could add parameters, and one in the host
+// would go out in DNS lookups.
+func keysOnlyInPath(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	outside := u.Host + "?" + u.RawQuery + "#" + u.Fragment
+	return !strings.ContainsAny(outside, "{}") && len(urlKeyPattern.FindAllString(u.Path, -1)) == len(urlKeyPattern.FindAllString(rawURL, -1))
+}
+
 // hasHeader reports whether headers has a value for name, ignoring case.
 func hasHeader(headers map[string]string, name string) bool {
 	return headerValue(headers, name) != ""
@@ -185,6 +197,9 @@ func fillURL(fd Feed, rawURL string) (string, map[string]bool, error) {
 	}
 	if !strings.HasPrefix(strings.ToLower(rawURL), "https://") {
 		return "", nil, plain("The URL puts an API key in the address, so it must start with https://.")
+	}
+	if !keysOnlyInPath(rawURL) {
+		return "", nil, plain("An API key placeholder such as {%s} may only be in the URL's path.", names[0])
 	}
 	used := make(map[string]bool, len(names))
 	for _, name := range names {
