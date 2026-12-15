@@ -84,8 +84,8 @@ for commercial use.
 | ID | Provider | Contents | Type | Interval | Weight | Key | Recommended |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `feodo-tracker` | abuse.ch | Botnet command-and-control servers | ip | 1h | 1.5 | optional | yes |
-| `urlhaus` | abuse.ch | URLs that served malware in the last 30 days | url | 1h | 1 | optional | yes |
-| `malwarebazaar` | abuse.ch | SHA-256 hashes of malware shared in the last 48 hours | sha256 | 1h | 1 | optional | yes |
+| `urlhaus` | abuse.ch | URLs that served malware in the last 30 days | url | 1h | 1 | free, required | |
+| `malwarebazaar` | abuse.ch | SHA-256 hashes of malware shared in the last 48 hours | sha256 | 1h | 1 | free, required | |
 | `et-compromised` | Proofpoint Emerging Threats | Compromised hosts attacking others | ip | 12h | 1 | no | yes |
 | `spamhaus-drop` | Spamhaus | Hijacked and criminal networks (DROP) | cidr | 12h | 1.5 | no | yes |
 | `openphish` | OpenPhish | Active phishing URLs (community feed) | url | 12h | 1 | no | |
@@ -94,9 +94,24 @@ for commercial use.
 | `firehol-level1` | FireHOL | Combined blocklist of attack sources and criminal networks | ip | 12h | 1 | no | |
 | `tor-exits` | The Tor Project | Tor exit relays; Tor use is not malicious by itself | ip | 3h | 0.25 | no | |
 
-abuse.ch bulk downloads work without a key today. A free key (sign in at
-<https://auth.abuse.ch/>) can be sent in the `Auth-Key` header; it lifts rate limits
-and keeps the feed working if abuse.ch starts to require one. Lists of noisy
+URLhaus and MalwareBazaar need a free abuse.ch key: abuse.ch retired their keyless
+downloads, and the old addresses answer `410 Gone`. To get a key, sign in at
+<https://auth.abuse.ch/> with an existing account it offers, open your profile, and
+copy the **Auth-Key** (make one if none is listed). On the
+Threat intel page, choose **Add** on the feed and paste the key. One key works for
+every abuse.ch feed. Feodo Tracker still downloads without a key; a key sent in its
+`Auth-Key` header is optional.
+
+abuse.ch takes these keys in the download address itself, so the feed's URL holds
+`{Auth-Key}` where the key goes. The key is saved like any other feed key (encrypted,
+never shown again) and put into the address only for the download: the feed's
+settings, the page and the logs keep `{Auth-Key}`, and error messages hide the key.
+Any feed can do the same: a `{Header-Name}` in an `https://` URL is replaced by that
+header's value, which is then not also sent as a header.
+
+Feeds added before this change, from the page or from signalith.yaml, move to the
+new addresses by themselves when Signalith is upgraded. Until they have a key they
+show "This feed needs an API key"; add the key with **Edit**. Lists of noisy
 sources (scanners, brute force, Tor) have a weight below 1, so a match adds less
 risk.
 
@@ -348,7 +363,8 @@ follow these rules:
   most two run at once; listing TAXII collections times out after 30 seconds.
 - Logs and error messages never show API keys, passwords or the query part of a
   URL (which often holds a key); URLs are logged as `https://host/path?…`, and a
-  server's error text is shown with any secret replaced by `[hidden]`.
+  server's error text is shown with any secret replaced by `[hidden]`. A key that
+  goes into the URL path (`{Auth-Key}`) is only ever sent over HTTPS.
 
 ### Feeds in signalith.yaml
 
@@ -363,14 +379,20 @@ intel:
     - name: feodo-tracker
       url: https://feodotracker.abuse.ch/downloads/ipblocklist.txt
       weight: 1.5
-    # Malware download URLs from the last 30 days
+    # Malware download URLs from the last 30 days (free abuse.ch key)
     - name: urlhaus
-      url: https://urlhaus.abuse.ch/downloads/text_recent/
+      url: https://urlhaus-api.abuse.ch/v2/files/exports/{Auth-Key}/recent.csv
+      format: csv
+      column: url
       type: url
-    # Recent malware file hashes
+      headers: {Auth-Key: "${ABUSE_CH_KEY}"}
+    # Recent malware file hashes (same key)
     - name: malwarebazaar
-      url: https://bazaar.abuse.ch/export/txt/sha256/recent/
+      url: https://mb-api.abuse.ch/v2/files/exports/{Auth-Key}/recent.csv
+      format: csv
+      column: sha256_hash
       type: sha256
+      headers: {Auth-Key: "${ABUSE_CH_KEY}"}
     # Your own platform exporting STIX 2.1 over HTTPS
     - name: our-export
       url: https://cti.example.com/export/signalith.json

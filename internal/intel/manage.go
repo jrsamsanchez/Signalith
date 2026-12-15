@@ -281,6 +281,21 @@ func (in *FeedInput) fillFromCatalog() []FeedProblem {
 	return nil
 }
 
+// withCatalogProblems joins a catalog entry's problems with the settings'
+// own. When the entry already says it needs a key, the settings' own
+// headers problem (its URL holds the key's placeholder) says the same.
+func withCatalogProblems(catalog, own []FeedProblem) []FeedProblem {
+	out := slices.Clone(catalog)
+	keyed := slices.ContainsFunc(catalog, func(p FeedProblem) bool { return p.Field == "headers" })
+	for _, p := range own {
+		if keyed && p.Field == "headers" {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // freeName returns base, or base-2, base-3 and so on when a feed of all
 // (or one of taken) already has that name.
 func freeName(all []Feed, base string, taken ...string) string {
@@ -408,7 +423,7 @@ func (f *Feeds) AddFeedAs(ctx context.Context, by string, in FeedInput) (FeedVie
 			in.Name = freeName(all, in.Name)
 		}
 		sp, p := in.spec(nil)
-		probs := append(slices.Clone(first), p...)
+		probs := withCatalogProblems(first, p)
 		if feedNamePattern.MatchString(sp.Name) {
 			probs = append(probs, nameProblems(all, sp.Name)...)
 		}
@@ -723,7 +738,7 @@ func (f *Feeds) TestFeed(ctx context.Context, in FeedInput, existing string) (*T
 		in.Name = "feed-test"
 	}
 	spec, p := in.spec(old)
-	probs = slices.DeleteFunc(append(probs, p...), func(pr FeedProblem) bool { return !slices.Contains(testFields, pr.Field) })
+	probs = slices.DeleteFunc(withCatalogProblems(probs, p), func(pr FeedProblem) bool { return !slices.Contains(testFields, pr.Field) })
 	if len(probs) > 0 {
 		return nil, &InputError{Problems: probs}
 	}

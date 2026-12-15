@@ -151,6 +151,18 @@ func (s *FeedSpec) Problems(env bool) []FeedProblem {
 	} else if u.User != nil {
 		add("url", "url must not include a user name or password; use the username and password settings instead")
 	}
+	// A {Header-Name} in the URL is filled with that header's value at
+	// each download, for providers that take the key in the path.
+	for _, name := range urlKeyNames(s.URL) {
+		switch {
+		case s.Kind == KindTAXII:
+			add("url", "a TAXII feed's url cannot hold {%s}; use headers or a username and password", name)
+		case !strings.HasPrefix(strings.ToLower(s.URL), "https://"):
+			add("url", "url holds {%s}, which puts a key in the address, so it must start with https://", name)
+		case !hasHeader(s.Headers, name):
+			add("headers", "url holds {%s}: set header %s to the API key, which is put into the url at each download", name, name)
+		}
+	}
 	if !slices.Contains(specFormats, s.Format) {
 		add("format", "format %q must be one of %s", s.Format, strings.Join(specFormats, ", "))
 	}
@@ -242,6 +254,11 @@ func (s FeedSpec) Feed(source string) Feed {
 		for k, v := range s.Headers {
 			headers[k] = v
 		}
+	}
+	// A retired catalog address moves to the provider's current one, with
+	// the format and column it needs.
+	if e, ok := replacement(s.URL); ok && s.Kind == KindURL {
+		s.URL, s.Format, s.Column = e.URL, e.Format, e.Column
 	}
 	return Feed{
 		Name: s.Name, Kind: s.Kind, URL: s.URL, Collection: strings.TrimSpace(s.Collection),

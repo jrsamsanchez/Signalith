@@ -29,28 +29,33 @@ var catalogSamples = map[string]struct {
 			"#\r\n# DstIP\r\n203.0.113.9\r\n198.51.100.77\r\n# END 2 entries\r\n",
 		want: "ip:203.0.113.9 ip:198.51.100.77",
 	},
+	// The keyed recent.csv exports that replaced the retired text files.
 	"urlhaus": {
 		body: "################################################################\r\n" +
-			"# abuse.ch URLhaus Database Dump (TXT - recent URLs only)       #\r\n" +
-			"# Last updated: 2026-10-12 10:05:03 (UTC)                      #\r\n" +
+			"# abuse.ch URLhaus Database Dump (CSV - recent URLs only)      #\r\n" +
+			"# Last updated: 2026-12-15 10:05:03 UTC                        #\r\n" +
 			"#                                                              #\r\n" +
 			"# Terms Of Use: https://urlhaus.abuse.ch/api/                  #\r\n" +
 			"################################################################\r\n" +
 			"#\r\n" +
-			"http://203.0.113.155:51352/i\r\n" +
-			"http://198.51.100.14:44551/bin.sh\r\n" +
-			"https://bad.example/wp-content/a;b,c.php?id=1,2\r\n",
+			"# id,dateadded,url,url_status,last_online,threat,tags,urlhaus_link,reporter\r\n" +
+			`"3311","2026-12-15 10:00:00","http://203.0.113.155:51352/i","online","2026-12-15 10:00:00","malware_download","elf,mirai","https://urlhaus.abuse.ch/url/3311/","r"` + "\r\n" +
+			`"3312","2026-12-15 10:01:00","http://198.51.100.14:44551/bin.sh","offline","","malware_download","","https://urlhaus.abuse.ch/url/3312/","r"` + "\r\n" +
+			`"3313","2026-12-15 10:02:00","https://bad.example/wp-content/a;b,c.php?id=1,2","online","","malware_download","","https://urlhaus.abuse.ch/url/3313/","r"` + "\r\n",
 		want: "url:http://203.0.113.155:51352/i url:http://198.51.100.14:44551/bin.sh url:https://bad.example/wp-content/a;b,c.php?id=1,2",
 	},
 	"malwarebazaar": {
 		body: "################################################################\n" +
-			"# MalwareBazaar recent malware samples (SHA256 hashes)         #\n" +
-			"# Last updated: 2026-10-12 10:00:35 UTC                        #\n" +
+			"# MalwareBazaar recent malware samples (last 48 hours)         #\n" +
+			"# Last updated: 2026-12-15 10:00:35 UTC                        #\n" +
 			"#                                                              #\n" +
 			"# Terms Of Use: https://bazaar.abuse.ch/faq/#tos               #\n" +
 			"################################################################\n" +
-			"#\n# sha256_hash\n" +
-			strings.Repeat("a", 64) + "\n" + strings.Repeat("B", 64) + "\n# Number of entries: 2\n",
+			"#\n" +
+			`# "first_seen_utc", "sha256_hash", "md5_hash", "sha1_hash", "reporter", "file_name", "file_type_guess", "mime_type", "signature", "clamav", "vtpercent", "imphash", "ssdeep", "tlsh"` + "\n" +
+			`"2026-12-15 09:59:01", "` + strings.Repeat("a", 64) + `", "` + strings.Repeat("c", 32) + `", "` + strings.Repeat("d", 40) + `", "r", "x.exe", "exe", "application/x-dosexec", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"` + "\n" +
+			`"2026-12-15 09:58:01", "` + strings.Repeat("B", 64) + `", "` + strings.Repeat("e", 32) + `", "` + strings.Repeat("f", 40) + `", "r", "y.zip", "zip", "application/zip", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"` + "\n" +
+			"# Number of entries: 2\n",
 		want: "sha256:" + strings.Repeat("a", 64) + " sha256:" + strings.Repeat("b", 64),
 	},
 	"et-compromised": {
@@ -103,6 +108,9 @@ func TestCatalogEntries(t *testing.T) {
 		ids[e.ID] = true
 		// Every entry passes the same checks as a configured feed.
 		spec := e.Spec()
+		if e.NeedsKey {
+			spec.Headers = map[string]string{e.KeyHeader: "test-key"}
+		}
 		spec.Defaults()
 		if p := spec.Problems(false); len(p) > 0 {
 			t.Errorf("%s: %v", e.ID, p)
@@ -119,8 +127,21 @@ func TestCatalogEntries(t *testing.T) {
 		if e.NeedsKey && (e.KeyHeader == "" || e.KeyHelp == "") {
 			t.Errorf("%s: a feed that needs a key must say which header and where to get one", e.ID)
 		}
+		// A key in the URL path must be the entry's own key setting.
+		for _, n := range urlKeyNames(e.URL) {
+			if !e.NeedsKey || !strings.EqualFold(n, e.KeyHeader) {
+				t.Errorf("%s: url holds {%s}, which is not its required key", e.ID, n)
+			}
+		}
 		if e.Recommended {
 			recommended++
+			// "Add recommended feeds" adds without asking for keys.
+			if e.NeedsKey {
+				t.Errorf("%s: a recommended feed must work without a key", e.ID)
+			}
+		}
+		if old, ok := retiredURLs[e.ID]; ok && slices.ContainsFunc(old, func(u string) bool { return sameURL(u, e.URL) }) {
+			t.Errorf("%s: url is retired", e.ID)
 		}
 		if _, ok := catalogSamples[e.ID]; !ok {
 			t.Errorf("%s: no parser sample", e.ID)

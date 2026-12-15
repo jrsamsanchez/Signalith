@@ -12,6 +12,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -69,6 +71,10 @@ func fmtBytes(n int64) string {
 // httpGet downloads one URL with a feed's credentials. A truncated body (with
 // lim.Partial) is cut after its last full line.
 func (f *Feeds) httpGet(ctx context.Context, fd Feed, rawURL, accept string, lim fetchLimits) ([]byte, bool, http.Header, error) {
+	rawURL, inURL, err := fillURL(fd, rawURL)
+	if err != nil {
+		return nil, false, nil, err
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, false, nil, plain("The URL is not valid.")
@@ -96,7 +102,10 @@ func (f *Feeds) httpGet(ctx context.Context, fd Feed, rawURL, accept string, lim
 		req.Header.Set("Accept", accept)
 	}
 	for k, v := range fd.Headers {
-		req.Header.Set(k, fd.expand(v))
+		// A key that went into the URL is not also sent as a header.
+		if !inURL[strings.ToLower(k)] {
+			req.Header.Set(k, fd.expand(v))
+		}
 	}
 	if fd.Username != "" {
 		req.SetBasicAuth(fd.Username, fd.expand(fd.Password))
@@ -131,6 +140,68 @@ func (f *Feeds) httpGet(ctx context.Context, fd Feed, rawURL, accept string, lim
 		data = data[:i+1]
 	}
 	return data, true, resp.Header, nil
+}
+
+// urlKeyPattern finds a {Header-Name} placeholder in a feed URL. Braces
+// are not valid in a URL as written, so a real address never has one.
+var urlKeyPattern = regexp.MustCompile(`\{([A-Za-z0-9-]+)\}`)
+
+// urlKeyNames returns the header names a feed URL puts in its path.
+func urlKeyNames(rawURL string) []string {
+	var out []string
+	for _, m := range urlKeyPattern.FindAllStringSubmatch(rawURL, -1) {
+		if !slices.ContainsFunc(out, func(n string) bool { return strings.EqualFold(n, m[1]) }) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// hasHeader reports whether headers has a value for name, ignoring case.
+func hasHeader(headers map[string]string, name string) bool {
+	return headerValue(headers, name) != ""
+}
+
+func headerValue(headers map[string]string, name string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// fillURL puts the feed's keys into the {Header-Name} placeholders of
+// rawURL, for providers such as abuse.ch that take the key in the path.
+// Each value is escaped so it stays one path segment. It returns the
+// lowercased names it used, which are then not sent as headers. The
+// filled URL is only used for the request: the feed's settings, its
+// views and the logs keep the placeholder, and errors are scrubbed of the
+// value in both forms (see secretValues).
+func fillURL(fd Feed, rawURL string) (string, map[string]bool, error) {
+	names := urlKeyNames(rawURL)
+	if len(names) == 0 {
+		return rawURL, nil, nil
+	}
+	if !strings.HasPrefix(strings.ToLower(rawURL), "https://") {
+		return "", nil, plain("The URL puts an API key in the address, so it must start with https://.")
+	}
+	used := make(map[string]bool, len(names))
+	for _, name := range names {
+		v := fd.expand(headerValue(fd.Headers, name))
+		switch {
+		case v == "":
+			// The page adds where to get a free key, from the catalog.
+			return "", nil, plain("This feed needs an API key, saved in its %s setting, and has none.", name)
+		case v == "." || v == "..":
+			return "", nil, plain("The %s API key is not valid.", name)
+		}
+		used[strings.ToLower(name)] = true
+	}
+	filled := urlKeyPattern.ReplaceAllStringFunc(rawURL, func(m string) string {
+		return url.PathEscape(fd.expand(headerValue(fd.Headers, m[1:len(m)-1])))
+	})
+	return filled, used, nil
 }
 
 // serverSaid returns a short message from an error response, when it is

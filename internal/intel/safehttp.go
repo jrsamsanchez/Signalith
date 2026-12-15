@@ -544,7 +544,8 @@ func fmtWait(d time.Duration) string {
 func secretValues(fd Feed) []string {
 	var out []string
 	for _, v := range fd.Headers {
-		out = append(out, v, fd.expand(v))
+		// A key put into the URL path is sent escaped.
+		out = append(out, v, fd.expand(v), url.PathEscape(fd.expand(v)))
 	}
 	if fd.Password != "" {
 		out = append(out, fd.Password, fd.expand(fd.Password))

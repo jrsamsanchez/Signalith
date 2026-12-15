@@ -37,12 +37,16 @@ type CatalogEntry struct {
 	Recommended bool `json:"recommended"`
 }
 
-// abuse.ch gives free keys; its bulk downloads have not needed one, but a
-// key lifts rate limits and keeps working if that changes.
+// abuse.ch gives free keys. Feodo Tracker's blocklist still downloads
+// without one. URLhaus and MalwareBazaar retired their keyless exports
+// (the old addresses answer 410 Gone): their exports now take the key in
+// the URL path, written {Auth-Key} in the URL and filled in from the
+// feed's Auth-Key setting at each download (see fillURL).
 const (
-	abuseKeyHeader = "Auth-Key"
-	abuseKeyHelp   = "Optional. abuse.ch gives free keys after you sign in at auth.abuse.ch."
-	abuseKeyURL    = "https://auth.abuse.ch/"
+	abuseKeyHeader   = "Auth-Key"
+	abuseKeyHelp     = "Optional. abuse.ch gives free keys after you sign in at auth.abuse.ch."
+	abuseNeedKeyHelp = "abuse.ch gives free keys: sign in at auth.abuse.ch and copy your Auth-Key."
+	abuseKeyURL      = "https://auth.abuse.ch/"
 )
 
 // Catalog is the built-in list of free feeds. Only long-standing,
@@ -60,18 +64,18 @@ var Catalog = []CatalogEntry{
 	{
 		ID: "urlhaus", Title: "URLhaus malware URLs", Provider: "abuse.ch",
 		Description: "URLs that served malware in the last 30 days.",
-		URL:         "https://urlhaus.abuse.ch/downloads/text_recent/",
-		Format:      FormatLines, Type: TypeURL, Interval: "1h", MaxAge: "7d", Weight: 1,
+		URL:         "https://urlhaus-api.abuse.ch/v2/files/exports/{Auth-Key}/recent.csv",
+		Format:      FormatCSV, Type: TypeURL, Column: "url", Interval: "1h", MaxAge: "7d", Weight: 1,
 		Tags: []string{"malware-download"}, Homepage: "https://urlhaus.abuse.ch/",
-		KeyHeader: abuseKeyHeader, KeyHelp: abuseKeyHelp, KeyURL: abuseKeyURL, Recommended: true,
+		NeedsKey: true, KeyHeader: abuseKeyHeader, KeyHelp: abuseNeedKeyHelp, KeyURL: abuseKeyURL,
 	},
 	{
 		ID: "malwarebazaar", Title: "MalwareBazaar recent samples", Provider: "abuse.ch",
 		Description: "SHA-256 hashes of malware files shared in the last 48 hours.",
-		URL:         "https://bazaar.abuse.ch/export/txt/sha256/recent/",
-		Format:      FormatLines, Type: TypeSHA256, Interval: "1h", MaxAge: "7d", Weight: 1,
+		URL:         "https://mb-api.abuse.ch/v2/files/exports/{Auth-Key}/recent.csv",
+		Format:      FormatCSV, Type: TypeSHA256, Column: "sha256_hash", Interval: "1h", MaxAge: "7d", Weight: 1,
 		Tags: []string{"malware"}, Homepage: "https://bazaar.abuse.ch/export/",
-		KeyHeader: abuseKeyHeader, KeyHelp: abuseKeyHelp, KeyURL: abuseKeyURL, Recommended: true,
+		NeedsKey: true, KeyHeader: abuseKeyHeader, KeyHelp: abuseNeedKeyHelp, KeyURL: abuseKeyURL,
 	},
 	{
 		ID: "et-compromised", Title: "Emerging Threats compromised hosts", Provider: "Proofpoint Emerging Threats",
@@ -124,6 +128,33 @@ var Catalog = []CatalogEntry{
 		Format:      FormatLines, Type: TypeIP, Interval: "3h", MaxAge: "2d", Weight: 0.25,
 		Tags: []string{"tor", "anonymizer"}, Homepage: "https://www.torproject.org/",
 	},
+}
+
+// retiredURLs are catalog addresses a provider has taken down, by the
+// catalog entry that replaces them. A feed still set to one, from the page
+// or from signalith.yaml, downloads from the entry's current address
+// instead (see FeedSpec.Feed), so an upgrade fixes it without an edit.
+var retiredURLs = map[string][]string{
+	"urlhaus": {
+		"https://urlhaus.abuse.ch/downloads/text_recent/",
+		"https://urlhaus.abuse.ch/downloads/csv_recent/",
+	},
+	"malwarebazaar": {
+		"https://bazaar.abuse.ch/export/txt/sha256/recent/",
+		"https://bazaar.abuse.ch/export/csv/recent/",
+	},
+}
+
+// replacement returns the catalog entry that replaces a retired URL.
+func replacement(rawURL string) (CatalogEntry, bool) {
+	for id, urls := range retiredURLs {
+		for _, old := range urls {
+			if sameURL(rawURL, old) {
+				return CatalogByID(id)
+			}
+		}
+	}
+	return CatalogEntry{}, false
 }
 
 // CatalogByID returns a catalog entry.
