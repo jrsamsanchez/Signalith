@@ -280,7 +280,7 @@ func TestCatalogNameTaken(t *testing.T) {
 			t.Errorf("%s marked added by name only", v.ID)
 		}
 	}
-	v, err := f.AddFeed(FeedInput{Catalog: "urlhaus"})
+	v, err := f.AddFeed(FeedInput{Catalog: "urlhaus", Headers: []HeaderInput{{Name: "Auth-Key", Value: "test-key"}}})
 	if err != nil || v.Name != "urlhaus-2" || v.Catalog != "urlhaus" {
 		t.Fatalf("add urlhaus = %+v %v", v, err)
 	}

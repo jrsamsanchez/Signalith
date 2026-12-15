@@ -267,7 +267,7 @@ func parseCSV(data []byte, o ParseOptions) (*ParseResult, error) {
 	r.TrimLeadingSpace = true
 	findIn := func(rec []string) int {
 		for i, h := range rec {
-			if strings.EqualFold(strings.TrimSpace(h), name) {
+			if strings.EqualFold(strings.Trim(strings.TrimSpace(h), `"`), name) {
 				return i
 			}
 		}
@@ -294,6 +294,7 @@ func parseCSV(data []byte, o ParseOptions) (*ParseResult, error) {
 				if lastComment != "" {
 					hr := csv.NewReader(strings.NewReader(lastComment))
 					hr.LazyQuotes = true
+					hr.TrimLeadingSpace = true
 					if h, err := hr.Read(); err == nil {
 						col = findIn(h)
 					}
