@@ -94,6 +94,11 @@ for commercial use.
 | `firehol-level1` | FireHOL | Combined blocklist of attack sources and criminal networks | ip | 12h | 1 | no | |
 | `tor-exits` | The Tor Project | Tor exit relays; Tor use is not malicious by itself | ip | 3h | 0.25 | no | |
 
+!!! note "Arriving with the next release"
+    The keyed abuse.ch addresses and `{Auth-Key}` in feed URLs are on `main` and come
+    with the release after 1.0.1. On 1.0.1, URLhaus and MalwareBazaar fail with
+    `410 Gone` until you upgrade.
+
 URLhaus and MalwareBazaar need a free abuse.ch key: abuse.ch retired their keyless
 downloads, and the old addresses answer `410 Gone`. To get a key, sign in at
 <https://auth.abuse.ch/> with an existing account it offers, open your profile, and
