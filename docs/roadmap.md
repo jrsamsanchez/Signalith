@@ -25,6 +25,10 @@ Ideas and requests are welcome as
 :   The work listed under [Later](#later): outside review, proof in real use, and a
     signed Windows installer.
 
+**The next release**
+:   Finished and waiting for the next release: URLhaus and MalwareBazaar moved to
+    abuse.ch's keyed downloads (see [Threat intel](threat-intel.md)).
+
 ## The 1.0 checklist { #next data-toc-label="1.0 checklist" }
 
 Signalith 1.0 was released in December 2026, and every line below is ticked. Each line
