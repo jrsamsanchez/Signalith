@@ -89,6 +89,10 @@ class Client:
             if lst == 200:
                 print("signed in again for %s %s" % (method, path))
                 st, out = self.call_retry(method, path, body, base, headers)
+            else:
+                # Seen twice before two-step setup: say why, for the next
+                # failure.
+                print("signing in again for %s %s failed: %s %s" % (method, path, lst, lout), file=sys.stderr)
         return st, out
 
     def call_retry(self, method, path, body, base, headers):

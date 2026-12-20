@@ -468,3 +468,26 @@ func TestLocksRunStops(t *testing.T) {
 
 // runtimeYield lets the hook's goroutine run between polls.
 func runtimeYield() { <-time.After(5 * time.Millisecond) }
+
+// A sign-in whose write failed does not keep the next one from being
+// written for SeenEvery.
+func TestLastSeenFailedWriteIsTriedAgain(t *testing.T) {
+	o := newOS(t)
+	clk := newClock()
+	ls := &LastSeen{Client: o.client, Node: "siem-a", Now: clk.Now}
+	o.fake.SetFault(func(string, string) *ostest.Fault { return &ostest.Fault{Status: 500, Type: "x"} })
+	if err := ls.Record(context.Background(), "dave", MethodSession); err == nil {
+		t.Fatal("a failed write ignored")
+	}
+	o.fake.SetFault(nil)
+	if err := ls.Record(context.Background(), "dave", MethodSession); err != nil {
+		t.Fatal(err)
+	}
+	all, err := ls.All(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := all["dave"]; !ok {
+		t.Errorf("the sign-in after a failed write was not written: %v", all)
+	}
+}
