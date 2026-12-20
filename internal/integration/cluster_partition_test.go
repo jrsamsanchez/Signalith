@@ -20,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jrsamsanchez/signalith/internal/cluster"
 )
 
 // cutRelay passes TCP connections to target while it is up. Cut closes
@@ -176,8 +178,12 @@ func TestClusterJobServerCutOffFromOpenSearch(t *testing.T) {
 	} else if aStopped >= bTook {
 		t.Errorf("siem-a gave the jobs up %v after the cut, not before siem-b took them at %v", aStopped, bTook)
 	}
-	if bTook < 25*time.Second {
-		t.Errorf("siem-b took the jobs %v after the cut: before the 30 s a running server is given", bTook)
+	// siem-a last renewed the lease up to one renewal before the cut, so
+	// siem-b may take it once Takeover has passed since that renewal:
+	// no sooner than Takeover - Renew after the cut (20 s of 30 s).
+	tm := cluster.DefaultTiming
+	if earliest := tm.Takeover - tm.Renew; bTook < earliest {
+		t.Errorf("siem-b took the jobs %v after the cut: before the %v a running server is given (%v since its last renewal)", bTook, earliest, tm.Takeover)
 	}
 	// A load balancer stops sending to the server that lost OpenSearch.
 	last := samples[len(samples)-1]
