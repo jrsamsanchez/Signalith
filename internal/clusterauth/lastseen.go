@@ -114,7 +114,17 @@ func (l *LastSeen) Record(ctx context.Context, user, method string) error {
 	}
 	l.written[user] = now
 	l.mu.Unlock()
-	return l.put(ctx, Seen{User: user, At: now.UTC(), Node: l.Node, Method: method}, false)
+	err := l.put(ctx, Seen{User: user, At: now.UTC(), Node: l.Node, Method: method}, false)
+	if err != nil {
+		// Not written: the next sign-in tries again, rather than none
+		// for SeenEvery.
+		l.mu.Lock()
+		if l.written[user].Equal(now) {
+			delete(l.written, user)
+		}
+		l.mu.Unlock()
+	}
+	return err
 }
 
 // Hook returns a function for users.Store.SignIns: it records each

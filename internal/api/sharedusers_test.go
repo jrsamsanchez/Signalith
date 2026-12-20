@@ -919,9 +919,20 @@ func TestSecurityBuiltinSignInShared(t *testing.T) {
 		return ""
 	}
 	var got string
+	signedIn := time.Now()
 	waitFor(t, "the built-in admin's sign-in on the Security page", func() bool {
 		got = line()
-		return strings.Contains(got, "The built-in admin last signed in")
+		if strings.Contains(got, "The built-in admin last signed in") {
+			return true
+		}
+		// A sign-in is recorded in the background, and not while the
+		// shared settings cannot be written yet (a slow start): the next
+		// sign-in records it then.
+		if time.Since(signedIn) > 2*time.Second {
+			c.a.signIn("admin", "s3cret-pass")
+			signedIn = time.Now()
+		}
+		return false
 	})
 	if strings.Contains(got, "never") {
 		t.Errorf("%q", got)
