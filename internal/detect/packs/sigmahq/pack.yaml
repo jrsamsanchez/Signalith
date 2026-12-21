@@ -3,8 +3,8 @@ name: sigmahq
 title: SigmaHQ community rules
 description: Windows rules for Sysmon, Security and System events (processes, network connections, files, registry, DNS, DLL loads, process access, logons, scheduled tasks and services installed), Linux rules for Sysmon for Linux and the Linux audit log, macOS rules for the program starts osquery reports, network rules for Zeek's logs and for DNS, web proxy and firewall data, and antivirus rules for any antivirus product's alerts, from the SigmaHQ project, converted to Signalith detections. Each rule shipped here fires on its test events and stays quiet on its exclusions, checked in CI.
 source: https://github.com/SigmaHQ/sigma
-version: 97a340da810a1dc0a0f937caf462c912a9923528
-date: "2026-12-14"
+version: 5ba74f214919cf937f1f1c37ea0044940913eca0
+date: "2026-12-21"
 license: DRL-1.1
 license_url: https://github.com/SigmaHQ/Detection-Rule-License
 notice: The rules in this pack are by the SigmaHQ authors named in each rule and are licensed under the Detection Rule License (DRL) 1.1. Findings from them name the rule's author.
@@ -2267,8 +2267,8 @@ rules:
     path: rules/linux/process_creation/proc_creation_lnx_vim_shell_execution.yml
   - id: sigma-lnx-proc-webshell-detection
     rule_id: 818f7b24-0fba-4c49-a073-8b755573b9c7
-    file: proc_creation_lnx_webshell_detection.yml
-    path: rules/linux/process_creation/proc_creation_lnx_webshell_detection.yml
+    file: proc_creation_lnx_susp_webserver_child_process.yml
+    path: rules/linux/process_creation/proc_creation_lnx_susp_webserver_child_process.yml
   - id: sigma-lnx-proc-wget-download-suspicious-directory
     rule_id: cf610c15-ed71-46e1-bdf8-2bd1a99de6c4
     file: proc_creation_lnx_wget_download_suspicious_directory.yml
@@ -7467,20 +7467,20 @@ rules:
     path: rules/windows/process_creation/proc_creation_win_webshell_chopper.yml
   - id: sigma-proc-webshell-hacking
     rule_id: 4ebc877f-4612-45cb-b3a5-8e3834db36c9
-    file: proc_creation_win_webshell_hacking.yml
-    path: rules/windows/process_creation/proc_creation_win_webshell_hacking.yml
+    file: proc_creation_win_susp_webserver_child_process_hacking.yml
+    path: rules/windows/process_creation/proc_creation_win_susp_webserver_child_process_hacking.yml
   - id: sigma-proc-webshell-recon-commands-and-processes
     rule_id: bed2a484-9348-4143-8a8a-b801c979301c
-    file: proc_creation_win_webshell_recon_commands_and_processes.yml
-    path: rules/windows/process_creation/proc_creation_win_webshell_recon_commands_and_processes.yml
+    file: proc_creation_win_susp_webserver_child_process_recon.yml
+    path: rules/windows/process_creation/proc_creation_win_susp_webserver_child_process_recon.yml
   - id: sigma-proc-webshell-susp-process-spawned-from-webserver
     rule_id: 8202070f-edeb-4d31-a010-a26c72ac5600
-    file: proc_creation_win_webshell_susp_process_spawned_from_webserver.yml
-    path: rules/windows/process_creation/proc_creation_win_webshell_susp_process_spawned_from_webserver.yml
+    file: proc_creation_win_susp_webserver_child_process.yml
+    path: rules/windows/process_creation/proc_creation_win_susp_webserver_child_process.yml
   - id: sigma-proc-webshell-tool-recon
     rule_id: f64e5c19-879c-4bae-b471-6d84c8339677
-    file: proc_creation_win_webshell_tool_recon.yml
-    path: rules/windows/process_creation/proc_creation_win_webshell_tool_recon.yml
+    file: proc_creation_win_susp_webserver_child_process_scripting_enum.yml
+    path: rules/windows/process_creation/proc_creation_win_susp_webserver_child_process_scripting_enum.yml
   - id: sigma-proc-werfault-lsass-shtinkering
     rule_id: 9a4ccd1a-3526-4d99-b980-9f9c5d3a6ff3
     file: proc_creation_win_werfault_lsass_shtinkering.yml

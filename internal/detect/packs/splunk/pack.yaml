@@ -3,8 +3,8 @@ name: splunk
 title: Splunk Security Content
 description: Windows detections for process, file and registry events, macOS detections for the program starts osquery reports, web detections for web requests, network detections over connections and DNS lookups, AWS detections for CloudTrail records, Entra ID detections for its sign-in and audit logs, Microsoft 365 detections for its audit records, Okta detections for its System Log, Kubernetes detections for its audit log and GitHub detections for its audit log, from Splunk's Threat Research Team (security_content), converted to Signalith detections. TTP rules raise findings; anomaly rules only add risk, as in Splunk's risk-based alerting. Each rule shipped here agrees with Splunk's reading of its search on its test events, checked in CI.
 source: https://github.com/splunk/security_content
-version: d4fb497d5314c085b8e3d1d304ae44ecba380756
-date: "2026-12-14"
+version: f6a6e4210c8d88053c8a3d9c0fcadb25db1213ba
+date: "2026-12-21"
 license: Apache-2.0
 license_url: https://www.apache.org/licenses/LICENSE-2.0
 notice: The detections in this pack, and the lookup tables they read (lookups/), are from Splunk security_content, Copyright Splunk Inc., licensed under the Apache License 2.0. They are shipped unchanged; Signalith converts the detections when it starts. Findings from them name the rule's author.
@@ -710,10 +710,6 @@ rules:
     rule_id: 73922ff8-3022-11ec-bf5e-acde48001122
     file: disable_defender_submit_samples_consent_feature.yml
     path: detections/endpoint/disable_defender_submit_samples_consent_feature.yml
-  - id: splunk-disable-etw-through-registry
-    rule_id: f0eacfa4-d33f-11eb-8f9d-acde48001122
-    file: disable_etw_through_registry.yml
-    path: detections/endpoint/disable_etw_through_registry.yml
   - id: splunk-disable-logs-using-wevtutil
     rule_id: 236e7c8e-c9d9-11eb-a824-acde48001122
     file: disable_logs_using_wevtutil.yml
@@ -890,6 +886,10 @@ rules:
     rule_id: 0bdf6092-af17-11eb-939a-acde48001122
     file: excessive_usage_of_cacls_app.yml
     path: detections/endpoint/excessive_usage_of_cacls_app.yml
+  - id: splunk-excessive-usage-of-nslookup-app
+    rule_id: 0a69fdaa-a2b8-11eb-b16d-acde48001122
+    file: excessive_usage_of_nslookup_app.yml
+    path: detections/endpoint/excessive_usage_of_nslookup_app.yml
   - id: splunk-excessive-usage-of-taskkill
     rule_id: fe5bca48-accb-11eb-a67c-acde48001122
     file: excessive_usage_of_taskkill.yml
@@ -1130,6 +1130,10 @@ rules:
     rule_id: 7f398cfb-918d-41f4-8db8-2e2474e02222
     file: high_number_of_login_failures_from_a_single_source.yml
     path: detections/cloud/high_number_of_login_failures_from_a_single_source.yml
+  - id: splunk-http-hyphenated-tool-name-user-agent
+    rule_id: 4ac29b78-6b99-444f-b941-a183a36b9b44
+    file: http_hyphenated_tool_name_user_agent.yml
+    path: detections/web/http_hyphenated_tool_name_user_agent.yml
   - id: splunk-http-request-to-reserved-name-on-iis-server
     rule_id: 1e45e6a8-110b-4886-b815-8d69cf35bf0a
     file: http_request_to_reserved_name_on_iis_server.yml
@@ -2982,10 +2986,6 @@ rules:
     rule_id: 08cb291e-ea77-48e8-a95a-0799319bf056
     file: windows_ad_dsrm_account_changes.yml
     path: detections/endpoint/windows_ad_dsrm_account_changes.yml
-  - id: splunk-windows-ad-privileged-object-access-activity
-    rule_id: dc2f58bc-8cd2-4e51-962a-694b963acde0
-    file: windows_ad_privileged_object_access_activity.yml
-    path: detections/endpoint/windows_ad_privileged_object_access_activity.yml
   - id: splunk-windows-ad-same-domain-sid-history-addition
     rule_id: 5fde0b7c-df7a-40b1-9b3a-294c00f0289d
     file: windows_ad_same_domain_sid_history_addition.yml
@@ -2994,10 +2994,6 @@ rules:
     rule_id: 8a1259cb-0ea7-409c-8bfe-74bad89259f9
     file: windows_ad_serviceprincipalname_added_to_domain_account.yml
     path: detections/endpoint/windows_ad_serviceprincipalname_added_to_domain_account.yml
-  - id: splunk-windows-ad-short-lived-domain-account-serviceprincipalnam
-    rule_id: b681977c-d90c-4efc-81a5-c58f945fb541
-    file: windows_ad_short_lived_domain_account_serviceprincipalname.yml
-    path: detections/endpoint/windows_ad_short_lived_domain_account_serviceprincipalname.yml
   - id: splunk-windows-ad-sid-history-attribute-modified
     rule_id: 1155e47d-307f-4247-beab-71071e3a458c
     file: windows_ad_sid_history_attribute_modified.yml
@@ -4530,6 +4526,14 @@ rules:
     rule_id: d1d7048e-d095-4fb5-b43b-e570d574a1aa
     file: windows_process_accessing_windows_recall_directory.yml
     path: detections/endpoint/windows_process_accessing_windows_recall_directory.yml
+  - id: splunk-windows-process-command-line-with-agentic-intent-identifi
+    rule_id: 12db85c2-cd6b-4a3f-a6e3-52b90b73fb9c
+    file: windows_process_command_line_with_agentic_intent_identifier.yml
+    path: detections/endpoint/windows_process_command_line_with_agentic_intent_identifier.yml
+  - id: splunk-windows-process-command-line-with-section-banner-echo-pat
+    rule_id: a4668224-fc32-4a4d-94e9-4da95bd27845
+    file: windows_process_command_line_with_section_banner_echo_pattern.yml
+    path: detections/endpoint/windows_process_command_line_with_section_banner_echo_pattern.yml
   - id: splunk-windows-process-execution-from-rdp-share
     rule_id: 6b1b84c4-3834-4dee-b062-9b79bdb31d15
     file: windows_process_execution_from_rdp_share.yml
@@ -4934,6 +4938,10 @@ rules:
     rule_id: 459628e3-1b00-4e9b-9e5b-7da8961aea35
     file: windows_shell_process_from_crushftp.yml
     path: detections/endpoint/windows_shell_process_from_crushftp.yml
+  - id: splunk-windows-smb-share-write-check-with-random-temporary-names
+    rule_id: 23d89b5d-d0bd-47aa-bea7-58ad390cce25
+    file: windows_smb_share_write_check_with_random_temporary_names.yml
+    path: detections/endpoint/windows_smb_share_write_check_with_random_temporary_names.yml
   - id: splunk-windows-snake-malware-file-modification-crmlog
     rule_id: 27187e0e-c221-471d-a7bd-04f698985ff6
     file: windows_snake_malware_file_modification_crmlog.yml
