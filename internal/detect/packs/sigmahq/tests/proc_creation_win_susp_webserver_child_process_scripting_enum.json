@@ -3,8 +3,8 @@
   {"expect":true,"source":"synthesized","channel":"Security","event_id":"4688","data":{"CommandLine":"python --help","ParentProcessName":"\\tomcat\\javaw.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
   {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"CommandLine":"CATALINA_HOMEwget --help","ParentImage":"\\java.exe"}},
   {"expect":true,"source":"synthesized","channel":"Security","event_id":"4688","data":{"CommandLine":"CATALINA_HOMEwget --help","ParentProcessName":"\\java.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
-  {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"CommandLine":"python3 -h","ParentImage":"\\httpd.exe"}},
-  {"expect":true,"source":"synthesized","channel":"Security","event_id":"4688","data":{"CommandLine":"python3 -h","ParentProcessName":"\\httpd.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
+  {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"CommandLine":"python3 -h","ParentImage":"\\php-fpm.exe"}},
+  {"expect":true,"source":"synthesized","channel":"Security","event_id":"4688","data":{"CommandLine":"python3 -h","ParentProcessName":"\\php-fpm.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
   {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"ParentImage":"\\tomcat\\javaw.exe"}},
   {"expect":false,"source":"synthesized","channel":"Security","event_id":"4688","data":{"ParentProcessName":"\\tomcat\\javaw.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
   {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"CommandLine":"python --help"}},
@@ -13,8 +13,8 @@
   {"expect":false,"source":"synthesized","channel":"Security","event_id":"4688","data":{"ParentProcessName":"\\java.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
   {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"CommandLine":"CATALINA_HOMEwget --help"}},
   {"expect":false,"source":"synthesized","channel":"Security","event_id":"4688","data":{"CommandLine":"CATALINA_HOMEwget --help","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
-  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"ParentImage":"\\httpd.exe"}},
-  {"expect":false,"source":"synthesized","channel":"Security","event_id":"4688","data":{"ParentProcessName":"\\httpd.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"ParentImage":"\\php-fpm.exe"}},
+  {"expect":false,"source":"synthesized","channel":"Security","event_id":"4688","data":{"ParentProcessName":"\\php-fpm.exe","SubjectDomainName":"CORP","SubjectUserName":"tester"}},
   {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"CommandLine":"python3 -h"}},
   {"expect":false,"source":"synthesized","channel":"Security","event_id":"4688","data":{"CommandLine":"python3 -h","SubjectDomainName":"CORP","SubjectUserName":"tester"}}
 ]}

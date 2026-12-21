@@ -1,0 +1,7 @@
+{"rule": "0a69fdaa-a2b8-11eb-b16d-acde48001122", "cases": [
+  {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"Image":"C:\\Windows\\System32\\nslookup.exe","ParentCommandLine":"cmd.exe /c run.bat","ParentImage":"C:\\Windows\\System32\\cmd.exe","ParentProcessId":"4000","ProcessId":"4242","User":"CORP\\tester"}},
+  {"expect":true,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"OriginalFileName":"nslookup.exe","ParentCommandLine":"cmd.exe /c run.bat","ParentImage":"C:\\Windows\\System32\\cmd.exe","ParentProcessId":"4000","ProcessId":"4242","User":"CORP\\tester"}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"Image":"C:\\Windows\\System32\\nslookup.exf","ParentCommandLine":"cmd.exe /c run.bat","ParentImage":"C:\\Windows\\System32\\cmd.exe","ParentProcessId":"4000","ProcessId":"4242","User":"CORP\\tester"}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"ParentCommandLine":"cmd.exe /c run.bat","ParentImage":"C:\\Windows\\System32\\cmd.exe","ParentProcessId":"4000","ProcessId":"4242","User":"CORP\\tester"}},
+  {"expect":false,"source":"synthesized","channel":"Microsoft-Windows-Sysmon/Operational","event_id":"1","data":{"OriginalFileName":"nslookup.exf","ParentCommandLine":"cmd.exe /c run.bat","ParentImage":"C:\\Windows\\System32\\cmd.exe","ParentProcessId":"4000","ProcessId":"4242","User":"CORP\\tester"}}
+]}

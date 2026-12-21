@@ -1,0 +1,5 @@
+{"rule": "4ac29b78-6b99-444f-b941-a183a36b9b44", "cases": [
+  {"expect":true,"source":"synthesized","channel":"web:access","event_id":"access","data":{"http_user_agent":"a-a-a/0.0"}},
+  {"expect":true,"source":"synthesized","channel":"web:access","event_id":"access","data":{"http_user_agent":"a-a-a/0.1"}},
+  {"expect":false,"source":"synthesized","channel":"web:access","event_id":"access","data":{}}
+]}
