@@ -43,7 +43,7 @@ services:
   # in with the admin certificate, then stops. Registering it again on
   # every "up" changes nothing.
   cold-storage:
-    image: opensearchproject/opensearch:3.9.0@sha256:adfa61f85025d06b4aeb562e7e74fde7e31c437039c93c3862c17e9acebd6c7c
+    image: opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
     depends_on:
       opensearch-security: { condition: service_completed_successfully }
     user: "1000:1000"
