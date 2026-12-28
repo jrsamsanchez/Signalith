@@ -1,6 +1,6 @@
 # The same Go as go.mod, which CI's vulnerability check runs with
 # (TestImageBuildsWithTheGoInGoMod).
-FROM golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f AS build
+FROM golang:1.26.12@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
